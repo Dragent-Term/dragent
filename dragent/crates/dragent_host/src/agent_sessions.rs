@@ -111,6 +111,19 @@ impl AgentSession {
             && self.last_exit_code.is_some_and(|code| code != 0)
     }
 
+    /// The agent of a used, interactive conversation exited with an error
+    /// (it crashed or was killed), so the pane can resume that conversation.
+    /// A failed resume is not a crash: resuming again would fail again.
+    pub fn crashed(&self) -> bool {
+        !self.active
+            && self.last_exit_code.is_some_and(|code| code != 0)
+            && !self.resume_failed()
+            && self.used
+            && self.resume_options.is_some()
+            && self.conversation_id.is_some()
+            && self.recovery().is_some()
+    }
+
     /// Nothing can be resumed, and nothing would be lost by starting over:
     /// the conversation never received a prompt.
     pub fn nothing_to_resume(&self) -> bool {
@@ -2425,12 +2438,32 @@ mod tests {
         r.active = false;
         r.last_exit_code = Some(-1);
         assert!(!r.resume_failed());
+        assert!(r.crashed());
         // The agent exits before reporting anything: the resume itself failed.
         let mut failed = record("claude");
         failed.resumed = true;
         failed.active = false;
         failed.last_exit_code = Some(1);
         assert!(failed.resume_failed());
+        assert!(!failed.crashed());
+    }
+
+    #[test]
+    fn only_an_error_exit_of_a_used_conversation_is_a_crash() {
+        let mut r = record("claude");
+        r.last_exit_code = Some(1);
+        // Still running, or stopped by a shutdown: not a crash.
+        assert!(!r.crashed());
+        r.active = false;
+        assert!(r.crashed());
+        r.last_exit_code = Some(0);
+        assert!(!r.crashed(), "the user ended it");
+        r.last_exit_code = Some(1);
+        r.used = false;
+        assert!(!r.crashed(), "nothing to resume");
+        r.used = true;
+        r.resume_options = None;
+        assert!(!r.crashed(), "a one-shot run");
     }
 
     #[test]

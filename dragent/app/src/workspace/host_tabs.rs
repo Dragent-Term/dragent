@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use warpui::r#async::Timer;
 use warpui::{UpdateView, ViewContext, ViewHandle};
@@ -52,9 +52,24 @@ pub(crate) struct HostOwnedTab {
     /// An unused conversation was already replaced automatically in this
     /// app run; a second failure is shown to the user instead of looping.
     pub started_over: bool,
+    /// When this pane's agent was resumed after crashing, so an agent that
+    /// keeps crashing is left stopped instead of restarted forever.
+    pub crash_restarts: Vec<Instant>,
 }
 
+/// Crash restarts allowed per pane within [`CRASH_RESTART_WINDOW`].
+const CRASH_RESTARTS: usize = 3;
+const CRASH_RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
+
 impl HostOwnedTab {
+    fn may_restart_crashed_agent(&self) -> bool {
+        self.crash_restarts
+            .iter()
+            .filter(|at| at.elapsed() < CRASH_RESTART_WINDOW)
+            .count()
+            < CRASH_RESTARTS
+    }
+
     pub(crate) fn persisted_session_id(&self) -> Option<&str> {
         self.session_id.as_deref().or_else(|| {
             (!self.mirror.session_id.is_empty()).then_some(self.mirror.session_id.as_str())
@@ -78,6 +93,9 @@ pub(crate) enum HostStreamMsg {
     RestartedForUpdate,
     RestoreFailed,
     AgentResumeFailed,
+    /// The pane's agent crashed; its terminal is closed so the pane can
+    /// resume the conversation.
+    AgentCrashed,
     Unavailable,
     /// The stream found its host again under a new endpoint (it restarted):
     /// the tab's other requests use this client from now on.
@@ -269,6 +287,7 @@ impl WorkspaceView {
                 pending_launch_command: None,
                 stream: None,
                 started_over: false,
+                crash_restarts: Vec::new(),
             },
         );
 
@@ -737,6 +756,11 @@ impl WorkspaceView {
                 .host_owned_tabs
                 .get(&tab_id)
                 .is_some_and(|tab| tab.started_over);
+            let crash_restarts = self
+                .host_owned_tabs
+                .get_mut(&tab_id)
+                .map(|tab| std::mem::take(&mut tab.crash_restarts))
+                .unwrap_or_default();
             self.host_owned_tabs.insert(
                 tab_id,
                 HostOwnedTab {
@@ -758,6 +782,7 @@ impl WorkspaceView {
                     pending_launch_command: None,
                     stream: None,
                     started_over,
+                    crash_restarts,
                 },
             );
             let slot = reattach.slot.clone();
@@ -959,9 +984,14 @@ impl WorkspaceView {
             };
             let cancel = Arc::new(AtomicBool::new(false));
             owned.stream = Some(cancel.clone());
+            let restart_crashed_agent = owned.may_restart_crashed_agent()
+                && owned.pane.read(ctx, |view, _| {
+                    view.agent_id.is_some() || view.tab_session_kind == TabSessionKind::Agent
+                });
             spawn_host_tab_stream(
                 *tab_id,
                 owned.pane.read(ctx, |view, _| view.pane_uuid),
+                restart_crashed_agent,
                 owned.workspace_id.clone(),
                 session_id,
                 owned.mirror.next_offset,
@@ -1360,6 +1390,13 @@ impl WorkspaceView {
                 );
                 self.start_over_if_unused(tab_id, ctx);
             }
+            HostStreamMsg::AgentCrashed => {
+                if let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) {
+                    owned.crash_restarts.push(Instant::now());
+                }
+                log::info!("[host-tab] agent crashed; resuming its conversation tab={tab_id}");
+                self.recover_host_tab(tab_id, false, ctx);
+            }
             HostStreamMsg::RestoreFailed => self.mark_host_unavailable(
                 tab_id,
                 "Session could not be reattached safely because its terminal state is unavailable. No replacement was started.",
@@ -1380,10 +1417,13 @@ impl WorkspaceView {
 /// One tab's output stream: apply decoded operations off the UI thread, and
 /// reconnect from the last offset (with backoff) when the stream drops.
 /// Stops after the exit message, when the host confirms the session is gone,
-/// when cancelled, or when the view is gone.
+/// when cancelled, or when the view is gone. With `restart_crashed_agent`, it
+/// also stops when the pane's agent crashed, closing its terminal for the
+/// pane to resume the conversation.
 fn spawn_host_tab_stream(
     tab_id: usize,
     pane_uuid: uuid::Uuid,
+    restart_crashed_agent: bool,
     workspace_id: String,
     session_id: String,
     mut offset: u64,
@@ -1435,6 +1475,7 @@ fn spawn_host_tab_stream(
             let mut view_gone = false;
             let mut restore_failed = false;
             let mut resume_failed = false;
+            let mut crashed = false;
             let result =
                 client.stream_terminal_operations(&workspace_id, &session_id, offset, |chunk| {
                     if cancel.load(Ordering::Relaxed) {
@@ -1473,12 +1514,25 @@ fn spawn_host_tab_stream(
                                 if bytes.starts_with(b"7979;precmd;") || bytes.starts_with(b"133;D"))
                         })
                     });
-                    if (chunk.resume.is_some() || completed)
-                        && dragent_host::agent_sessions::load(pane_uuid).is_some_and(|r|
-                            r.terminal_id == session_id && r.workspace_id == workspace_id && r.resume_failed()) {
+                    let boundary = chunk.resume.is_some() || completed;
+                    let record = (boundary || (restart_crashed_agent && chunk.exit_code.is_some()))
+                        .then(|| dragent_host::agent_sessions::load(pane_uuid))
+                        .flatten()
+                        .filter(|r| r.terminal_id == session_id && r.workspace_id == workspace_id);
+                    if boundary && record.as_ref().is_some_and(|r| r.resume_failed()) {
                         resume_failed = true;
                         let _ = client.close_terminal(&workspace_id, &session_id);
                         let _ = send(HostStreamMsg::AgentResumeFailed);
+                        return false;
+                    }
+                    // An agent put to sleep was stopped on purpose.
+                    if restart_crashed_agent
+                        && record.as_ref().is_some_and(|r| r.crashed())
+                        && !dragent_host::agent_sessions::is_asleep(pane_uuid)
+                    {
+                        crashed = true;
+                        let _ = client.close_terminal(&workspace_id, &session_id);
+                        let _ = send(HostStreamMsg::AgentCrashed);
                         return false;
                     }
                     offset = mirror.next_offset;
@@ -1505,7 +1559,7 @@ fn spawn_host_tab_stream(
                 let _ = send(HostStreamMsg::RestoreFailed);
                 return;
             }
-            if resume_failed || exited || view_gone || cancel.load(Ordering::Relaxed) {
+            if resume_failed || crashed || exited || view_gone || cancel.load(Ordering::Relaxed) {
                 return;
             }
             // The stream ended without an exit: is the session gone for good,
