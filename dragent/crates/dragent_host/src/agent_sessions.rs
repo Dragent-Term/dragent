@@ -54,6 +54,10 @@ pub struct AgentSession {
     pub active: bool,
     #[serde(default)]
     pub resumed: bool,
+    /// The resumed agent reported its conversation, so the resume worked: a
+    /// later failing exit is a crash to recover from, not a failed resume.
+    #[serde(default)]
+    pub resume_confirmed: bool,
     #[serde(default)]
     pub last_exit_code: Option<i32>,
     pub workspace_id: String,
@@ -101,7 +105,10 @@ impl HookEvent {
 
 impl AgentSession {
     pub fn resume_failed(&self) -> bool {
-        self.resumed && !self.active && self.last_exit_code.is_some_and(|code| code != 0)
+        self.resumed
+            && !self.resume_confirmed
+            && !self.active
+            && self.last_exit_code.is_some_and(|code| code != 0)
     }
 
     /// Nothing can be resumed, and nothing would be lost by starting over:
@@ -116,7 +123,7 @@ impl AgentSession {
     /// reports come from user-level hooks, which also fire for the same agent
     /// run nested inside this one: those only confirm the pane's own id.
     pub fn apply_hook(&mut self, event: &HookEvent, by_ancestry: bool) -> bool {
-        let before = (self.conversation_id.clone(), self.used);
+        let before = (self.conversation_id.clone(), self.used, self.resume_confirmed);
         let id = Some(event.session_id.clone());
         let known = self.conversation_id.is_some();
         match (event.event.as_str(), event.source.as_deref()) {
@@ -144,7 +151,10 @@ impl AgentSession {
                 }
             }
         }
-        before != (self.conversation_id.clone(), self.used)
+        if self.resumed && self.conversation_id.as_deref() == Some(event.session_id.as_str()) {
+            self.resume_confirmed = true;
+        }
+        before != (self.conversation_id.clone(), self.used, self.resume_confirmed)
     }
 
     pub fn recovery(&self) -> Option<SessionRecovery> {
@@ -1841,6 +1851,7 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
             executable: executable.clone(),
             resume_options: resume_options.clone(),
             resumed,
+            resume_confirmed: false,
             last_exit_code: None,
             conversation_id: None,
             active: true,
@@ -1879,6 +1890,7 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
         executable,
         resume_options,
         resumed,
+        resume_confirmed: false,
         last_exit_code: None,
         conversation_id,
         active: true,
@@ -2209,6 +2221,7 @@ mod tests {
             conversation_id: Some("session_A-123".into()),
             active: true,
             resumed: false,
+            resume_confirmed: false,
             last_exit_code: None,
             workspace_id: "workspace".into(),
             terminal_id: "pty".into(),
@@ -2398,6 +2411,26 @@ mod tests {
         assert!(r.resume_failed());
         r.last_exit_code = Some(0);
         assert!(!r.resume_failed());
+    }
+
+    #[test]
+    fn a_crash_after_a_working_resume_is_not_a_failed_resume() {
+        let mut r = record("claude");
+        r.resumed = true;
+        // A hook for another conversation (a nested run) proves nothing.
+        assert!(!r.apply_hook(&event("nested", "SessionStart", Some("startup")), true));
+        assert!(!r.resume_confirmed);
+        assert!(r.apply_hook(&event("session_A-123", "SessionStart", Some("resume")), false));
+        assert!(r.resume_confirmed);
+        r.active = false;
+        r.last_exit_code = Some(-1);
+        assert!(!r.resume_failed());
+        // The agent exits before reporting anything: the resume itself failed.
+        let mut failed = record("claude");
+        failed.resumed = true;
+        failed.active = false;
+        failed.last_exit_code = Some(1);
+        assert!(failed.resume_failed());
     }
 
     #[test]

@@ -1370,6 +1370,7 @@ mod header_tests {
             conversation_id: None,
             active: true,
             resumed: false,
+            resume_confirmed: false,
             last_exit_code: None,
             workspace_id: "test".to_string(),
             terminal_id: "test".to_string(),
