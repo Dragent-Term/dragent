@@ -58,7 +58,19 @@ pub struct Row {
 impl Row {
     /// A row with only its id, role (`user`, `assistant` or `tool`) and text.
     pub fn new(id: String, role: &'static str, text: String) -> Self {
-        Row { id, role, text, tool: None, error: false, at: None, running: false, path: None, added: None, removed: None, call: None }
+        Row {
+            id,
+            role,
+            text,
+            tool: None,
+            error: false,
+            at: None,
+            running: false,
+            path: None,
+            added: None,
+            removed: None,
+            call: None,
+        }
     }
 }
 
@@ -70,7 +82,11 @@ fn timestamp(value: &serde_json::Value) -> Option<i64> {
 /// `2026-11-14T10:00:02.500Z` (or with a `±hh:mm` offset) in Unix milliseconds.
 fn rfc3339_millis(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
-    if bytes.len() < 20 || bytes[4] != b'-' || bytes[7] != b'-' || !matches!(bytes[10], b'T' | b't' | b' ') {
+    if bytes.len() < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !matches!(bytes[10], b'T' | b't' | b' ')
+    {
         return None;
     }
     let num = |range: std::ops::Range<usize>| text.get(range)?.parse::<i64>().ok();
@@ -87,8 +103,13 @@ fn rfc3339_millis(text: &str) -> Option<i64> {
     let offset = match rest {
         "Z" | "z" => 0,
         _ if rest.len() == 6 => {
-            let sign = match rest.as_bytes()[0] { b'+' => 1, b'-' => -1, _ => return None };
-            sign * (rest.get(1..3)?.parse::<i64>().ok()? * 60 + rest.get(4..6)?.parse::<i64>().ok()?)
+            let sign = match rest.as_bytes()[0] {
+                b'+' => 1,
+                b'-' => -1,
+                _ => return None,
+            };
+            sign * (rest.get(1..3)?.parse::<i64>().ok()? * 60
+                + rest.get(4..6)?.parse::<i64>().ok()?)
         }
         _ => return None,
     };
@@ -104,7 +125,11 @@ fn rfc3339_millis(text: &str) -> Option<i64> {
 }
 
 fn line_count(text: &str) -> u32 {
-    if text.is_empty() { 0 } else { text.lines().count() as u32 }
+    if text.is_empty() {
+        0
+    } else {
+        text.lines().count() as u32
+    }
 }
 
 /// What a tool call changed or read: its file and, for a change, the lines
@@ -112,24 +137,45 @@ fn line_count(text: &str) -> u32 {
 fn tool_effect(name: &str, input: &serde_json::Value) -> (Option<String>, Option<(u32, u32)>) {
     let field = |key: &str| input.get(key).and_then(|v| v.as_str());
     let any = |keys: &[&str]| keys.iter().find_map(|key| field(key));
-    let path = any(&["file_path", "filePath", "absolute_path", "path", "notebook_path"]).map(str::to_string);
+    let path = any(&[
+        "file_path",
+        "filePath",
+        "absolute_path",
+        "path",
+        "notebook_path",
+    ])
+    .map(str::to_string);
     let old = any(&["old_string", "oldString", "old_str"]);
     let new = any(&["new_string", "newString", "new_str"]);
     let written = any(&["content", "file_text", "contents"]);
     let lower = name.to_ascii_lowercase();
     if matches!(lower.as_str(), "apply_patch" | "applypatch" | "patch") {
-        let patch = input.as_str().or_else(|| any(&["input", "patch", "patchText"])).unwrap_or("");
+        let patch = input
+            .as_str()
+            .or_else(|| any(&["input", "patch", "patchText"]))
+            .unwrap_or("");
         return patch_effect(patch);
     }
     let counts = match lower.as_str() {
         "multiedit" => input.get("edits").and_then(|e| e.as_array()).map(|edits| {
             edits.iter().fold((0, 0), |(a, r), edit| {
-                let text = |keys: &[&str]| keys.iter().find_map(|k| edit.get(*k).and_then(|v| v.as_str())).unwrap_or("");
-                (a + line_count(text(&["new_string", "newString"])), r + line_count(text(&["old_string", "oldString"])))
+                let text = |keys: &[&str]| {
+                    keys.iter()
+                        .find_map(|k| edit.get(*k).and_then(|v| v.as_str()))
+                        .unwrap_or("")
+                };
+                (
+                    a + line_count(text(&["new_string", "newString"])),
+                    r + line_count(text(&["old_string", "oldString"])),
+                )
             })
         }),
-        "write" | "write_file" | "create" | "create_file" => written.map(|text| (line_count(text), 0)),
-        _ if old.is_some() || new.is_some() => Some((line_count(new.unwrap_or("")), line_count(old.unwrap_or("")))),
+        "write" | "write_file" | "create" | "create_file" => {
+            written.map(|text| (line_count(text), 0))
+        }
+        _ if old.is_some() || new.is_some() => {
+            Some((line_count(new.unwrap_or("")), line_count(old.unwrap_or(""))))
+        }
         _ => None,
     };
     (path, counts)
@@ -141,7 +187,10 @@ fn patch_effect(patch: &str) -> (Option<String>, Option<(u32, u32)>) {
     let mut path = None;
     let (mut added, mut removed) = (0, 0);
     for line in patch.lines() {
-        if let Some(rest) = ["*** Update File: ", "*** Add File: ", "*** Delete File: "].iter().find_map(|p| line.strip_prefix(p)) {
+        if let Some(rest) = ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
+            .iter()
+            .find_map(|p| line.strip_prefix(p))
+        {
             path.get_or_insert_with(|| rest.trim().to_string());
         } else if line.starts_with('+') && !line.starts_with("+++") {
             added += 1;
@@ -153,9 +202,22 @@ fn patch_effect(patch: &str) -> (Option<String>, Option<(u32, u32)>) {
     (path, counts)
 }
 
-fn tool_row(id: String, name: String, input: &serde_json::Value, at: Option<i64>, call: Option<String>) -> Row {
+fn tool_row(
+    id: String,
+    name: String,
+    input: &serde_json::Value,
+    at: Option<i64>,
+    call: Option<String>,
+) -> Row {
     let (path, counts) = tool_effect(&name, input);
-    let text = if matches!(name.to_ascii_lowercase().as_str(), "apply_patch" | "applypatch") { path.clone().unwrap_or_else(|| "patch".into()) } else { tool_summary(&name, input) };
+    let text = if matches!(
+        name.to_ascii_lowercase().as_str(),
+        "apply_patch" | "applypatch"
+    ) {
+        path.clone().unwrap_or_else(|| "patch".into())
+    } else {
+        tool_summary(&name, input)
+    };
     Row {
         tool: Some(name),
         at,
@@ -171,7 +233,10 @@ fn tool_row(id: String, name: String, input: &serde_json::Value, at: Option<i64>
 /// Marks the tool call `call` as answered (and failed, when `error`).
 fn settle(rows: &mut [Row], call: Option<&str>, error: bool) {
     let found = match call {
-        Some(call) => rows.iter_mut().rev().find(|row| row.call.as_deref() == Some(call)),
+        Some(call) => rows
+            .iter_mut()
+            .rev()
+            .find(|row| row.call.as_deref() == Some(call)),
         None => rows.iter_mut().rev().find(|row| row.role == "tool"),
     };
     if let Some(row) = found {
@@ -182,11 +247,25 @@ fn settle(rows: &mut [Row], call: Option<&str>, error: bool) {
 
 /// Agents whose transcripts can be read.
 pub fn supported(provider: &str) -> bool {
-    matches!(provider, "claude" | "codex" | "opencode" | "mimo" | "gemini" | "qwen" | "copilot" | "cursor-agent")
+    matches!(
+        provider,
+        "claude" | "codex" | "opencode" | "mimo" | "gemini" | "qwen" | "copilot" | "cursor-agent"
+    )
 }
 
+/// `HOME`, else the account's home folder: Windows apps started from the
+/// Start menu or taskbar have no `HOME`, and without this fallback no
+/// transcript was found there.
 fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    home_from(std::env::var_os("HOME"))
+}
+
+/// [`home`] for a given `HOME` value, so tests need not change the
+/// process-wide variable other tests read at the same time.
+fn home_from(home: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    home.filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .or_else(dirs::home_dir)
 }
 
 /// The agent's own folder for this session: its account profile's, else the
@@ -198,26 +277,38 @@ fn agent_home(record: &AgentSession) -> Option<PathBuf> {
         }
     }
     match record.provider.as_str() {
-        "claude" => std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| home().map(|h| h.join(".claude"))),
-        "codex" => std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| home().map(|h| h.join(".codex"))),
+        "claude" => std::env::var_os("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .or_else(|| home().map(|h| h.join(".claude"))),
+        "codex" => std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home().map(|h| h.join(".codex"))),
         "opencode" => data_home().map(|d| d.join("opencode")),
         "mimo" => data_home().map(|d| d.join("mimocode")),
         "gemini" => home().map(|h| h.join(".gemini")),
         "qwen" => home().map(|h| h.join(".qwen")),
         "cursor-agent" => home().map(|h| h.join(".cursor")),
-        "copilot" => std::env::var_os("COPILOT_HOME").map(PathBuf::from).or_else(|| home().map(|h| h.join(".copilot"))),
+        "copilot" => std::env::var_os("COPILOT_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home().map(|h| h.join(".copilot"))),
         _ => None,
     }
 }
 
 /// `$XDG_DATA_HOME`, else `~/.local/share` (where the OpenCode family keeps its data on every platform).
 pub(crate) fn data_home() -> Option<PathBuf> {
-    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| home().map(|h| h.join(".local").join("share")))
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| home().map(|h| h.join(".local").join("share")))
 }
 
-/// Claude Code's folder name for a working directory.
+/// Claude Code's folder name for a working directory. It names the folder
+/// after the plain path it runs in, so a canonical Windows path (`\\?\C:\…`)
+/// is read without its prefix.
 pub fn claude_project_folder(cwd: &Path) -> String {
-    cwd.to_string_lossy()
+    dunce::simplified(cwd)
+        .to_string_lossy()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect()
@@ -230,7 +321,9 @@ pub fn claude_conversation_file(id: &str) -> Option<PathBuf> {
     if !safe_id(id) {
         return None;
     }
-    let base = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| home().map(|h| h.join(".claude")))?;
+    let base = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| home().map(|h| h.join(".claude")))?;
     sorted_dirs(&base.join("projects"))
         .into_iter()
         .map(|project| project.join(format!("{id}.jsonl")))
@@ -249,23 +342,36 @@ pub fn claude_resume_dir(file: &Path, cwd: &Path) -> Option<PathBuf> {
     if let Ok(real) = cwd.canonicalize() {
         candidates.push(real.clone());
         if let Some(home) = home() {
-            for entry in std::fs::read_dir(&home).ok().into_iter().flatten().filter_map(Result::ok) {
+            for entry in std::fs::read_dir(&home)
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+            {
                 let link = entry.path();
                 if !entry.file_type().is_ok_and(|t| t.is_symlink()) {
                     continue;
                 }
-                let Ok(target) = link.canonicalize() else { continue };
+                let Ok(target) = link.canonicalize() else {
+                    continue;
+                };
                 if let Ok(rest) = real.strip_prefix(&target) {
                     candidates.push(link.join(rest));
                 }
             }
         }
     }
-    candidates.into_iter().find(|candidate| claude_project_folder(candidate) == folder)
+    candidates
+        .into_iter()
+        .find(|candidate| claude_project_folder(candidate) == folder)
 }
 
 fn safe_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The transcript file of this session's conversation, if it can be found.
@@ -275,7 +381,9 @@ pub fn locate(record: &AgentSession) -> Option<PathBuf> {
     match record.provider.as_str() {
         "claude" => {
             let projects = base.join("projects");
-            let direct = projects.join(claude_project_folder(&record.cwd)).join(format!("{id}.jsonl"));
+            let direct = projects
+                .join(claude_project_folder(&record.cwd))
+                .join(format!("{id}.jsonl"));
             if direct.is_file() {
                 return Some(direct);
             }
@@ -298,15 +406,23 @@ pub fn locate(record: &AgentSession) -> Option<PathBuf> {
             days.sort();
             days.reverse();
             days.into_iter().take(CODEX_DAYS).find_map(|day| {
-                std::fs::read_dir(day).ok()?.filter_map(Result::ok).map(|e| e.path()).find(|p| {
-                    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("rollout-") && n.ends_with(&suffix))
-                })
+                std::fs::read_dir(day)
+                    .ok()?
+                    .filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .find(|p| {
+                        p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.starts_with("rollout-") && n.ends_with(&suffix))
+                    })
             })
         }
         // One database for every conversation; the id picks the session.
         "opencode" => Some(base.join("opencode.db")).filter(|p| p.is_file()),
         "mimo" => Some(base.join("mimocode.db")).filter(|p| p.is_file()),
-        "copilot" => Some(base.join("session-state").join(id).join("events.jsonl")).filter(|p| p.is_file()),
+        "copilot" => {
+            Some(base.join("session-state").join(id).join("events.jsonl")).filter(|p| p.is_file())
+        }
         // `projects/<folder named after the cwd>/agent-transcripts/<id>/<id>.jsonl`.
         "cursor-agent" => {
             let file = format!("{id}.jsonl");
@@ -318,12 +434,23 @@ pub fn locate(record: &AgentSession) -> Option<PathBuf> {
         // `tmp/<project>/chats/session-<time>-<id prefix>.jsonl`, confirmed by its first line.
         "gemini" | "qwen" => {
             let prefix: String = id.chars().take(8).collect();
-            sorted_dirs(&base.join("tmp")).into_iter().find_map(|project| {
-                std::fs::read_dir(project.join("chats")).ok()?.filter_map(Result::ok).map(|e| e.path()).find(|path| {
-                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-                    name.starts_with("session-") && name.contains(&prefix) && gemini_session_id(path).as_deref() == Some(id)
+            sorted_dirs(&base.join("tmp"))
+                .into_iter()
+                .find_map(|project| {
+                    std::fs::read_dir(project.join("chats"))
+                        .ok()?
+                        .filter_map(Result::ok)
+                        .map(|e| e.path())
+                        .find(|path| {
+                            let name = path
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or_default();
+                            name.starts_with("session-")
+                                && name.contains(&prefix)
+                                && gemini_session_id(path).as_deref() == Some(id)
+                        })
                 })
-            })
         }
         _ => None,
     }
@@ -334,14 +461,26 @@ fn gemini_session_id(path: &Path) -> Option<String> {
     use std::io::BufRead;
     let file = std::fs::File::open(path).ok()?;
     let mut first = String::new();
-    std::io::BufReader::new(file).take(256 * 1024).read_line(&mut first).ok()?;
+    std::io::BufReader::new(file)
+        .take(256 * 1024)
+        .read_line(&mut first)
+        .ok()?;
     let value: serde_json::Value = serde_json::from_str(first.trim()).ok()?;
-    value.get("sessionId").and_then(|v| v.as_str()).map(str::to_string)
+    value
+        .get("sessionId")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
 }
 
 fn sorted_dirs(dir: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|entries| entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect())
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect()
+        })
         .unwrap_or_default();
     out.sort();
     out
@@ -376,7 +515,10 @@ pub enum Extent {
 fn lines_of(path: &Path, extent: Extent) -> std::io::Result<Vec<String>> {
     if extent == Extent::Full {
         let text = std::fs::read(path)?;
-        return Ok(String::from_utf8_lossy(&text).lines().map(str::to_string).collect());
+        return Ok(String::from_utf8_lossy(&text)
+            .lines()
+            .map(str::to_string)
+            .collect());
     }
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
@@ -398,7 +540,11 @@ fn tool_summary(name: &str, input: &serde_json::Value) -> String {
         let value = input.get(key)?;
         value.as_str().map(str::to_string).or_else(|| {
             // Codex passes a command as its argv.
-            let parts: Vec<&str> = value.as_array()?.iter().filter_map(|v| v.as_str()).collect();
+            let parts: Vec<&str> = value
+                .as_array()?
+                .iter()
+                .filter_map(|v| v.as_str())
+                .collect();
             let parts = match parts.as_slice() {
                 ["bash" | "sh" | "zsh", "-lc" | "-c", rest @ ..] => rest.to_vec(),
                 _ => parts,
@@ -408,7 +554,12 @@ fn tool_summary(name: &str, input: &serde_json::Value) -> String {
     };
     let text = field("command")
         .or_else(|| field("cmd"))
-        .or_else(|| field("file_path").or_else(|| field("filePath")).or_else(|| field("absolute_path")).or_else(|| field("path")))
+        .or_else(|| {
+            field("file_path")
+                .or_else(|| field("filePath"))
+                .or_else(|| field("absolute_path"))
+                .or_else(|| field("path"))
+        })
         .or_else(|| field("pattern"))
         .or_else(|| field("glob_pattern"))
         .or_else(|| field("search_term"))
@@ -440,14 +591,22 @@ fn person_text(text: &str) -> Option<String> {
 
 fn add(rows: &mut Vec<Row>, index: usize, role: &'static str, text: String, at: Option<i64>) {
     let id = format!("{index}.{}", rows.len());
-    rows.push(Row { at, ..Row::new(id, role, text) });
+    rows.push(Row {
+        at,
+        ..Row::new(id, role, text)
+    });
 }
 
 fn parse_claude(lines: &[String]) -> Vec<Row> {
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        let kind = value.get("type").and_then(|v| v.as_str()).unwrap_or_default();
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let kind = value
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
         if !matches!(kind, "user" | "assistant")
             || value.get("isSidechain").and_then(|v| v.as_bool()) == Some(true)
             || value.get("isMeta").and_then(|v| v.as_bool()) == Some(true)
@@ -455,7 +614,9 @@ fn parse_claude(lines: &[String]) -> Vec<Row> {
             continue;
         }
         let at = timestamp(&value);
-        let Some(content) = value.get("message").and_then(|m| m.get("content")) else { continue };
+        let Some(content) = value.get("message").and_then(|m| m.get("content")) else {
+            continue;
+        };
         if let Some(text) = content.as_str() {
             if kind == "user" {
                 if let Some(text) = person_text(text) {
@@ -467,9 +628,16 @@ fn parse_claude(lines: &[String]) -> Vec<Row> {
             continue;
         }
         for block in content.as_array().into_iter().flatten() {
-            match block.get("type").and_then(|v| v.as_str()).unwrap_or_default() {
+            match block
+                .get("type")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+            {
                 "text" => {
-                    let text = block.get("text").and_then(|v| v.as_str()).unwrap_or_default();
+                    let text = block
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default();
                     if kind == "user" {
                         if let Some(text) = person_text(text) {
                             add(&mut rows, index, "user", text, at);
@@ -479,7 +647,11 @@ fn parse_claude(lines: &[String]) -> Vec<Row> {
                     }
                 }
                 "tool_use" => {
-                    let name = block.get("name").and_then(|v| v.as_str()).unwrap_or("Tool").to_string();
+                    let name = block
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Tool")
+                        .to_string();
                     let input = block.get("input").cloned().unwrap_or_default();
                     let call = block.get("id").and_then(|v| v.as_str()).map(str::to_string);
                     let id = format!("{index}.{}", rows.len());
@@ -488,7 +660,11 @@ fn parse_claude(lines: &[String]) -> Vec<Row> {
                 "tool_result" => {
                     // The step it answers is done, and failed when it says so.
                     let error = block.get("is_error").and_then(|v| v.as_bool()) == Some(true);
-                    settle(&mut rows, block.get("tool_use_id").and_then(|v| v.as_str()), error);
+                    settle(
+                        &mut rows,
+                        block.get("tool_use_id").and_then(|v| v.as_str()),
+                        error,
+                    );
                 }
                 _ => {}
             }
@@ -500,14 +676,22 @@ fn parse_claude(lines: &[String]) -> Vec<Row> {
 fn parse_codex(lines: &[String]) -> Vec<Row> {
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         if value.get("type").and_then(|v| v.as_str()) != Some("response_item") {
             continue;
         }
-        let Some(payload) = value.get("payload") else { continue };
+        let Some(payload) = value.get("payload") else {
+            continue;
+        };
         let id = format!("{index}");
         let at = timestamp(&value);
-        match payload.get("type").and_then(|v| v.as_str()).unwrap_or_default() {
+        match payload
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+        {
             "message" => {
                 let role = match payload.get("role").and_then(|v| v.as_str()) {
                     Some("user") => "user",
@@ -522,13 +706,24 @@ fn parse_codex(lines: &[String]) -> Vec<Row> {
                     .filter_map(|part| part.get("text").and_then(|t| t.as_str()))
                     .collect::<Vec<_>>()
                     .join("\n");
-                let text = if role == "user" { person_text(&text) } else { Some(clip(&text)).filter(|t| !t.is_empty()) };
+                let text = if role == "user" {
+                    person_text(&text)
+                } else {
+                    Some(clip(&text)).filter(|t| !t.is_empty())
+                };
                 if let Some(text) = text {
-                    rows.push(Row { at, ..Row::new(id, role, text) });
+                    rows.push(Row {
+                        at,
+                        ..Row::new(id, role, text)
+                    });
                 }
             }
             "custom_tool_call" | "function_call" | "local_shell_call" => {
-                let name = payload.get("name").and_then(|v| v.as_str()).unwrap_or("tool").to_string();
+                let name = payload
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("tool")
+                    .to_string();
                 let input = payload
                     .get("input")
                     .cloned()
@@ -539,12 +734,18 @@ fn parse_codex(lines: &[String]) -> Vec<Row> {
                             .and_then(|a| serde_json::from_str(a).ok())
                     })
                     .unwrap_or_default();
-                let call = payload.get("call_id").and_then(|v| v.as_str()).map(str::to_string);
+                let call = payload
+                    .get("call_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
                 rows.push(tool_row(id, name, &input, at, call));
             }
             "function_call_output" | "custom_tool_call_output" | "local_shell_call_output" => {
                 let output = payload.get("output");
-                let text = output.and_then(|o| o.as_str()).map(str::to_string).unwrap_or_default();
+                let text = output
+                    .and_then(|o| o.as_str())
+                    .map(str::to_string)
+                    .unwrap_or_default();
                 // Shell results report their exit code in the output.
                 let failed = output
                     .and_then(|o| o.get("metadata"))
@@ -556,7 +757,11 @@ fn parse_codex(lines: &[String]) -> Vec<Row> {
                             .and_then(|v| v.get("metadata")?.get("exit_code")?.as_i64())
                     })
                     .is_some_and(|code| code != 0);
-                settle(&mut rows, payload.get("call_id").and_then(|v| v.as_str()), failed);
+                settle(
+                    &mut rows,
+                    payload.get("call_id").and_then(|v| v.as_str()),
+                    failed,
+                );
             }
             _ => {}
         }
@@ -570,7 +775,10 @@ fn content_text(content: Option<&serde_json::Value>) -> String {
         Some(serde_json::Value::String(text)) => text.clone(),
         Some(serde_json::Value::Array(parts)) => parts
             .iter()
-            .filter_map(|part| part.as_str().or_else(|| part.get("text").and_then(|t| t.as_str())))
+            .filter_map(|part| {
+                part.as_str()
+                    .or_else(|| part.get("text").and_then(|t| t.as_str()))
+            })
             .collect::<Vec<_>>()
             .join("\n"),
         _ => String::new(),
@@ -596,18 +804,34 @@ fn cursor_query(text: &str) -> Option<String> {
 fn parse_cursor(lines: &[String]) -> Vec<Row> {
     let mut rows = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        let role = value.get("role").and_then(|v| v.as_str()).unwrap_or_default();
-        let Some(content) = value.get("message").and_then(|m| m.get("content")) else { continue };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let role = value
+            .get("role")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let Some(content) = value.get("message").and_then(|m| m.get("content")) else {
+            continue;
+        };
         let parts: Vec<serde_json::Value> = match content {
             serde_json::Value::Array(parts) => parts.clone(),
-            serde_json::Value::String(text) => vec![serde_json::json!({"type": "text", "text": text})],
+            serde_json::Value::String(text) => {
+                vec![serde_json::json!({"type": "text", "text": text})]
+            }
             _ => continue,
         };
         for part in parts {
-            match part.get("type").and_then(|v| v.as_str()).unwrap_or_default() {
+            match part
+                .get("type")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+            {
                 "text" => {
-                    let text = part.get("text").and_then(|v| v.as_str()).unwrap_or_default();
+                    let text = part
+                        .get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default();
                     if role == "user" {
                         if let Some(text) = cursor_query(text) {
                             add(&mut rows, index, "user", text, None);
@@ -617,7 +841,11 @@ fn parse_cursor(lines: &[String]) -> Vec<Row> {
                     }
                 }
                 "tool_use" if role == "assistant" => {
-                    let name = part.get("name").and_then(|v| v.as_str()).unwrap_or("Tool").to_string();
+                    let name = part
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Tool")
+                        .to_string();
                     let input = part.get("input").cloned().unwrap_or_default();
                     let id = format!("{index}.{}", rows.len());
                     rows.push(tool_row(id, name, &input, None, None));
@@ -633,33 +861,61 @@ fn parse_cursor(lines: &[String]) -> Vec<Row> {
 pub(crate) fn parse_copilot(lines: &[String]) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for (index, line) in lines.iter().enumerate() {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
         let at = timestamp(&value);
-        let Some(data) = value.get("data") else { continue };
+        let Some(data) = value.get("data") else {
+            continue;
+        };
         let id = format!("{index}.{}", rows.len());
-        let call = |data: &serde_json::Value| data.get("toolCallId").and_then(|v| v.as_str()).map(str::to_string);
+        let call = |data: &serde_json::Value| {
+            data.get("toolCallId")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        };
         let arguments = |value: Option<&serde_json::Value>| match value {
-            Some(serde_json::Value::String(text)) => serde_json::from_str(text).unwrap_or_else(|_| serde_json::Value::String(text.clone())),
+            Some(serde_json::Value::String(text)) => serde_json::from_str(text)
+                .unwrap_or_else(|_| serde_json::Value::String(text.clone())),
             Some(other) => other.clone(),
             None => serde_json::Value::Null,
         };
-        match value.get("type").and_then(|v| v.as_str()).unwrap_or_default() {
+        match value
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+        {
             "user.message" => {
                 if let Some(text) = person_text(&content_text(data.get("content"))) {
-                    rows.push(Row { at, ..Row::new(id, "user", text) });
+                    rows.push(Row {
+                        at,
+                        ..Row::new(id, "user", text)
+                    });
                 }
             }
             "assistant.message" => {
                 let text = content_text(data.get("content"));
                 if !text.trim().is_empty() {
-                    rows.push(Row { at, ..Row::new(id, "assistant", clip(&text)) });
+                    rows.push(Row {
+                        at,
+                        ..Row::new(id, "assistant", clip(&text))
+                    });
                 }
-                for request in data.get("toolRequests").and_then(|r| r.as_array()).into_iter().flatten() {
+                for request in data
+                    .get("toolRequests")
+                    .and_then(|r| r.as_array())
+                    .into_iter()
+                    .flatten()
+                {
                     let call_id = call(request);
                     if call_id.is_some() && rows.iter().any(|row| row.call == call_id) {
                         continue;
                     }
-                    let name = request.get("name").and_then(|v| v.as_str()).unwrap_or("tool").to_string();
+                    let name = request
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("tool")
+                        .to_string();
                     let input = arguments(request.get("arguments"));
                     let id = format!("{index}.{}", rows.len());
                     rows.push(tool_row(id, name, &input, at, call_id));
@@ -670,13 +926,21 @@ pub(crate) fn parse_copilot(lines: &[String]) -> Vec<Row> {
                 if call_id.is_some() && rows.iter().any(|row| row.call == call_id) {
                     continue;
                 }
-                let name = data.get("toolName").and_then(|v| v.as_str()).unwrap_or("tool").to_string();
+                let name = data
+                    .get("toolName")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("tool")
+                    .to_string();
                 let input = arguments(data.get("arguments"));
                 rows.push(tool_row(id, name, &input, at, call_id));
             }
             "tool.execution_complete" => {
                 let failed = data.get("success").and_then(|v| v.as_bool()) == Some(false);
-                settle(&mut rows, data.get("toolCallId").and_then(|v| v.as_str()), failed);
+                settle(
+                    &mut rows,
+                    data.get("toolCallId").and_then(|v| v.as_str()),
+                    failed,
+                );
             }
             _ => {}
         }
@@ -690,23 +954,36 @@ pub(crate) fn parse_copilot(lines: &[String]) -> Vec<Row> {
 /// with a `messages` array.
 pub(crate) fn parse_gemini(text: &str) -> Vec<Row> {
     let mut order: Vec<String> = Vec::new();
-    let mut messages: std::collections::HashMap<String, serde_json::Value> = std::collections::HashMap::new();
+    let mut messages: std::collections::HashMap<String, serde_json::Value> =
+        std::collections::HashMap::new();
     let mut put = |message: &serde_json::Value, order: &mut Vec<String>| {
-        let Some(id) = message.get("id").and_then(|v| v.as_str()) else { return };
+        let Some(id) = message.get("id").and_then(|v| v.as_str()) else {
+            return;
+        };
         if !messages.contains_key(id) {
             order.push(id.to_string());
         }
         messages.insert(id.to_string(), message.clone());
     };
     let whole: Option<serde_json::Value> = serde_json::from_str(text).ok();
-    if let Some(list) = whole.as_ref().and_then(|v| v.get("messages")).and_then(|m| m.as_array()) {
+    if let Some(list) = whole
+        .as_ref()
+        .and_then(|v| v.get("messages"))
+        .and_then(|m| m.as_array())
+    {
         for message in list {
             put(message, &mut order);
         }
     } else {
         for line in text.lines() {
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-            if let Some(list) = value.get("$set").and_then(|s| s.get("messages")).and_then(|m| m.as_array()) {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            if let Some(list) = value
+                .get("$set")
+                .and_then(|s| s.get("messages"))
+                .and_then(|m| m.as_array())
+            {
                 order.clear();
                 for message in list {
                     put(message, &mut order);
@@ -719,10 +996,16 @@ pub(crate) fn parse_gemini(text: &str) -> Vec<Row> {
     drop(put);
     let mut rows = Vec::new();
     for (index, id) in order.iter().enumerate() {
-        let Some(message) = messages.get(id) else { continue };
+        let Some(message) = messages.get(id) else {
+            continue;
+        };
         let at = timestamp(message);
         let text = content_text(message.get("content"));
-        match message.get("type").and_then(|v| v.as_str()).unwrap_or_default() {
+        match message
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+        {
             "user" => {
                 if let Some(text) = person_text(&text) {
                     add(&mut rows, index, "user", text, at);
@@ -732,10 +1015,22 @@ pub(crate) fn parse_gemini(text: &str) -> Vec<Row> {
                 if !text.trim().is_empty() {
                     add(&mut rows, index, "assistant", clip(&text), at);
                 }
-                for call in message.get("toolCalls").and_then(|c| c.as_array()).into_iter().flatten() {
-                    let name = call.get("name").and_then(|v| v.as_str()).unwrap_or("tool").to_string();
+                for call in message
+                    .get("toolCalls")
+                    .and_then(|c| c.as_array())
+                    .into_iter()
+                    .flatten()
+                {
+                    let name = call
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("tool")
+                        .to_string();
                     let input = call.get("args").cloned().unwrap_or_default();
-                    let status = call.get("status").and_then(|v| v.as_str()).unwrap_or("success");
+                    let status = call
+                        .get("status")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("success");
                     let id = format!("{index}.{}", rows.len());
                     let mut row = tool_row(id, name, &input, timestamp(call).or(at), None);
                     row.running = !matches!(status, "success" | "error" | "cancelled" | "canceled");
@@ -770,7 +1065,8 @@ fn read_opencode_with(path: &Path, session: &str, extent: Extent) -> std::io::Re
     let unavailable = |e: &dyn std::fmt::Display| std::io::Error::other(e.to_string());
     let location = uri_path(path);
     // Read-only: the agent owns this database and may be writing to it.
-    let mut connection = diesel::SqliteConnection::establish(&format!("file:{location}?mode=ro")).map_err(|e| unavailable(&e))?;
+    let mut connection = diesel::SqliteConnection::establish(&format!("file:{location}?mode=ro"))
+        .map_err(|e| unavailable(&e))?;
     let items: Vec<Item> = diesel::sql_query(
         "SELECT m.data AS message, p.data AS part FROM \
            (SELECT id, data, time_created FROM message WHERE session_id = ? ORDER BY time_created DESC, id DESC LIMIT ?) m \
@@ -782,20 +1078,42 @@ fn read_opencode_with(path: &Path, session: &str, extent: Extent) -> std::io::Re
     .bind::<diesel::sql_types::BigInt, _>(if extent == Extent::Full { -1 } else { 400 })
     .load(&mut connection)
     .map_err(|e| unavailable(&e))?;
-    Ok(parse_opencode(items.iter().map(|item| (item.message.as_str(), item.part.as_deref()))))
+    Ok(parse_opencode(
+        items
+            .iter()
+            .map(|item| (item.message.as_str(), item.part.as_deref())),
+    ))
 }
 
 /// `(message data, part data)` pairs, in order, as rows.
 fn parse_opencode<'a>(items: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> Vec<Row> {
     let mut rows = Vec::new();
     for (index, (message, part)) in items.enumerate() {
-        let Ok(message) = serde_json::from_str::<serde_json::Value>(message) else { continue };
-        let Some(part) = part.and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok()) else { continue };
-        let role = message.get("role").and_then(|v| v.as_str()).unwrap_or_default();
-        let at = message.get("time").and_then(|t| t.get("created")).and_then(|v| v.as_i64());
-        match part.get("type").and_then(|v| v.as_str()).unwrap_or_default() {
+        let Ok(message) = serde_json::from_str::<serde_json::Value>(message) else {
+            continue;
+        };
+        let Some(part) = part.and_then(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+        else {
+            continue;
+        };
+        let role = message
+            .get("role")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let at = message
+            .get("time")
+            .and_then(|t| t.get("created"))
+            .and_then(|v| v.as_i64());
+        match part
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+        {
             "text" if part.get("synthetic").and_then(|v| v.as_bool()) != Some(true) => {
-                let text = part.get("text").and_then(|v| v.as_str()).unwrap_or_default();
+                let text = part
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
                 if role == "user" {
                     if let Some(text) = person_text(text) {
                         add(&mut rows, index, "user", text, at);
@@ -805,11 +1123,24 @@ fn parse_opencode<'a>(items: impl Iterator<Item = (&'a str, Option<&'a str>)>) -
                 }
             }
             "tool" if role == "assistant" => {
-                let name = part.get("tool").and_then(|v| v.as_str()).unwrap_or("tool").to_string();
+                let name = part
+                    .get("tool")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("tool")
+                    .to_string();
                 let state = part.get("state");
-                let input = state.and_then(|s| s.get("input")).cloned().unwrap_or_default();
-                let status = state.and_then(|s| s.get("status")).and_then(|v| v.as_str()).unwrap_or("completed");
-                let started = state.and_then(|s| s.get("time")).and_then(|t| t.get("start")).and_then(|v| v.as_i64());
+                let input = state
+                    .and_then(|s| s.get("input"))
+                    .cloned()
+                    .unwrap_or_default();
+                let status = state
+                    .and_then(|s| s.get("status"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("completed");
+                let started = state
+                    .and_then(|s| s.get("time"))
+                    .and_then(|t| t.get("start"))
+                    .and_then(|v| v.as_i64());
                 let id = format!("{index}.{}", rows.len());
                 let mut row = tool_row(id, name, &input, started.or(at), None);
                 row.running = matches!(status, "pending" | "running");
@@ -861,19 +1192,31 @@ pub fn read_latest(provider: &str, cwd: &Path) -> std::io::Result<Vec<Row>> {
     let home = home().ok_or_else(missing)?;
     let mut rows = match provider {
         "claude" => {
-            let base = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".claude"));
+            let base = std::env::var_os("CLAUDE_CONFIG_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".claude"));
             let dir = base.join("projects").join(claude_project_folder(cwd));
-            let file = newest_file(&dir, |p| p.extension().is_some_and(|e| e == "jsonl")).ok_or_else(missing)?;
+            let file = newest_file(&dir, |p| p.extension().is_some_and(|e| e == "jsonl"))
+                .ok_or_else(missing)?;
             parse_claude(&tail_lines(&file)?)
         }
         "cursor-agent" => {
-            let dir = home.join(".cursor").join("projects").join(cursor_project_folder(cwd)).join("agent-transcripts");
+            let dir = home
+                .join(".cursor")
+                .join("projects")
+                .join(cursor_project_folder(cwd))
+                .join("agent-transcripts");
             let chat = newest_file(&dir, |p| p.is_dir()).ok_or_else(missing)?;
-            let file = newest_file(&chat, |p| p.extension().is_some_and(|e| e == "jsonl")).ok_or_else(missing)?;
+            let file = newest_file(&chat, |p| p.extension().is_some_and(|e| e == "jsonl"))
+                .ok_or_else(missing)?;
             parse_cursor(&tail_lines(&file)?)
         }
         "opencode" | "mimo" => {
-            let (folder, name) = if provider == "opencode" { ("opencode", "opencode.db") } else { ("mimocode", "mimocode.db") };
+            let (folder, name) = if provider == "opencode" {
+                ("opencode", "opencode.db")
+            } else {
+                ("mimocode", "mimocode.db")
+            };
             let db = data_home().ok_or_else(missing)?.join(folder).join(name);
             if !db.is_file() {
                 return Err(missing());
@@ -900,11 +1243,14 @@ fn latest_opencode_session(db: &Path, cwd: &Path) -> std::io::Result<Option<Stri
         id: String,
     }
     let unavailable = |e: &dyn std::fmt::Display| std::io::Error::other(e.to_string());
-    let mut connection = diesel::SqliteConnection::establish(&format!("file:{}?mode=ro", uri_path(db))).map_err(|e| unavailable(&e))?;
+    let mut connection =
+        diesel::SqliteConnection::establish(&format!("file:{}?mode=ro", uri_path(db)))
+            .map_err(|e| unavailable(&e))?;
     let found: Vec<Session> = diesel::sql_query(
         "SELECT id FROM session WHERE directory = ? AND parent_id IS NULL ORDER BY time_updated DESC LIMIT 1",
     )
-    .bind::<Text, _>(cwd.to_string_lossy().to_string())
+    // OpenCode records the plain path it ran in, never `\\?\C:\…`.
+    .bind::<Text, _>(dunce::simplified(cwd).to_string_lossy().to_string())
     .load(&mut connection)
     .map_err(|e| unavailable(&e))?;
     Ok(found.into_iter().next().map(|s| s.id))
@@ -944,7 +1290,11 @@ pub struct Source {
 pub fn source(record: &AgentSession) -> Option<Source> {
     let path = locate(record)?;
     let session = record.conversation_id.clone().filter(|id| safe_id(id));
-    Some(Source { path, provider: record.provider.clone(), session })
+    Some(Source {
+        path,
+        provider: record.provider.clone(),
+        session,
+    })
 }
 
 /// `provider`'s newest conversation in folder `cwd`, for an agent started by
@@ -953,36 +1303,65 @@ pub fn latest_source(provider: &str, cwd: &Path) -> Option<Source> {
     let home = home()?;
     let (path, session) = match provider {
         "claude" => {
-            let base = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| home.join(".claude"));
+            let base = std::env::var_os("CLAUDE_CONFIG_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".claude"));
             let dir = base.join("projects").join(claude_project_folder(cwd));
-            (newest_file(&dir, |p| p.extension().is_some_and(|e| e == "jsonl"))?, None)
+            (
+                newest_file(&dir, |p| p.extension().is_some_and(|e| e == "jsonl"))?,
+                None,
+            )
         }
         "cursor-agent" => {
-            let dir = home.join(".cursor").join("projects").join(cursor_project_folder(cwd)).join("agent-transcripts");
+            let dir = home
+                .join(".cursor")
+                .join("projects")
+                .join(cursor_project_folder(cwd))
+                .join("agent-transcripts");
             let chat = newest_file(&dir, |p| p.is_dir())?;
-            (newest_file(&chat, |p| p.extension().is_some_and(|e| e == "jsonl"))?, None)
+            (
+                newest_file(&chat, |p| p.extension().is_some_and(|e| e == "jsonl"))?,
+                None,
+            )
         }
         "opencode" | "mimo" => {
-            let (folder, name) = if provider == "opencode" { ("opencode", "opencode.db") } else { ("mimocode", "mimocode.db") };
+            let (folder, name) = if provider == "opencode" {
+                ("opencode", "opencode.db")
+            } else {
+                ("mimocode", "mimocode.db")
+            };
             let db = data_home()?.join(folder).join(name);
             let session = latest_opencode_session(&db, cwd).ok().flatten()?;
             (db, Some(session))
         }
         _ => return None,
     };
-    Some(Source { path, provider: provider.to_string(), session })
+    Some(Source {
+        path,
+        provider: provider.to_string(),
+        session,
+    })
 }
 
 /// Read `source`'s conversation, all of it or its end.
 pub fn read_source(source: &Source, extent: Extent) -> std::io::Result<Vec<Row>> {
-    read_rows(&source.path, &source.provider, source.session.as_deref(), extent)
+    read_rows(
+        &source.path,
+        &source.provider,
+        source.session.as_deref(),
+        extent,
+    )
 }
 
 /// What changes whenever the conversation does: its file's size and time
 /// (a database's write-ahead log included). Reading again is pointless while
 /// this stays the same.
 pub fn signature(source: &Source) -> Option<(u64, std::time::SystemTime)> {
-    let stamp = |path: &Path| std::fs::metadata(path).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
+    let stamp = |path: &Path| {
+        std::fs::metadata(path)
+            .ok()
+            .and_then(|m| Some((m.len(), m.modified().ok()?)))
+    };
     let (mut len, mut at) = stamp(&source.path)?;
     let mut wal = source.path.clone().into_os_string();
     wal.push("-wal");
@@ -993,7 +1372,12 @@ pub fn signature(source: &Source) -> Option<(u64, std::time::SystemTime)> {
     Some((len, at))
 }
 
-fn read_rows(path: &Path, provider: &str, session: Option<&str>, extent: Extent) -> std::io::Result<Vec<Row>> {
+fn read_rows(
+    path: &Path,
+    provider: &str,
+    session: Option<&str>,
+    extent: Extent,
+) -> std::io::Result<Vec<Row>> {
     let mut rows = match provider {
         "claude" => parse_claude(&lines_of(path, extent)?),
         "codex" => parse_codex(&lines_of(path, extent)?),
@@ -1020,67 +1404,118 @@ mod tests {
     #[test]
     fn claude_transcripts_read_as_a_conversation() {
         let rows = parse_claude(&lines(concat!(
-            r#"{"type":"custom-title","customTitle":"x"}"#, "\n",
-            r#"{"type":"user","message":{"role":"user","content":"Fix the login bug"}}"#, "\n",
-            r#"{"type":"user","isMeta":true,"message":{"role":"user","content":"<system-reminder>x</system-reminder>"}}"#, "\n",
-            r#"{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#, "\n",
-            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"Looking at auth.ts."}]}}"#, "\n",
-            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"npm test\nmore"}}]}}"#, "\n",
-            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","is_error":true,"content":"fail"}]}}"#, "\n",
-            r#"{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":"subagent"}}"#, "\n",
+            r#"{"type":"custom-title","customTitle":"x"}"#,
+            "\n",
+            r#"{"type":"user","message":{"role":"user","content":"Fix the login bug"}}"#,
+            "\n",
+            r#"{"type":"user","isMeta":true,"message":{"role":"user","content":"<system-reminder>x</system-reminder>"}}"#,
+            "\n",
+            r#"{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#,
+            "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"Looking at auth.ts."}]}}"#,
+            "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"npm test\nmore"}}]}}"#,
+            "\n",
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","is_error":true,"content":"fail"}]}}"#,
+            "\n",
+            r#"{"type":"assistant","isSidechain":true,"message":{"role":"assistant","content":"subagent"}}"#,
+            "\n",
             r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fixed."}]}}"#,
         )));
-        let view: Vec<(&str, &str, Option<&str>, bool)> =
-            rows.iter().map(|r| (r.role, r.text.as_str(), r.tool.as_deref(), r.error)).collect();
-        assert_eq!(view, vec![
-            ("user", "Fix the login bug", None, false),
-            ("assistant", "Looking at auth.ts.", None, false),
-            ("tool", "npm test", Some("Bash"), true),
-            ("assistant", "Fixed.", None, false),
-        ]);
+        let view: Vec<(&str, &str, Option<&str>, bool)> = rows
+            .iter()
+            .map(|r| (r.role, r.text.as_str(), r.tool.as_deref(), r.error))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("user", "Fix the login bug", None, false),
+                ("assistant", "Looking at auth.ts.", None, false),
+                ("tool", "npm test", Some("Bash"), true),
+                ("assistant", "Fixed.", None, false),
+            ]
+        );
     }
 
     #[test]
     fn codex_sessions_read_as_a_conversation() {
         let rows = parse_codex(&lines(concat!(
-            r#"{"type":"session_meta","payload":{"id":"x"}}"#, "\n",
-            r#"{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"rules"}]}}"#, "\n",
-            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>cwd</environment_context>"}]}}"#, "\n",
-            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Add a test"}]}}"#, "\n",
-            r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"cargo test -p app"}}"#, "\n",
-            r#"{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":\"ls\"}"}}"#, "\n",
-            r#"{"type":"response_item","payload":{"type":"reasoning","summary":[]}}"#, "\n",
+            r#"{"type":"session_meta","payload":{"id":"x"}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"rules"}]}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>cwd</environment_context>"}]}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Add a test"}]}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"cargo test -p app"}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":\"ls\"}"}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"reasoning","summary":[]}}"#,
+            "\n",
             r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Added."}]}}"#,
         )));
         let view: Vec<(&str, &str)> = rows.iter().map(|r| (r.role, r.text.as_str())).collect();
-        assert_eq!(view, vec![("user", "Add a test"), ("tool", "cargo test -p app"), ("tool", "ls"), ("assistant", "Added.")]);
+        assert_eq!(
+            view,
+            vec![
+                ("user", "Add a test"),
+                ("tool", "cargo test -p app"),
+                ("tool", "ls"),
+                ("assistant", "Added.")
+            ]
+        );
     }
 
     #[test]
     fn steps_carry_their_time_file_counts_and_whether_they_finished() {
         let rows = parse_claude(&lines(concat!(
-            r#"{"type":"user","timestamp":"2026-11-14T10:00:00.000Z","message":{"role":"user","content":"Fix it"}}"#, "\n",
-            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:02.500Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Edit","input":{"file_path":"/x/src/auth.ts","old_string":"one","new_string":"one\ntwo\nthree"}},{"type":"tool_use","id":"b","name":"Bash","input":{"command":"npm test"}}]}}"#, "\n",
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:00.000Z","message":{"role":"user","content":"Fix it"}}"#,
+            "\n",
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:02.500Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Edit","input":{"file_path":"/x/src/auth.ts","old_string":"one","new_string":"one\ntwo\nthree"}},{"type":"tool_use","id":"b","name":"Bash","input":{"command":"npm test"}}]}}"#,
+            "\n",
             r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"ok"}]}}"#,
         )));
         assert_eq!(rows[0].at, Some(1_794_650_400_000));
         let edit = &rows[1];
-        assert_eq!((edit.path.as_deref(), edit.added, edit.removed, edit.running), (Some("/x/src/auth.ts"), Some(3), Some(1), false));
+        assert_eq!(
+            (edit.path.as_deref(), edit.added, edit.removed, edit.running),
+            (Some("/x/src/auth.ts"), Some(3), Some(1), false)
+        );
         assert_eq!(edit.at, Some(1_794_650_402_500));
         let bash = &rows[2];
         assert!(bash.running && bash.path.is_none() && bash.added.is_none());
 
         let codex = parse_codex(&lines(concat!(
-            r#"{"timestamp":"2026-11-14T10:00:00Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","call_id":"p","input":"*** Begin Patch\n*** Update File: src/a.rs\n@@\n-old\n+new\n+more\n*** End Patch"}}"#, "\n",
-            r#"{"type":"response_item","payload":{"type":"function_call","name":"shell","call_id":"s","arguments":"{\"command\":[\"bash\",\"-lc\",\"cargo test\"]}"}}"#, "\n",
-            r#"{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"p","output":"done"}}"#, "\n",
+            r#"{"timestamp":"2026-11-14T10:00:00Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","call_id":"p","input":"*** Begin Patch\n*** Update File: src/a.rs\n@@\n-old\n+new\n+more\n*** End Patch"}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"function_call","name":"shell","call_id":"s","arguments":"{\"command\":[\"bash\",\"-lc\",\"cargo test\"]}"}}"#,
+            "\n",
+            r#"{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"p","output":"done"}}"#,
+            "\n",
             r#"{"type":"response_item","payload":{"type":"function_call_output","call_id":"s","output":"{\"output\":\"fail\",\"metadata\":{\"exit_code\":101}}"}}"#,
         )));
-        let view: Vec<_> = codex.iter().map(|r| (r.text.as_str(), r.path.as_deref(), r.added, r.removed, r.running, r.error)).collect();
-        assert_eq!(view, vec![
-            ("src/a.rs", Some("src/a.rs"), Some(2), Some(1), false, false),
-            ("cargo test", None, None, None, false, true),
-        ]);
+        let view: Vec<_> = codex
+            .iter()
+            .map(|r| {
+                (
+                    r.text.as_str(),
+                    r.path.as_deref(),
+                    r.added,
+                    r.removed,
+                    r.running,
+                    r.error,
+                )
+            })
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("src/a.rs", Some("src/a.rs"), Some(2), Some(1), false, false),
+                ("cargo test", None, None, None, false, true),
+            ]
+        );
     }
 
     #[test]
@@ -1098,47 +1533,129 @@ mod tests {
             (bot, Some(r#"{"type":"tool","tool":"read","state":{"status":"error","input":{"filePath":"/x/b.ts"}}}"#)),
             (bot, None),
         ].into_iter());
-        let view: Vec<_> = rows.iter().map(|r| (r.role, r.text.as_str(), r.tool.as_deref(), r.running, r.error, r.added, r.at)).collect();
-        assert_eq!(view, vec![
-            ("user", "Fix the build", None, false, false, None, Some(1000)),
-            ("assistant", "Looking.", None, false, false, None, Some(2000)),
-            ("tool", "/x/a.ts", Some("edit"), false, false, Some(2), Some(2500)),
-            ("tool", "npm test", Some("bash"), true, false, None, Some(2000)),
-            ("tool", "/x/b.ts", Some("read"), false, true, None, Some(2000)),
-        ]);
+        let view: Vec<_> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.role,
+                    r.text.as_str(),
+                    r.tool.as_deref(),
+                    r.running,
+                    r.error,
+                    r.added,
+                    r.at,
+                )
+            })
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                (
+                    "user",
+                    "Fix the build",
+                    None,
+                    false,
+                    false,
+                    None,
+                    Some(1000)
+                ),
+                (
+                    "assistant",
+                    "Looking.",
+                    None,
+                    false,
+                    false,
+                    None,
+                    Some(2000)
+                ),
+                (
+                    "tool",
+                    "/x/a.ts",
+                    Some("edit"),
+                    false,
+                    false,
+                    Some(2),
+                    Some(2500)
+                ),
+                (
+                    "tool",
+                    "npm test",
+                    Some("bash"),
+                    true,
+                    false,
+                    None,
+                    Some(2000)
+                ),
+                (
+                    "tool",
+                    "/x/b.ts",
+                    Some("read"),
+                    false,
+                    true,
+                    None,
+                    Some(2000)
+                ),
+            ]
+        );
     }
 
     #[test]
     fn copilot_events_read_as_a_conversation() {
         let rows = parse_copilot(&lines(concat!(
-            r#"{"type":"session.start","data":{},"timestamp":"2026-11-14T10:00:00Z"}"#, "\n",
-            r#"{"type":"user.message","data":{"content":"Add tests"},"timestamp":"2026-11-14T10:00:01Z"}"#, "\n",
-            r#"{"type":"assistant.message","data":{"content":"On it.","toolRequests":[{"toolCallId":"t1","name":"bash","arguments":{"command":"cargo test"}}]},"timestamp":"2026-11-14T10:00:02Z"}"#, "\n",
-            r#"{"type":"tool.execution_start","data":{"toolCallId":"t1","toolName":"bash","arguments":{"command":"cargo test"}}}"#, "\n",
-            r#"{"type":"tool.execution_start","data":{"toolCallId":"t2","toolName":"edit","arguments":{"path":"src/a.rs","old_str":"x","new_str":"y\nz"}}}"#, "\n",
+            r#"{"type":"session.start","data":{},"timestamp":"2026-11-14T10:00:00Z"}"#,
+            "\n",
+            r#"{"type":"user.message","data":{"content":"Add tests"},"timestamp":"2026-11-14T10:00:01Z"}"#,
+            "\n",
+            r#"{"type":"assistant.message","data":{"content":"On it.","toolRequests":[{"toolCallId":"t1","name":"bash","arguments":{"command":"cargo test"}}]},"timestamp":"2026-11-14T10:00:02Z"}"#,
+            "\n",
+            r#"{"type":"tool.execution_start","data":{"toolCallId":"t1","toolName":"bash","arguments":{"command":"cargo test"}}}"#,
+            "\n",
+            r#"{"type":"tool.execution_start","data":{"toolCallId":"t2","toolName":"edit","arguments":{"path":"src/a.rs","old_str":"x","new_str":"y\nz"}}}"#,
+            "\n",
             r#"{"type":"tool.execution_complete","data":{"toolCallId":"t1","success":false}}"#,
         )));
-        let view: Vec<_> = rows.iter().map(|r| (r.role, r.text.as_str(), r.running, r.error, r.added)).collect();
-        assert_eq!(view, vec![
-            ("user", "Add tests", false, false, None),
-            ("assistant", "On it.", false, false, None),
-            ("tool", "cargo test", false, true, None),
-            ("tool", "src/a.rs", true, false, Some(2)),
-        ]);
+        let view: Vec<_> = rows
+            .iter()
+            .map(|r| (r.role, r.text.as_str(), r.running, r.error, r.added))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("user", "Add tests", false, false, None),
+                ("assistant", "On it.", false, false, None),
+                ("tool", "cargo test", false, true, None),
+                ("tool", "src/a.rs", true, false, Some(2)),
+            ]
+        );
     }
 
     #[test]
     fn gemini_chats_read_with_updates_by_id() {
         let rows = parse_gemini(concat!(
-            r#"{"sessionId":"s","projectHash":"p","startTime":"2026-11-14T10:00:00Z","kind":"main"}"#, "\n",
-            r#"{"id":"u0","timestamp":"2026-11-14T10:00:00Z","type":"user","content":[{"text":"<session_context>\nsetup"}]}"#, "\n",
-            r#"{"id":"u1","timestamp":"2026-11-14T10:00:01Z","type":"user","content":[{"text":"Rename the module"}]}"#, "\n",
-            r#"{"id":"g1","timestamp":"2026-11-14T10:00:02Z","type":"gemini","content":"","toolCalls":[{"id":"c","name":"run_shell_command","args":{"command":"ls"},"status":"executing"}]}"#, "\n",
-            r#"{"id":"g1","timestamp":"2026-11-14T10:00:02Z","type":"gemini","content":"Done.","toolCalls":[{"id":"c","name":"run_shell_command","args":{"command":"ls"},"status":"success"}]}"#, "\n",
+            r#"{"sessionId":"s","projectHash":"p","startTime":"2026-11-14T10:00:00Z","kind":"main"}"#,
+            "\n",
+            r#"{"id":"u0","timestamp":"2026-11-14T10:00:00Z","type":"user","content":[{"text":"<session_context>\nsetup"}]}"#,
+            "\n",
+            r#"{"id":"u1","timestamp":"2026-11-14T10:00:01Z","type":"user","content":[{"text":"Rename the module"}]}"#,
+            "\n",
+            r#"{"id":"g1","timestamp":"2026-11-14T10:00:02Z","type":"gemini","content":"","toolCalls":[{"id":"c","name":"run_shell_command","args":{"command":"ls"},"status":"executing"}]}"#,
+            "\n",
+            r#"{"id":"g1","timestamp":"2026-11-14T10:00:02Z","type":"gemini","content":"Done.","toolCalls":[{"id":"c","name":"run_shell_command","args":{"command":"ls"},"status":"success"}]}"#,
+            "\n",
             r#"{"$set":{"lastUpdated":"2026-11-14T10:00:03Z"}}"#,
         ));
-        let view: Vec<_> = rows.iter().map(|r| (r.role, r.text.as_str(), r.running)).collect();
-        assert_eq!(view, vec![("user", "Rename the module", false), ("assistant", "Done.", false), ("tool", "ls", false)]);
+        let view: Vec<_> = rows
+            .iter()
+            .map(|r| (r.role, r.text.as_str(), r.running))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("user", "Rename the module", false),
+                ("assistant", "Done.", false),
+                ("tool", "ls", false)
+            ]
+        );
     }
 
     /// Reads this machine's real OpenCode and Gemini history; run by hand.
@@ -1149,7 +1666,11 @@ mod tests {
         let db = home.join(".local/share/opencode/opencode.db");
         if db.is_file() {
             let output = std::process::Command::new("sqlite3")
-                .args(["-readonly", db.to_str().unwrap(), "select id from session order by time_updated desc limit 1"])
+                .args([
+                    "-readonly",
+                    db.to_str().unwrap(),
+                    "select id from session order by time_updated desc limit 1",
+                ])
                 .output()
                 .unwrap();
             let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -1164,28 +1685,62 @@ mod tests {
             eprintln!("opencode latest in {folder}: {} rows", latest.len());
             assert!(!latest.is_empty());
             for row in rows.iter().rev().take(8).rev() {
-                eprintln!("  {} {:?} {:.70} run={} err={} +{:?}", row.role, row.tool, row.text.replace('\n', " "), row.running, row.error, row.added);
+                eprintln!(
+                    "  {} {:?} {:.70} run={} err={} +{:?}",
+                    row.role,
+                    row.tool,
+                    row.text.replace('\n', " "),
+                    row.running,
+                    row.error,
+                    row.added
+                );
             }
             assert!(!rows.is_empty());
         }
-        for path in sorted_dirs(&home.join(".cursor/projects")).into_iter().flat_map(|p| sorted_dirs(&p.join("agent-transcripts"))).take(400) {
-            let Some(id) = path.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
+        for path in sorted_dirs(&home.join(".cursor/projects"))
+            .into_iter()
+            .flat_map(|p| sorted_dirs(&p.join("agent-transcripts")))
+            .take(400)
+        {
+            let Some(id) = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_string)
+            else {
+                continue;
+            };
             let file = path.join(format!("{id}.jsonl"));
             if let Ok(lines) = tail_lines(&file) {
                 let rows = parse_cursor(&lines);
                 if rows.len() > 40 {
                     eprintln!("cursor {id}: {} rows", rows.len());
                     for row in rows.iter().rev().take(6).rev() {
-                        eprintln!("  {} {:?} {:.70} +{:?}", row.role, row.tool, row.text.replace('\n', " "), row.added);
+                        eprintln!(
+                            "  {} {:?} {:.70} +{:?}",
+                            row.role,
+                            row.tool,
+                            row.text.replace('\n', " "),
+                            row.added
+                        );
                     }
                     break;
                 }
             }
         }
         for project in sorted_dirs(&home.join(".gemini/tmp")) {
-            for path in std::fs::read_dir(project.join("chats")).into_iter().flatten().filter_map(Result::ok).map(|e| e.path()) {
+            for path in std::fs::read_dir(project.join("chats"))
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+            {
                 let rows = parse_gemini(&std::fs::read_to_string(&path).unwrap());
-                eprintln!("gemini {}: {} rows; id {:?}", path.display(), rows.len(), gemini_session_id(&path));
+                eprintln!(
+                    "gemini {}: {} rows; id {:?}",
+                    path.display(),
+                    rows.len(),
+                    gemini_session_id(&path)
+                );
             }
         }
     }
@@ -1193,17 +1748,24 @@ mod tests {
     #[test]
     fn cursor_transcripts_read_as_a_conversation() {
         let rows = parse_cursor(&lines(concat!(
-            r#"{"role":"user","message":{"content":[{"type":"text","text":"<attached_files>x</attached_files>"},{"type":"text","text":"<timestamp>now</timestamp>\n<user_query>\nFix the header\n</user_query>"}]}}"#, "\n",
+            r#"{"role":"user","message":{"content":[{"type":"text","text":"<attached_files>x</attached_files>"},{"type":"text","text":"<timestamp>now</timestamp>\n<user_query>\nFix the header\n</user_query>"}]}}"#,
+            "\n",
             r#"{"role":"assistant","message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","name":"StrReplace","input":{"path":"src/h.tsx","old_string":"a","new_string":"b\nc"}},{"type":"tool_use","name":"Shell","input":{"description":"Run tests","command":"npm test"}},{"type":"tool_use","name":"ApplyPatch","input":"*** Begin Patch\n*** Update File: src/x.ts\n-a\n+b\n*** End Patch"}]}}"#,
         )));
-        let view: Vec<_> = rows.iter().map(|r| (r.role, r.text.as_str(), r.added, r.removed)).collect();
-        assert_eq!(view, vec![
-            ("user", "Fix the header", None, None),
-            ("assistant", "Looking.", None, None),
-            ("tool", "src/h.tsx", Some(2), Some(1)),
-            ("tool", "npm test", None, None),
-            ("tool", "src/x.ts", Some(1), Some(1)),
-        ]);
+        let view: Vec<_> = rows
+            .iter()
+            .map(|r| (r.role, r.text.as_str(), r.added, r.removed))
+            .collect();
+        assert_eq!(
+            view,
+            vec![
+                ("user", "Fix the header", None, None),
+                ("assistant", "Looking.", None, None),
+                ("tool", "src/h.tsx", Some(2), Some(1)),
+                ("tool", "npm test", None, None),
+                ("tool", "src/x.ts", Some(1), Some(1)),
+            ]
+        );
     }
 
     #[test]
@@ -1218,13 +1780,20 @@ mod tests {
             ));
         }
         std::fs::write(&path, text).unwrap();
-        let source = Source { path: path.clone(), provider: "claude".into(), session: None };
+        let source = Source {
+            path: path.clone(),
+            provider: "claude".into(),
+            session: None,
+        };
         let full = read_source(&source, Extent::Full).unwrap();
         let recent = read_source(&source, Extent::Recent).unwrap();
         assert_eq!(full.len(), MAX_ROWS + 50);
         assert_eq!(full[0].text, "message 0");
         assert_eq!(recent.len(), MAX_ROWS);
-        assert_eq!(recent.last().unwrap().text, format!("message {}", MAX_ROWS + 49));
+        assert_eq!(
+            recent.last().unwrap().text,
+            format!("message {}", MAX_ROWS + 49)
+        );
         assert!(signature(&source).is_some());
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1239,7 +1808,10 @@ mod tests {
         std::fs::create_dir_all(&real).unwrap();
         std::os::unix::fs::symlink(home.join(".paradev"), home.join(".superset")).ok();
         let linked = home.join(".superset").join("work");
-        let projects = home.join(".claude").join("projects").join(claude_project_folder(&linked));
+        let projects = home
+            .join(".claude")
+            .join("projects")
+            .join(claude_project_folder(&linked));
         std::fs::create_dir_all(&projects).unwrap();
         let file = projects.join("abc.jsonl");
         std::fs::write(&file, "{}").unwrap();
@@ -1253,7 +1825,10 @@ mod tests {
         }
         std::fs::remove_dir_all(&home).ok();
         let found = found.expect("the link's spelling");
-        assert_eq!(claude_project_folder(&found), claude_project_folder(&linked));
+        assert_eq!(
+            claude_project_folder(&found),
+            claude_project_folder(&linked)
+        );
     }
 
     /// This machine: `PROBE_ID=<claude conversation> PROBE_CWD=<tab folder>
@@ -1261,7 +1836,10 @@ mod tests {
     #[test]
     #[ignore]
     fn claude_resume_probe() {
-        let (Some(id), Some(cwd)) = (std::env::var_os("PROBE_ID"), std::env::var_os("PROBE_CWD")) else { return };
+        let (Some(id), Some(cwd)) = (std::env::var_os("PROBE_ID"), std::env::var_os("PROBE_CWD"))
+        else {
+            return;
+        };
         let file = claude_conversation_file(&id.to_string_lossy()).expect("conversation file");
         let dir = claude_resume_dir(&file, Path::new(&cwd));
         eprintln!("file: {}\nrun in: {:?}", file.display(), dir);
@@ -1269,9 +1847,42 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn a_canonical_windows_path_names_the_folder_claude_made() {
+        assert_eq!(
+            claude_project_folder(Path::new(r"\\?\C:\Users\me\dragent-clean\dragent")),
+            "C--Users-me-dragent-clean-dragent"
+        );
+        assert_eq!(
+            claude_project_folder(Path::new(r"C:\Users\me\dragent-clean\dragent")),
+            "C--Users-me-dragent-clean-dragent"
+        );
+    }
+
+    #[test]
+    fn transcripts_are_found_without_home() {
+        // Windows apps started from the Start menu have no HOME.
+        assert_eq!(home_from(None), dirs::home_dir());
+        assert!(home_from(None).is_some());
+        assert_eq!(home_from(Some("".into())), dirs::home_dir());
+        assert_eq!(
+            home_from(Some("/set/home".into())),
+            Some(PathBuf::from("/set/home"))
+        );
+    }
+
+    #[test]
     fn cursor_folders_are_named_after_the_cwd() {
-        assert_eq!(cursor_project_folder(Path::new("/Users/me/.dragent/worktrees/Learning/hip-runner")), "Users-me-dragent-worktrees-Learning-hip-runner");
-        assert_eq!(cursor_project_folder(Path::new("/private/tmp/x/-Users-me/abc")), "private-tmp-x-Users-me-abc");
+        assert_eq!(
+            cursor_project_folder(Path::new(
+                "/Users/me/.dragent/worktrees/Learning/hip-runner"
+            )),
+            "Users-me-dragent-worktrees-Learning-hip-runner"
+        );
+        assert_eq!(
+            cursor_project_folder(Path::new("/private/tmp/x/-Users-me/abc")),
+            "private-tmp-x-Users-me-abc"
+        );
     }
 
     #[test]
@@ -1283,4 +1894,3 @@ mod tests {
         assert!(!safe_id("../x") && !safe_id("") && safe_id("01a1c729-4a5c"));
     }
 }
-

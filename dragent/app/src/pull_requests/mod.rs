@@ -1,5 +1,6 @@
 //! Organisation-scoped pull request inbox, review and publishing workflow.
 mod avatars;
+mod body;
 mod check_log;
 pub(crate) mod data;
 mod describe;
@@ -346,7 +347,12 @@ impl PullRequestsView {
         );
         let composer = make(ctx, "pr_composer", "Write a comment or review…", true);
         let title_editor = make(ctx, "pr_title", "Pull request title", false);
-        let description_editor = make(ctx, "pr_description", "What changed, why, and how to check it…", true);
+        let description_editor = make(
+            ctx,
+            "pr_description",
+            "What changed, why, and how to check it…",
+            true,
+        );
         let base_search = make(ctx, "pr_base_search", "Search…", false);
         ctx.subscribe_to_view(&search, |v, e, _, ctx| {
             v.query = ctx.update_view(&e, |e, _| e.get_text().into());
@@ -1018,25 +1024,51 @@ impl PullRequestsView {
     }
     fn apply_template(&mut self, index: Option<usize>, ctx: &mut ViewContext<Self>) {
         self.template = index.filter(|i| *i < self.templates.len());
-        let body = self.template.map(|i| self.templates[i].body.clone()).unwrap_or_default();
+        let body = self
+            .template
+            .map(|i| self.templates[i].body.clone())
+            .unwrap_or_default();
         self.replace_description(&body, ctx);
     }
     /// Write the description from the branch's changes, in the chosen
     /// template, keeping notes the person already wrote.
     fn describe(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.describing || self.preview || self.form_head.is_empty() || self.base.is_empty() || self.form_head == self.base {
+        if self.describing
+            || self.preview
+            || self.form_head.is_empty()
+            || self.base.is_empty()
+            || self.form_head == self.base
+        {
             return;
         }
-        let Some(target) = self.project.and_then(|i| self.targets.get(i)).or_else(|| self.targets.first()).cloned() else {
+        let Some(target) = self
+            .project
+            .and_then(|i| self.targets.get(i))
+            .or_else(|| self.targets.first())
+            .cloned()
+        else {
             return;
         };
-        let template = self.template.and_then(|i| self.templates.get(i)).map(|t| t.body.clone());
+        let template = self
+            .template
+            .and_then(|i| self.templates.get(i))
+            .map(|t| t.body.clone());
         // Text that is only the template or Dragent's own adds nothing.
         let untouched = self.body_auto.as_deref() == Some(self.description.as_str())
-            || self.templates.iter().any(|t| t.body.trim() == self.description.trim());
-        let notes = if untouched { String::new() } else { self.description.clone() };
+            || self
+                .templates
+                .iter()
+                .any(|t| t.body.trim() == self.description.trim());
+        let notes = if untouched {
+            String::new()
+        } else {
+            self.description.clone()
+        };
         let title = self.title.clone();
-        let operation = Operation::Changes { base: self.base.clone(), source: self.form_head.clone() };
+        let operation = Operation::Changes {
+            base: self.base.clone(),
+            source: self.form_head.clone(),
+        };
         self.describe_generation += 1;
         let generation = self.describe_generation;
         self.describing = true;
@@ -1044,7 +1076,12 @@ impl PullRequestsView {
         ctx.spawn(
             data::background(move || {
                 let changes = json(&target, operation)?;
-                describe::generate(describe::prompt(template.as_deref(), &title, &notes, &changes))
+                describe::generate(describe::prompt(
+                    template.as_deref(),
+                    &title,
+                    &notes,
+                    &changes,
+                ))
             }),
             move |v, result, ctx| {
                 if v.describe_generation != generation {
@@ -1061,7 +1098,8 @@ impl PullRequestsView {
     }
     /// Put `title` in the title field unless the person wrote their own.
     fn fill_title(&mut self, title: &str, ctx: &mut ViewContext<Self>) {
-        let untouched = self.title.trim().is_empty() || self.title_auto.as_deref() == Some(self.title.as_str());
+        let untouched =
+            self.title.trim().is_empty() || self.title_auto.as_deref() == Some(self.title.as_str());
         if !untouched || title.is_empty() {
             return;
         }
@@ -1078,7 +1116,10 @@ impl PullRequestsView {
     /// The remote has the source branch.
     pub(crate) fn source_on_remote(&self) -> bool {
         self.branches.contains(&self.form_head)
-            || self.comparison.as_ref().is_some_and(|c| c["pushed"] == true)
+            || self
+                .comparison
+                .as_ref()
+                .is_some_and(|c| c["pushed"] == true)
     }
     /// Commits on the local source branch that its remote copy lacks.
     pub(crate) fn source_unpushed(&self) -> u64 {
@@ -1184,7 +1225,9 @@ impl PullRequestsView {
         self.body_auto = None;
         self.body_undo = None;
         ctx.update_view(&self.title_editor, |e, c| e.set_text(&self.title, c));
-        ctx.update_view(&self.description_editor, |e, c| e.set_text(&self.description, c));
+        ctx.update_view(&self.description_editor, |e, c| {
+            e.set_text(&self.description, c)
+        });
         ctx.update_view(&self.base_search, |e, c| e.set_text("", c));
         if self.preview {
             self.branches = vec!["main".into(), "develop".into()];
@@ -1220,18 +1263,23 @@ impl PullRequestsView {
                             .to_string();
                         // Templates only start new descriptions; none is fine.
                         let templates = if form == Form::Create {
-                            json(&target, Operation::Templates { base: default.clone() })
-                                .ok()
-                                .and_then(|list| list.as_array().cloned())
-                                .unwrap_or_default()
-                                .iter()
-                                .map(|t| PrTemplate {
-                                    name: text(t, "name").into(),
-                                    body: text(t, "body").into(),
-                                    source: text(t, "source").into(),
-                                })
-                                .filter(|t| !t.body.trim().is_empty())
-                                .collect()
+                            json(
+                                &target,
+                                Operation::Templates {
+                                    base: default.clone(),
+                                },
+                            )
+                            .ok()
+                            .and_then(|list| list.as_array().cloned())
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|t| PrTemplate {
+                                name: text(t, "name").into(),
+                                body: text(t, "body").into(),
+                                source: text(t, "source").into(),
+                            })
+                            .filter(|t| !t.body.trim().is_empty())
+                            .collect()
                         } else {
                             Vec::new()
                         };
@@ -1250,7 +1298,14 @@ impl PullRequestsView {
                             })
                             .filter(|b| !b.name.is_empty())
                             .collect::<Vec<_>>();
-                        Ok::<_, String>((branches, default, current, local, templates, is_gitlab(&repository)))
+                        Ok::<_, String>((
+                            branches,
+                            default,
+                            current,
+                            local,
+                            templates,
+                            is_gitlab(&repository),
+                        ))
                     }),
                     move |v, result, ctx| {
                         if v.scope != scope
@@ -1666,7 +1721,9 @@ impl TypedActionView for PullRequestsView {
                         ctx.spawn(
                             data::background(move || run(&item.target, op)),
                             move |view, r, ctx| {
-                                if let Some(log) = view.check_log.as_mut().filter(|log| log.run == id) {
+                                if let Some(log) =
+                                    view.check_log.as_mut().filter(|log| log.run == id)
+                                {
                                     match r {
                                         Ok(raw) => log.fill(raw),
                                         Err(e) => {
@@ -1813,7 +1870,11 @@ impl View for PullRequestsView {
 /// A title from a branch name, as GitHub suggests one:
 /// `feat/team-invites` → "Team invites".
 pub(crate) fn branch_title(branch: &str) -> String {
-    let words = branch.rsplit('/').next().unwrap_or(branch).replace(['-', '_'], " ");
+    let words = branch
+        .rsplit('/')
+        .next()
+        .unwrap_or(branch)
+        .replace(['-', '_'], " ");
     let words = words.trim();
     let mut chars = words.chars();
     chars

@@ -523,7 +523,8 @@ pub struct TerminalView {
     pub(crate) measured_block_heights: Arc<Mutex<HashMap<usize, f32>>>,
     pub(crate) measured_agent_block_heights: Arc<Mutex<HashMap<usize, f32>>>,
     pub(crate) glyph_cache: Arc<Mutex<CellGlyphCache>>,
-    pub(crate) block_text_cache: Arc<Mutex<crate::terminal::render::block_list_element::BlockTextCache>>,
+    pub(crate) block_text_cache:
+        Arc<Mutex<crate::terminal::render::block_list_element::BlockTextCache>>,
     /// Height of the live prompt section last rendered (cell_h * prompt line count).
     pub(crate) live_prompt_height_px: f32,
     /// Per-pane input routing config (Shell vs Agent, locked or autodetected).
@@ -720,8 +721,61 @@ impl Drop for TerminalView {
 }
 
 impl TerminalView {
-    /// Recovery actions for an unavailable host session, placed above the
-    /// input so they are reachable whichever input surface is showing.
+    /// The pane has no working session: it is reconnecting, being replaced,
+    /// or waits for the user to choose. Its input is hidden meanwhile, so
+    /// nothing is typed into an input that can't deliver it.
+    pub(crate) fn host_session_lost(&self) -> bool {
+        self.host_notice_active && !self.shell_starting_notice
+    }
+
+    /// Shown in place of the input while [`Self::host_session_lost`]: what
+    /// happened, what to do, and the recovery buttons when there are any.
+    pub(crate) fn render_host_session_panel(
+        &self,
+        theme: &crate::theme::Theme,
+    ) -> Box<dyn Element> {
+        let status = self
+            .host_error_notice
+            .clone()
+            .or_else(|| self.input_notice.clone())
+            .unwrap_or_else(|| "This terminal isn't connected.".to_string());
+        let resumable = self
+            .host_recovery_actions
+            .iter()
+            .any(|action| !action.fresh);
+        let instruction = if self.host_recovery_actions.is_empty() {
+            "Input is paused until it's back. You don't need to do anything."
+        } else if resumable {
+            "Input is off. Retry Resume continues the same conversation; Start New Session begins a new one in this pane."
+        } else {
+            "Input is off. Start a new session to keep working in this pane."
+        };
+        let line = |text: String, color| {
+            Text::new(text, self.mono_family, crate::theme::text_size(12.0))
+                .with_color(color)
+                .finish()
+        };
+        let mut col = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+            .with_child(line(status, theme.main_text()))
+            .with_child(
+                Container::new(line(instruction.to_string(), theme.disabled_text()))
+                    .with_padding_top(4.0)
+                    .finish(),
+            );
+        if let Some(buttons) = self.render_host_restart_row(theme) {
+            col = col.with_child(Container::new(buttons).with_padding_top(8.0).finish());
+        }
+        Container::new(col.finish())
+            .with_padding_left(12.0)
+            .with_padding_right(12.0)
+            .with_padding_top(10.0)
+            .with_padding_bottom(10.0)
+            .with_border(Border::top(1.0).with_border_color(theme.outline()))
+            .finish()
+    }
+
+    /// Recovery actions for an unavailable host session.
     fn render_host_restart_row(&self, theme: &crate::theme::Theme) -> Option<Box<dyn Element>> {
         if self.host_recovery_actions.is_empty() {
             return None;
@@ -731,8 +785,12 @@ impl TerminalView {
         for (i, action) in self.host_recovery_actions.iter().enumerate() {
             let fresh = action.fresh;
             let button = Container::new(Box::new(
-                Text::new(action.label.clone(), self.mono_family, crate::theme::text_size(12.0))
-                    .with_color(theme.accent),
+                Text::new(
+                    action.label.clone(),
+                    self.mono_family,
+                    crate::theme::text_size(12.0),
+                )
+                .with_color(theme.accent),
             ))
             .with_padding_left(10.0)
             .with_padding_right(10.0)
@@ -755,12 +813,7 @@ impl TerminalView {
                 Container::new(button).with_padding_left(8.0).finish()
             });
         }
-        Some(
-            Container::new(row.finish())
-                .with_padding_left(12.0)
-                .with_padding_bottom(6.0)
-                .finish(),
-        )
+        Some(row.finish())
     }
 
     /// Open a web link shown in this terminal: the workspace opens it like
@@ -917,211 +970,217 @@ impl View for TerminalView {
             return self.overlay_confirm_modals(alt, self.theme);
         }
 
-        let mouse_passthrough = !conversation && self.model.read(app, |m, _| m.terminal_mouse_active());
+        let mouse_passthrough =
+            !conversation && self.model.read(app, |m, _| m.terminal_mouse_active());
         let theme = self.theme;
         let scroll_area = if conversation {
             self.render_agent_transcript(app)
         } else {
-        let viewport_h = self.output_viewport_height_px.max(1.0);
+            let viewport_h = self.output_viewport_height_px.max(1.0);
 
-        // Compute which entries are visible given the current logical scroll position.
-        let viewport_state = ViewportState::compute(
-            &self.block_height_index,
-            *self.block_scroll_pos.lock().unwrap(),
-            viewport_h,
-        );
-        let partial_first_px = if is_block_list_virtualization_enabled() {
-            viewport_state
-                .visible_entries
-                .first()
-                .map(|e| e.partial_offset_px)
-                .unwrap_or(0.0)
-        } else {
-            viewport_state.scroll_offset_px
-        };
-        // Scrollable range = content + a bottom gap, so the last block can always
-        // be scrolled clear of the input bar instead of ending flush against it.
-        let total_height_px = self.block_height_index.total_height_px() + BLOCK_LIST_BOTTOM_GAP_PX;
+            // Compute which entries are visible given the current logical scroll position.
+            let viewport_state = ViewportState::compute(
+                &self.block_height_index,
+                *self.block_scroll_pos.lock().unwrap(),
+                viewport_h,
+            );
+            let partial_first_px = if is_block_list_virtualization_enabled() {
+                viewport_state
+                    .visible_entries
+                    .first()
+                    .map(|e| e.partial_offset_px)
+                    .unwrap_or(0.0)
+            } else {
+                viewport_state.scroll_offset_px
+            };
+            // Scrollable range = content + a bottom gap, so the last block can always
+            // be scrolled clear of the input bar instead of ending flush against it.
+            let total_height_px =
+                self.block_height_index.total_height_px() + BLOCK_LIST_BOTTOM_GAP_PX;
 
-        let build_t0 = std::env::var_os("DRAGENT_LOG_PTY")
-            .is_some()
-            .then(web_time::Instant::now);
-        let (inner_child, use_block_list) =
-            self.build_block_list_child(&viewport_state.visible_entries, partial_first_px, app);
-        if let Some(t0) = build_t0 {
-            // This build runs under the shared core lock (model.read → with_core),
-            // so its duration is how long each render blocks the PTY reader.
-            let ms = t0.elapsed().as_secs_f64() * 1000.0;
-            if ms > 3.0 {
-                log::info!(
-                    "[render] block-list build held core lock {:.1}ms (visible_entries={})",
-                    ms,
-                    viewport_state.visible_entries.len(),
-                );
-            }
-        }
-
-        let pane_view_id = self.pane_view_id;
-        let block_selected_text = self.block_selected_text.clone();
-        let on_block_selection = move |args: SelectionUpdateArgs,
-                                       ctx: &mut warpui::EventContext,
-                                       _app: &AppContext| {
-            *block_selected_text.write() = args.selection.clone();
-            if args.selection.as_ref().is_some_and(|t| !t.is_empty()) {
-                ctx.dispatch_typed_action_for(
-                    pane_view_id,
-                    TerminalAction::ClearInputEditorSelection,
-                );
-                if let Some(text) = args.selection {
-                    ctx.dispatch_typed_action_for(pane_view_id, TerminalAction::CopyText { text });
+            let build_t0 = std::env::var_os("DRAGENT_LOG_PTY")
+                .is_some()
+                .then(web_time::Instant::now);
+            let (inner_child, use_block_list) =
+                self.build_block_list_child(&viewport_state.visible_entries, partial_first_px, app);
+            if let Some(t0) = build_t0 {
+                // This build runs under the shared core lock (model.read → with_core),
+                // so its duration is how long each render blocks the PTY reader.
+                let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                if ms > 3.0 {
+                    log::info!(
+                        "[render] block-list build held core lock {:.1}ms (visible_entries={})",
+                        ms,
+                        viewport_state.visible_entries.len(),
+                    );
                 }
             }
-        };
 
-        // Phase 1.5 block-list path: Scrollable → BlockListScrollAdapter → SelectableArea → visible Flex.
-        // Bootstrap/grid path: legacy ClippedScrollable (unchanged).
-        let scrollable: Box<dyn Element> = if use_block_list {
-            let selectable_output = SelectableArea::new(
-                self.block_selectable_handle.clone(),
-                on_block_selection,
-                inner_child,
-            )
-            .on_selection_updated(|event_ctx, _app, cursor_pos| {
-                event_ctx.dispatch_typed_action(TerminalAction::DragSelectScrollCheck {
-                    cursor_y: cursor_pos.y(),
-                });
-            })
-            .finish();
-
-            let adapter = BlockListScrollAdapter::new(
-                selectable_output,
-                self.block_scroll_pos.clone(),
-                total_height_px,
-                partial_first_px,
-                !mouse_passthrough,
-            );
-            // Overlaid scrollbar: a non-overlaid one SHRINKS the child's
-            // constraint by the scrollbar width plus its padding, so block
-            // separators and output stopped a few px short of the window edge
-            // and left a permanent gutter — even with nothing to scroll. Float
-            // it over the content instead so the output spans the full width.
-            Scrollable::vertical(
-                self.block_scroll_handle.clone(),
-                adapter.finish_scrollable(),
-                ScrollbarWidth::Auto,
-                theme.disabled_text().into(),
-                theme.main_text().into(),
-                theme.background.into(),
-            )
-            .with_overlayed_scrollbar()
-            .finish()
-        } else {
-            // Bootstrap / no-integration mode: keep old ClippedScrollable.
-            let selectable_output = SelectableArea::new(
-                self.block_selectable_handle.clone(),
-                on_block_selection,
-                inner_child,
-            )
-            .on_selection_updated(|event_ctx, _app, cursor_pos| {
-                event_ctx.dispatch_typed_action(TerminalAction::DragSelectScrollCheck {
-                    cursor_y: cursor_pos.y(),
-                });
-            })
-            .finish();
-            let aligned_output = if self.auto_scroll {
-                Align::new(selectable_output).bottom_left().finish()
-            } else {
-                Align::new(selectable_output).top_left().finish()
-            };
-            let scroll_content = ConstrainedBox::new(aligned_output)
-                .with_min_height(viewport_h)
-                .finish();
-            ClippedScrollable::vertical(
-                self.block_scroll_state.clone(),
-                scroll_content,
-                ScrollbarWidth::Auto,
-                theme.disabled_text().into(),
-                theme.main_text().into(),
-                theme.background.into(),
-            )
-            .with_overlayed_scrollbar()
-            .finish()
-        };
-
-        // Overlay a sticky block header when the user has scrolled past a block's top.
-        // A borrowed main-terminal pane can also be rendered in the editor's
-        // dock. Keep sticky headers enabled for the main terminal, but never
-        // paint them in the docked presentation.
-        let scroll_area: Box<dyn Element> = if self.sticky_headers_enabled
-            && !self.docked_backdrop_enabled
-        {
-            if let Some(ref info) = self.sticky_header {
-                let render_ctx = self.block_render_context(app);
-                let sticky_el = build_sticky_block_header(info, &render_ctx);
-                let sticky_content = if let Some((filter_id, filter)) = self
-                    .block_filter
-                    .as_ref()
-                    .filter(|(filter_id, _)| *filter_id == info.id)
-                {
-                    let theme_for_filter = self.theme;
-                    let match_count = self.model.read(app, |m, _| {
-                        m.with_core(|core| {
-                            core.blocks()
-                                .blocks()
-                                .iter()
-                                .find(|block| block.id == *filter_id)
-                                .map(|block| count_block_matches(block, filter, &theme_for_filter))
-                                .unwrap_or(0)
-                        })
-                    });
-                    let filter_bar =
-                        crate::terminal::render::block_list_element::build_block_filter_bar(
-                            *filter_id,
-                            &self.block_filter_editor,
-                            filter.is_empty(),
-                            filter.use_regex,
-                            filter.regex_error,
-                            match_count,
-                            &render_ctx,
+            let pane_view_id = self.pane_view_id;
+            let block_selected_text = self.block_selected_text.clone();
+            let on_block_selection = move |args: SelectionUpdateArgs,
+                                           ctx: &mut warpui::EventContext,
+                                           _app: &AppContext| {
+                *block_selected_text.write() = args.selection.clone();
+                if args.selection.as_ref().is_some_and(|t| !t.is_empty()) {
+                    ctx.dispatch_typed_action_for(
+                        pane_view_id,
+                        TerminalAction::ClearInputEditorSelection,
+                    );
+                    if let Some(text) = args.selection {
+                        ctx.dispatch_typed_action_for(
+                            pane_view_id,
+                            TerminalAction::CopyText { text },
                         );
-                    let filter_box = Container::new(filter_bar)
-                        .with_padding_left(10.0)
-                        .with_padding_right(13.0)
-                        .with_padding_bottom(8.0)
-                        .with_border(Border::left(3.0).with_border_color(theme.accent))
-                        .finish();
-                    Flex::column()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                        .with_child(sticky_el)
-                        .with_child(filter_box)
-                        .finish()
-                } else {
-                    Flex::column()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                        .with_child(sticky_el)
-                        .finish()
-                };
-                let offset = OffsetPositioning::offset_from_parent(
-                    warpui::geometry::vector::vec2f(0.0, -self.sticky_push_offset),
-                    // ParentBySize clamps the overlay to the parent's width so it
-                    // does not bleed into the right sidebar.
-                    ParentOffsetBounds::ParentBySize,
-                    ParentAnchor::TopLeft,
-                    ChildAnchor::TopLeft,
-                );
-                Box::new(
-                    Stack::new()
-                        .with_child(scrollable)
-                        .with_positioned_child(sticky_content, offset),
-                )
-            } else {
-                scrollable
-            }
-        } else {
-            scrollable
-        };
+                    }
+                }
+            };
 
-        scroll_area
+            // Phase 1.5 block-list path: Scrollable → BlockListScrollAdapter → SelectableArea → visible Flex.
+            // Bootstrap/grid path: legacy ClippedScrollable (unchanged).
+            let scrollable: Box<dyn Element> = if use_block_list {
+                let selectable_output = SelectableArea::new(
+                    self.block_selectable_handle.clone(),
+                    on_block_selection,
+                    inner_child,
+                )
+                .on_selection_updated(|event_ctx, _app, cursor_pos| {
+                    event_ctx.dispatch_typed_action(TerminalAction::DragSelectScrollCheck {
+                        cursor_y: cursor_pos.y(),
+                    });
+                })
+                .finish();
+
+                let adapter = BlockListScrollAdapter::new(
+                    selectable_output,
+                    self.block_scroll_pos.clone(),
+                    total_height_px,
+                    partial_first_px,
+                    !mouse_passthrough,
+                );
+                // Overlaid scrollbar: a non-overlaid one SHRINKS the child's
+                // constraint by the scrollbar width plus its padding, so block
+                // separators and output stopped a few px short of the window edge
+                // and left a permanent gutter — even with nothing to scroll. Float
+                // it over the content instead so the output spans the full width.
+                Scrollable::vertical(
+                    self.block_scroll_handle.clone(),
+                    adapter.finish_scrollable(),
+                    ScrollbarWidth::Auto,
+                    theme.disabled_text().into(),
+                    theme.main_text().into(),
+                    theme.background.into(),
+                )
+                .with_overlayed_scrollbar()
+                .finish()
+            } else {
+                // Bootstrap / no-integration mode: keep old ClippedScrollable.
+                let selectable_output = SelectableArea::new(
+                    self.block_selectable_handle.clone(),
+                    on_block_selection,
+                    inner_child,
+                )
+                .on_selection_updated(|event_ctx, _app, cursor_pos| {
+                    event_ctx.dispatch_typed_action(TerminalAction::DragSelectScrollCheck {
+                        cursor_y: cursor_pos.y(),
+                    });
+                })
+                .finish();
+                let aligned_output = if self.auto_scroll {
+                    Align::new(selectable_output).bottom_left().finish()
+                } else {
+                    Align::new(selectable_output).top_left().finish()
+                };
+                let scroll_content = ConstrainedBox::new(aligned_output)
+                    .with_min_height(viewport_h)
+                    .finish();
+                ClippedScrollable::vertical(
+                    self.block_scroll_state.clone(),
+                    scroll_content,
+                    ScrollbarWidth::Auto,
+                    theme.disabled_text().into(),
+                    theme.main_text().into(),
+                    theme.background.into(),
+                )
+                .with_overlayed_scrollbar()
+                .finish()
+            };
+
+            // Overlay a sticky block header when the user has scrolled past a block's top.
+            // A borrowed main-terminal pane can also be rendered in the editor's
+            // dock. Keep sticky headers enabled for the main terminal, but never
+            // paint them in the docked presentation.
+            let scroll_area: Box<dyn Element> =
+                if self.sticky_headers_enabled && !self.docked_backdrop_enabled {
+                    if let Some(ref info) = self.sticky_header {
+                        let render_ctx = self.block_render_context(app);
+                        let sticky_el = build_sticky_block_header(info, &render_ctx);
+                        let sticky_content = if let Some((filter_id, filter)) = self
+                            .block_filter
+                            .as_ref()
+                            .filter(|(filter_id, _)| *filter_id == info.id)
+                        {
+                            let theme_for_filter = self.theme;
+                            let match_count = self.model.read(app, |m, _| {
+                                m.with_core(|core| {
+                                    core.blocks()
+                                        .blocks()
+                                        .iter()
+                                        .find(|block| block.id == *filter_id)
+                                        .map(|block| {
+                                            count_block_matches(block, filter, &theme_for_filter)
+                                        })
+                                        .unwrap_or(0)
+                                })
+                            });
+                            let filter_bar =
+                                crate::terminal::render::block_list_element::build_block_filter_bar(
+                                    *filter_id,
+                                    &self.block_filter_editor,
+                                    filter.is_empty(),
+                                    filter.use_regex,
+                                    filter.regex_error,
+                                    match_count,
+                                    &render_ctx,
+                                );
+                            let filter_box = Container::new(filter_bar)
+                                .with_padding_left(10.0)
+                                .with_padding_right(13.0)
+                                .with_padding_bottom(8.0)
+                                .with_border(Border::left(3.0).with_border_color(theme.accent))
+                                .finish();
+                            Flex::column()
+                                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                                .with_child(sticky_el)
+                                .with_child(filter_box)
+                                .finish()
+                        } else {
+                            Flex::column()
+                                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                                .with_child(sticky_el)
+                                .finish()
+                        };
+                        let offset = OffsetPositioning::offset_from_parent(
+                            warpui::geometry::vector::vec2f(0.0, -self.sticky_push_offset),
+                            // ParentBySize clamps the overlay to the parent's width so it
+                            // does not bleed into the right sidebar.
+                            ParentOffsetBounds::ParentBySize,
+                            ParentAnchor::TopLeft,
+                            ChildAnchor::TopLeft,
+                        );
+                        Box::new(
+                            Stack::new()
+                                .with_child(scrollable)
+                                .with_positioned_child(sticky_content, offset),
+                        )
+                    } else {
+                        scrollable
+                    }
+                } else {
+                    scrollable
+                };
+
+            scroll_area
         };
 
         // Overlay the per-block options dropdown when open (the filter bar renders
@@ -1148,7 +1207,9 @@ impl View for TerminalView {
             let tag = block_id.clone();
             EventHandler::new(scroll_viewport)
                 .on_right_mouse_down(move |event_ctx, _app, position| {
-                    if conversation { return DispatchEventResult::PropagateToParent; }
+                    if conversation {
+                        return DispatchEventResult::PropagateToParent;
+                    }
                     if let Some(rect) = event_ctx.element_position_by_id(&tag) {
                         let local = position - rect.origin();
                         event_ctx.dispatch_typed_action(TerminalAction::OpenBlockMenuAtClick {
@@ -1282,11 +1343,9 @@ impl View for TerminalView {
             pane_col = pane_col.with_child(self.render_attachment_strip(&theme, self.mono_family));
         }
 
-        if let Some(restart) = self.render_host_restart_row(&theme) {
-            pane_col = pane_col.with_child(restart);
-        }
-
-        if let Some(ai_tool) = non_altscreen_ai {
+        if self.host_session_lost() {
+            pane_col = pane_col.with_child(self.render_host_session_panel(&theme));
+        } else if let Some(ai_tool) = non_altscreen_ai {
             let git_status = self.git_repo_status.read(app, |m, _| m.status.clone());
             let git_cwd = self.git_repo_status.read(app, |m, _| m.cwd.clone());
             let chrome = self.model.read(app, |m, _| {
@@ -1308,7 +1367,8 @@ impl View for TerminalView {
                 ai_tool,
                 self.session_agent_image(theme.is_dark),
                 &self.ai_panel_actions_with_view(app),
-                self.chat_model_picker(app).map(|_| self.render_model_selector(app, &theme, self.mono_family)),
+                self.chat_model_picker(app)
+                    .map(|_| self.render_model_selector(app, &theme, self.mono_family)),
             );
             pane_col = pane_col.with_child(panel);
         } else {
@@ -1727,8 +1787,7 @@ impl TypedActionView for TerminalView {
             | TerminalAction::SideShellFollowTail { .. } => {
                 self.handle_terminal_side_action(action, ctx)
             }
-            TerminalAction::DismissConfirm
-            | TerminalAction::ResolveConfirm { .. } => {
+            TerminalAction::DismissConfirm | TerminalAction::ResolveConfirm { .. } => {
                 self.handle_terminal_correction_action(action, ctx)
             }
             TerminalAction::TakeBackFromPhone => self.take_back_from_phone(ctx),

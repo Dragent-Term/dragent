@@ -106,7 +106,12 @@ fn live_tool_chip(tool: AiTool, is_dark: bool) -> SurfaceChip {
 /// - Single identity for that provider (no extra profiles) → bare name.
 /// - Multiple identities → `Name · <login>` to separate them
 ///   (`Claude · System login`, `Claude · Work`).
-pub(crate) fn chip_for_pane<C: ReadView>(tab: &PaneTab, ctx: &C, customs: &[CustomAgentDefinition], is_dark: bool) -> SurfaceChip {
+pub(crate) fn chip_for_pane<C: ReadView>(
+    tab: &PaneTab,
+    ctx: &C,
+    customs: &[CustomAgentDefinition],
+    is_dark: bool,
+) -> SurfaceChip {
     let mut chip = unlabelled_chip_for_pane(tab, ctx, customs, is_dark);
     #[cfg(not(target_family = "wasm"))]
     if let Some(record) = dragent_host::agent_sessions::load(tab.pane.pane_uuid(ctx)) {
@@ -418,9 +423,7 @@ impl WorkspaceView {
         let mut activity: Vec<_> = all
             .into_iter()
             .rev()
-            .take(
-                crate::realtime::desktop_catalog::MAX_AGENT_ACTIVITY_ENTRIES,
-            )
+            .take(crate::realtime::desktop_catalog::MAX_AGENT_ACTIVITY_ENTRIES)
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
@@ -435,12 +438,7 @@ impl WorkspaceView {
             }
         };
         step = step
-            .map(|text| {
-                truncate(
-                    text,
-                    crate::realtime::desktop_catalog::MAX_TITLE_CHARS,
-                )
-            })
+            .map(|text| truncate(text, crate::realtime::desktop_catalog::MAX_TITLE_CHARS))
             .filter(|text| !text.trim().is_empty());
         for entry in activity.iter_mut() {
             entry.text = truncate(
@@ -493,10 +491,7 @@ impl WorkspaceView {
         if let Some(cli) = cli_status {
             status = super::worktree_status::WorktreeAgentStatus::pick_higher(status, cli);
         }
-        if !matches!(
-            status,
-            super::worktree_status::WorktreeAgentStatus::Idle
-        ) {
+        if !matches!(status, super::worktree_status::WorktreeAgentStatus::Idle) {
             return status;
         }
         if self.is_dragent_pane(tab, ctx) && self.is_dragent_working() {
@@ -512,11 +507,7 @@ impl WorkspaceView {
     /// idle tabs stay bare (`Claude`, `Dragent`) while working tabs read
     /// `Claude · Login authentication` or
     /// `Claude · Work · Login authentication · Dispatched: edit`.
-    pub(crate) fn full_pane_chip<C: ReadView>(
-        &self,
-        tab: &PaneTab,
-        ctx: &C,
-    ) -> SurfaceChip {
+    pub(crate) fn full_pane_chip<C: ReadView>(&self, tab: &PaneTab, ctx: &C) -> SurfaceChip {
         let is_dark = self.theme.is_dark;
         let mut chip = chip_for_pane(tab, ctx, &self.cached_custom_agents, is_dark);
         if super::agent_sleep::any_asleep()
@@ -529,10 +520,7 @@ impl WorkspaceView {
             chip.label = format!("{} · {}", chip.label, resources);
         }
         let status = self.effective_pane_status(tab, ctx);
-        if matches!(
-            status,
-            super::worktree_status::WorktreeAgentStatus::Idle
-        ) {
+        if matches!(status, super::worktree_status::WorktreeAgentStatus::Idle) {
             return chip;
         }
         if let Some(work) = self.pane_work_context(tab, ctx) {
@@ -551,11 +539,7 @@ impl WorkspaceView {
     /// 2. Any running agent command in this pane (external/adhoc agents).
     /// 3. Active work title (Dragent / internal agent fallback).
     /// 4. `None` — header stays bare + glow, no stale guess.
-    pub(crate) fn pane_work_context<C: ReadView>(
-        &self,
-        tab: &PaneTab,
-        ctx: &C,
-    ) -> Option<String> {
+    pub(crate) fn pane_work_context<C: ReadView>(&self, tab: &PaneTab, ctx: &C) -> Option<String> {
         let pane_uuid = tab.pane.pane_uuid(ctx);
         if let Some(worker) = self
             .cli_workers
@@ -571,10 +555,7 @@ impl WorkspaceView {
                     return Some(base);
                 }
                 let live = truncate_header_segment(&live, 32);
-                return Some(truncate_header_segment(
-                    &format!("{base} · {live}"),
-                    64,
-                ));
+                return Some(truncate_header_segment(&format!("{base} · {live}"), 64));
             }
             return Some(base);
         }
@@ -588,8 +569,11 @@ impl WorkspaceView {
                     // bare command (e.g. `Dispatched: edit` vs `npm`).
                     if let Some(activity) = self.latest_pipeline_step(None, Some(pane_uuid)) {
                         if !activity.is_empty() && !activity.eq_ignore_ascii_case(&name) {
-                            let combined =
-                                format!("{} · {}", truncate_header_segment(&name, 24), truncate_header_segment(&activity, 28));
+                            let combined = format!(
+                                "{} · {}",
+                                truncate_header_segment(&name, 24),
+                                truncate_header_segment(&activity, 28)
+                            );
                             return Some(truncate_header_segment(&combined, 64));
                         }
                     }
@@ -618,10 +602,7 @@ impl WorkspaceView {
             };
             match (work_title, principal_step) {
                 (Some(title), Some(step)) if !step.eq_ignore_ascii_case(&title) => {
-                    return Some(truncate_header_segment(
-                        &format!("{title} · {step}"),
-                        64,
-                    ));
+                    return Some(truncate_header_segment(&format!("{title} · {step}"), 64));
                 }
                 (Some(title), _) => return Some(title),
                 (None, Some(step)) => return Some(step),
@@ -640,10 +621,7 @@ impl WorkspaceView {
                     let title = truncate_header_segment(&work.title, 36);
                     let step = truncate_header_segment(&step, 28);
                     if !step.is_empty() {
-                        return Some(truncate_header_segment(
-                            &format!("{title} · {step}"),
-                            64,
-                        ));
+                        return Some(truncate_header_segment(&format!("{title} · {step}"), 64));
                     }
                 }
                 return Some(truncate_header_segment(&work.title, 48));
@@ -752,10 +730,8 @@ impl WorkspaceView {
             // effective status so Dragent-runtime work lights the tab even
             // when no terminal controller is busy.
             for tab in self.tabs.iter() {
-                status = WorktreeAgentStatus::pick_higher(
-                    status,
-                    self.effective_pane_status(tab, ctx),
-                );
+                status =
+                    WorktreeAgentStatus::pick_higher(status, self.effective_pane_status(tab, ctx));
             }
             return status;
         }
@@ -767,10 +743,8 @@ impl WorkspaceView {
             for pane in parked.panes.iter() {
                 // Parked panes are not mounted — read best-effort. A uuid
                 // that no longer resolves stays Idle rather than sticking.
-                status = WorktreeAgentStatus::pick_higher(
-                    status,
-                    self.effective_pane_status(pane, ctx),
-                );
+                status =
+                    WorktreeAgentStatus::pick_higher(status, self.effective_pane_status(pane, ctx));
             }
         }
         status
@@ -826,8 +800,10 @@ impl WorkspaceView {
             // Dragent-terminal agents all fold in here, so the tab bar
             // always reflects whoever is working.
             let agent_status = self.surface_agent_status(app, surface_id);
-            let status_idle =
-                matches!(agent_status, super::worktree_status::WorktreeAgentStatus::Idle);
+            let status_idle = matches!(
+                agent_status,
+                super::worktree_status::WorktreeAgentStatus::Idle
+            );
             let status_color = agent_status.color(&theme_owned);
             let is_working = matches!(
                 agent_status,
@@ -933,9 +909,7 @@ impl WorkspaceView {
                                         .finish(),
                                     )
                                     .with_background_color(glow)
-                                    .with_corner_radius(CornerRadius::with_all(
-                                        Radius::Pixels(3.0),
-                                    ))
+                                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
                                     .finish(),
                                 )
                                 .with_background_color(warpui::color::ColorU::new(
@@ -949,12 +923,10 @@ impl WorkspaceView {
                                 .finish()
                             } else {
                                 Container::new(
-                                    ConstrainedBox::new(
-                                        warpui::elements::Empty::new().finish(),
-                                    )
-                                    .with_width(6.0)
-                                    .with_height(6.0)
-                                    .finish(),
+                                    ConstrainedBox::new(warpui::elements::Empty::new().finish())
+                                        .with_width(6.0)
+                                        .with_height(6.0)
+                                        .finish(),
                                 )
                                 .with_background_color(glow)
                                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
@@ -1010,13 +982,15 @@ impl WorkspaceView {
                                 Expanded::new(
                                     1.0,
                                     Clipped::new(
-                                        Text::new(label.clone(), ui_font, crate::theme::text_size(12.0))
-                                            .with_color(color)
-                                            .soft_wrap(false)
-                                            .with_clip(
-                                                warpui_core::text_layout::ClipConfig::ellipsis(),
-                                            )
-                                            .finish(),
+                                        Text::new(
+                                            label.clone(),
+                                            ui_font,
+                                            crate::theme::text_size(12.0),
+                                        )
+                                        .with_color(color)
+                                        .soft_wrap(false)
+                                        .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
+                                        .finish(),
                                     )
                                     .finish(),
                                 )
@@ -1350,9 +1324,14 @@ impl WorkspaceView {
 
 #[cfg(test)]
 mod header_tests {
-    use super::{login_suffix_for_session, provider_has_multiple_identities, truncate_header_segment};
+    use super::{
+        login_suffix_for_session, provider_has_multiple_identities, truncate_header_segment,
+    };
 
-    fn test_session(provider: &str, label: Option<&str>) -> dragent_host::agent_sessions::AgentSession {
+    fn test_session(
+        provider: &str,
+        label: Option<&str>,
+    ) -> dragent_host::agent_sessions::AgentSession {
         dragent_host::agent_sessions::AgentSession {
             organisation_id: "test-org".to_string(),
             pane_uuid: uuid::Uuid::new_v4(),
@@ -1370,6 +1349,7 @@ mod header_tests {
             conversation_id: None,
             active: true,
             resumed: false,
+            resume_confirmed: false,
             last_exit_code: None,
             workspace_id: "test".to_string(),
             terminal_id: "test".to_string(),
@@ -1393,8 +1373,14 @@ mod header_tests {
 
     #[test]
     fn header_segments_truncate_with_ellipsis() {
-        assert_eq!(truncate_header_segment("Login authentication", 40), "Login authentication");
-        assert_eq!(truncate_header_segment("Login authentication", 10), "Login aut…");
+        assert_eq!(
+            truncate_header_segment("Login authentication", 40),
+            "Login authentication"
+        );
+        assert_eq!(
+            truncate_header_segment("Login authentication", 10),
+            "Login aut…"
+        );
         assert_eq!(truncate_header_segment("  padded  ", 10), "padded");
     }
 

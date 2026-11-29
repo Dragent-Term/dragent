@@ -80,7 +80,11 @@ fn clean(reply: &str) -> String {
         return reply.to_string();
     };
     let inner = inner.split_once('\n').map_or("", |(_, rest)| rest);
-    inner.strip_suffix("```").unwrap_or(inner).trim().to_string()
+    inner
+        .strip_suffix("```")
+        .unwrap_or(inner)
+        .trim()
+        .to_string()
 }
 
 #[cfg(test)]
@@ -96,7 +100,12 @@ mod tests {
             "diff": "+const tokenHash = hash(token);",
             "truncated": true,
         });
-        let prompt = prompt(Some("## Summary\n<!-- what and why -->\n## Testing"), "Secure invitations", "Closes #117", &changes);
+        let prompt = prompt(
+            Some("## Summary\n<!-- what and why -->\n## Testing"),
+            "Secure invitations",
+            "Closes #117",
+            &changes,
+        );
         assert!(prompt.contains("<template>\n## Summary"));
         assert!(prompt.contains("Title: Secure invitations"));
         assert!(prompt.contains("<notes>\nCloses #117"));
@@ -109,7 +118,10 @@ mod tests {
 
     #[test]
     fn fences_around_the_reply_are_dropped() {
-        assert_eq!(clean("```markdown\n## Summary\nDone\n```"), "## Summary\nDone");
+        assert_eq!(
+            clean("```markdown\n## Summary\nDone\n```"),
+            "## Summary\nDone"
+        );
         assert_eq!(clean("## Summary"), "## Summary");
     }
 }

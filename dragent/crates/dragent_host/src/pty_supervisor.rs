@@ -132,6 +132,63 @@ pub fn session_interrupted_by_update(session_id: &str) -> bool {
         .is_some_and(|ids| ids.contains_key(session_id))
 }
 
+/// Held around each read, change and write of the update receipt, so panes
+/// recovering at once (and an update publishing it) don't undo each other's
+/// changes. Never held across a call to a terminal service.
+fn receipt_lock() -> std::sync::MutexGuard<'static, ()> {
+    static RECEIPT: Mutex<()> = Mutex::new(());
+    RECEIPT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Whether the terminal service `session_id` ran in before the update is
+/// still the current one and running: it is still closing its sessions, and
+/// a terminal created in it would be lost when it exits.
+pub fn update_predecessor_running(session_id: &str) -> bool {
+    let dir = org_dir();
+    let previous = std::fs::read(dir.join(UPDATE_SESSIONS_FILE))
+        .ok()
+        .and_then(|raw| {
+            serde_json::from_slice::<std::collections::HashMap<String, String>>(&raw).ok()
+        })
+        .and_then(|ids| ids.get(session_id).cloned());
+    match (previous, read_manifest(&dir)) {
+        (Some(previous), Some(manifest)) => {
+            manifest.daemon_id == previous && super::stale::process_may_be_alive(manifest.pid)
+        }
+        _ => false,
+    }
+}
+
+/// The pane of `session_id` has recovered from the update: its entry must
+/// not hold a later recovery back.
+pub fn forget_update_session(session_id: &str) {
+    let _receipt = receipt_lock();
+    let dir = org_dir();
+    let path = dir.join(UPDATE_SESSIONS_FILE);
+    let Some(mut ids) = std::fs::read(&path).ok().and_then(|raw| {
+        serde_json::from_slice::<std::collections::HashMap<String, String>>(&raw).ok()
+    }) else {
+        return;
+    };
+    if ids.remove(session_id).is_none() {
+        return;
+    }
+    let result = if ids.is_empty() {
+        std::fs::remove_file(&path)
+    } else {
+        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+        serde_json::to_vec(&ids)
+            .map_err(std::io::Error::other)
+            .and_then(|raw| std::fs::write(&tmp, raw))
+            .and_then(|()| std::fs::rename(&tmp, &path))
+    };
+    if let Err(error) = result {
+        log::warn!("could not update the PTY update receipt: {error}");
+    }
+}
+
 /// Recovery must wait until the old daemon has finished session cleanup;
 /// creating a shell in that daemon would immediately lose it again.
 pub fn update_replacement_ready(session_id: &str) -> bool {
@@ -215,6 +272,61 @@ pub fn remove_manifest_if_daemon(org_dir: &Path, daemon_id: &str) -> bool {
             std::fs::remove_file(manifest_path(org_dir)).is_ok()
         }
         _ => false,
+    }
+}
+
+/// Before an installer replaces this edition's files on Windows: stop every
+/// organisation's host and terminal service, which run from those files and
+/// have no window for the installer to close. The host goes first and leaves
+/// the terminal service running, so nothing restarts it; the terminal
+/// service then records its running sessions as interrupted by the update
+/// (their panes resume them afterwards) and closes them. Best effort: the
+/// installer stops anything still running from its folder.
+#[cfg(windows)]
+pub fn stop_services_for_update() {
+    let home = dragent_paths::home();
+    let mut dirs = vec![home.clone()];
+    if let Ok(entries) = std::fs::read_dir(home.join("organisations")) {
+        dirs.extend(
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir()),
+        );
+    }
+    for dir in dirs {
+        let host = std::fs::read_to_string(dir.join(super::protocol::ENDPOINT_FILENAME))
+            .ok()
+            .and_then(|raw| serde_json::from_str::<super::protocol::ServiceEndpoint>(&raw).ok());
+        if let Some(host) = host {
+            match super::discovery::restart_for_update(&host) {
+                Ok(()) => {
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while super::stale::process_may_be_alive(host.pid) && Instant::now() < deadline
+                    {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    if super::stale::service_may_be_alive(
+                        host.pid,
+                        host.started_at_unix_ms,
+                        super::protocol::SERVICE_ARG,
+                    ) {
+                        super::stale::terminate_outdated(host.pid, super::protocol::SERVICE_ARG);
+                    }
+                }
+                Err(error) => log::warn!("[update] host in {} didn't stop: {error}", dir.display()),
+            }
+        }
+        // Any running service, whatever its protocol: `hello` speaks the
+        // current one, which a service from an older build rejects, and the
+        // shutdown below talks to each service in its own version.
+        if let Some(pty) =
+            read_manifest(&dir).filter(|manifest| super::stale::process_may_be_alive(manifest.pid))
+        {
+            if !PtySupervisor::shutdown_daemon_for_update(&dir, &pty) {
+                log::warn!("[update] terminal service in {} didn't stop", dir.display());
+            }
+        }
     }
 }
 
@@ -684,6 +796,34 @@ impl PtySupervisor {
         if !self.exe.is_file() || self.build_id.is_empty() {
             return false;
         }
+        if !Self::shutdown_daemon_for_update(&self.org_dir, outdated) {
+            return false;
+        }
+        if let Some(mut old) = self
+            .inner
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .child
+            .take()
+        {
+            std::thread::spawn(move || {
+                let _ = old.wait();
+            });
+        }
+        emit(
+            log::Level::Info,
+            "daemon_restarted_for_update",
+            serde_json::json!({ "from_pid": outdated.pid }),
+        );
+        true
+    }
+
+    /// Stop `outdated`, the terminal service of `org_dir`, for an update: its
+    /// running sessions are recorded first as interrupted by the update, so
+    /// their panes resume them afterwards instead of treating them as ended.
+    /// True once the service has exited.
+    #[cfg(windows)]
+    pub fn shutdown_daemon_for_update(org_dir: &Path, outdated: &PtyDaemonManifest) -> bool {
         let conn = DaemonConn::from(outdated);
         let sessions = match conn.rpc_for_version(
             DaemonRequest::ListTerminals {
@@ -697,7 +837,8 @@ impl PtySupervisor {
                 return false;
             }
         };
-        let receipt = self.org_dir.join(UPDATE_SESSIONS_FILE);
+        let receipt_guard = receipt_lock();
+        let receipt = org_dir.join(UPDATE_SESSIONS_FILE);
         let previous = std::fs::read(&receipt).ok();
         let mut ids = previous
             .as_deref()
@@ -721,6 +862,7 @@ impl PtySupervisor {
             log::warn!("PTY update could not save recovery receipt: {error}");
             return false;
         }
+        drop(receipt_guard);
         match conn.rpc_for_version(DaemonRequest::Shutdown, outdated.version) {
             Ok(DaemonResponse::Ack) => {}
             result => {
@@ -754,26 +896,7 @@ impl PtySupervisor {
             // Verify the service identity before stopping only its process.
             super::stale::terminate_outdated(outdated.pid, PTY_SERVICE_ARG);
         }
-        if super::stale::process_may_be_alive(outdated.pid) {
-            return false;
-        }
-        if let Some(mut old) = self
-            .inner
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .child
-            .take()
-        {
-            std::thread::spawn(move || {
-                let _ = old.wait();
-            });
-        }
-        emit(
-            log::Level::Info,
-            "daemon_restarted_for_update",
-            serde_json::json!({ "from_pid": outdated.pid }),
-        );
-        true
+        !super::stale::process_may_be_alive(outdated.pid)
     }
 
     /// Ask an outdated daemon to hand its sessions to a successor running

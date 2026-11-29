@@ -129,7 +129,10 @@ pub(crate) fn parse(raw: &str) -> Vec<LogLine> {
         // JOB \t STEP \t TIMESTAMP MESSAGE
         let mut parts = line.splitn(3, '\t');
         let (message, this_step) = match (parts.next(), parts.next(), parts.next()) {
-            (Some(job), Some(step_name), Some(rest)) => (strip_timestamp(rest).to_string(), Some(format!("{job} › {step_name}"))),
+            (Some(job), Some(step_name), Some(rest)) => (
+                strip_timestamp(rest).to_string(),
+                Some(format!("{job} › {step_name}")),
+            ),
             _ => (strip_timestamp(&line).to_string(), None),
         };
         if let Some(this_step) = this_step.filter(|this_step| *this_step != step) {
@@ -164,7 +167,8 @@ mod tests {
 
     #[test]
     fn a_github_log_reads_as_messages_under_step_headings() {
-        let raw = "build\tRun tests\t2026-10-31T12:00:00.1234567Z \u{1b}[31mrunning 3 tests\u{1b}[0m\n\
+        let raw =
+            "build\tRun tests\t2026-10-31T12:00:00.1234567Z \u{1b}[31mrunning 3 tests\u{1b}[0m\n\
                    build\tRun tests\t2026-10-31T12:00:01.0000000Z ##[error]test login ... FAILED\n\
                    build\tRun tests\t2026-10-31T12:00:01.5000000Z ##[endgroup]\n\
                    build\tLint\t2026-10-31T12:00:02.0000000Z ##[warning]unused import\n";
@@ -172,11 +176,26 @@ mod tests {
         assert_eq!(
             lines,
             vec![
-                LogLine { text: "build › Run tests".into(), kind: LineKind::Step },
-                LogLine { text: "running 3 tests".into(), kind: LineKind::Plain },
-                LogLine { text: "test login ... FAILED".into(), kind: LineKind::Error },
-                LogLine { text: "build › Lint".into(), kind: LineKind::Step },
-                LogLine { text: "unused import".into(), kind: LineKind::Warning },
+                LogLine {
+                    text: "build › Run tests".into(),
+                    kind: LineKind::Step
+                },
+                LogLine {
+                    text: "running 3 tests".into(),
+                    kind: LineKind::Plain
+                },
+                LogLine {
+                    text: "test login ... FAILED".into(),
+                    kind: LineKind::Error
+                },
+                LogLine {
+                    text: "build › Lint".into(),
+                    kind: LineKind::Step
+                },
+                LogLine {
+                    text: "unused import".into(),
+                    kind: LineKind::Warning
+                },
             ]
         );
     }
@@ -197,7 +216,10 @@ mod tests {
 
     #[test]
     fn plain_text_without_columns_passes_through() {
-        assert_eq!(parse("error: something broke")[0].text, "error: something broke");
+        assert_eq!(
+            parse("error: something broke")[0].text,
+            "error: something broke"
+        );
         assert_eq!(strip_timestamp("2026-10-31T12:00:00Z ok"), "ok");
         assert_eq!(strip_timestamp("not a time"), "not a time");
     }

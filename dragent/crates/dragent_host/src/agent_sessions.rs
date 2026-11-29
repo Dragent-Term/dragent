@@ -26,6 +26,13 @@ pub const RUN_ARG: &str = "--dragent-agent-run";
 /// Holds a terminal's next command until memory allows its agent to start.
 pub const WAIT_ARG: &str = "--dragent-agent-wait";
 pub const HOOK_ARG: &str = "--dragent-agent-session-hook";
+/// How long an agent waits for a hook, in seconds. Generous: launching the
+/// helper can take several seconds on Windows (an unsigned binary scanned on
+/// every start), and an agent kills a hook that runs past its limit.
+pub const HOOK_TIMEOUT_SECS: u64 = 30;
+/// A resumed agent that ran this long resumed its conversation: one whose
+/// resume fails exits at once. Confirms resumes of agents without hooks.
+const RESUME_SETTLED: Duration = Duration::from_secs(30);
 
 const STAGED_AGENT: &str = "custom-agent.json";
 /// The agent's last reply, kept for automation runs.
@@ -54,6 +61,10 @@ pub struct AgentSession {
     pub active: bool,
     #[serde(default)]
     pub resumed: bool,
+    /// The resumed agent reported its conversation, so the resume worked: a
+    /// later failing exit is a crash to recover from, not a failed resume.
+    #[serde(default)]
+    pub resume_confirmed: bool,
     #[serde(default)]
     pub last_exit_code: Option<i32>,
     pub workspace_id: String,
@@ -101,7 +112,23 @@ impl HookEvent {
 
 impl AgentSession {
     pub fn resume_failed(&self) -> bool {
-        self.resumed && !self.active && self.last_exit_code.is_some_and(|code| code != 0)
+        self.resumed
+            && !self.resume_confirmed
+            && !self.active
+            && self.last_exit_code.is_some_and(|code| code != 0)
+    }
+
+    /// The agent of a used, interactive conversation exited with an error
+    /// (it crashed or was killed), so the pane can resume that conversation.
+    /// A failed resume is not a crash: resuming again would fail again.
+    pub fn crashed(&self) -> bool {
+        !self.active
+            && self.last_exit_code.is_some_and(|code| code != 0)
+            && !self.resume_failed()
+            && self.used
+            && self.resume_options.is_some()
+            && self.conversation_id.is_some()
+            && self.recovery().is_some()
     }
 
     /// Nothing can be resumed, and nothing would be lost by starting over:
@@ -116,7 +143,11 @@ impl AgentSession {
     /// reports come from user-level hooks, which also fire for the same agent
     /// run nested inside this one: those only confirm the pane's own id.
     pub fn apply_hook(&mut self, event: &HookEvent, by_ancestry: bool) -> bool {
-        let before = (self.conversation_id.clone(), self.used);
+        let before = (
+            self.conversation_id.clone(),
+            self.used,
+            self.resume_confirmed,
+        );
         let id = Some(event.session_id.clone());
         let known = self.conversation_id.is_some();
         match (event.event.as_str(), event.source.as_deref()) {
@@ -144,7 +175,19 @@ impl AgentSession {
                 }
             }
         }
-        before != (self.conversation_id.clone(), self.used)
+        // Only the pane's own conversation confirms its resume: a user-level
+        // report may come from the same agent run nested inside this one.
+        let own = !by_ancestry || before.0.as_deref() == Some(event.session_id.as_str());
+        if self.resumed && own && self.conversation_id.as_deref() == Some(event.session_id.as_str())
+        {
+            self.resume_confirmed = true;
+        }
+        before
+            != (
+                self.conversation_id.clone(),
+                self.used,
+                self.resume_confirmed,
+            )
     }
 
     pub fn recovery(&self) -> Option<SessionRecovery> {
@@ -187,23 +230,41 @@ pub fn stage_custom_agent(
 /// Stage an explicit account before the pane's first invocation. No credentials.
 pub fn stage_account(pane: Uuid, binding: &crate::agent_accounts::Binding) -> Result<(), String> {
     crate::agent_accounts::Registry::load()?.validate(binding)?;
-    if load(pane).is_some() { return Err("Account switching requires a new session".into()); }
-    write_atomic(&private_directory(pane)?, "account.json", &serde_json::to_vec(binding).map_err(|_| "Could not stage account")?)
+    if load(pane).is_some() {
+        return Err("Account switching requires a new session".into());
+    }
+    write_atomic(
+        &private_directory(pane)?,
+        "account.json",
+        &serde_json::to_vec(binding).map_err(|_| "Could not stage account")?,
+    )
 }
-fn launch_account(pane: Uuid, provider: &str, cwd: &Path) -> Result<crate::agent_accounts::Binding, String> {
+fn launch_account(
+    pane: Uuid,
+    provider: &str,
+    cwd: &Path,
+) -> Result<crate::agent_accounts::Binding, String> {
     use crate::agent_accounts::{Binding, Registry, Selection};
     let registry = Registry::load()?;
     // A pane is pinned for its lifetime, including fresh/retry/reboot commands.
     let binding = if let Some(previous) = load(pane).filter(|p| p.provider == provider) {
-        previous.account.unwrap_or_else(|| Binding::system(provider))
+        previous
+            .account
+            .unwrap_or_else(|| Binding::system(provider))
     } else {
         match fs::read(directory(pane).join("account.json")) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Staged account is invalid")?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => registry.resolve(provider, crate::agent_accounts::project_for(cwd, &registry).as_deref(), &Selection::Inherit)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => registry.resolve(
+                provider,
+                crate::agent_accounts::project_for(cwd, &registry).as_deref(),
+                &Selection::Inherit,
+            )?,
             Err(_) => return Err("Could not read staged account".into()),
         }
     };
-    if binding.provider != provider { return Err("Selected account belongs to a different agent".into()); }
+    if binding.provider != provider {
+        return Err("Selected account belongs to a different agent".into());
+    }
     registry.validate(&binding)?;
     Ok(binding)
 }
@@ -658,7 +719,11 @@ pub fn is_resting(pane: Uuid) -> bool {
         return false;
     };
     let activity = load_activity(pane);
-    resting(activity.as_ref().map(|a| a.event.as_str()), record.used, record.resumed)
+    resting(
+        activity.as_ref().map(|a| a.event.as_str()),
+        record.used,
+        record.resumed,
+    )
 }
 
 fn resting(event: Option<&str>, used: bool, resumed: bool) -> bool {
@@ -755,7 +820,13 @@ pub fn wrap_command(pane: Uuid, shell: &str, command: &str) -> String {
 }
 
 pub fn wrap_command_with_helper(pane: Uuid, shell: &str, command: &str, helper: &Path) -> String {
-    wrap_command_in_context(pane, shell, command, helper, Some(&dragent_paths::organisation_arg()))
+    wrap_command_in_context(
+        pane,
+        shell,
+        command,
+        helper,
+        Some(&dragent_paths::organisation_arg()),
+    )
 }
 
 /// The remote launcher selects its own organisation and runtime. A local
@@ -766,12 +837,30 @@ pub fn wrap_remote_command(pane: Uuid, shell: &str, command: &str) -> String {
 
 /// An explicit app launch can identify a pinned provider whose launcher has
 /// another filename. Typed shell commands continue through ordinary detection.
-pub fn wrap_remote_provider_command(pane: Uuid, shell: &str, command: &str, provider: &str) -> String {
-    if agent_recovery::builtin(provider).is_none() { return command.into(); }
-    format!("{} {RUN_ARG} {pane} --provider {} -- {}", quote("dragent", shell), quote(provider, shell), command.trim_start())
+pub fn wrap_remote_provider_command(
+    pane: Uuid,
+    shell: &str,
+    command: &str,
+    provider: &str,
+) -> String {
+    if agent_recovery::builtin(provider).is_none() {
+        return command.into();
+    }
+    format!(
+        "{} {RUN_ARG} {pane} --provider {} -- {}",
+        quote("dragent", shell),
+        quote(provider, shell),
+        command.trim_start()
+    )
 }
 
-fn wrap_command_in_context(pane: Uuid, shell: &str, command: &str, helper: &Path, organisation: Option<&str>) -> String {
+fn wrap_command_in_context(
+    pane: Uuid,
+    shell: &str,
+    command: &str,
+    helper: &Path,
+    organisation: Option<&str>,
+) -> String {
     let trimmed = command.trim_start();
     let start = if trimmed.starts_with("& ") {
         &trimmed[2..]
@@ -797,7 +886,9 @@ fn wrap_command_in_context(pane: Uuid, shell: &str, command: &str, helper: &Path
     format!(
         "{invoke}{} {RUN_ARG} {pane}{} -- {start}",
         quote(&helper.to_string_lossy(), shell),
-        organisation.map(|org|format!(" {}", quote(org, shell))).unwrap_or_default()
+        organisation
+            .map(|org| format!(" {}", quote(org, shell)))
+            .unwrap_or_default()
     )
 }
 
@@ -999,7 +1090,9 @@ pub fn restore_terminal(
         !request.allow_new_shell
             && r.resume_failed()
             && r.workspace_id == request.workspace_id
-            && Path::new(request.cwd).canonicalize().is_ok_and(|cwd| r.cwd == cwd)
+            && Path::new(request.cwd)
+                .canonicalize()
+                .is_ok_and(|cwd| r.cwd == cwd)
     }) {
         // An agent pane must report a failed exact-ID resume even though
         // its parent shell survived. Ordinary terminals may keep using that
@@ -1328,7 +1421,10 @@ fn codex_dragent_config(command: &Command, pane: &str) -> Vec<String> {
         .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
     let own_instructions = home
         .and_then(|home| fs::read_to_string(home.join("config.toml")).ok())
-        .is_some_and(|text| text.lines().any(|line| line.trim_start().starts_with("developer_instructions")));
+        .is_some_and(|text| {
+            text.lines()
+                .any(|line| line.trim_start().starts_with("developer_instructions"))
+        });
     let skills = (!own_instructions)
         .then(|| crate::agent_skills::materialize_bundle(&crate::agent_skills::bundle_root()).ok())
         .flatten();
@@ -1337,7 +1433,11 @@ fn codex_dragent_config(command: &Command, pane: &str) -> Vec<String> {
 
 /// [`codex_dragent_config`]'s options: the tools bridge, and where the
 /// skills are unless `skills` is `None`.
-fn codex_dragent_args(launcher: &std::path::Path, pane: &str, skills: Option<&std::path::Path>) -> Vec<String> {
+fn codex_dragent_args(
+    launcher: &std::path::Path,
+    pane: &str,
+    skills: Option<&std::path::Path>,
+) -> Vec<String> {
     let mut args = vec![
         "-c".to_string(),
         format!(
@@ -1358,7 +1458,10 @@ fn codex_dragent_args(launcher: &std::path::Path, pane: &str, skills: Option<&st
     if launcher.ends_with("dragent-mcp") {
         args.extend([
             "-c".to_string(),
-            format!("mcp_servers.dragent.env_vars={}", serde_json::to_string(&crate::remote_mcp::DISPATCH_ENV).unwrap()),
+            format!(
+                "mcp_servers.dragent.env_vars={}",
+                serde_json::to_string(&crate::remote_mcp::DISPATCH_ENV).unwrap()
+            ),
         ]);
     }
     let Some(skills) = skills else {
@@ -1371,7 +1474,13 @@ fn codex_dragent_args(launcher: &std::path::Path, pane: &str, skills: Option<&st
     for skill in crate::agent_skills::BUNDLED_SKILLS {
         text.push_str(&format!("\n- {}/SKILL.md", skill.name));
     }
-    args.extend(["-c".to_string(), format!("developer_instructions={}", serde_json::to_string(&text).unwrap())]);
+    args.extend([
+        "-c".to_string(),
+        format!(
+            "developer_instructions={}",
+            serde_json::to_string(&text).unwrap()
+        ),
+    ]);
     args
 }
 
@@ -1383,7 +1492,7 @@ fn codex_capture_config(command: &str) -> Vec<String> {
     let matcher = "startup|resume|clear|compact|fork";
     let mut identity = serde_json::json!({
         "event_name":"session_start", "matcher":matcher,
-        "hooks":[{"type":"command", "command":command, "timeout":5, "async":false}]
+        "hooks":[{"type":"command", "command":command, "timeout":HOOK_TIMEOUT_SECS, "async":false}]
     });
     identity.sort_all_objects();
     let hash = Sha256::digest(serde_json::to_vec(&identity).unwrap());
@@ -1395,9 +1504,10 @@ fn codex_capture_config(command: &str) -> Vec<String> {
     let mut args = vec![
         "-c".into(),
         format!(
-            "hooks.SessionStart=[{{matcher={},hooks=[{{type=\"command\",command={},timeout=5}}]}}]",
+            "hooks.SessionStart=[{{matcher={},hooks=[{{type=\"command\",command={},timeout={timeout}}}]}}]",
             serde_json::to_string(matcher).unwrap(),
-            serde_json::to_string(command).unwrap()
+            serde_json::to_string(command).unwrap(),
+            timeout = HOOK_TIMEOUT_SECS
         ),
         "-c".into(),
         format!(
@@ -1417,7 +1527,7 @@ fn codex_capture_config(command: &str) -> Vec<String> {
     ] {
         let mut identity = serde_json::json!({
             "event_name":normalized, "matcher":null,
-            "hooks":[{"type":"command", "command":command, "timeout":5, "async":false}]
+            "hooks":[{"type":"command", "command":command, "timeout":HOOK_TIMEOUT_SECS, "async":false}]
         });
         identity.sort_all_objects();
         let hash = format!(
@@ -1428,8 +1538,9 @@ fn codex_capture_config(command: &str) -> Vec<String> {
         args.extend([
             "-c".into(),
             format!(
-                "hooks.{event}=[{{hooks=[{{type=\"command\",command={},timeout=5}}]}}]",
-                serde_json::to_string(command).unwrap()
+                "hooks.{event}=[{{hooks=[{{type=\"command\",command={},timeout={timeout}}}]}}]",
+                serde_json::to_string(command).unwrap(),
+                timeout = HOOK_TIMEOUT_SECS
             ),
             "-c".into(),
             format!(
@@ -1493,7 +1604,7 @@ fn install_capture(
                 r#"{"name":"dragent","version":"1.0.0"}"#,
             )
             .map_err(|e| e.to_string())?;
-            let entry = serde_json::json!([{"hooks":[{"type":"command","command":hook_command,"timeout":5}]}]);
+            let entry = serde_json::json!([{"hooks":[{"type":"command","command":hook_command,"timeout":HOOK_TIMEOUT_SECS}]}]);
             let hooks = serde_json::json!({"hooks":{"SessionStart":entry,"UserPromptSubmit":entry,"PreToolUse":entry,"PostToolUse":entry,"Stop":entry,"StopFailure":entry,"SessionEnd":entry,"PermissionRequest":entry}});
             fs::write(plugin.join("hooks/hooks.json"), hooks.to_string())
                 .map_err(|e| e.to_string())?;
@@ -1517,7 +1628,10 @@ fn install_capture(
             // Dragent's tools, for this session only (added to the person's
             // own servers, never written into Claude's settings).
             if let Some(launcher) = crate::agent_skills::dragent_launcher() {
-                args.extend(["--mcp-config".into(), claude_dragent_tools(&launcher, &record.pane_uuid.to_string())]);
+                args.extend([
+                    "--mcp-config".into(),
+                    claude_dragent_tools(&launcher, &record.pane_uuid.to_string()),
+                ]);
             }
             // The status line reports the account's plan limits (see
             // `agent_usage`) and then shows the person's own status line.
@@ -1579,7 +1693,9 @@ fn install_capture(
             plugins.push(serde_json::Value::String(uri));
             // Dragent's tools and skills, for this session only.
             if let Some(launcher) = crate::agent_skills::dragent_launcher() {
-                let object = config.as_object_mut().ok_or("provider inline config must be an object")?;
+                let object = config
+                    .as_object_mut()
+                    .ok_or("provider inline config must be an object")?;
                 let mcp = object.entry("mcp").or_insert_with(|| serde_json::json!({}));
                 if let Some(mcp) = mcp.as_object_mut() {
                     mcp.entry("dragent").or_insert_with(|| {
@@ -1593,11 +1709,15 @@ fn install_capture(
                 // An extra folder OpenCode reads skills from, beside its own.
                 // A folder the person set already is theirs.
                 if std::env::var_os("OPENCODE_CONFIG_DIR").is_none() {
-                    match crate::agent_skills::materialize_config_dir(&crate::agent_skills::bundle_root()) {
+                    match crate::agent_skills::materialize_config_dir(
+                        &crate::agent_skills::bundle_root(),
+                    ) {
                         Ok(dir) => {
                             command.env("OPENCODE_CONFIG_DIR", dir);
                         }
-                        Err(error) => log::warn!("[agent-sessions] Dragent skills for OpenCode: {error}"),
+                        Err(error) => {
+                            log::warn!("[agent-sessions] Dragent skills for OpenCode: {error}")
+                        }
                     }
                 }
             }
@@ -1682,7 +1802,9 @@ fn see_through_shim(program: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
     let dir = program.parent()?;
     let text = fs::read_to_string(program).ok()?;
     let target = npm_shim_target(&text, dir).filter(|target| target.is_file())?;
-    let target_extension = target.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+    let target_extension = target
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase());
     if target_extension.as_deref() == Some("exe") {
         return Some((target, None));
     }
@@ -1692,7 +1814,9 @@ fn see_through_shim(program: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
     } else {
         resolve_program(
             "node",
-            std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default(),
+            std::env::var_os("PATH")
+                .map(|path| std::env::split_paths(&path).collect())
+                .unwrap_or_default(),
             ".EXE",
             |path| path.is_file(),
         )?
@@ -1714,7 +1838,9 @@ fn npm_shim_target(text: &str, dir: &Path) -> Option<PathBuf> {
             let Some(end) = rest.find('"') else { continue };
             let relative = &rest[..end];
             let lower = relative.to_ascii_lowercase();
-            let runnable = [".js", ".cjs", ".mjs", ".exe"].iter().any(|e| lower.ends_with(e));
+            let runnable = [".js", ".cjs", ".mjs", ".exe"]
+                .iter()
+                .any(|e| lower.ends_with(e));
             if relative.is_empty() || relative.contains('%') || !runnable || lower == "node.exe" {
                 continue;
             }
@@ -1724,7 +1850,12 @@ fn npm_shim_target(text: &str, dir: &Path) -> Option<PathBuf> {
         }
     }
     let (_, relative) = found?;
-    Some(relative.split('\\').filter(|part| !part.is_empty()).fold(dir.to_path_buf(), |path, part| path.join(part)))
+    Some(
+        relative
+            .split('\\')
+            .filter(|part| !part.is_empty())
+            .fold(dir.to_path_buf(), |path, part| path.join(part)),
+    )
 }
 
 /// The first `name` + extension that exists, searching `dirs` in order (or
@@ -1772,7 +1903,7 @@ fn mint(
     crate::agent_accounts::configure(&mut process, account).ok()?;
     let mut child = process
         .args(command)
-        .current_dir(cwd)
+        .current_dir(dunce::simplified(cwd))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1817,7 +1948,9 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
     crate::remote_mcp::register_account(&account)?;
     if account.selection != crate::agent_accounts::Selection::System {
         let status = crate::agent_accounts::status(&account, &program(&executable))?;
-        if status != "Signed in" { return Err("Selected account needs sign-in in Settings → Agent Accounts".into()); }
+        if status != "Signed in" {
+            return Err("Selected account needs sign-in in Settings → Agent Accounts".into());
+        }
     }
     let launch = recovery.parse_launch(&args);
     // A prompt given on the command line or piped in (heredoc delivery)
@@ -1841,6 +1974,7 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
             executable: executable.clone(),
             resume_options: resume_options.clone(),
             resumed,
+            resume_confirmed: false,
             last_exit_code: None,
             conversation_id: None,
             active: true,
@@ -1879,6 +2013,7 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
         executable,
         resume_options,
         resumed,
+        resume_confirmed: false,
         last_exit_code: None,
         conversation_id,
         active: true,
@@ -1888,6 +2023,9 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
         used: resumed || prompted,
     };
     let mut command = agent_command(&record.executable);
+    // The canonical folder is `\\?\C:\…` on Windows, which cmd.exe (npm's
+    // `.cmd` shims) rejects for C:\Windows: the agent gets the plain form.
+    command.current_dir(dunce::simplified(&record.cwd));
     crate::agent_accounts::configure(&mut command, &account)?;
     {
         let _lock = lock(pane)?;
@@ -1959,7 +2097,9 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
     }
     #[cfg(windows)]
     console_events::install();
+    let started = Instant::now();
     let result = spawned.and_then(|mut child| child.wait().map_err(|e| e.to_string()));
+    let ran = started.elapsed();
     if registered {
         agent_user_hooks::unregister();
     }
@@ -1981,6 +2121,9 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
             // stays resumable for the next boot.
             record.active = interrupted;
             record.last_exit_code = Some(code);
+            if record.resumed && ran >= RESUME_SETTLED {
+                record.resume_confirmed = true;
+            }
             save(&record)?;
         }
     }
@@ -2097,10 +2240,20 @@ pub fn run_if_requested() -> Option<i32> {
         dragent_paths::take_organisation_arg(std::env::args().skip(1).collect()).into_iter();
     let mode = args.next()?;
     if mode == "--dragent-agent-account-login" {
-        return Some(match args.next().and_then(|s| s.parse().ok()).ok_or_else(|| "Missing account ID".to_string()).and_then(crate::agent_accounts::login) {
-            Ok(code) => code,
-            Err(error) => { eprintln!("Agent account: {error}"); 1 }
-        });
+        return Some(
+            match args
+                .next()
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| "Missing account ID".to_string())
+                .and_then(crate::agent_accounts::login)
+            {
+                Ok(code) => code,
+                Err(error) => {
+                    eprintln!("Agent account: {error}");
+                    1
+                }
+            },
+        );
     }
     #[cfg(not(target_family = "wasm"))]
     if mode == crate::agent_usage::STATUS_LINE_ARG {
@@ -2110,7 +2263,9 @@ pub fn run_if_requested() -> Option<i32> {
     }
     #[cfg(not(target_family = "wasm"))]
     if mode == WAIT_ARG {
-        return Some(crate::start_wait::run_wait(&args.next().unwrap_or_else(|| "The agent".into())));
+        return Some(crate::start_wait::run_wait(
+            &args.next().unwrap_or_else(|| "The agent".into()),
+        ));
     }
     if mode == agent_user_hooks::ANCESTRY_HOOK_ARG {
         // Runs for every agent that has the user-level hook, inside Dragent
@@ -2133,16 +2288,26 @@ pub fn run_if_requested() -> Option<i32> {
             let separator = args.next();
             let provider = if separator.as_deref() == Some("--provider") {
                 let provider = args.next().ok_or("Missing provider")?;
-                if args.next().as_deref() != Some("--") { return Err("missing argv separator".into()); }
+                if args.next().as_deref() != Some("--") {
+                    return Err("missing argv separator".into());
+                }
                 Some(provider)
             } else {
-                if separator.as_deref() != Some("--") { return Err("missing argv separator".into()); }
+                if separator.as_deref() != Some("--") {
+                    return Err("missing argv separator".into());
+                }
                 None
             };
-            let argv:Vec<String> = args.collect();
+            let argv: Vec<String> = args.collect();
             if let Some(provider) = provider {
-                let recovery = agent_recovery::builtin(&provider).ok_or("Unsupported remote provider")?;
-                stage_custom_agent(pane, &provider, argv.first().ok_or("Missing executable")?, &recovery)?;
+                let recovery =
+                    agent_recovery::builtin(&provider).ok_or("Unsupported remote provider")?;
+                stage_custom_agent(
+                    pane,
+                    &provider,
+                    argv.first().ok_or("Missing executable")?,
+                    &recovery,
+                )?;
             }
             run(pane, argv)
         }
@@ -2160,12 +2325,21 @@ pub fn run_if_requested() -> Option<i32> {
 mod tests {
     #[test]
     fn claude_gets_dragent_tools_for_one_session_only() {
-        let value: serde_json::Value =
-            serde_json::from_str(&claude_dragent_tools(std::path::Path::new("/opt/x/bin/dragent"), "pane-1")).unwrap();
-        assert_eq!(value["mcpServers"]["dragent"]["command"], "/opt/x/bin/dragent");
+        let value: serde_json::Value = serde_json::from_str(&claude_dragent_tools(
+            std::path::Path::new("/opt/x/bin/dragent"),
+            "pane-1",
+        ))
+        .unwrap();
+        assert_eq!(
+            value["mcpServers"]["dragent"]["command"],
+            "/opt/x/bin/dragent"
+        );
         assert_eq!(value["mcpServers"]["dragent"]["args"][0], "mcp");
         // The bridge serves only with the pane marker Dragent passes it.
-        assert_eq!(value["mcpServers"]["dragent"]["env"]["DRAGENT_AGENT_PANE"], "pane-1");
+        assert_eq!(
+            value["mcpServers"]["dragent"]["env"]["DRAGENT_AGENT_PANE"],
+            "pane-1"
+        );
     }
 
     #[test]
@@ -2185,8 +2359,14 @@ mod tests {
             ]
         );
         assert_eq!(args[6], "-c");
-        assert!(args[7].starts_with("developer_instructions=\"You were started from Dragent."), "{}", args[7]);
-        assert!(args[7].contains("/opt/x/skills/v1") && args[7].contains("dragent-browser/SKILL.md"));
+        assert!(
+            args[7].starts_with("developer_instructions=\"You were started from Dragent."),
+            "{}",
+            args[7]
+        );
+        assert!(
+            args[7].contains("/opt/x/skills/v1") && args[7].contains("dragent-browser/SKILL.md")
+        );
         // The person's own instructions are left alone: tools only.
         assert_eq!(codex_dragent_args(launcher, "pane-1", None).len(), 6);
         if let Ok(path) = std::env::var("DRAGENT_TEST_CODEX_ARGS_OUT") {
@@ -2209,6 +2389,7 @@ mod tests {
             conversation_id: Some("session_A-123".into()),
             active: true,
             resumed: false,
+            resume_confirmed: false,
             last_exit_code: None,
             workspace_id: "workspace".into(),
             terminal_id: "pty".into(),
@@ -2239,7 +2420,10 @@ mod tests {
         assert!(!between_turns(None, true));
         // Resumed and asked nothing since: resting, so it may sleep.
         assert!(resting(None, true, true));
-        assert!(!resting(None, true, false), "a fresh launch given a prompt may be working");
+        assert!(
+            !resting(None, true, false),
+            "a fresh launch given a prompt may be working"
+        );
         assert!(!resting(Some("Start"), true, true));
     }
 
@@ -2368,7 +2552,7 @@ mod tests {
         assert!(config[3].contains("hooks.state={"));
         assert!(config[3].contains("session_start:0:0"));
         assert!(config[3]
-            .contains("sha256:c2ea4c9baad70a65f6c7b3848b1b2f30af9b0afbfface5567b25a04e89013a25"));
+            .contains("sha256:eafbf405e333446b12621d13780049ef013f694548ffc2e98a411654935f45a9"));
         assert_ne!(config[3], codex_capture_config("changed recorder")[3]);
         assert!(!config.join(" ").contains("bypass-hook-trust"));
     }
@@ -2398,6 +2582,66 @@ mod tests {
         assert!(r.resume_failed());
         r.last_exit_code = Some(0);
         assert!(!r.resume_failed());
+    }
+
+    #[test]
+    fn a_crash_after_a_working_resume_is_not_a_failed_resume() {
+        let mut r = record("claude");
+        r.resumed = true;
+        // A hook for another conversation (a nested run) proves nothing.
+        assert!(!r.apply_hook(&event("nested", "SessionStart", Some("startup")), true));
+        assert!(!r.resume_confirmed);
+        assert!(r.apply_hook(
+            &event("session_A-123", "SessionStart", Some("resume")),
+            false
+        ));
+        assert!(r.resume_confirmed);
+        r.active = false;
+        r.last_exit_code = Some(-1);
+        assert!(!r.resume_failed());
+        assert!(r.crashed());
+        // The agent exits before reporting anything: the resume itself failed.
+        let mut failed = record("claude");
+        failed.resumed = true;
+        failed.active = false;
+        failed.last_exit_code = Some(1);
+        assert!(failed.resume_failed());
+        assert!(!failed.crashed());
+    }
+
+    #[test]
+    fn only_the_panes_own_conversation_confirms_its_resume() {
+        let mut r = record("muse");
+        r.resumed = true;
+        // A nested run of the same agent resumes its own conversation.
+        r.apply_hook(&event("nested", "SessionStart", Some("resume")), true);
+        assert!(!r.resume_confirmed);
+        // The pane's own conversation, reported the same way, does confirm.
+        let mut own = record("muse");
+        own.resumed = true;
+        own.apply_hook(
+            &event("session_A-123", "SessionStart", Some("resume")),
+            true,
+        );
+        assert!(own.resume_confirmed);
+    }
+
+    #[test]
+    fn only_an_error_exit_of_a_used_conversation_is_a_crash() {
+        let mut r = record("claude");
+        r.last_exit_code = Some(1);
+        // Still running, or stopped by a shutdown: not a crash.
+        assert!(!r.crashed());
+        r.active = false;
+        assert!(r.crashed());
+        r.last_exit_code = Some(0);
+        assert!(!r.crashed(), "the user ended it");
+        r.last_exit_code = Some(1);
+        r.used = false;
+        assert!(!r.crashed(), "nothing to resume");
+        r.used = true;
+        r.resume_options = None;
+        assert!(!r.crashed(), "a one-shot run");
     }
 
     #[test]
@@ -2662,7 +2906,9 @@ mod tests {
         let dir = Path::new("/npm");
         assert_eq!(
             npm_shim_target(shim, dir),
-            Some(PathBuf::from("/npm/node_modules/@openai/codex/bin/codex.js"))
+            Some(PathBuf::from(
+                "/npm/node_modules/@openai/codex/bin/codex.js"
+            ))
         );
         // A shim that runs a program directly.
         assert_eq!(
@@ -2670,7 +2916,10 @@ mod tests {
             Some(PathBuf::from("/npm/bin/tool.exe"))
         );
         // Anything else is left alone.
-        assert_eq!(npm_shim_target("@echo off\r\nnode %~dp0\\x.js %*", dir), None);
+        assert_eq!(
+            npm_shim_target("@echo off\r\nnode %~dp0\\x.js %*", dir),
+            None
+        );
         assert_eq!(npm_shim_target("IF EXIST \"%dp0%\\node.exe\" (", dir), None);
     }
 

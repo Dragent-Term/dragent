@@ -50,7 +50,12 @@ pub(crate) fn seed(
     v.review_drafts.clear();
     v.create_draft = None;
     v.description.clear();
-    for editor in [&v.composer, &v.title_editor, &v.description_editor, &v.base_search] {
+    for editor in [
+        &v.composer,
+        &v.title_editor,
+        &v.description_editor,
+        &v.base_search,
+    ] {
         ctx.update_view(editor, |e, c| e.set_text("", c));
     }
 
@@ -131,18 +136,38 @@ pub(crate) fn seed(
         v.base = "main".into();
         v.form_default = "main".into();
         v.form_current = "feat/team-invites".into();
-        v.branches = vec!["main".into(), "develop".into(), "release/next".into(), "feat/team-invites".into(), "fix/session-timeout".into()];
+        v.branches = vec![
+            "main".into(),
+            "develop".into(),
+            "release/next".into(),
+            "feat/team-invites".into(),
+            "fix/session-timeout".into(),
+        ];
         v.local_branches = vec![
-            LocalBranch { name: "feat/team-invites".into(), upstream: "origin/feat/team-invites".into(), unpushed: 2 },
-            LocalBranch { name: "feat/audit-log".into(), upstream: String::new(), unpushed: 0 },
-            LocalBranch { name: "main".into(), upstream: "origin/main".into(), unpushed: 0 },
+            LocalBranch {
+                name: "feat/team-invites".into(),
+                upstream: "origin/feat/team-invites".into(),
+                unpushed: 2,
+            },
+            LocalBranch {
+                name: "feat/audit-log".into(),
+                upstream: String::new(),
+                unpushed: 0,
+            },
+            LocalBranch {
+                name: "main".into(),
+                upstream: "origin/main".into(),
+                unpushed: 0,
+            },
         ];
         if scene == 36 {
             v.title.clear();
         } else {
             v.form_head = "feat/team-invites".into();
             v.title = "Add secure team invitations".into();
-            v.comparison = Some(json!({"known":true,"local":true,"pushed":true,"ahead":4,"behind":1,"files":7,"additions":186,"deletions":24,"unpushed":2,"mergeable":true,"subject":""}));
+            v.comparison = Some(
+                json!({"known":true,"local":true,"pushed":true,"ahead":4,"behind":1,"files":7,"additions":186,"deletions":24,"unpushed":2,"mergeable":true,"subject":""}),
+            );
         }
         v.templates = templates();
         v.template = Some(0);
@@ -185,7 +210,10 @@ pub(crate) fn seed(
         // A failed check's log, long enough to need the viewer.
         let mut raw = String::new();
         for n in 0..1_800 {
-            raw.push_str(&format!("build\tRun tests\t2026-10-31T12:00:{:02}.0000000Z test suite::case_{n} ... ok\n", n % 60));
+            raw.push_str(&format!(
+                "build\tRun tests\t2026-10-31T12:00:{:02}.0000000Z test suite::case_{n} ... ok\n",
+                n % 60
+            ));
         }
         raw.push_str("build\tRun tests\t2026-10-31T12:01:00.0000000Z ##[error]test invitations::accept_from_another_org ... FAILED\n");
         raw.push_str("build\tRun tests\t2026-10-31T12:01:00.1000000Z thread 'invitations::accept_from_another_org' panicked at src/invitations.rs:42:9\n");
@@ -245,14 +273,21 @@ pub(crate) fn seed(
             v.form = Some(Form::Create);
             v.form_is_gitlab = true;
             v.title = "Add secure team invitations".into();
-            v.description = "## Summary\nSecure, expiring invitations with accessible feedback.".into();
+            v.description =
+                "## Summary\nSecure, expiring invitations with accessible feedback.".into();
             v.base = "main".into();
             v.form_default = "main".into();
             v.branches = vec!["main".into(), "develop".into()];
             v.form_current = "feat/team-invites".into();
             v.form_head = "feat/team-invites".into();
-            v.local_branches = vec![LocalBranch { name: "feat/team-invites".into(), upstream: String::new(), unpushed: 0 }];
-            v.comparison = Some(json!({"known":true,"local":true,"pushed":false,"ahead":2,"behind":0,"files":3,"additions":92,"deletions":4,"unpushed":2,"mergeable":false,"subject":""}));
+            v.local_branches = vec![LocalBranch {
+                name: "feat/team-invites".into(),
+                upstream: String::new(),
+                unpushed: 0,
+            }];
+            v.comparison = Some(
+                json!({"known":true,"local":true,"pushed":false,"ahead":2,"behind":0,"files":3,"additions":92,"deletions":4,"unpushed":2,"mergeable":false,"subject":""}),
+            );
             ctx.update_view(&v.title_editor, |e, c| e.set_text(&v.title, c));
             ctx.update_view(&v.description_editor, |e, c| e.set_text(&v.description, c));
         }
@@ -399,9 +434,15 @@ pub(crate) fn smoke(v: &mut PullRequestsView, ctx: &mut ViewContext<PullRequests
     assert!(!v.can_create());
     v.handle_action(&Action::Source("develop".into()), ctx);
     assert_eq!(v.form_head, "develop");
-    assert_eq!(v.title, "Develop", "an empty title is suggested from the branch");
+    assert_eq!(
+        v.title, "Develop",
+        "an empty title is suggested from the branch"
+    );
     v.handle_action(&Action::Source("feat/team-invites".into()), ctx);
-    assert_eq!(v.title, "Team invites", "a suggested title follows the branch");
+    assert_eq!(
+        v.title, "Team invites",
+        "a suggested title follows the branch"
+    );
     v.handle_action(&Action::Base("develop".into()), ctx);
     assert!(v.can_create());
     v.handle_action(&Action::Base("feat/team-invites".into()), ctx);
@@ -411,11 +452,17 @@ pub(crate) fn smoke(v: &mut PullRequestsView, ctx: &mut ViewContext<PullRequests
     assert_eq!(v.description, v.templates[0].body);
     v.handle_action(&Action::Template(Some(1)), ctx);
     assert_eq!(v.description, v.templates[1].body);
-    assert!(!v.can_undo_description(), "swapping one template for another needs no undo");
+    assert!(
+        !v.can_undo_description(),
+        "swapping one template for another needs no undo"
+    );
     v.description = "My own notes".into();
     v.handle_action(&Action::Template(Some(0)), ctx);
     assert_eq!(v.description, v.templates[0].body);
-    assert!(v.can_undo_description(), "what the person wrote can come back");
+    assert!(
+        v.can_undo_description(),
+        "what the person wrote can come back"
+    );
     v.handle_action(&Action::UndoDescription, ctx);
     assert_eq!(v.description, "My own notes");
     v.handle_action(&Action::DescriptionTab(true), ctx);
@@ -427,7 +474,10 @@ pub(crate) fn smoke(v: &mut PullRequestsView, ctx: &mut ViewContext<PullRequests
     let first = v.items.first().map(Item::key);
     v.select_item(None, ctx);
     v.select_item(first.clone(), ctx);
-    assert_eq!(v.description, "My own notes", "a refresh must not touch the description");
+    assert_eq!(
+        v.description, "My own notes",
+        "a refresh must not touch the description"
+    );
     assert_eq!(v.title, "Team invites");
     assert!(v.review_drafts.values().all(|d| d.body != "My own notes"));
     v.body = comment;
@@ -487,12 +537,15 @@ pub(crate) fn smoke(v: &mut PullRequestsView, ctx: &mut ViewContext<PullRequests
     assert!(v.can_submit_review());
     v.review = ReviewKind::Approve;
     assert!(!v.can_submit_review());
-    let selected=v.selected.clone();
-    v.handoff("Review the code and identify actionable findings",ctx);
-    assert!(!v.busy,"Opening review setup must not start fetching");
-    assert_eq!(v.selected,selected,"Setup keeps the selected review open");
-    v.handoff("open",ctx);
-    assert!(!v.busy,"Open workspace must wait for confirmation before fetching");
+    let selected = v.selected.clone();
+    v.handoff("Review the code and identify actionable findings", ctx);
+    assert!(!v.busy, "Opening review setup must not start fetching");
+    assert_eq!(v.selected, selected, "Setup keeps the selected review open");
+    v.handoff("open", ctx);
+    assert!(
+        !v.busy,
+        "Open workspace must wait for confirmation before fetching"
+    );
     println!("Pull request native interaction smoke checks passed (no remote writes)");
     seed(v, 0, ctx);
 }
