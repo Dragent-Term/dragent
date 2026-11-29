@@ -1,8 +1,10 @@
 //! Windows update applier: the downloaded artifact is the Inno Setup installer
 //! (our .iss keeps a constant AppId, so a re-run is an in-place upgrade — the
-//! same mechanism Warp uses). We stage it plus a pending-marker; on the NEXT
-//! app start `apply_pending_on_startup` runs the installer silently and exits,
-//! and the installer's `/update=1` Run entry relaunches the new version.
+//! same mechanism Warp uses). We stage it plus a pending-marker; when the
+//! person clicks "Restart to update", the app restarts with
+//! [`super::INSTALL_UPDATE_ARG`], `apply_pending_on_startup` runs the installer
+//! silently and exits, and the installer's `/update=1` Run entry relaunches
+//! the new version. Any other start leaves the update staged.
 
 use std::fs::{File, OpenOptions};
 use std::io::Seek;
@@ -46,13 +48,22 @@ pub(super) fn stage(installer: &Path, version: &str, manifest: &str) -> Result<(
     Ok(())
 }
 
-/// Called synchronously at the very top of `main` (before any UI): if a newer
-/// version's installer is staged, run it silently and exit — the installer
-/// waits for this process to finish, upgrades in place, and relaunches.
+/// Called synchronously at the very top of `main` (before any UI): if the
+/// person asked to restart to update and a newer version's installer is
+/// staged, run it silently and exit — the installer waits for this process
+/// to finish, upgrades in place, and relaunches.
+///
+/// Only that restart installs: installing stops the background services and
+/// ends every terminal and agent, which must never happen on a plain start
+/// (the next morning, after a reboot). Then the update stays staged and
+/// "Restart to update" is offered again.
 ///
 /// The marker is removed BEFORE spawning so a failing installer can't create
 /// an install loop; the next background check re-stages if still applicable.
 pub fn apply_pending_on_startup() {
+    if !std::env::args().any(|arg| arg == super::INSTALL_UPDATE_ARG) {
+        return;
+    }
     let marker = pending_path();
     let Ok(raw) = std::fs::read_to_string(&marker) else {
         return;

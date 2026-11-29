@@ -3,8 +3,8 @@
 //!
 //!   check `latest.json` → compare versions → download the platform asset →
 //!   apply (macOS: atomic bundle swap now, new version on next launch;
-//!          Windows: stage the Inno Setup installer, run it silently on the
-//!          NEXT app start and relaunch).
+//!          Windows: stage the Inno Setup installer, run it silently when the
+//!          person clicks "Restart to update", and relaunch).
 //!
 //! Manifest URL resolution (same pattern as `api::backend_url`):
 //!   1. `DRAGENT_UPDATE_MANIFEST_URL` (runtime env — dev/testing)
@@ -94,6 +94,10 @@ pub fn request_check() {
     }
 }
 
+/// Passed by "Restart to update" to the restarted app on Windows: only that
+/// start installs the staged update (see `windows::apply_pending_on_startup`).
+pub const INSTALL_UPDATE_ARG: &str = "--dragent-install-update";
+
 /// Relaunch the application after the current process has terminated.
 ///
 /// The short-lived helper is intentional: on Windows the new process must not
@@ -121,7 +125,7 @@ pub fn restart_to_update() {
     #[cfg(windows)]
     let spawned = {
         let command = format!(
-            "timeout /t 1 /nobreak >NUL & start \"\" \"{}\"",
+            "timeout /t 1 /nobreak >NUL & start \"\" \"{}\" {INSTALL_UPDATE_ARG}",
             executable.display()
         );
         std::process::Command::new("cmd.exe")
@@ -184,8 +188,9 @@ pub(crate) struct AppVersion {
 impl Ord for AppVersion {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         use std::cmp::Ordering;
-        self.core.cmp(&other.core).then_with(|| {
-            match (self.pre.is_empty(), other.pre.is_empty()) {
+        self.core
+            .cmp(&other.core)
+            .then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
                 (true, true) => Ordering::Equal,
                 (true, false) => Ordering::Greater,
                 (false, true) => Ordering::Less,
@@ -203,8 +208,7 @@ impl Ord for AppVersion {
                     }
                     self.pre.len().cmp(&other.pre.len())
                 }
-            }
-        })
+            })
     }
 }
 
@@ -341,7 +345,7 @@ fn check_once(manifest_url: &str) -> Result<(), String> {
     *READY_VERSION.lock() = Some(release.version.clone());
     UPDATE_READY.store(true, Ordering::Relaxed);
     log::info!(
-        "[autoupdate] version {} ready — takes effect on next launch",
+        "[autoupdate] version {} ready — takes effect after Restart to update",
         release.version
     );
     Ok(())
