@@ -70,6 +70,11 @@ ignore = [
   # crate itself). Neither parses outside input. Clears when they update.
   { id = "RUSTSEC-2026-0194", reason = "quick-xml only parses our own XML" },
   { id = "RUSTSEC-2026-0195", reason = "quick-xml only parses our own XML" },
+  # curve25519-dalek 4.1.3 (under ed25519-dalek, x25519-dalek and snow): its
+  # AVX-512 code can compute wrong results, but 4.x only uses it when built
+  # with nightly Rust, and we build with stable (rust-toolchain.toml). Clears
+  # when those crates move to curve25519-dalek 5.1.
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 code only on nightly; we build with stable" },
   # Direct dependencies marked unmaintained (no known vulnerability). Each
   # needs a replacement; listed so a new notice still fails the check.
   { id = "RUSTSEC-2025-0141", reason = "bincode: replace (e.g. postcard)" },
