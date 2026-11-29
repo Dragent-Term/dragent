@@ -478,7 +478,12 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
         let mut stack = Stack::new().with_child(body);
         stack.add_overlay_child(catcher);
         stack.add_overlay_child(
-            Align::new(ConstrainedBox::new(dialog).with_width((v.width.get() - 80.0).clamp(320.0, 1000.0)).finish()).finish(),
+            Align::new(
+                ConstrainedBox::new(dialog)
+                    .with_width((v.width.get() - 80.0).clamp(320.0, 1000.0))
+                    .finish(),
+            )
+            .finish(),
         );
         return super::menus::overlay(v, stack.finish());
     }
@@ -949,7 +954,7 @@ fn overview(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
         )
     } else {
         crate::terminal::render::markdown::render_markdown_document_with_links(
-            text(d, "body"),
+            &super::body::readable(text(d, "body")),
             v.theme,
             v.ui,
             v.mono,
@@ -1935,7 +1940,18 @@ fn activity(v: &PullRequestsView, p: &Item, app: &AppContext) -> Box<dyn Element
                         .with_child(pill(v, text(review, "state"), v.theme.sub_text()))
                         .finish(),
                 )
-                .with_child(label(v.ui, text(review, "body"), 13.0, v.theme.main_text()))
+                .with_child(
+                    crate::terminal::render::markdown::render_markdown_document_with_links(
+                        &super::body::readable(text(review, "body")),
+                        v.theme,
+                        v.ui,
+                        v.mono,
+                        12.5,
+                        1.45,
+                        v.id,
+                        Action::Link,
+                    ),
+                )
                 .finish(),
         ));
     }
@@ -2026,7 +2042,7 @@ fn comment_card(
     app: &AppContext,
 ) -> Box<dyn Element> {
     let body = crate::terminal::render::markdown::render_markdown_document_with_links(
-        text(c, "body"),
+        &super::body::readable(text(c, "body")),
         v.theme,
         v.ui,
         v.mono,
@@ -2324,7 +2340,11 @@ fn form(v: &PullRequestsView) -> Box<dyn Element> {
 /// prompts, in the dialog the project and machine screens use.
 fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
     let form = v.form.unwrap();
-    let noun = if gitlab(v) { "merge request" } else { "pull request" };
+    let noun = if gitlab(v) {
+        "merge request"
+    } else {
+        "pull request"
+    };
     let provider = if gitlab(v) { "GitLab" } else { "GitHub" };
     let reference = v
         .detail
@@ -2338,8 +2358,14 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
             "Choose the branch with your changes and the branch to merge them into.".to_string(),
         ),
         Form::Edit => (AppIcon::Edit, format!("Edit {noun}"), reference.clone()),
-        Form::Metadata(MetadataField::Reviewer) => (AppIcon::User, "Request a reviewer".into(), reference.clone()),
-        Form::Metadata(MetadataField::Assignee) => (AppIcon::User, "Assign someone".into(), reference.clone()),
+        Form::Metadata(MetadataField::Reviewer) => (
+            AppIcon::User,
+            "Request a reviewer".into(),
+            reference.clone(),
+        ),
+        Form::Metadata(MetadataField::Assignee) => {
+            (AppIcon::User, "Assign someone".into(), reference.clone())
+        }
         _ => (AppIcon::Layers, "Add a label".into(), reference.clone()),
     };
     let mut body = Flex::column()
@@ -2356,12 +2382,26 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
             (false, _) => "Their exact GitHub username, or a team as org/team. GitHub checks they have access.",
         };
         body = body
-            .with_child(field_label(v, if kind == MetadataField::Label { "Label" } else { "Username" }, None))
+            .with_child(field_label(
+                v,
+                if kind == MetadataField::Label {
+                    "Label"
+                } else {
+                    "Username"
+                },
+                None,
+            ))
             .with_child(title_input(v))
             .with_child(label(v.ui, hint, 12.0, v.theme.sub_text()));
         footer = footer
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-            .with_child(btn(v, "cancel-form", "Cancel", ButtonKind::Ghost, Some(Action::Cancel)))
+            .with_child(btn(
+                v,
+                "cancel-form",
+                "Cancel",
+                ButtonKind::Ghost,
+                Some(Action::Cancel),
+            ))
             .with_child(btn(
                 v,
                 "submit-metadata",
@@ -2371,12 +2411,20 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
             ));
     } else {
         if form == Form::Create {
-            let project = v.project.and_then(|i| v.targets.get(i)).or(v.targets.first());
+            let project = v
+                .project
+                .and_then(|i| v.targets.get(i))
+                .or(v.targets.first());
             if let Some(project) = project {
                 body = body.with_child(
                     row()
                         .with_child(label(v.ui, "Project", 12.0, v.theme.sub_text()))
-                        .with_child(super::menus::trigger(v, Picker::FormProject, &project.label, AppIcon::FolderGit))
+                        .with_child(super::menus::trigger(
+                            v,
+                            Picker::FormProject,
+                            &project.label,
+                            AppIcon::FolderGit,
+                        ))
                         .finish(),
                 );
             }
@@ -2401,19 +2449,38 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
             );
         if form == Form::Create {
             footer = footer
-                .with_child(crate::machine_ui::switch(&v.theme, v.id, v.mouse("pr-draft"), v.draft, Action::ToggleDraft))
+                .with_child(crate::machine_ui::switch(
+                    &v.theme,
+                    v.id,
+                    v.mouse("pr-draft"),
+                    v.draft,
+                    Action::ToggleDraft,
+                ))
                 .with_child(
                     Flex::column()
                         .with_child(medium(v.ui, "Draft", 12.5, v.theme.main_text()))
-                        .with_child(label(v.ui, "Not ready for review yet", 11.0, v.theme.sub_text()))
+                        .with_child(label(
+                            v.ui,
+                            "Not ready for review yet",
+                            11.0,
+                            v.theme.sub_text(),
+                        ))
                         .finish(),
                 );
         }
         let submit = match form {
             Form::Create if v.busy => "Creating…".to_string(),
             Form::Create => {
-                let verb = if v.source_needs_push() { "Push and create" } else { "Create" };
-                let what = if v.draft { format!("draft {noun}") } else { noun.to_string() };
+                let verb = if v.source_needs_push() {
+                    "Push and create"
+                } else {
+                    "Create"
+                };
+                let what = if v.draft {
+                    format!("draft {noun}")
+                } else {
+                    noun.to_string()
+                };
                 format!("{verb} {what}")
             }
             _ if v.busy => "Saving…".into(),
@@ -2426,8 +2493,20 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
         };
         footer = footer
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-            .with_child(btn(v, "cancel-form", "Cancel", ButtonKind::Ghost, Some(Action::Cancel)))
-            .with_child(btn(v, "submit-form", &submit, ButtonKind::Primary, ready.then_some(Action::SubmitForm)));
+            .with_child(btn(
+                v,
+                "cancel-form",
+                "Cancel",
+                ButtonKind::Ghost,
+                Some(Action::Cancel),
+            ))
+            .with_child(btn(
+                v,
+                "submit-form",
+                &submit,
+                ButtonKind::Primary,
+                ready.then_some(Action::SubmitForm),
+            ));
     }
     crate::machine_ui::dialog(
         &v.theme,
@@ -2435,7 +2514,13 @@ fn pr_dialog(v: &PullRequestsView) -> Box<dyn Element> {
         v.id,
         v.mouse("pr-dialog-close"),
         &v.form_scroll,
-        crate::machine_ui::dialog_title(&v.theme, v.ui, icon, &title, (!subtitle.is_empty()).then_some(subtitle.as_str())),
+        crate::machine_ui::dialog_title(
+            &v.theme,
+            v.ui,
+            icon,
+            &title,
+            (!subtitle.is_empty()).then_some(subtitle.as_str()),
+        ),
         body.finish(),
         Some(footer.finish()),
         (v.width.get() - 48.0).clamp(360.0, 640.0),
@@ -2465,12 +2550,32 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
     let creating = form == Form::Create;
     let mut toolbar = row()
         .with_spacing(4.0)
-        .with_child(chip(v, "description-write", "Write", !v.description_preview, Action::DescriptionTab(false)))
-        .with_child(chip(v, "description-preview", "Preview", v.description_preview, Action::DescriptionTab(true)))
+        .with_child(chip(
+            v,
+            "description-write",
+            "Write",
+            !v.description_preview,
+            Action::DescriptionTab(false),
+        ))
+        .with_child(chip(
+            v,
+            "description-preview",
+            "Preview",
+            v.description_preview,
+            Action::DescriptionTab(true),
+        ))
         .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
     if creating && !v.templates.is_empty() {
-        let name = v.template.and_then(|i| v.templates.get(i)).map_or("None", |t| t.name.as_str());
-        toolbar = toolbar.with_child(toolbar_menu(v, Picker::Template, AppIcon::File, &format!("Template: {name}")));
+        let name = v
+            .template
+            .and_then(|i| v.templates.get(i))
+            .map_or("None", |t| t.name.as_str());
+        toolbar = toolbar.with_child(toolbar_menu(
+            v,
+            Picker::Template,
+            AppIcon::File,
+            &format!("Template: {name}"),
+        ));
     }
     if creating {
         let ready = !v.form_head.is_empty() && v.form_head != v.base && !v.describing;
@@ -2478,7 +2583,11 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
             v,
             "describe-with-ai",
             AppIcon::Sparkle,
-            if v.describing { "Writing…" } else { "Describe with AI" },
+            if v.describing {
+                "Writing…"
+            } else {
+                "Describe with AI"
+            },
             ready.then_some(Action::Describe),
         ));
     }
@@ -2487,10 +2596,19 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
             label(v.ui, "Nothing to preview yet.", 13.0, t.sub_text())
         } else {
             crate::terminal::render::markdown::render_markdown_document_with_links(
-                &v.description, t, v.ui, v.mono, 13.0, 1.45, v.id, Action::Link,
+                &super::body::readable(&v.description),
+                t,
+                v.ui,
+                v.mono,
+                13.0,
+                1.45,
+                v.id,
+                Action::Link,
             )
         };
-        ConstrainedBox::new(pad(preview, 14.0, 12.0)).with_min_height(180.0).finish()
+        ConstrainedBox::new(pad(preview, 14.0, 12.0))
+            .with_min_height(180.0)
+            .finish()
     } else {
         // Clicks anywhere in the area reach the editor, as in a text box.
         let editor_id = v.description_editor.id();
@@ -2508,24 +2626,54 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
         .finish();
         EventHandler::new(ConstrainedBox::new(area).with_min_height(180.0).finish())
             .on_left_mouse_down(move |ctx, _, position| {
-                ctx.dispatch_typed_action_for(editor_id, crate::workspace::InputEditorAction::ClickAt(position));
+                ctx.dispatch_typed_action_for(
+                    editor_id,
+                    crate::workspace::InputEditorAction::ClickAt(position),
+                );
                 DispatchEventResult::StopPropagation
             })
             .finish()
     };
     let note = if v.describing {
-        status_note(v, AppIcon::RefreshCw, t.sub_text(), "Writing the description from the branch's changes…")
+        status_note(
+            v,
+            AppIcon::RefreshCw,
+            t.sub_text(),
+            "Writing the description from the branch's changes…",
+        )
     } else if let Some(error) = &v.describe_error {
         status_note(v, AppIcon::TriangleAlert, t.ui_red(), error)
-    } else if let Some(template) = v.template.and_then(|i| v.templates.get(i)).filter(|_| creating) {
-        let whose = if template.source == "organisation" { "your organisation's" } else { "the repository's" };
-        status_note(v, AppIcon::File, t.sub_text(), &format!("Started from {whose} “{}” template · Markdown", template.name))
+    } else if let Some(template) = v
+        .template
+        .and_then(|i| v.templates.get(i))
+        .filter(|_| creating)
+    {
+        let whose = if template.source == "organisation" {
+            "your organisation's"
+        } else {
+            "the repository's"
+        };
+        status_note(
+            v,
+            AppIcon::File,
+            t.sub_text(),
+            &format!(
+                "Started from {whose} “{}” template · Markdown",
+                template.name
+            ),
+        )
     } else {
         status_note(v, AppIcon::Code, t.sub_text(), "Markdown supported")
     };
     let mut footer = row().with_child(Expanded::new(1.0, note).finish());
     if v.can_undo_description() {
-        footer = footer.with_child(toolbar_button(v, "undo-description", AppIcon::Undo2, "Undo", Some(Action::UndoDescription)));
+        footer = footer.with_child(toolbar_button(
+            v,
+            "undo-description",
+            AppIcon::Undo2,
+            "Undo",
+            Some(Action::UndoDescription),
+        ));
     }
     let bar = |e: Box<dyn Element>, y: f32| {
         Container::new(e)
@@ -2547,7 +2695,9 @@ fn description_editor(v: &PullRequestsView, form: Form) -> Box<dyn Element> {
     )
     .with_background_color(t.surface_2())
     .with_border(Border::all(1.0).with_border_color(t.border()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(crate::machine_ui::RADIUS_CONTROL)))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+        crate::machine_ui::RADIUS_CONTROL,
+    )))
     .finish()
 }
 
@@ -2564,20 +2714,38 @@ fn status_note(v: &PullRequestsView, icon: AppIcon, color: ColorU, text: &str) -
 }
 
 /// A quiet toolbar button: icon and label, filled on hover.
-fn toolbar_button(v: &PullRequestsView, key: &str, icon: AppIcon, title: &str, action: Option<Action>) -> Box<dyn Element> {
+fn toolbar_button(
+    v: &PullRequestsView,
+    key: &str,
+    icon: AppIcon,
+    title: &str,
+    action: Option<Action>,
+) -> Box<dyn Element> {
     let (theme, ui, id) = (v.theme, v.ui, v.id);
     let title = title.to_string();
     let enabled = action.is_some() && !v.busy;
     let mut button = Hoverable::new(v.mouse(key), move |mouse| {
-        let color = if enabled { theme.main_text() } else { theme.disabled_text() };
+        let color = if enabled {
+            theme.main_text()
+        } else {
+            theme.disabled_text()
+        };
         Container::new(
             row()
                 .with_spacing(6.0)
-                .with_child(render_icon(icon, if enabled { theme.accent } else { color }, 13.0))
+                .with_child(render_icon(
+                    icon,
+                    if enabled { theme.accent } else { color },
+                    13.0,
+                ))
                 .with_child(medium(ui, &title, 12.0, color))
                 .finish(),
         )
-        .with_background_color(if enabled && mouse.is_hovered() { theme.surface_3() } else { ColorU::transparent_black() })
+        .with_background_color(if enabled && mouse.is_hovered() {
+            theme.surface_3()
+        } else {
+            ColorU::transparent_black()
+        })
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
         .with_padding_left(9.0)
         .with_padding_right(9.0)
@@ -2594,7 +2762,12 @@ fn toolbar_button(v: &PullRequestsView, key: &str, icon: AppIcon, title: &str, a
 }
 
 /// A toolbar button that opens one of the page's pickers below it.
-fn toolbar_menu(v: &PullRequestsView, picker: Picker, icon: AppIcon, title: &str) -> Box<dyn Element> {
+fn toolbar_menu(
+    v: &PullRequestsView,
+    picker: Picker,
+    icon: AppIcon,
+    title: &str,
+) -> Box<dyn Element> {
     let (theme, ui, id) = (v.theme, v.ui, v.id);
     let title = title.to_string();
     let open = v.picker == Some(picker);
@@ -2608,7 +2781,11 @@ fn toolbar_menu(v: &PullRequestsView, picker: Picker, icon: AppIcon, title: &str
                 .with_child(render_icon(AppIcon::ChevronDown, theme.sub_text(), 11.0))
                 .finish(),
         )
-        .with_background_color(if open || mouse.is_hovered() { theme.surface_3() } else { ColorU::transparent_black() })
+        .with_background_color(if open || mouse.is_hovered() {
+            theme.surface_3()
+        } else {
+            ColorU::transparent_black()
+        })
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
         .with_padding_left(9.0)
         .with_padding_right(8.0)
@@ -2624,7 +2801,8 @@ fn toolbar_menu(v: &PullRequestsView, picker: Picker, icon: AppIcon, title: &str
 
 /// A field's name, with an optional note on the right.
 fn field_label(v: &PullRequestsView, name: &str, note: Option<&str>) -> Box<dyn Element> {
-    let mut line = row().with_child(Expanded::new(1.0, medium(v.ui, name, 12.0, v.theme.main_text())).finish());
+    let mut line = row()
+        .with_child(Expanded::new(1.0, medium(v.ui, name, 12.0, v.theme.main_text())).finish());
     if let Some(note) = note {
         line = line.with_child(label(v.ui, note, 11.0, v.theme.sub_text()));
     }
@@ -2650,7 +2828,10 @@ fn compare_card(v: &PullRequestsView, form: Form, noun: &str, provider: &str) ->
     let pickers = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::End)
         .with_spacing(10.0)
-        .with_child(half("Base · merge into", branch_field(v, Some(Picker::Base), &v.base, "Choose a branch")))
+        .with_child(half(
+            "Base · merge into",
+            branch_field(v, Some(Picker::Base), &v.base, "Choose a branch"),
+        ))
         .with_child(
             Container::new(render_icon(AppIcon::ArrowLeft, v.theme.sub_text(), 15.0))
                 .with_padding_bottom(10.0)
@@ -2658,15 +2839,22 @@ fn compare_card(v: &PullRequestsView, form: Form, noun: &str, provider: &str) ->
         )
         .with_child(half(
             "Source · your changes",
-            branch_field(v, creating.then_some(Picker::Source), &v.form_head, "Choose a branch"),
+            branch_field(
+                v,
+                creating.then_some(Picker::Source),
+                &v.form_head,
+                "Choose a branch",
+            ),
         ));
     let mut card = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(pad(pickers.finish(), 14.0, 14.0));
     if creating {
-        card = card
-            .with_child(rule(&v.theme, false))
-            .with_child(pad(compare_status(v, noun, provider), 14.0, 12.0));
+        card = card.with_child(rule(&v.theme, false)).with_child(pad(
+            compare_status(v, noun, provider),
+            14.0,
+            12.0,
+        ));
     }
     Container::new(card.finish())
         .with_background_color(v.theme.surface_1())
@@ -2676,7 +2864,12 @@ fn compare_card(v: &PullRequestsView, form: Form, noun: &str, provider: &str) ->
 }
 
 /// A branch select; without a picker it only shows the branch.
-fn branch_field(v: &PullRequestsView, picker: Option<Picker>, value: &str, placeholder: &str) -> Box<dyn Element> {
+fn branch_field(
+    v: &PullRequestsView,
+    picker: Option<Picker>,
+    value: &str,
+    placeholder: &str,
+) -> Box<dyn Element> {
     let (theme, ui, id) = (v.theme, v.ui, v.id);
     let empty = value.is_empty();
     let text = if empty { placeholder } else { value }.to_string();
@@ -2685,10 +2878,30 @@ fn branch_field(v: &PullRequestsView, picker: Option<Picker>, value: &str, place
         let mut line = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
-            .with_child(render_icon(AppIcon::GitBranch, if empty { theme.sub_text() } else { theme.accent }, 13.0))
+            .with_child(render_icon(
+                AppIcon::GitBranch,
+                if empty {
+                    theme.sub_text()
+                } else {
+                    theme.accent
+                },
+                13.0,
+            ))
             .with_child(
-                Expanded::new(1.0, one_line(ui, &text, 12.5, if empty { theme.sub_text() } else { theme.main_text() }))
-                    .finish(),
+                Expanded::new(
+                    1.0,
+                    one_line(
+                        ui,
+                        &text,
+                        12.5,
+                        if empty {
+                            theme.sub_text()
+                        } else {
+                            theme.main_text()
+                        },
+                    ),
+                )
+                .finish(),
             );
         if picker.is_some() {
             line = line.with_child(render_icon(AppIcon::ChevronDown, theme.sub_text(), 11.0));
@@ -2701,7 +2914,11 @@ fn branch_field(v: &PullRequestsView, picker: Option<Picker>, value: &str, place
             } else {
                 theme.surface_2()
             })
-            .with_border(Border::all(1.0).with_border_color(if open { theme.accent } else { theme.outline() }))
+            .with_border(Border::all(1.0).with_border_color(if open {
+                theme.accent
+            } else {
+                theme.outline()
+            }))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
             .with_padding_left(10.0)
             .with_padding_right(10.0)
@@ -2728,7 +2945,18 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
     if source.is_empty() {
         let mut line = row()
             .with_child(render_icon(AppIcon::Info, t.sub_text(), 14.0))
-            .with_child(Expanded::new(1.0, label(v.ui, "Choose the branch with your changes.", 12.5, t.sub_text())).finish());
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    label(
+                        v.ui,
+                        "Choose the branch with your changes.",
+                        12.5,
+                        t.sub_text(),
+                    ),
+                )
+                .finish(),
+            );
         if !v.form_current.is_empty() && v.form_current != *base {
             line = line.with_child(btn(
                 v,
@@ -2741,11 +2969,21 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
         return line.finish();
     }
     if source == base {
-        return status_line(v, AppIcon::TriangleAlert, t.ui_yellow(), "Base and source are the same branch. Choose two different branches.");
+        return status_line(
+            v,
+            AppIcon::TriangleAlert,
+            t.ui_yellow(),
+            "Base and source are the same branch. Choose two different branches.",
+        );
     }
     let mut lines = col().with_spacing(10.0);
     if v.comparing {
-        lines = lines.with_child(status_line(v, AppIcon::RefreshCw, t.sub_text(), &format!("Comparing {source} with {base}…")));
+        lines = lines.with_child(status_line(
+            v,
+            AppIcon::RefreshCw,
+            t.sub_text(),
+            &format!("Comparing {source} with {base}…"),
+        ));
     } else if let Some(c) = &v.comparison {
         let ahead = number(c, "ahead");
         if ahead == 0 {
@@ -2757,19 +2995,45 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
             ));
         } else {
             let files = number(c, "files");
-            let plural = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+            let plural =
+                |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
             let mut summary = row()
                 .with_child(render_icon(AppIcon::CircleCheck, t.ui_green(), 14.0))
-                .with_child(medium(v.ui, &plural(ahead, "commit", "commits"), 12.5, t.main_text()))
-                .with_child(label(v.ui, &format!("· {} changed", plural(files, "file", "files")), 12.5, t.sub_text()))
-                .with_child(medium(v.ui, &format!("+{}", number(c, "additions")), 12.0, t.ui_green()))
-                .with_child(medium(v.ui, &format!("−{}", number(c, "deletions")), 12.0, t.ui_red()))
+                .with_child(medium(
+                    v.ui,
+                    &plural(ahead, "commit", "commits"),
+                    12.5,
+                    t.main_text(),
+                ))
+                .with_child(label(
+                    v.ui,
+                    &format!("· {} changed", plural(files, "file", "files")),
+                    12.5,
+                    t.sub_text(),
+                ))
+                .with_child(medium(
+                    v.ui,
+                    &format!("+{}", number(c, "additions")),
+                    12.0,
+                    t.ui_green(),
+                ))
+                .with_child(medium(
+                    v.ui,
+                    &format!("−{}", number(c, "deletions")),
+                    12.0,
+                    t.ui_red(),
+                ))
                 .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
             summary = match c["mergeable"].as_bool() {
                 Some(true) => summary.with_child(label(v.ui, "No conflicts", 12.0, t.sub_text())),
                 Some(false) => summary
                     .with_child(render_icon(AppIcon::TriangleAlert, t.ui_yellow(), 13.0))
-                    .with_child(label(v.ui, &format!("Conflicts with {base}"), 12.0, t.ui_yellow())),
+                    .with_child(label(
+                        v.ui,
+                        &format!("Conflicts with {base}"),
+                        12.0,
+                        t.ui_yellow(),
+                    )),
                 None => summary,
             };
             lines = lines.with_child(summary.finish());
@@ -2789,7 +3053,9 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
         } else if unpushed == 1 {
             format!("1 commit on {source} isn't on {provider} yet. It's pushed first.")
         } else {
-            format!("{unpushed} commits on {source} aren't on {provider} yet. They're pushed first.")
+            format!(
+                "{unpushed} commits on {source} aren't on {provider} yet. They're pushed first."
+            )
         };
         lines = lines.with_child(status_line(v, AppIcon::ArrowUp, t.accent, &text));
     }
@@ -2799,7 +3065,22 @@ fn compare_status(v: &PullRequestsView, noun: &str, provider: &str) -> Box<dyn E
 fn status_line(v: &PullRequestsView, icon: AppIcon, color: ColorU, text: &str) -> Box<dyn Element> {
     row()
         .with_child(render_icon(icon, color, 14.0))
-        .with_child(Expanded::new(1.0, label(v.ui, text, 12.5, if color == v.theme.sub_text() { color } else { v.theme.main_text() })).finish())
+        .with_child(
+            Expanded::new(
+                1.0,
+                label(
+                    v.ui,
+                    text,
+                    12.5,
+                    if color == v.theme.sub_text() {
+                        color
+                    } else {
+                        v.theme.main_text()
+                    },
+                ),
+            )
+            .finish(),
+        )
         .finish()
 }
 /// A failed check's log: one monospaced row per line, only the rows on
@@ -2811,10 +3092,31 @@ fn check_log_dialog(v: &PullRequestsView, log: &super::check_log::CheckLog) -> B
     let header = row()
         .with_child(render_icon(AppIcon::TriangleAlert, theme.ui_red(), 14.0))
         .with_child(
-            Expanded::new(1.0, semibold(v.ui, format!("Failed check log · run {}", log.run), 13.0, theme.main_text())).finish(),
+            Expanded::new(
+                1.0,
+                semibold(
+                    v.ui,
+                    format!("Failed check log · run {}", log.run),
+                    13.0,
+                    theme.main_text(),
+                ),
+            )
+            .finish(),
         )
-        .with_child(btn(v, "log-copy", "Copy log", ButtonKind::Secondary, (!log.raw.is_empty()).then_some(Action::CopyLog)))
-        .with_child(icon_button(v, "log-close", AppIcon::XClose, "Close", Some(Action::CloseLog)))
+        .with_child(btn(
+            v,
+            "log-copy",
+            "Copy log",
+            ButtonKind::Secondary,
+            (!log.raw.is_empty()).then_some(Action::CopyLog),
+        ))
+        .with_child(icon_button(
+            v,
+            "log-close",
+            AppIcon::XClose,
+            "Close",
+            Some(Action::CloseLog),
+        ))
         .finish();
     let body: Box<dyn Element> = if log.loading {
         Align::new(label(v.ui, "Loading the log…", 12.5, theme.sub_text())).finish()
@@ -2825,28 +3127,29 @@ fn check_log_dialog(v: &PullRequestsView, log: &super::check_log::CheckLog) -> B
     } else {
         let lines = log.lines.clone();
         let mono = v.mono;
-        let rows = warpui::elements::UniformList::new(log.list.clone(), lines.len(), move |range, _| {
-            range
-                .map(|index| {
-                    let line = &lines[index];
-                    let color = match line.kind {
-                        LineKind::Plain => theme.main_text(),
-                        LineKind::Step => theme.accent,
-                        LineKind::Error => theme.ui_red(),
-                        LineKind::Warning => theme.ui_yellow(),
-                    };
-                    ConstrainedBox::new(
-                        Container::new(one_line(mono, &line.text, 11.5, color))
-                            .with_padding_left(12.0)
-                            .with_padding_right(12.0)
-                            .finish(),
-                    )
-                    .with_height(19.0)
-                    .finish()
-                })
-                .collect::<Vec<_>>()
-                .into_iter()
-        });
+        let rows =
+            warpui::elements::UniformList::new(log.list.clone(), lines.len(), move |range, _| {
+                range
+                    .map(|index| {
+                        let line = &lines[index];
+                        let color = match line.kind {
+                            LineKind::Plain => theme.main_text(),
+                            LineKind::Step => theme.accent,
+                            LineKind::Error => theme.ui_red(),
+                            LineKind::Warning => theme.ui_yellow(),
+                        };
+                        ConstrainedBox::new(
+                            Container::new(one_line(mono, &line.text, 11.5, color))
+                                .with_padding_left(12.0)
+                                .with_padding_right(12.0)
+                                .finish(),
+                        )
+                        .with_height(19.0)
+                        .finish()
+                    })
+                    .collect::<Vec<_>>()
+                    .into_iter()
+            });
         warpui::elements::Scrollable::vertical(
             log.scroll.clone(),
             rows.finish_scrollable(),
@@ -2861,7 +3164,10 @@ fn check_log_dialog(v: &PullRequestsView, log: &super::check_log::CheckLog) -> B
     if log.skipped > 0 {
         column = column.with_child(label(
             v.ui,
-            &format!("Showing the last {} lines; Copy log has all of it.", log.lines.len()),
+            &format!(
+                "Showing the last {} lines; Copy log has all of it.",
+                log.lines.len()
+            ),
             11.5,
             theme.sub_text(),
         ));

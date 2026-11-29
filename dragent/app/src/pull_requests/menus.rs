@@ -99,24 +99,52 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
             // The default branch first, as the usual place to merge into.
             let default = v.branches.iter().filter(|b| **b == v.form_default);
             for b in default.chain(v.branches.iter().filter(|b| **b != v.form_default)) {
-                entries.push((b.clone(), AppIcon::GitBranch, *b == v.base, Action::Base(b.clone())));
-                hints.push(if *b == v.form_default { "default".into() } else { String::new() });
+                entries.push((
+                    b.clone(),
+                    AppIcon::GitBranch,
+                    *b == v.base,
+                    Action::Base(b.clone()),
+                ));
+                hints.push(if *b == v.form_default {
+                    "default".into()
+                } else {
+                    String::new()
+                });
             }
             "MERGE INTO"
         }
         Picker::Source => {
             for b in source_branches(v) {
                 hints.push(source_hint(v, &b));
-                entries.push((b.clone(), AppIcon::GitBranch, b == v.form_head, Action::Source(b)));
+                entries.push((
+                    b.clone(),
+                    AppIcon::GitBranch,
+                    b == v.form_head,
+                    Action::Source(b),
+                ));
             }
             "CHANGES FROM"
         }
         Picker::Template => {
             for (i, template) in v.templates.iter().enumerate() {
-                entries.push((template.name.clone(), AppIcon::File, v.template == Some(i), Action::Template(Some(i))));
-                hints.push(if template.source == "organisation" { "organisation".into() } else { "repository".into() });
+                entries.push((
+                    template.name.clone(),
+                    AppIcon::File,
+                    v.template == Some(i),
+                    Action::Template(Some(i)),
+                ));
+                hints.push(if template.source == "organisation" {
+                    "organisation".into()
+                } else {
+                    "repository".into()
+                });
             }
-            entries.push(("No template".into(), AppIcon::XClose, v.template.is_none(), Action::Template(None)));
+            entries.push((
+                "No template".into(),
+                AppIcon::XClose,
+                v.template.is_none(),
+                Action::Template(None),
+            ));
             hints.push(String::new());
             "DESCRIPTION TEMPLATE"
         }
@@ -205,11 +233,23 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
             keyboard_actions.push(action.clone());
         }
         let key = format!("review-picker-{picker:?}-{i}");
-        rows = rows.with_child(if matches!(picker, Picker::Base | Picker::Source | Picker::Template) {
-            hint_row(v, &key, icon, &title, hints.get(i).map_or("", String::as_str), checked, action)
-        } else {
-            picker_row(v.id, &v.theme, v.ui, &v.mouse, &key, icon, &title, checked, action)
-        });
+        rows = rows.with_child(
+            if matches!(picker, Picker::Base | Picker::Source | Picker::Template) {
+                hint_row(
+                    v,
+                    &key,
+                    icon,
+                    &title,
+                    hints.get(i).map_or("", String::as_str),
+                    checked,
+                    action,
+                )
+            } else {
+                picker_row(
+                    v.id, &v.theme, v.ui, &v.mouse, &key, icon, &title, checked, action,
+                )
+            },
+        );
     }
     if count == 0 {
         rows = rows.with_child(picker_caption(
@@ -246,7 +286,11 @@ fn menu(v: &PullRequestsView, picker: Picker) -> Box<dyn Element> {
                 260.0,
             ))
             .finish(),
-        if matches!(picker, Picker::Base | Picker::Source | Picker::Template) { 340.0 } else { 280.0 },
+        if matches!(picker, Picker::Base | Picker::Source | Picker::Template) {
+            340.0
+        } else {
+            280.0
+        },
     );
     EventHandler::new(card)
         .on_keydown(move |ctx, _, key| {
@@ -280,7 +324,11 @@ fn source_branches(v: &PullRequestsView) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     let current = (!v.form_current.is_empty()).then(|| v.form_current.clone());
     let local = v.local_branches.iter().map(|b| b.name.clone());
-    for name in current.into_iter().chain(local).chain(v.branches.iter().cloned()) {
+    for name in current
+        .into_iter()
+        .chain(local)
+        .chain(v.branches.iter().cloned())
+    {
         if !names.contains(&name) {
             names.push(name);
         }
@@ -328,10 +376,16 @@ fn hint_row(
         row = row.with_child(if checked {
             render_icon(AppIcon::Check, theme.accent, 13.0)
         } else {
-            ConstrainedBox::new(Empty::new().finish()).with_width(13.0).finish()
+            ConstrainedBox::new(Empty::new().finish())
+                .with_width(13.0)
+                .finish()
         });
         Container::new(row.finish())
-            .with_background_color(if state.is_hovered() { theme.surface_3() } else { theme.surface_2() })
+            .with_background_color(if state.is_hovered() {
+                theme.surface_3()
+            } else {
+                theme.surface_2()
+            })
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
             .with_padding_left(10.0)
             .with_padding_right(10.0)
