@@ -1,5 +1,29 @@
 use super::{view::WorkspaceView, WorkspaceAction};
 use warpui::{TypedActionView, UpdateView, ViewContext};
+
+/// `C:\repo` for Windows' canonical `\\?\C:\repo`, so a repository found by
+/// walking up compares equal to the same folder opened as a project.
+fn without_verbatim_prefix(path: &std::path::Path) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => std::path::PathBuf::from(rest),
+        _ => path.to_path_buf(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_verbatim_prefix;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn drive_paths_lose_the_verbatim_prefix_and_others_are_kept() {
+        assert_eq!(without_verbatim_prefix(Path::new(r"\\?\C:\repo")), PathBuf::from(r"C:\repo"));
+        assert_eq!(without_verbatim_prefix(Path::new(r"\\?\UNC\server\share")), PathBuf::from(r"\\?\UNC\server\share"));
+        assert_eq!(without_verbatim_prefix(Path::new("/home/me/repo")), PathBuf::from("/home/me/repo"));
+    }
+}
+
 impl WorkspaceView {
     pub(crate) fn open_pull_requests(&mut self, ctx: &mut ViewContext<Self>) {
         self.close_settings(ctx);
@@ -13,9 +37,21 @@ impl WorkspaceView {
             roots.retain(|r| *r != active);
             roots.insert(0, active);
         }
-        let targets = roots
+        // A project can be a folder inside its repository: review the
+        // repository it belongs to, once however many of its folders are open.
+        let mut repositories: Vec<std::path::PathBuf> = Vec::new();
+        for root in roots {
+            let repository = if root.join(".git").exists() || crate::remote_fs::is_remote(&root) {
+                Some(root)
+            } else {
+                super::project_sidebar::find_git_root(&root).map(|found| without_verbatim_prefix(&found))
+            };
+            if let Some(repository) = repository.filter(|r| !repositories.contains(r)) {
+                repositories.push(repository);
+            }
+        }
+        let targets = repositories
             .into_iter()
-            .filter(|root| root.join(".git").exists() || crate::remote_fs::is_remote(root))
             .map(|root| crate::pull_requests::data::Target {
                 label: root
                     .file_name()
