@@ -132,9 +132,39 @@ pub fn session_interrupted_by_update(session_id: &str) -> bool {
         .is_some_and(|ids| ids.contains_key(session_id))
 }
 
-/// The pane of `session_id` has recovered from the update (or stopped
-/// waiting for it): its entry must not hold a later recovery back.
+/// Held around each read, change and write of the update receipt, so panes
+/// recovering at once (and an update publishing it) don't undo each other's
+/// changes. Never held across a call to a terminal service.
+fn receipt_lock() -> std::sync::MutexGuard<'static, ()> {
+    static RECEIPT: Mutex<()> = Mutex::new(());
+    RECEIPT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Whether the terminal service `session_id` ran in before the update is
+/// still the current one and running: it is still closing its sessions, and
+/// a terminal created in it would be lost when it exits.
+pub fn update_predecessor_running(session_id: &str) -> bool {
+    let dir = org_dir();
+    let previous = std::fs::read(dir.join(UPDATE_SESSIONS_FILE))
+        .ok()
+        .and_then(|raw| {
+            serde_json::from_slice::<std::collections::HashMap<String, String>>(&raw).ok()
+        })
+        .and_then(|ids| ids.get(session_id).cloned());
+    match (previous, read_manifest(&dir)) {
+        (Some(previous), Some(manifest)) => {
+            manifest.daemon_id == previous && super::stale::process_may_be_alive(manifest.pid)
+        }
+        _ => false,
+    }
+}
+
+/// The pane of `session_id` has recovered from the update: its entry must
+/// not hold a later recovery back.
 pub fn forget_update_session(session_id: &str) {
+    let _receipt = receipt_lock();
     let dir = org_dir();
     let path = dir.join(UPDATE_SESSIONS_FILE);
     let Some(mut ids) = std::fs::read(&path).ok().and_then(|raw| {
@@ -287,7 +317,12 @@ pub fn stop_services_for_update() {
                 Err(error) => log::warn!("[update] host in {} didn't stop: {error}", dir.display()),
             }
         }
-        if let Some(pty) = read_manifest(&dir).filter(|manifest| hello(manifest).is_ok()) {
+        // Any running service, whatever its protocol: `hello` speaks the
+        // current one, which a service from an older build rejects, and the
+        // shutdown below talks to each service in its own version.
+        if let Some(pty) =
+            read_manifest(&dir).filter(|manifest| super::stale::process_may_be_alive(manifest.pid))
+        {
             if !PtySupervisor::shutdown_daemon_for_update(&dir, &pty) {
                 log::warn!("[update] terminal service in {} didn't stop", dir.display());
             }
@@ -802,6 +837,7 @@ impl PtySupervisor {
                 return false;
             }
         };
+        let receipt_guard = receipt_lock();
         let receipt = org_dir.join(UPDATE_SESSIONS_FILE);
         let previous = std::fs::read(&receipt).ok();
         let mut ids = previous
@@ -826,6 +862,7 @@ impl PtySupervisor {
             log::warn!("PTY update could not save recovery receipt: {error}");
             return false;
         }
+        drop(receipt_guard);
         match conn.rpc_for_version(DaemonRequest::Shutdown, outdated.version) {
             Ok(DaemonResponse::Ack) => {}
             result => {

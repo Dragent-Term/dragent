@@ -11,6 +11,9 @@ use std::sync::OnceLock;
 /// Tags whose markup carries nothing to read: only their content is kept.
 const WRAPPERS: &str = "details|dl|dt|dd|div|span|p|h[1-6]|sub|sup|kbd|ins|del|u|small|big|center|table|thead|tbody|tfoot|tr|td|th|ul|ol|li|blockquote|hr|br|picture|source";
 
+/// Tags that end a line of text: what follows them starts a new one.
+const LINE_ENDS: &str = "br|hr|/p|/div|/li|/tr|/h[1-6]|/blockquote|/dd|/dt|/table|/ul|/ol";
+
 struct Rules {
     picture: Regex,
     image: Regex,
@@ -19,11 +22,13 @@ struct Rules {
     strong: Regex,
     emphasis: Regex,
     code: Regex,
+    line_end: Regex,
+    cell_end: Regex,
+    list_item: Regex,
     wrapper: Regex,
     attribute_alt: Regex,
     attribute_href: Regex,
     task: Regex,
-    blank_lines: Regex,
 }
 
 fn rules() -> &'static Rules {
@@ -38,25 +43,27 @@ fn rules() -> &'static Rules {
             strong: rule(r"(?is)<(?:strong|b)\b[^>]*>(.*?)</(?:strong|b)\s*>"),
             emphasis: rule(r"(?is)<(?:em|i)\b[^>]*>(.*?)</(?:em|i)\s*>"),
             code: rule(r"(?is)<code\b[^>]*>(.*?)</code\s*>"),
+            line_end: rule(&format!(r"(?i)<(?:{LINE_ENDS})\b[^>]*/?>")),
+            cell_end: rule(r"(?i)</t[dh]\s*>"),
+            list_item: rule(r"(?i)<li\b[^>]*>\s*"),
             wrapper: rule(&format!(r"(?i)</?(?:{WRAPPERS})\b[^>]*/?>")),
             attribute_alt: rule(r#"(?i)\balt\s*=\s*"([^"]*)""#),
             attribute_href: rule(r#"(?i)\bhref\s*=\s*"([^"]*)""#),
             task: rule(r"^(\s*[-*+]\s+)\[([ xX])\]\s"),
-            blank_lines: rule(r"\n{3,}"),
         }
     })
 }
 
 /// `body` with its HTML turned into the Markdown it stands for.
 pub(crate) fn readable(body: &str) -> String {
-    let mut out = String::with_capacity(body.len());
+    let mut out = Output::default();
     let mut in_comment = false;
     let mut fence: Option<String> = None;
+    let mut indented_code = false;
     for line in body.lines() {
         let trimmed = line.trim_start();
         if let Some(marker) = &fence {
-            out.push_str(line);
-            out.push('\n');
+            out.code(line);
             if trimmed.starts_with(marker.as_str()) {
                 fence = None;
             }
@@ -72,22 +79,70 @@ pub(crate) fn readable(body: &str) -> String {
                 None => continue,
             }
         }
-        if !in_comment && fence_marker(rest.trim_start()).is_some() {
+        // An indented code block starts after a blank line and runs on
+        // through indented and blank lines.
+        let indented = rest.starts_with("    ") || rest.starts_with('\t');
+        indented_code = (indented && (indented_code || out.after_blank()))
+            || (indented_code && rest.trim().is_empty());
+        if indented_code {
+            out.code(&rest);
+            continue;
+        }
+        if fence_marker(rest.trim_start()).is_some() {
             fence = fence_marker(rest.trim_start());
-            out.push_str(&rest);
-            out.push('\n');
+            out.code(&rest);
             continue;
         }
         let (text, opens_comment) = without_comments(&rest);
         in_comment = opens_comment;
-        out.push_str(&convert_line(&text));
-        out.push('\n');
+        for converted in convert_line(&text).split('\n') {
+            out.text(converted);
+        }
     }
-    let rules = rules();
-    rules
-        .blank_lines
-        .replace_all(out.trim(), "\n\n")
-        .into_owned()
+    out.finish()
+}
+
+/// The converted body, one line at a time. Runs of blank lines between text
+/// become one; code keeps every line as written.
+#[derive(Default)]
+struct Output {
+    text: String,
+    blank: bool,
+    started: bool,
+}
+
+impl Output {
+    fn text(&mut self, line: &str) {
+        if line.trim().is_empty() {
+            // Blank lines before the first text and repeated ones go.
+            if self.started && !self.blank {
+                self.text.push('\n');
+                self.blank = true;
+            }
+            return;
+        }
+        self.push(line);
+    }
+
+    fn code(&mut self, line: &str) {
+        self.push(line);
+    }
+
+    fn push(&mut self, line: &str) {
+        self.text.push_str(line);
+        self.text.push('\n');
+        self.blank = false;
+        self.started = true;
+    }
+
+    /// The last line written was blank (or nothing was written yet).
+    fn after_blank(&self) -> bool {
+        self.blank || !self.started
+    }
+
+    fn finish(self) -> String {
+        self.text.trim_end_matches('\n').to_string()
+    }
 }
 
 /// The marker a line opening a fenced code block uses (```` ``` ```` or `~~~`).
@@ -164,32 +219,38 @@ fn code_segments(line: &str) -> Vec<&str> {
     segments
 }
 
+/// `line` converted; it may now hold several lines, separated by `\n`.
 fn convert_line(line: &str) -> String {
     let rules = rules();
+    // A line break inside a Markdown table row would end the table.
+    let table_row = line.trim_start().starts_with('|');
     let mut out = String::new();
     for (i, segment) in code_segments(line).into_iter().enumerate() {
         if i % 2 == 1 {
             out.push_str(segment);
         } else {
-            out.push_str(&convert_html(segment));
+            out.push_str(&convert_html(segment, table_row));
         }
     }
-    let task = rules.task.replace(&out, |caps: &Captures| {
-        let mark = if &caps[2] == " " { "☐" } else { "☑" };
-        format!("{}{mark} ", &caps[1])
-    });
-    // A line that held only markup is empty now; keep it so paragraphs stay
-    // apart. Lines without markup keep their trailing spaces (a line break).
-    if task.trim().is_empty() {
-        String::new()
-    } else if task != line {
-        task.trim_end().to_string()
-    } else {
-        task.into_owned()
-    }
+    // Lines without markup keep their trailing spaces (a line break).
+    let changed = out != line;
+    out.split('\n')
+        .map(|part| {
+            let task = rules.task.replace(part, |caps: &Captures| {
+                let mark = if &caps[2] == " " { "☐" } else { "☑" };
+                format!("{}{mark} ", &caps[1])
+            });
+            if changed {
+                task.trim_end().to_string()
+            } else {
+                task.into_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
-fn convert_html(text: &str) -> String {
+fn convert_html(text: &str, table_row: bool) -> String {
     let rules = rules();
     // Icons carry no meaning; an image's alt text is kept where it labels
     // something (a link drawn as a button). The space after an icon goes
@@ -207,11 +268,17 @@ fn convert_html(text: &str) -> String {
     let text = rules.code.replace_all(&text, "`$1`");
     let text = rules.strong.replace_all(&text, "**$1**");
     let text = rules.emphasis.replace_all(&text, "*$1*");
+    // Tags that separate content keep it apart: `a<br>b` is two lines, not
+    // `ab`, and list items read as a list.
+    let (line_end, item) = if table_row { (" ", "") } else { ("\n", "- ") };
+    let text = rules.line_end.replace_all(&text, line_end);
+    let text = rules.cell_end.replace_all(&text, " ");
+    let text = rules.list_item.replace_all(&text, item);
     let text = rules.wrapper.replace_all(&text, "");
     let text = rules.link.replace_all(&text, |caps: &Captures| {
         let label = caps[2].trim();
         match attribute(&rules.attribute_href, &caps[1]) {
-            Some(href) if !label.is_empty() => format!("[{label}]({href})"),
+            Some(href) if !label.is_empty() => format!("[{label}]({})", destination(&href)),
             _ => label.to_string(),
         }
     });
@@ -224,6 +291,19 @@ fn convert_html(text: &str) -> String {
         }
     });
     text.into_owned()
+}
+
+/// A link destination Markdown reads whole: in `<…>`, an unbalanced `)` in
+/// the URL doesn't end it. A URL that can't go in `<…>` has its brackets and
+/// spaces escaped instead.
+fn destination(href: &str) -> String {
+    if href.contains(['<', '>']) {
+        href.replace('(', "%28")
+            .replace(')', "%29")
+            .replace(' ', "%20")
+    } else {
+        format!("<{href}>")
+    }
 }
 
 fn attribute(rule: &Regex, tag: &str) -> Option<String> {
@@ -255,8 +335,40 @@ mod tests {
         let body = "<a href=\"https://app.example/change\"><picture><source srcset=\"d.svg\"><img src=\"l.svg\" alt=\"Explain Change →\" height=\"32\"></picture></a>";
         assert_eq!(
             readable(body),
-            "[Explain Change →](https://app.example/change)"
+            "[Explain Change →](<https://app.example/change>)"
         );
+    }
+
+    #[test]
+    fn a_bracket_in_a_link_does_not_end_it() {
+        assert_eq!(
+            readable("<a href=\"https://example.test/a)b\">docs</a>"),
+            "[docs](<https://example.test/a)b>)"
+        );
+    }
+
+    #[test]
+    fn separating_tags_keep_content_apart() {
+        assert_eq!(readable("before<br>after"), "before\nafter");
+        assert_eq!(readable("<p>one</p><p>two</p>"), "one\ntwo");
+        assert_eq!(readable("<ul><li>a</li><li>b</li></ul>"), "- a\n- b");
+        // Inside a table row a line break would end the table.
+        assert_eq!(readable("| x<br>y | z |"), "| x y | z |");
+    }
+
+    #[test]
+    fn indented_code_is_left_exactly_as_written() {
+        let body = "Example:\n\n    <!-- kept -->\n    <details><summary>x</summary></details>\n\nAfter <b>bold</b>";
+        assert_eq!(
+            readable(body),
+            "Example:\n\n    <!-- kept -->\n    <details><summary>x</summary></details>\n\nAfter **bold**"
+        );
+    }
+
+    #[test]
+    fn blank_lines_in_code_are_kept() {
+        let body = "```text\nfirst\n\n\nsecond\n```\n\n\n\nafter";
+        assert_eq!(readable(body), "```text\nfirst\n\n\nsecond\n```\n\nafter");
     }
 
     #[test]

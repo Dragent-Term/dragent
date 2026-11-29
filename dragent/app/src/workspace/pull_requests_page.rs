@@ -48,10 +48,14 @@ impl WorkspaceView {
         }
         // A project can be a folder inside its repository: review the
         // repository it belongs to, once however many of its folders are open.
+        // Local roots are compared in one form, as a folder picked on Windows
+        // can be stored `\\?\C:\…` and the same repository found as `C:\…`.
         let mut repositories: Vec<std::path::PathBuf> = Vec::new();
         for root in roots {
-            let repository = if root.join(".git").exists() || crate::remote_fs::is_remote(&root) {
+            let repository = if crate::remote_fs::is_remote(&root) {
                 Some(root)
+            } else if root.join(".git").exists() {
+                Some(without_verbatim_prefix(&root))
             } else {
                 super::project_sidebar::find_git_root(&root)
                     .map(|found| without_verbatim_prefix(&found))

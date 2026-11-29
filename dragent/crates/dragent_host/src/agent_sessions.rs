@@ -30,6 +30,9 @@ pub const HOOK_ARG: &str = "--dragent-agent-session-hook";
 /// helper can take several seconds on Windows (an unsigned binary scanned on
 /// every start), and an agent kills a hook that runs past its limit.
 pub const HOOK_TIMEOUT_SECS: u64 = 30;
+/// A resumed agent that ran this long resumed its conversation: one whose
+/// resume fails exits at once. Confirms resumes of agents without hooks.
+const RESUME_SETTLED: Duration = Duration::from_secs(30);
 
 const STAGED_AGENT: &str = "custom-agent.json";
 /// The agent's last reply, kept for automation runs.
@@ -172,7 +175,11 @@ impl AgentSession {
                 }
             }
         }
-        if self.resumed && self.conversation_id.as_deref() == Some(event.session_id.as_str()) {
+        // Only the pane's own conversation confirms its resume: a user-level
+        // report may come from the same agent run nested inside this one.
+        let own = !by_ancestry || before.0.as_deref() == Some(event.session_id.as_str());
+        if self.resumed && own && self.conversation_id.as_deref() == Some(event.session_id.as_str())
+        {
             self.resume_confirmed = true;
         }
         before
@@ -2090,7 +2097,9 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
     }
     #[cfg(windows)]
     console_events::install();
+    let started = Instant::now();
     let result = spawned.and_then(|mut child| child.wait().map_err(|e| e.to_string()));
+    let ran = started.elapsed();
     if registered {
         agent_user_hooks::unregister();
     }
@@ -2112,6 +2121,9 @@ fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
             // stays resumable for the next boot.
             record.active = interrupted;
             record.last_exit_code = Some(code);
+            if record.resumed && ran >= RESUME_SETTLED {
+                record.resume_confirmed = true;
+            }
             save(&record)?;
         }
     }
@@ -2595,6 +2607,23 @@ mod tests {
         failed.last_exit_code = Some(1);
         assert!(failed.resume_failed());
         assert!(!failed.crashed());
+    }
+
+    #[test]
+    fn only_the_panes_own_conversation_confirms_its_resume() {
+        let mut r = record("muse");
+        r.resumed = true;
+        // A nested run of the same agent resumes its own conversation.
+        r.apply_hook(&event("nested", "SessionStart", Some("resume")), true);
+        assert!(!r.resume_confirmed);
+        // The pane's own conversation, reported the same way, does confirm.
+        let mut own = record("muse");
+        own.resumed = true;
+        own.apply_hook(
+            &event("session_A-123", "SessionStart", Some("resume")),
+            true,
+        );
+        assert!(own.resume_confirmed);
     }
 
     #[test]

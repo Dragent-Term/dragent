@@ -853,14 +853,17 @@ impl WorkspaceView {
                         // resumed process in the predecessor while it drains.
                         client.list_terminals(&workspace_id)?;
                         if !dragent_host::pty_supervisor::update_replacement_ready(&binding.session_id) {
-                            // An update stopped part way never brings the new
-                            // service: waiting on longer leaves a dead pane.
-                            if attempt < UPDATE_WAIT_ATTEMPTS {
+                            // While the old service still runs it is closing its
+                            // sessions, and a terminal made there would be lost.
+                            // Once it is gone, an update stopped part way never
+                            // brings the new one: waiting on leaves a dead pane.
+                            if attempt < UPDATE_WAIT_ATTEMPTS
+                                || dragent_host::pty_supervisor::update_predecessor_running(&binding.session_id)
+                            {
                                 return Err("Waiting for the updated terminal service".into());
                             }
                             log::warn!("[host-tab] updated terminal service not ready; recovering anyway tab={tab_id}");
                         }
-                        dragent_host::pty_supervisor::forget_update_session(&binding.session_id);
                     }
                     let restored = if remote_session {
                         let sessions = client.list_terminals(&workspace_id)?;
@@ -887,6 +890,11 @@ impl WorkspaceView {
                             helper: dragent_host::agent_sessions::helper_executable().ok().as_deref(),
                         },
                     )? };
+                    // Only once restored: a failed attempt keeps the entry, so
+                    // the next one still knows the session ended for an update.
+                    if restart_after_update && !remote_session {
+                        dragent_host::pty_supervisor::forget_update_session(&binding.session_id);
+                    }
                     Ok::<_, String>((workspace_id, restored, client))
                 }),
                 move |view, result, ctx| {
@@ -1006,14 +1014,14 @@ impl WorkspaceView {
             };
             let cancel = Arc::new(AtomicBool::new(false));
             owned.stream = Some(cancel.clone());
-            let restart_crashed_agent = owned.may_restart_crashed_agent()
-                && owned.pane.read(ctx, |view, _| {
-                    view.agent_id.is_some() || view.tab_session_kind == TabSessionKind::Agent
-                });
+            // Whether a crash may be restarted is decided when it happens.
+            let detect_crashes = owned.pane.read(ctx, |view, _| {
+                view.agent_id.is_some() || view.tab_session_kind == TabSessionKind::Agent
+            });
             spawn_host_tab_stream(
                 *tab_id,
                 owned.pane.read(ctx, |view, _| view.pane_uuid),
-                restart_crashed_agent,
+                detect_crashes,
                 owned.workspace_id.clone(),
                 session_id,
                 owned.mirror.next_offset,
@@ -1448,11 +1456,23 @@ impl WorkspaceView {
                 }
             }
             HostStreamMsg::AgentCrashed => {
-                if let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) {
+                let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
+                    return;
+                };
+                if owned.may_restart_crashed_agent() {
                     owned.crash_restarts.push(Instant::now());
+                    log::info!("[host-tab] agent crashed; resuming its conversation tab={tab_id}");
+                    self.recover_host_tab(tab_id, false, ctx);
+                } else {
+                    let pane = owned.pane.clone();
+                    let name = self.host_recovery_plan(&pane, ctx).name;
+                    log::warn!("[host-tab] agent keeps crashing; left stopped tab={tab_id}");
+                    self.mark_host_unavailable(
+                        tab_id,
+                        &format!("{name} crashed again, so it wasn't restarted automatically."),
+                        ctx,
+                    );
                 }
-                log::info!("[host-tab] agent crashed; resuming its conversation tab={tab_id}");
-                self.recover_host_tab(tab_id, false, ctx);
             }
             HostStreamMsg::RestoreFailed => self.mark_host_unavailable(
                 tab_id,
@@ -1474,13 +1494,13 @@ impl WorkspaceView {
 /// One tab's output stream: apply decoded operations off the UI thread, and
 /// reconnect from the last offset (with backoff) when the stream drops.
 /// Stops after the exit message, when the host confirms the session is gone,
-/// when cancelled, or when the view is gone. With `restart_crashed_agent`, it
+/// when cancelled, or when the view is gone. With `detect_crashes`, it
 /// also stops when the pane's agent crashed, closing its terminal for the
 /// pane to resume the conversation.
 fn spawn_host_tab_stream(
     tab_id: usize,
     pane_uuid: uuid::Uuid,
-    restart_crashed_agent: bool,
+    detect_crashes: bool,
     workspace_id: String,
     session_id: String,
     mut offset: u64,
@@ -1575,7 +1595,7 @@ fn spawn_host_tab_stream(
                         })
                     });
                     let boundary = chunk.resume.is_some() || completed;
-                    let record = (boundary || (restart_crashed_agent && chunk.exit_code.is_some()))
+                    let record = (boundary || (detect_crashes && chunk.exit_code.is_some()))
                         .then(|| dragent_host::agent_sessions::load(pane_uuid))
                         .flatten()
                         .filter(|r| r.terminal_id == session_id && r.workspace_id == workspace_id);
@@ -1586,14 +1606,22 @@ fn spawn_host_tab_stream(
                         return false;
                     }
                     // An agent put to sleep was stopped on purpose.
-                    if restart_crashed_agent
+                    // A terminal that won't close would be adopted again by the
+                    // recovery, crashed agent and all: leave the pane as it is.
+                    if detect_crashes
                         && record.as_ref().is_some_and(|r| r.crashed())
                         && !dragent_host::agent_sessions::is_asleep(pane_uuid)
                     {
-                        crashed = true;
-                        let _ = client.close_terminal(&workspace_id, &session_id);
-                        let _ = send(HostStreamMsg::AgentCrashed);
-                        return false;
+                        match client.close_terminal(&workspace_id, &session_id) {
+                            Ok(_) => {
+                                crashed = true;
+                                let _ = send(HostStreamMsg::AgentCrashed);
+                                return false;
+                            }
+                            Err(error) => log::warn!(
+                                "[host-tab] crashed agent's terminal didn't close tab={tab_id}: {error}"
+                            ),
+                        }
                     }
                     offset = mirror.next_offset;
                     exited = chunk.exit_code.is_some();
