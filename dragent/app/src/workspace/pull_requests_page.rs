@@ -18,9 +18,18 @@ mod tests {
 
     #[test]
     fn drive_paths_lose_the_verbatim_prefix_and_others_are_kept() {
-        assert_eq!(without_verbatim_prefix(Path::new(r"\\?\C:\repo")), PathBuf::from(r"C:\repo"));
-        assert_eq!(without_verbatim_prefix(Path::new(r"\\?\UNC\server\share")), PathBuf::from(r"\\?\UNC\server\share"));
-        assert_eq!(without_verbatim_prefix(Path::new("/home/me/repo")), PathBuf::from("/home/me/repo"));
+        assert_eq!(
+            without_verbatim_prefix(Path::new(r"\\?\C:\repo")),
+            PathBuf::from(r"C:\repo")
+        );
+        assert_eq!(
+            without_verbatim_prefix(Path::new(r"\\?\UNC\server\share")),
+            PathBuf::from(r"\\?\UNC\server\share")
+        );
+        assert_eq!(
+            without_verbatim_prefix(Path::new("/home/me/repo")),
+            PathBuf::from("/home/me/repo")
+        );
     }
 }
 
@@ -44,7 +53,8 @@ impl WorkspaceView {
             let repository = if root.join(".git").exists() || crate::remote_fs::is_remote(&root) {
                 Some(root)
             } else {
-                super::project_sidebar::find_git_root(&root).map(|found| without_verbatim_prefix(&found))
+                super::project_sidebar::find_git_root(&root)
+                    .map(|found| without_verbatim_prefix(&found))
             };
             if let Some(repository) = repository.filter(|r| !repositories.contains(r)) {
                 repositories.push(repository);
@@ -126,7 +136,9 @@ impl WorkspaceView {
                 self.project_start_error = None;
                 self.project_start_busy = false;
                 self.prompt_menu = None;
-                if review.launch_agent { self.prompt_team = false; }
+                if review.launch_agent {
+                    self.prompt_team = false;
+                }
                 let editor = self.review_instructions_editor.clone();
                 ctx.update_view(&editor, |e, c| {
                     e.set_text(&review.instructions, c);

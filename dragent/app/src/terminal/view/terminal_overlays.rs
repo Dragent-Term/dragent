@@ -238,9 +238,14 @@ pub(crate) fn render_phone_cover(
                 warpui::elements::Empty::new().finish()
             })
             .with_child(
-                Container::new(ConstrainedBox::new(button).with_width(292.0).with_height(38.0).finish())
-                    .with_padding_top(20.0)
-                    .finish(),
+                Container::new(
+                    ConstrainedBox::new(button)
+                        .with_width(292.0)
+                        .with_height(38.0)
+                        .finish(),
+                )
+                .with_padding_top(20.0)
+                .finish(),
             )
             .finish(),
     )
@@ -292,7 +297,11 @@ impl TerminalView {
     /// squashed in this pane, so it is veiled behind a dialog with one button
     /// that brings it back at full size.
     pub(crate) fn overlay_phone_control(&self, root: Box<dyn Element>) -> Box<dyn Element> {
-        let Some(cover) = self.phone_control_state().as_ref().and_then(phone_cover_copy) else {
+        let Some(cover) = self
+            .phone_control_state()
+            .as_ref()
+            .and_then(phone_cover_copy)
+        else {
             return root;
         };
         let hover = self
@@ -463,9 +472,9 @@ impl TerminalView {
         let chrome = self.model.read(app, |m, _| {
             m.with_core(|core| sample_ai_chrome(core.alt_screen_emulator(), &theme))
         });
-        let stale_colors = self
-            .model
-            .read(app, |m, _| m.with_core(|core| core.stale_app_colors(&theme)));
+        let stale_colors = self.model.read(app, |m, _| {
+            m.with_core(|core| core.stale_app_colors(&theme))
+        });
         let color = |(r, g, b): (u8, u8, u8)| warpui::color::ColorU::new(r, g, b, 255);
         let display_theme = match stale_colors {
             Some(told) => Theme {
@@ -534,7 +543,11 @@ impl TerminalView {
             }
             None => canvas,
         };
-        let canvas = if chat { self.render_cli_chat(app) } else { canvas };
+        let canvas = if chat {
+            self.render_cli_chat(app)
+        } else {
+            canvas
+        };
         let wrapped = self.wrap_terminal_input(canvas, true, mouse_passthrough);
         let alt_id = format!("terminal_alt_viewport_{}", self.pane_uuid);
         let canvas_container = SavePosition::new(
@@ -633,23 +646,23 @@ impl TerminalView {
                 self.render_chat_composer(app)
             } else {
                 ai_toolbar::render_ai_input_panel(
-                &self.rich_input_editor,
-                &theme,
-                chrome,
-                mono,
-                git_status.as_ref(),
-                Some(git_cwd.as_path()),
-                rich_input_active,
-                self.rich_input_proxy_chars > 0,
-                self.voice_ui,
-                self.voice_spin,
-                self.input_notice.as_deref(),
-                None,
-                ai_tool,
-                self.session_agent_image(theme.is_dark),
-                &self.ai_panel_actions_with_view(app),
-                None,
-            )
+                    &self.rich_input_editor,
+                    &theme,
+                    chrome,
+                    mono,
+                    git_status.as_ref(),
+                    Some(git_cwd.as_path()),
+                    rich_input_active,
+                    self.rich_input_proxy_chars > 0,
+                    self.voice_ui,
+                    self.voice_spin,
+                    self.input_notice.as_deref(),
+                    None,
+                    ai_tool,
+                    self.session_agent_image(theme.is_dark),
+                    &self.ai_panel_actions_with_view(app),
+                    None,
+                )
             };
             let mut col = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -709,6 +722,9 @@ mod phone_cover_tests {
         assert_eq!(cover.button, "Take back control");
         let held = phone_cover_copy(&Control::Held { cols: 40, rows: 20 }).unwrap();
         assert_eq!(held.button, "Restore full size");
-        assert!(phone_cover_copy(&Control::Desktop).is_none(), "the desktop's own terminal is never covered");
+        assert!(
+            phone_cover_copy(&Control::Desktop).is_none(),
+            "the desktop's own terminal is never covered"
+        );
     }
 }

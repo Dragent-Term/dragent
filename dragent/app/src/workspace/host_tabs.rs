@@ -1262,7 +1262,11 @@ impl WorkspaceView {
         notice: String,
         ctx: &mut ViewContext<Self>,
     ) {
-        let Some(pane) = self.host_owned_tabs.get(&tab_id).map(|owned| owned.pane.clone()) else {
+        let Some(pane) = self
+            .host_owned_tabs
+            .get(&tab_id)
+            .map(|owned| owned.pane.clone())
+        else {
             return;
         };
         ctx.update_view(&pane, |tv, tctx| {
@@ -1473,7 +1477,9 @@ fn spawn_host_tab_stream(
             let client = match found {
                 Ok(client) => client,
                 Err(error) => {
-                    log::info!("[host-tab] host unreachable tab={tab_id} attempt={attempt}: {error}");
+                    log::info!(
+                        "[host-tab] host unreachable tab={tab_id} attempt={attempt}: {error}"
+                    );
                     if !send(HostStreamMsg::Unavailable) {
                         return;
                     }
