@@ -197,17 +197,16 @@ mod windows_private {
     use super::io_error;
     use std::{ffi::c_void, fs, os::windows::ffi::OsStrExt, path::Path};
     use windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, LocalFree},
+        Foundation::{CloseHandle, LocalFree, ERROR_SUCCESS, HANDLE},
         Security::{
-            ACL,
             Authorization::{
                 ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-                GetNamedSecurityInfoW, SE_FILE_OBJECT, SetNamedSecurityInfoW,
+                GetNamedSecurityInfoW, SetNamedSecurityInfoW, SE_FILE_OBJECT,
             },
-            DACL_SECURITY_INFORMATION, EqualSid, GetSecurityDescriptorControl,
-            GetSecurityDescriptorDacl, GetTokenInformation, OWNER_SECURITY_INFORMATION,
-            PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
-            SECURITY_ATTRIBUTES, TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TokenOwner, TokenUser,
+            EqualSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetTokenInformation,
+            TokenOwner, TokenUser, ACL, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
+            PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+            SE_DACL_PROTECTED, TOKEN_INFORMATION_CLASS, TOKEN_QUERY,
         },
         Storage::FileSystem::CreateDirectoryW,
         System::Threading::{GetCurrentProcess, OpenProcessToken},
@@ -776,7 +775,9 @@ impl ApiKey {
             return Err("Enter an API key".into());
         }
         if key.len() > 1024 || !key.chars().all(|c| c.is_ascii_graphic()) {
-            return Err("That doesn't look like an API key. Check for spaces or missing parts.".into());
+            return Err(
+                "That doesn't look like an API key. Check for spaces or missing parts.".into(),
+            );
         }
         Ok(Self(key.to_string()))
     }
@@ -826,7 +827,10 @@ pub fn save_key(id: Uuid, key: &ApiKey) -> Result<(), String> {
         return Err("This account signs in with a subscription, not an API key".into());
     }
     match profile.provider.as_str() {
-        "claude" => write_private(&root().join(id.to_string()).join("api-key"), key.expose().as_bytes()),
+        "claude" => write_private(
+            &root().join(id.to_string()).join("api-key"),
+            key.expose().as_bytes(),
+        ),
         "codex" => {
             let binding = registry.resolve("codex", None, &Selection::Profile(id))?;
             let mut command = native_command(&binding, Path::new("codex"))?;
@@ -1083,9 +1087,9 @@ pub fn status(binding: &Binding, executable: &Path) -> Result<&'static str, Stri
         return Ok("Sign-in required");
     }
     if binding.provider == "claude" {
-        let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(
-            |_| "Installed Claude CLI cannot verify profile isolation; update Claude Code",
-        )?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| {
+            "Installed Claude CLI cannot verify profile isolation; update Claude Code"
+        })?;
         let Selection::Profile(id) = binding.selection else {
             return Err("Account selection is unresolved".into());
         };
@@ -1515,7 +1519,9 @@ mod credential_tests {
         assert!(claude.ends_with(" }"), "script block: {claude}");
         assert!(!claude.contains("exit"), "no exit: {claude}");
         assert!(!claude.contains("return $c"), "no stray number: {claude}");
-        assert!(claude.contains("$k = Read-Host 'Anthropic API key (type or paste, then press Enter)' -AsSecureString"));
+        assert!(claude.contains(
+            "$k = Read-Host 'Anthropic API key (type or paste, then press Enter)' -AsSecureString"
+        ));
         assert!(claude.contains("[Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($k))"));
         assert!(claude.contains("Write-Error 'API key is empty; sign-in cancelled'; return"));
         assert!(claude.contains("Set-Content -NoNewline -LiteralPath"));
@@ -1542,7 +1548,9 @@ mod credential_tests {
         assert!(codex.ends_with(" }"), "script block: {codex}");
         assert!(!codex.contains("exit"), "no exit: {codex}");
         assert!(!codex.contains("return $c"), "no stray number: {codex}");
-        assert!(codex.contains("$k = Read-Host 'OpenAI API key (type or paste, then press Enter)' -AsSecureString"));
+        assert!(codex.contains(
+            "$k = Read-Host 'OpenAI API key (type or paste, then press Enter)' -AsSecureString"
+        ));
         assert!(codex.contains("$prevCodexHome = $env:CODEX_HOME; $env:CODEX_HOME='C:\\p\\abc'"));
         assert!(codex.contains("codex login --with-api-key"));
         assert!(codex.contains("Remove-Item Env:CODEX_HOME -ErrorAction SilentlyContinue"));
@@ -1623,8 +1631,15 @@ mod credential_tests {
         write_private(&path, b"sk-ant-old").unwrap();
         write_private(&path, b"sk-ant-new").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"sk-ant-new");
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file left");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "no temporary file left"
+        );
 
         let mut matches = Command::new("sh");
         matches.args(["-c", "[ \"$(cat)\" = sk-test ]"]);

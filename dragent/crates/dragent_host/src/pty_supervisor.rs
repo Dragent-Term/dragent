@@ -257,7 +257,12 @@ pub fn stop_services_for_update() {
     let home = dragent_paths::home();
     let mut dirs = vec![home.clone()];
     if let Ok(entries) = std::fs::read_dir(home.join("organisations")) {
-        dirs.extend(entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()));
+        dirs.extend(
+            entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir()),
+        );
     }
     for dir in dirs {
         let host = std::fs::read_to_string(dir.join(super::protocol::ENDPOINT_FILENAME))
@@ -267,7 +272,8 @@ pub fn stop_services_for_update() {
             match super::discovery::restart_for_update(&host) {
                 Ok(()) => {
                     let deadline = Instant::now() + Duration::from_secs(10);
-                    while super::stale::process_may_be_alive(host.pid) && Instant::now() < deadline {
+                    while super::stale::process_may_be_alive(host.pid) && Instant::now() < deadline
+                    {
                         std::thread::sleep(Duration::from_millis(50));
                     }
                     if super::stale::service_may_be_alive(

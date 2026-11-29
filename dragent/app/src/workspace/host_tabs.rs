@@ -1270,12 +1270,16 @@ impl WorkspaceView {
         let (notice, command) = match (plan.resume, plan.fresh) {
             (Some(resume), _) if !shell_only => (format!("Resuming {}…", plan.name), Some(resume)),
             _ if shell_only => (
-                format!("Couldn't resume {}: started a new shell in its folder.", plan.name),
+                format!(
+                    "Couldn't resume {}: started a new shell in its folder.",
+                    plan.name
+                ),
                 None,
             ),
-            (_, Some(fresh)) if plan.agent.is_some() => {
-                (format!("Starting a new {} session…", plan.name), Some(fresh))
-            }
+            (_, Some(fresh)) if plan.agent.is_some() => (
+                format!("Starting a new {} session…", plan.name),
+                Some(fresh),
+            ),
             _ => (
                 "The previous terminal session ended: started a new shell.".to_string(),
                 None,

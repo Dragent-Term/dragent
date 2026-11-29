@@ -358,11 +358,9 @@ mod tests {
             value["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"],
             COMMAND
         );
-        assert!(
-            merge_hook(Some(&merged), Some("hooks"), None, COMMAND)
-                .unwrap()
-                .is_none()
-        );
+        assert!(merge_hook(Some(&merged), Some("hooks"), None, COMMAND)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -376,8 +374,13 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&merged).unwrap();
         let prompt = value["hooks"]["UserPromptSubmit"].as_array().unwrap();
         assert_eq!(prompt.len(), 1, "the entry is updated, not duplicated");
-        assert_eq!(prompt[0]["hooks"][0]["timeout"], crate::agent_sessions::HOOK_TIMEOUT_SECS);
-        assert!(merge_hook(Some(&merged), Some("hooks"), None, COMMAND).unwrap().is_none());
+        assert_eq!(
+            prompt[0]["hooks"][0]["timeout"],
+            crate::agent_sessions::HOOK_TIMEOUT_SECS
+        );
+        assert!(merge_hook(Some(&merged), Some("hooks"), None, COMMAND)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
