@@ -132,6 +132,33 @@ pub fn session_interrupted_by_update(session_id: &str) -> bool {
         .is_some_and(|ids| ids.contains_key(session_id))
 }
 
+/// The pane of `session_id` has recovered from the update (or stopped
+/// waiting for it): its entry must not hold a later recovery back.
+pub fn forget_update_session(session_id: &str) {
+    let dir = org_dir();
+    let path = dir.join(UPDATE_SESSIONS_FILE);
+    let Some(mut ids) = std::fs::read(&path).ok().and_then(|raw| {
+        serde_json::from_slice::<std::collections::HashMap<String, String>>(&raw).ok()
+    }) else {
+        return;
+    };
+    if ids.remove(session_id).is_none() {
+        return;
+    }
+    let result = if ids.is_empty() {
+        std::fs::remove_file(&path)
+    } else {
+        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+        serde_json::to_vec(&ids)
+            .map_err(std::io::Error::other)
+            .and_then(|raw| std::fs::write(&tmp, raw))
+            .and_then(|()| std::fs::rename(&tmp, &path))
+    };
+    if let Err(error) = result {
+        log::warn!("could not update the PTY update receipt: {error}");
+    }
+}
+
 /// Recovery must wait until the old daemon has finished session cleanup;
 /// creating a shell in that daemon would immediately lose it again.
 pub fn update_replacement_ready(session_id: &str) -> bool {

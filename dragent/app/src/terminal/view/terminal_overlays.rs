@@ -627,7 +627,9 @@ impl TerminalView {
             let git_cwd = self.git_repo_status.read(app, |m, _| m.cwd.clone());
             // Shown as a chat, the agent gets Dragent's agent input; its own
             // terminal keeps the AI input panel.
-            let panel = if chat {
+            let panel = if self.host_session_lost() {
+                self.render_host_session_panel(&theme)
+            } else if chat {
                 self.render_chat_composer(app)
             } else {
                 ai_toolbar::render_ai_input_panel(
@@ -668,6 +670,15 @@ impl TerminalView {
                 }
             }
             col.with_child(panel).finish()
+        } else if self.host_session_lost() {
+            // A full-screen program has no input of its own: say why the
+            // terminal ignores keys and what to do.
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_child(Box::new(Expanded::new(1.0, canvas_column)))
+                .with_child(self.render_host_session_panel(&theme))
+                .finish()
         } else {
             canvas_column
         };

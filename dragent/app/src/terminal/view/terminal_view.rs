@@ -720,8 +720,55 @@ impl Drop for TerminalView {
 }
 
 impl TerminalView {
-    /// Recovery actions for an unavailable host session, placed above the
-    /// input so they are reachable whichever input surface is showing.
+    /// The pane has no working session: it is reconnecting, being replaced,
+    /// or waits for the user to choose. Its input is hidden meanwhile, so
+    /// nothing is typed into an input that can't deliver it.
+    pub(crate) fn host_session_lost(&self) -> bool {
+        self.host_notice_active && !self.shell_starting_notice
+    }
+
+    /// Shown in place of the input while [`Self::host_session_lost`]: what
+    /// happened, what to do, and the recovery buttons when there are any.
+    pub(crate) fn render_host_session_panel(&self, theme: &crate::theme::Theme) -> Box<dyn Element> {
+        let status = self
+            .host_error_notice
+            .clone()
+            .or_else(|| self.input_notice.clone())
+            .unwrap_or_else(|| "This terminal isn't connected.".to_string());
+        let resumable = self.host_recovery_actions.iter().any(|action| !action.fresh);
+        let instruction = if self.host_recovery_actions.is_empty() {
+            "Input is paused until it's back. You don't need to do anything."
+        } else if resumable {
+            "Input is off. Retry Resume continues the same conversation; Start New Session begins a new one in this pane."
+        } else {
+            "Input is off. Start a new session to keep working in this pane."
+        };
+        let line = |text: String, color| {
+            Text::new(text, self.mono_family, crate::theme::text_size(12.0))
+                .with_color(color)
+                .finish()
+        };
+        let mut col = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+            .with_child(line(status, theme.main_text()))
+            .with_child(
+                Container::new(line(instruction.to_string(), theme.disabled_text()))
+                    .with_padding_top(4.0)
+                    .finish(),
+            );
+        if let Some(buttons) = self.render_host_restart_row(theme) {
+            col = col.with_child(Container::new(buttons).with_padding_top(8.0).finish());
+        }
+        Container::new(col.finish())
+            .with_padding_left(12.0)
+            .with_padding_right(12.0)
+            .with_padding_top(10.0)
+            .with_padding_bottom(10.0)
+            .with_border(Border::top(1.0).with_border_color(theme.outline()))
+            .finish()
+    }
+
+    /// Recovery actions for an unavailable host session.
     fn render_host_restart_row(&self, theme: &crate::theme::Theme) -> Option<Box<dyn Element>> {
         if self.host_recovery_actions.is_empty() {
             return None;
@@ -755,12 +802,7 @@ impl TerminalView {
                 Container::new(button).with_padding_left(8.0).finish()
             });
         }
-        Some(
-            Container::new(row.finish())
-                .with_padding_left(12.0)
-                .with_padding_bottom(6.0)
-                .finish(),
-        )
+        Some(row.finish())
     }
 
     /// Open a web link shown in this terminal: the workspace opens it like
@@ -1282,11 +1324,9 @@ impl View for TerminalView {
             pane_col = pane_col.with_child(self.render_attachment_strip(&theme, self.mono_family));
         }
 
-        if let Some(restart) = self.render_host_restart_row(&theme) {
-            pane_col = pane_col.with_child(restart);
-        }
-
-        if let Some(ai_tool) = non_altscreen_ai {
+        if self.host_session_lost() {
+            pane_col = pane_col.with_child(self.render_host_session_panel(&theme));
+        } else if let Some(ai_tool) = non_altscreen_ai {
             let git_status = self.git_repo_status.read(app, |m, _| m.status.clone());
             let git_cwd = self.git_repo_status.read(app, |m, _| m.cwd.clone());
             let chrome = self.model.read(app, |m, _| {

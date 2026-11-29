@@ -57,6 +57,10 @@ pub(crate) struct HostOwnedTab {
     pub crash_restarts: Vec<Instant>,
 }
 
+/// Restore attempts that wait for an updated terminal service (about 7 s
+/// with [`host_retry_delay`]) before recovering the pane without it.
+const UPDATE_WAIT_ATTEMPTS: u32 = 3;
+
 /// Crash restarts allowed per pane within [`CRASH_RESTART_WINDOW`].
 const CRASH_RESTARTS: usize = 3;
 const CRASH_RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
@@ -837,8 +841,14 @@ impl WorkspaceView {
                         // resumed process in the predecessor while it drains.
                         client.list_terminals(&workspace_id)?;
                         if !dragent_host::pty_supervisor::update_replacement_ready(&binding.session_id) {
-                            return Err("Waiting for the updated terminal service".into());
+                            // An update stopped part way never brings the new
+                            // service: waiting on longer leaves a dead pane.
+                            if attempt < UPDATE_WAIT_ATTEMPTS {
+                                return Err("Waiting for the updated terminal service".into());
+                            }
+                            log::warn!("[host-tab] updated terminal service not ready; recovering anyway tab={tab_id}");
                         }
+                        dragent_host::pty_supervisor::forget_update_session(&binding.session_id);
                     }
                     let restored = if remote_session {
                         let sessions = client.list_terminals(&workspace_id)?;
@@ -1462,7 +1472,8 @@ fn spawn_host_tab_stream(
             }
             let client = match found {
                 Ok(client) => client,
-                Err(_) => {
+                Err(error) => {
+                    log::info!("[host-tab] host unreachable tab={tab_id} attempt={attempt}: {error}");
                     if !send(HostStreamMsg::Unavailable) {
                         return;
                     }
@@ -1562,6 +1573,12 @@ fn spawn_host_tab_stream(
             if resume_failed || crashed || exited || view_gone || cancel.load(Ordering::Relaxed) {
                 return;
             }
+            if !dropped {
+                log::info!(
+                    "[host-tab] stream ended tab={tab_id} session={session_id}: {}",
+                    result.as_ref().err().map_or("closed", String::as_str)
+                );
+            }
             // The stream ended without an exit: is the session gone for good,
             // or was the host just unreachable?
             let gone = result.is_err()
@@ -1572,6 +1589,7 @@ fn spawn_host_tab_stream(
                     })
                 });
             if gone {
+                log::info!("[host-tab] session gone tab={tab_id} session={session_id}");
                 let message =
                     if dragent_host::pty_supervisor::session_interrupted_by_update(&session_id) {
                         HostStreamMsg::RestartedForUpdate
