@@ -7692,9 +7692,17 @@ pub(crate) mod e2ee_live {
         fn set_poll_timeout(&mut self, timeout: Duration);
     }
 
+    /// How long one send may block. Without it, a connection whose network
+    /// path died blocks a send until the system gives up on TCP (minutes):
+    /// the relay has long dropped this desktop, so a phone pairing or
+    /// reconnecting then is told it's unavailable, while this side still
+    /// thinks it's connected. A timed-out send ends the socket; it reconnects.
+    pub(crate) const SEND_LIMIT: Duration = Duration::from_secs(10);
+
     impl ReadTimeout for TcpStream {
         fn set_poll_timeout(&mut self, timeout: Duration) {
             let _ = TcpStream::set_read_timeout(self, Some(timeout));
+            let _ = TcpStream::set_write_timeout(self, Some(SEND_LIMIT));
         }
     }
 
@@ -7703,9 +7711,11 @@ pub(crate) mod e2ee_live {
             match self {
                 tungstenite::stream::MaybeTlsStream::Rustls(s) => {
                     let _ = s.get_mut().set_read_timeout(Some(timeout));
+                    let _ = s.get_mut().set_write_timeout(Some(SEND_LIMIT));
                 }
                 tungstenite::stream::MaybeTlsStream::Plain(s) => {
                     let _ = s.set_read_timeout(Some(timeout));
+                    let _ = s.set_write_timeout(Some(SEND_LIMIT));
                 }
                 _ => {}
             }
@@ -8253,6 +8263,23 @@ pub(crate) mod e2ee_live {
 #[cfg(all(test, not(feature = "e2ee")))]
 #[path = "companion_host_tests.rs"]
 mod tests;
+
+#[cfg(all(test, feature = "e2ee", not(target_family = "wasm")))]
+mod send_limit_tests {
+    use super::e2ee_live::{ReadTimeout, SEND_LIMIT};
+
+    /// A send on a dead connection must give up instead of blocking until
+    /// the system drops TCP, or the desktop goes on thinking it's connected
+    /// long after the relay dropped it (a phone then can't pair).
+    #[test]
+    fn the_relay_socket_never_blocks_a_send_for_long() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut stream = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        stream.set_poll_timeout(std::time::Duration::from_millis(40));
+        assert_eq!(stream.write_timeout().unwrap(), Some(SEND_LIMIT));
+        assert!(SEND_LIMIT <= std::time::Duration::from_secs(15));
+    }
+}
 
 #[cfg(test)]
 mod pause_tests {

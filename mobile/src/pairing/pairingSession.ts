@@ -107,6 +107,14 @@ export interface PairingDeps {
   readonly now?: () => number;
   /** Overall pairing deadline (§6.2 step 9: 30 s). */
   readonly timeoutMs?: number;
+  /**
+   * How long to keep trying while the relay says the desktop isn't connected
+   * ("unavailable"): a desktop whose connection dropped reconnects within
+   * about a minute, and a pairing started in that gap would otherwise fail.
+   */
+  readonly desktopWaitMs?: number;
+  /** Between those tries. */
+  readonly retryMs?: number;
 }
 
 export interface PairingResult {
@@ -225,6 +233,8 @@ function pairOverSocket(
 ): Promise<PairDone> {
   const now = deps.now ?? Date.now;
   const timeoutMs = deps.timeoutMs ?? 30_000;
+  const desktopWaitMs = deps.desktopWaitMs ?? 90_000;
+  const retryMs = deps.retryMs ?? 3_000;
   const socket = deps.createSocket(auth.socketUrl, {});
   // React Native hands binary frames over as Blobs unless asked for
   // ArrayBuffers; a Blob is unreadable here, so the desktop's handshake reply
@@ -244,12 +254,35 @@ function pairOverSocket(
     let hsSent = false;
     let confirmSent = false;
     let chanHex = "";
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    // Until when "the desktop isn't connected" is waited out (set on the first).
+    let waitUntil: number | null = null;
     const reasm = deps.crypto.createReassembler();
+
+    // Abandon a handshake the desktop never saw, so a new one can start.
+    const dropHandshake = () => {
+      if (!handshake) return;
+      try {
+        handshake.abandon();
+      } catch {
+        /* consumed */
+      }
+      try {
+        handshake.release();
+      } catch {
+        /* freed */
+      }
+      handshake = null;
+    };
 
     const cleanup = () => {
       if (timer !== null) {
         clearTimeout(timer);
         timer = null;
+      }
+      if (retry !== null) {
+        clearTimeout(retry);
+        retry = null;
       }
       try {
         reasm.release();
@@ -308,7 +341,7 @@ function pairOverSocket(
       resolve(value);
     };
 
-    timer = setTimeout(() => {
+    const onTimeout = () => {
       const step = confirmSent
         ? "your desktop didn't finish"
         : hsSent
@@ -317,7 +350,8 @@ function pairOverSocket(
             ? "couldn't start the handshake"
             : "the relay didn't let this phone in";
       failed(failedAt(step, "offline"));
-    }, timeoutMs);
+    };
+    timer = setTimeout(onTimeout, timeoutMs);
 
     const sendHs1 = () => {
       const chan = deps.crypto.randomChannelId();
@@ -498,6 +532,28 @@ function pairOverSocket(
       // (unavailable, refused, bad target…). Waiting would only time out.
       if (text.type === "relay-chan-closed" && (typeof text.chan !== "string" || text.chan === chanHex)) {
         const reason = typeof text.reason === "string" && text.reason ? text.reason : "unknown reason";
+        // The desktop isn't connected to the relay right now (its connection
+        // dropped and it hasn't reconnected yet): try again for a while
+        // instead of failing a pairing the person just started.
+        if (reason === "unavailable" && !channel && !confirmSent) {
+          const at = now();
+          if (waitUntil === null) {
+            waitUntil = at + desktopWaitMs;
+            // The overall deadline waits along with it.
+            if (timer !== null) clearTimeout(timer);
+            timer = setTimeout(onTimeout, desktopWaitMs + timeoutMs);
+          }
+          if (at < waitUntil) {
+            console.info("[pairing] your desktop isn't connected to the relay yet; trying again");
+            dropHandshake();
+            hsSent = false;
+            retry = setTimeout(() => {
+              retry = null;
+              if (!settled) sendHs1();
+            }, retryMs);
+            return;
+          }
+        }
         console.warn(`[pairing] relay closed the pairing channel: ${reason}`);
         failed(failedAt(`the relay closed the pairing: ${reason}`));
         return;

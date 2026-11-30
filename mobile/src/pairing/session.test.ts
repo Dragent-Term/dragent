@@ -463,9 +463,10 @@ test("the QR key in b64url round-trips through the link", () => {
 });
 
 test("the relay refusing the handshake fails at once with its reason and wipes P", async () => {
-  // A long deadline: the refusal must end pairing, not the timer.
+  // A long deadline: the refusal must end pairing, not the timer. With no
+  // wait for a reconnecting desktop, "unavailable" fails at once too.
   const h = harness("ok", 60_000);
-  const run = runPairing(h.deps, h.input);
+  const run = runPairing({ ...h.deps, desktopWaitMs: 0 }, h.input);
   await flush();
   h.socket.open();
   await flush();
@@ -476,5 +477,43 @@ test("the relay refusing the handshake fails at once with its reason and wipes P
     error instanceof PairingError && error.message.includes("the relay closed the pairing: unavailable"));
   assert.equal(h.commits.length, 0);
   assert.equal(h.crypto.handshakes[0]?.abandoned, true);
+  assert.deepEqual(h.input.secretP, ZERO32);
+});
+
+test("a refusal other than an absent desktop still fails at once", async () => {
+  const h = harness("ok", 60_000);
+  const run = runPairing(h.deps, h.input);
+  await flush();
+  h.socket.open();
+  await flush();
+  h.socket.receiveText({ type: "relay-ready", v: 1 });
+  await flush();
+  h.socket.receiveText({ type: "relay-chan-closed", v: 1, chan: hexOf(CHAN), reason: "refused" });
+  await assert.rejects(run, (error: unknown) =>
+    error instanceof PairingError && error.message.includes("the relay closed the pairing: refused"));
+  assert.equal(h.crypto.started.length, 1);
+});
+
+test("while the desktop is reconnecting, pairing tries the handshake again, then gives up", async () => {
+  // The desktop's relay connection dropped and it hasn't noticed yet: the
+  // relay says "unavailable". Pairing starts a fresh handshake until the
+  // wait runs out, abandoning each one the desktop never saw.
+  const h = harness("ok", 60_000);
+  const run = runPairing({ ...h.deps, desktopWaitMs: 150, retryMs: 20 }, h.input);
+  await flush();
+  h.socket.open();
+  await flush();
+  h.socket.receiveText({ type: "relay-ready", v: 1 });
+  await flush();
+  h.socket.receiveText({ type: "relay-chan-closed", v: 1, chan: hexOf(CHAN), reason: "unavailable" });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(h.crypto.started.length, 2, "a second handshake was started");
+  assert.equal(h.crypto.handshakes[0]?.abandoned, true);
+  // Still unavailable once the wait is over: it fails with the reason.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  h.socket.receiveText({ type: "relay-chan-closed", v: 1, chan: hexOf(CHAN), reason: "unavailable" });
+  await assert.rejects(run, (error: unknown) =>
+    error instanceof PairingError && error.message.includes("the relay closed the pairing: unavailable"));
+  assert.equal(h.commits.length, 0);
   assert.deepEqual(h.input.secretP, ZERO32);
 });
