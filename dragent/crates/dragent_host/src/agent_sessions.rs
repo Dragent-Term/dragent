@@ -110,6 +110,13 @@ impl HookEvent {
     }
 }
 
+/// An exit the person caused with Ctrl+C, not a crash: some agents (Gemini)
+/// end on it with the interrupt's status, 130 on macOS and Linux
+/// (128 + SIGINT) and STATUS_CONTROL_C_EXIT on Windows.
+fn quit_with_ctrl_c(code: i32) -> bool {
+    code == 130 || code == 0xC000_013A_u32 as i32
+}
+
 impl AgentSession {
     pub fn resume_failed(&self) -> bool {
         self.resumed
@@ -123,7 +130,7 @@ impl AgentSession {
     /// A failed resume is not a crash: resuming again would fail again.
     pub fn crashed(&self) -> bool {
         !self.active
-            && self.last_exit_code.is_some_and(|code| code != 0)
+            && self.last_exit_code.is_some_and(|code| code != 0 && !quit_with_ctrl_c(code))
             && !self.resume_failed()
             && self.used
             && self.resume_options.is_some()
@@ -2636,6 +2643,14 @@ mod tests {
         assert!(r.crashed());
         r.last_exit_code = Some(0);
         assert!(!r.crashed(), "the user ended it");
+        // Gemini ends on Ctrl+C with the interrupt's status: the user's quit.
+        r.last_exit_code = Some(130);
+        assert!(!r.crashed(), "quit with Ctrl+C (macOS, Linux)");
+        r.last_exit_code = Some(0xC000_013A_u32 as i32);
+        assert!(!r.crashed(), "quit with Ctrl+C (Windows)");
+        // Killed for memory (SIGKILL) is a crash.
+        r.last_exit_code = Some(137);
+        assert!(r.crashed());
         r.last_exit_code = Some(1);
         r.used = false;
         assert!(!r.crashed(), "nothing to resume");
