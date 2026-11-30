@@ -109,6 +109,21 @@ export class PhoneSecurity {
     return this.lost;
   }
 
+  /**
+   * §9: the pin store failed its check and the person chose to pair again:
+   * start from nothing. Every key and pin goes (each desktop is paired
+   * again, as the message says). Without this "Pair again" could never work:
+   * the failed store stayed failed and refused every new pin.
+   */
+  startOver(): void {
+    this.locked(() => {
+      this.native.deleteAllKeys();
+      this.store = null;
+      this.lost = false;
+      this.lastGood.clear();
+    });
+  }
+
   /** What this phone knows about `desktop`. */
   pin(desktop: string): PinStatus {
     const store = this.pins();

@@ -160,3 +160,22 @@ test("only Dragent's own servers are trusted without asking", () => {
   assert.equal(isTrustedGateway("http://localhost:8080"), false);
   assert.equal(isTrustedGateway("http://localhost:8080", true), true);
 });
+
+test("a Dragent Dev desktop's dragent-dev:// link pairs like a released one", () => {
+  const { url } = v2link();
+  const dev = url.replace(/^dragent:/, "dragent-dev:");
+  const parsed = parsePairLink(dev);
+  assert.equal(parsed.code, CODE);
+  assert.equal(parsed.desktop, DESKTOP);
+  wipeBytes(parsed.secretP);
+  // Other schemes are still refused.
+  assert.throws(() => parsePairLink(url.replace(/^dragent:/, "https:")));
+  // And it routes to the confirm screen when opened as a deep link.
+  (globalThis as { __DEV__?: boolean }).__DEV__ = true;
+  clearPendingPairLink();
+  assert.equal(redirectSystemPath({ path: dev, initial: true }), "/pair-confirm");
+  const pending = takePendingPairLink();
+  assert.ok(pending);
+  wipeBytes(pending.secretP);
+  clearPendingPairLink();
+});

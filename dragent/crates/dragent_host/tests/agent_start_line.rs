@@ -90,6 +90,32 @@ impl Line {
         std::fs::write(self.dir.join("pressure"), pressure).unwrap();
     }
 
+    /// The stand-in's turn ended: its hooks report a session start and then
+    /// Stop, through the same hook command a real agent's plugin runs. It
+    /// then rests at its prompt (the memory watch only pauses a resting agent).
+    fn rest(&self, agent: &Agent) {
+        let record = dragent_host::agent_sessions::load(agent.pane).expect("its session record");
+        let session = Uuid::new_v4().to_string();
+        for report in [
+            serde_json::json!({"hook_event_name":"SessionStart","session_id":session,"source":"startup"}),
+            serde_json::json!({"hook_event_name":"Stop","session_id":session}),
+        ] {
+            use std::io::Write;
+            let mut hook = std::process::Command::new(helper())
+                .args([
+                    dragent_host::agent_sessions::HOOK_ARG,
+                    &agent.pane.to_string(),
+                    &record.generation.to_string(),
+                ])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            hook.stdin.take().unwrap().write_all(report.to_string().as_bytes()).unwrap();
+            assert!(hook.wait().unwrap().success());
+        }
+        assert!(dragent_host::agent_sessions::is_resting(agent.pane), "resting");
+    }
+
     /// Start the stand-in as a tab does: typed into its terminal, monitored.
     fn launch(&self) -> Agent {
         let pane = Uuid::new_v4();
@@ -423,6 +449,9 @@ fn a_runaway_is_paused_resumed_by_a_later_host_and_can_be_closed() {
         line.resources().running.iter().any(|a| a.bytes > 300 << 20)
     });
     assert!(line.paused().is_empty());
+    // Mid-turn it is never paused, whatever it holds; resting at its prompt
+    // over the limit, it is.
+    line.rest(&agent);
     std::fs::write(
         line.dir.join("resource-limits.json"),
         format!(r#"{{"agent_memory_limit_bytes":{}}}"#, 256u64 << 20),

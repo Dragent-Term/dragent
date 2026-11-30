@@ -187,8 +187,9 @@ pub fn render_mobile(view: &SettingsView, theme: &Theme, app: &AppContext) -> Bo
             "Reach your terminals and agents from your phone.",
         ));
 
-    // Phone pairing needs the relay; a Dev build's pairing links wouldn't
-    // open the phone app either.
+    // Phone pairing needs the relay: a Dev build pairs only when it runs
+    // against a server (scripts/dev.sh --server …). Its `dragent-dev://`
+    // links are accepted by the phone app.
     if crate::api::is_local_mode() {
         return page
             .with_child(super::super::widgets::needs_account_state(theme, ui))

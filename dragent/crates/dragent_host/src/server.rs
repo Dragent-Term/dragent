@@ -407,8 +407,9 @@ fn launch_in_turn(shared: &Shared, label: &str, launch: String) -> String {
     super::agents::hold_launch(&helper, label, &launch)
 }
 
-/// Measure the running agents and pause those over their limit. The app
-/// shows what is paused, with Resume and Stop.
+/// Measure the running agents and pause those over their limit that are
+/// resting at their prompt; one in the middle of a turn is left to finish.
+/// The app shows what is paused, with Resume and Stop.
 #[cfg(not(target_family = "wasm"))]
 fn watch_agent_memory(shared: &Shared) {
     let org_dir = super::pty_supervisor::org_dir();
@@ -419,9 +420,13 @@ fn watch_agent_memory(shared: &Shared) {
     let total = super::agent_sleep::memory().total;
     for agent in &agents {
         let allowed = shared.paused_agents.allowed(agent);
-        if super::agent_sessions::is_waiting(agent.pane)
-            || !super::resources::should_pause(agent.bytes, &limits, allowed, total, pressure)
-        {
+        let over = super::resources::should_pause(agent.bytes, &limits, allowed, total, pressure);
+        // Only looked up for one over its limit: it reads the agent's record.
+        if !super::resources::may_pause(
+            over,
+            super::agent_sessions::is_waiting(agent.pane),
+            over && super::agent_sessions::is_resting(agent.pane),
+        ) {
             continue;
         }
         if let Err(error) = shared.paused_agents.pause(agent) {

@@ -11,7 +11,8 @@ import { setPendingPairLink } from "../src/pairing/pendingLink";
 export function redirectSystemPath({ path }: { path: string; initial: boolean }): string {
   try {
     const url = new URL(path, "dragent://");
-    if (url.protocol === "dragent:" && (url.hostname === "pair" || url.pathname.includes("pair"))) {
+    // `dragent-dev://` links come from a Dragent Dev desktop (built from source).
+    if ((url.protocol === "dragent:" || url.protocol === "dragent-dev:") && (url.hostname === "pair" || url.pathname.includes("pair"))) {
       try {
         setPendingPairLink(parsePairLink(url.toString(), __DEV__));
         return "/pair-confirm";

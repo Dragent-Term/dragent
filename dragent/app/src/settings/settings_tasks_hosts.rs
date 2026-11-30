@@ -920,8 +920,9 @@ pub fn render_host_settings_card(
     {
         let caption = view.task_hosts.limits_note.clone().unwrap_or_else(|| {
             "Left empty, any number of agents start; new ones wait only while memory is critically low. \
-             An agent over the memory limit is paused until you resume it; with no limit set, only one \
-             that takes over a quarter of the memory while it is critically low."
+             An idle agent over the memory limit is paused until you resume it (one in the middle of a \
+             task is left to finish); with no limit set, only one that takes over a quarter of the memory \
+             while it is critically low."
                 .into()
         });
         let save = small_add_button(view, theme, "resources-save", "Save", TaskHostAction::SaveResourceLimits);

@@ -167,6 +167,12 @@ export async function runPairing(deps: PairingDeps, input: PairingInput): Promis
     if (!deps.crypto.hasDevicePasscode()) {
       throw new PairingError(NO_PASSCODE_MESSAGE, "passcode");
     }
+    // Records that failed their check: pairing again starts from a clean
+    // store (before the keys are made, since starting over deletes them).
+    if (deps.security.isLost()) {
+      console.warn("[pairing] security records failed their check; starting over");
+      deps.security.startOver();
+    }
     deps.crypto.ensureKeys();
     const redeemed = await redeemPairingCode(deps.fetchFn, input.gateway, {
       code: input.code,

@@ -128,6 +128,9 @@ function keyParam(params: URLSearchParams, key: string): Uint8Array {
   return bytes;
 }
 
+/** The released desktop's links, and a Dragent Dev desktop's. */
+const PAIR_SCHEMES = new Set(["dragent:", "dragent-dev:"]);
+
 /**
  * Parse a scanned, pasted or deep-linked v2 pairing payload
  * (`dragent://pair?v=2&c=…&g=…&d=…&k=…&p=…`). Bare codes are refused (§6.2:
@@ -149,7 +152,8 @@ export function parsePairLink(raw: string, allowInsecure = false): PairLink {
   } catch {
     throw new Error("This is not a Dragent pairing code. Scan the QR shown in Settings → Mobile on your desktop.");
   }
-  if (url.protocol !== "dragent:" || url.hostname !== "pair" || url.username || url.password || url.hash) {
+  // A Dragent Dev desktop (a build from source) shows `dragent-dev://` links.
+  if (!PAIR_SCHEMES.has(url.protocol) || url.hostname !== "pair" || url.username || url.password || url.hash) {
     throw new Error("This is not a Dragent pairing code. Scan the QR shown in Settings → Mobile on your desktop.");
   }
   if (url.searchParams.get("v") !== "2") {

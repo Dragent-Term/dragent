@@ -76,6 +76,15 @@ pub fn should_pause(
     bytes > limit.max(allowed.unwrap_or(0))
 }
 
+/// Whether the memory watch pauses this agent now: over its limit (see
+/// [`should_pause`]), not waiting for its turn, and resting at its prompt.
+/// An agent in the middle of a turn is never paused, whatever it holds:
+/// stopping it there loses the work it was doing; it is looked at again
+/// once its turn ends.
+pub fn may_pause(over_limit: bool, waiting: bool, resting: bool) -> bool {
+    over_limit && !waiting && resting
+}
+
 /// Whether new starts wait. An unreadable pressure (`None`) never holds one.
 pub fn held(cap: Option<usize>, live: usize, pressure: Option<Pressure>) -> Option<WaitReason> {
     if let Some(max) = cap.filter(|max| live >= *max) {
@@ -120,6 +129,14 @@ fn running_count(panes: &[uuid::Uuid]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_agent_resting_at_its_prompt_is_paused() {
+        assert!(may_pause(true, false, true));
+        assert!(!may_pause(true, false, false), "working: never paused");
+        assert!(!may_pause(true, true, true), "waiting for its turn");
+        assert!(!may_pause(false, false, true), "within its limit");
+    }
+
     use super::*;
 
     const GB: u64 = 1 << 30;

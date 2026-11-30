@@ -9,7 +9,10 @@
     "version": "0.0.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
-    "scheme": "dragent",
+    "scheme": [
+      "dragent",
+      "dragent-dev"
+    ],
     "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "**/*"

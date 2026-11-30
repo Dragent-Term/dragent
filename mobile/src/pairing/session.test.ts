@@ -238,7 +238,14 @@ function harness(mode: "ok" | "gone" = "ok", timeoutMs = 30_000): Harness {
   const socket = new FakeSocket();
   const commits: Record<string, unknown>[] = [];
   const log: FetchLog = { redeem: [], token: [] };
+  const state = { lost: false, startedOver: 0 };
   const security = {
+    state,
+    isLost: () => state.lost,
+    startOver: () => {
+      state.lost = false;
+      state.startedOver += 1;
+    },
     commitPairing: (value: unknown) => {
       commits.push(value as Record<string, unknown>);
     },
@@ -516,4 +523,21 @@ test("while the desktop is reconnecting, pairing tries the handshake again, then
     error instanceof PairingError && error.message.includes("the relay closed the pairing: unavailable"));
   assert.equal(h.commits.length, 0);
   assert.deepEqual(h.input.secretP, ZERO32);
+});
+
+test("pairing again after the security records failed their check starts from a clean store", async () => {
+  // Before, "Pair again" kept failing: the failed store refused every pin.
+  const h = harness("gone");
+  const security = (h.deps.security as unknown as { state: { lost: boolean; startedOver: number } }).state;
+  security.lost = true;
+  await assert.rejects(runPairing(h.deps, h.input));
+  assert.equal(security.startedOver, 1, "started over before pairing");
+  assert.equal(security.lost, false);
+});
+
+test("a healthy store is never wiped by pairing", async () => {
+  const h = harness("gone");
+  const security = (h.deps.security as unknown as { state: { lost: boolean; startedOver: number } }).state;
+  await assert.rejects(runPairing(h.deps, h.input));
+  assert.equal(security.startedOver, 0);
 });

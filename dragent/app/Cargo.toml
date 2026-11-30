@@ -1,6 +1,6 @@
 [package]
 name = "dragent"
-version = "0.2.9-rc.15"
+version = "0.2.9-rc.17"
 edition = "2021"
 description = "Dragent — self-healing terminal application"
 license.workspace = true
