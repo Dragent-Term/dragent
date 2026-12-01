@@ -79,8 +79,9 @@ You represent that:
 You sign once, not per pull request. When You open Your first pull request,
 the CLA Assistant bot comments with a link to this Agreement. Open it, sign
 in with Your GitHub account, and select **"I agree"**. Your signature is
-recorded against Your GitHub account, and the `license/cla` check then
-passes on that pull request and all Your future ones.
+recorded against Your GitHub account and covers all Your future pull
+requests. The `license/cla` check on a pull request passes once every
+committer on it has signed; until then it stays blocked.
 
 If the check still shows You as unsigned after signing, use the "recheck"
 link in the bot's comment, or ask a maintainer for help. If You contribute on
