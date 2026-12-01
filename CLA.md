@@ -76,10 +76,13 @@ You represent that:
 
 ## How to sign
 
-You sign once, not per commit: open (or update) a pull request and follow
-the instructions the project's automated check posts on it — typically a
-bot comment asking You to confirm You have read this document. Once Your
-signature is recorded, the check passes on Your current and future pull
-requests (a `cla-signed` label or equivalent passing status marks this).
-If the check still reports You as unsigned after signing, use the recheck
-link in the bot's comment, or ask a maintainer for help.
+You sign once, not per pull request. When You open Your first pull request,
+the CLA Assistant bot comments with a link to this Agreement. Open it, sign
+in with Your GitHub account, and select **"I agree"**. Your signature is
+recorded against Your GitHub account, and the `license/cla` check then
+passes on that pull request and all Your future ones.
+
+If the check still shows You as unsigned after signing, use the "recheck"
+link in the bot's comment, or ask a maintainer for help. If You contribute on
+behalf of an employer, read "Corporate contributors" in `CONTRIBUTING.md`
+before signing.
