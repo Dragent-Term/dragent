@@ -7,13 +7,13 @@ package dev.dragent.e2ee
  */
 object DragentForegroundPush {
   @Volatile
-  var listener: ((title: String, body: String, desktop: String?) -> Unit)? = null
+  var listener: ((title: String, body: String, desktop: String?, pane: String?) -> Unit)? = null
 
   /** True when the app took it (and the service needn't pop it up itself). */
-  fun deliver(title: String, body: String, desktop: String?): Boolean {
+  fun deliver(title: String, body: String, desktop: String?, pane: String? = null): Boolean {
     val current = listener ?: return false
     return try {
-      current(title, body, desktop)
+      current(title, body, desktop, pane)
       true
     } catch (_: Throwable) {
       false

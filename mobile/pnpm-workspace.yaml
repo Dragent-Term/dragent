@@ -5,3 +5,11 @@ packages:
 
 allowBuilds:
   esbuild: true
+
+# Security floors for dev-tool dependencies of Expo / React Native (none ship
+# in the app): cross-spawn GHSA batch-file injection on Windows; ws pong DoS
+# (GHSA-37g9-w4hg-h9qr). Each lifts only the affected range to its patch.
+overrides:
+  "cross-spawn@<7.1.0": "7.1.2"
+  "ws@>=7.0.0 <7.5.14": "7.5.14"
+  "ws@>=8.0.0 <8.23.0": "8.23.1"

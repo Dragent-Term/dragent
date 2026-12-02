@@ -368,10 +368,14 @@ pub(crate) fn note_rendered(view: &WorkspaceView, app: &AppContext) {
                 if kind == TabKind::Agent && view.is_dragent_pane(tab, app) {
                     agent_panes.push((tab.id as u64, tab.pane.pane_uuid(app)));
                 }
+                // Terminal and agent tabs: a notification names the pane.
+                let pane = matches!(kind, TabKind::Terminal | TabKind::Agent)
+                    .then(|| tab.pane.pane_uuid(app).to_string());
                 tabs.push(LocalTab {
                     local_id: tab.id as u64,
                     surface_id: *surface_id,
                     kind,
+                    pane,
                     title: {
                         let title = tab
                             .custom_label

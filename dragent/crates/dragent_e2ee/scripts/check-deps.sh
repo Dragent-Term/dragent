@@ -55,8 +55,8 @@ if [ -n "$banned" ]; then
   fail=1
 fi
 
-for pin in "snow v0.10.0" "x25519-dalek v2.0.1" "chacha20poly1305 v0.10.1" \
-           "curve25519-dalek v4.1.3" "hkdf v0.12.4" "sha2 v0.10.9" "zeroize v1.8.2"; do
+for pin in "snow v0.10.2" "x25519-dalek v3.0.0" "chacha20poly1305 v0.11.0" \
+           "curve25519-dalek v5.1.0" "hkdf v0.13.0" "sha2 v0.11.3" "zeroize v1.8.2"; do
   if ! printf '%s\n' "$normal" | grep -qx "$pin"; then
     echo "check-deps: expected pinned dependency '$pin' not found" >&2
     fail=1

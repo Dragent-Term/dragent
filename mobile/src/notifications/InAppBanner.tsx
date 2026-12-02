@@ -21,7 +21,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, DragentMark } from "../components";
 import { useTheme } from "../theme";
-import { machineAnswerPath, machinePath } from "../machines/routes";
+import { machineAnswerPath, machinePanePath, machinePath } from "../machines/routes";
 import { ANSWER_CATEGORY, isChoice, isPaneId } from "./answer";
 import { loadNotificationHistory, recordNotification } from "./history";
 
@@ -30,6 +30,8 @@ interface Banner {
   readonly title: string;
   readonly body: string;
   readonly desktop: string | null;
+  /** The agent's pane, when the notification names it: a tap opens its tab. */
+  readonly pane: string | null;
 }
 
 /** How long a banner stays when left alone. */
@@ -73,10 +75,14 @@ function answer(action: string, data: Record<string, unknown> | null): boolean {
   return true;
 }
 
-/** Open the desktop a notification is about (else Home). */
-function openDesktop(desktop: string | null) {
+/**
+ * Open what a notification is about: the agent's tab when it names the pane,
+ * else its desktop (else Home).
+ */
+function openDesktop(desktop: string | null, pane: unknown = null) {
   markOpenedFromNotification();
-  if (desktop) router.push(machinePath(desktop));
+  if (desktop && isPaneId(pane)) router.push(machinePanePath(desktop, pane.toLowerCase()));
+  else if (desktop) router.push(machinePath(desktop));
   else router.navigate("/");
 }
 
@@ -84,12 +90,12 @@ export function InAppBanners() {
   const [banner, setBanner] = useState<Banner | null>(null);
   const next = useRef(0);
 
-  const show = useCallback((title: unknown, body: unknown, desktop: unknown) => {
+  const show = useCallback((title: unknown, body: unknown, desktop: unknown, pane: unknown = null) => {
     const shownTitle = clean(title, 120) || "Dragent";
     const shownBody = clean(body, 400);
     recordNotification({ title: shownTitle, body: shownBody, desktop: desktopOf(desktop) });
     next.current += 1;
-    setBanner({ id: next.current, title: shownTitle, body: shownBody, desktop: desktopOf(desktop) });
+    setBanner({ id: next.current, title: shownTitle, body: shownBody, desktop: desktopOf(desktop), pane: isPaneId(pane) ? pane : null });
   }, []);
 
   useEffect(() => {
@@ -102,7 +108,7 @@ export function InAppBanners() {
       const native = requireOptionalNativeModule<{
         addListener?: (event: string, listener: (event: Record<string, unknown>) => void) => { remove(): void };
       }>("DragentE2EE");
-      const subscription = native?.addListener?.("onForegroundPush", (event) => show(event.title, event.body, event.desktop));
+      const subscription = native?.addListener?.("onForegroundPush", (event) => show(event.title, event.body, event.desktop, event.pane));
       if (subscription) subscriptions.push(subscription);
     }
 
@@ -141,7 +147,8 @@ export function InAppBanners() {
           subscriptions.push(
             Notifications.addNotificationReceivedListener((notification) => {
               const content = notification.request.content;
-              show(content.title, content.body, (content.data as Record<string, unknown> | null)?.dragent_desktop);
+              const data = content.data as Record<string, unknown> | null;
+              show(content.title, content.body, data?.dragent_desktop, data?.dragent_pane);
             }),
           );
         }
@@ -151,7 +158,7 @@ export function InAppBanners() {
             const data = response.notification.request.content.data as Record<string, unknown> | null;
             remember(response.notification, true);
             if (answer(response.actionIdentifier, data)) return;
-            openDesktop(desktopOf(data?.dragent_desktop));
+            openDesktop(desktopOf(data?.dragent_desktop), data?.dragent_pane);
           }),
         );
         // Opened from a notification while the app wasn't running.
@@ -159,7 +166,7 @@ export function InAppBanners() {
           if (!active || !response) return;
           const data = response.notification.request.content.data as Record<string, unknown> | null;
           remember(response.notification, true);
-          if (!answer(response.actionIdentifier, data)) openDesktop(desktopOf(data?.dragent_desktop));
+          if (!answer(response.actionIdentifier, data)) openDesktop(desktopOf(data?.dragent_desktop), data?.dragent_pane);
           void Notifications.clearLastNotificationResponseAsync?.();
         });
       })
@@ -250,7 +257,7 @@ function BannerCard({ banner, onGone }: { banner: Banner; onGone: () => void }) 
         accessibilityLiveRegion="polite"
         onAccessibilityTap={() => {
           leave();
-          openDesktop(banner.desktop);
+          openDesktop(banner.desktop, banner.pane);
         }}
       >
         <View
@@ -258,7 +265,7 @@ function BannerCard({ banner, onGone }: { banner: Banner; onGone: () => void }) 
           onStartShouldSetResponder={() => true}
           onResponderRelease={() => {
             leave();
-            openDesktop(banner.desktop);
+            openDesktop(banner.desktop, banner.pane);
           }}
         >
           <View style={[styles.mark, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>

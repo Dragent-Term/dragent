@@ -282,6 +282,11 @@ impl TerminalView {
             TerminalAction::StopChatAgent => {
                 self.stop_cli_agent(ctx);
             }
+            TerminalAction::ChatAccessPicked { access } => {
+                self.mode_menu_open = false;
+                self.cli_chat_access_pick = Some((access.clone(), std::time::Instant::now()));
+                ctx.notify();
+            }
             TerminalAction::JumpToLatestChat => {
                 self.agent_transcript_follow.set(true);
                 self.agent_transcript_scroll.scroll_to(warpui_core::units::Pixels::new(f32::MAX));

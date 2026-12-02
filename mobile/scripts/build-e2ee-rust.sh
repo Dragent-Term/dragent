@@ -69,8 +69,8 @@ check_pins() {
   need cargo "install Rust from https://rustup.rs"
   local tree normal fail=0
   normal="$(cargo tree --manifest-path "$manifest" --locked -e normal --prefix none --target all 2>/dev/null | awk '{print $1" "$2}' | sort -u)"
-  for pin in "snow v0.10.0" "x25519-dalek v2.0.1" "chacha20poly1305 v0.10.1" \
-             "curve25519-dalek v4.1.3" "hkdf v0.12.4" "sha2 v0.10.9" "zeroize v1.8.2" \
+  for pin in "snow v0.10.2" "x25519-dalek v3.0.0" "chacha20poly1305 v0.11.0" \
+             "curve25519-dalek v5.1.0" "hkdf v0.13.0" "sha2 v0.11.3" "zeroize v1.8.2" \
              "getrandom v0.3.4" "uniffi v0.32.2"; do
     printf '%s\n' "$normal" | grep -qx "$pin" || { echo "pins: missing $pin" >&2; fail=1; }
   done

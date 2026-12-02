@@ -635,16 +635,20 @@ impl TerminalView {
         }
         let canvas_column = alt_events.finish();
 
-        let content: Box<dyn Element> = if let Some(ai_tool) = active_ai {
+        // The chat always has its input, whatever the agent is doing this
+        // instant (a model or access pick restarts or redraws it).
+        let content: Box<dyn Element> = if chat || active_ai.is_some() {
             let git_status = self.git_repo_status.read(app, |m, _| m.status.clone());
             let git_cwd = self.git_repo_status.read(app, |m, _| m.cwd.clone());
             // Shown as a chat, the agent gets Dragent's agent input; its own
             // terminal keeps the AI input panel.
-            let panel = if self.host_session_lost() {
+            // A restart for a new access level or model keeps the chat's
+            // input: it is the chat's own, not a lost connection.
+            let panel = if self.host_session_lost() && !(chat && self.chat_relaunching(app)) {
                 self.render_host_session_panel(&theme)
             } else if chat {
                 self.render_chat_composer(app)
-            } else {
+            } else if let Some(ai_tool) = active_ai {
                 ai_toolbar::render_ai_input_panel(
                     &self.rich_input_editor,
                     &theme,
@@ -663,6 +667,8 @@ impl TerminalView {
                     &self.ai_panel_actions_with_view(app),
                     None,
                 )
+            } else {
+                warpui::elements::Empty::new().finish()
             };
             let mut col = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)

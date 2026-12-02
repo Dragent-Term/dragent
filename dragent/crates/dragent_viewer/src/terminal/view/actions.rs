@@ -239,6 +239,11 @@ pub enum TerminalAction {
     },
     /// Stop the terminal agent shown as a chat, with the key it stops on.
     StopChatAgent,
+    /// An access level was picked in the chat's input (its id): close the
+    /// menu and show it as chosen while the agent restarts with it.
+    ChatAccessPicked {
+        access: String,
+    },
     /// Draw more of a long conversation in the chat.
     ShowEarlierChat,
     /// Back to the newest line of the chat, and follow it again.

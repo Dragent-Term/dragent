@@ -160,8 +160,8 @@ class DragentE2EEModule : Module() {
     // A push decrypted while the app is open: shown as the app's own banner.
     Events("onForegroundPush")
     OnCreate {
-      DragentForegroundPush.listener = { title, body, desktop ->
-        sendEvent("onForegroundPush", mapOf("title" to title, "body" to body, "desktop" to desktop))
+      DragentForegroundPush.listener = { title, body, desktop, pane ->
+        sendEvent("onForegroundPush", mapOf("title" to title, "body" to body, "desktop" to desktop, "pane" to pane))
       }
     }
     OnDestroy { DragentForegroundPush.listener = null }

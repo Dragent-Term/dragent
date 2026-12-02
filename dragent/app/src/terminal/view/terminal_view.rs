@@ -564,6 +564,19 @@ pub struct TerminalView {
     /// A model picked in the chat for the CLI's session, shown until the
     /// session's own replies say which model it runs.
     pub(crate) cli_chat_model_pick: Option<String>,
+    /// An access level picked in the chat, shown until the agent restarts
+    /// with it (or the restart is refused).
+    pub(crate) cli_chat_access_pick: Option<(String, std::time::Instant)>,
+    /// The chat's agent is being started again with a new access level or
+    /// model (since when): the input stays, sending waits.
+    pub(crate) chat_relaunch: Option<web_time::Instant>,
+    /// The agent this tab's chat is for and when it was last seen running:
+    /// a pick (model, access) briefly leaves no agent running, and the chat
+    /// must not blink out meanwhile.
+    pub(crate) cli_chat_seen: std::cell::Cell<Option<(&'static str, web_time::Instant)>>,
+    /// The agent's launch options read from its session record, cached
+    /// briefly: the chat's pickers read them on every frame.
+    pub(crate) cli_launch_options: std::cell::RefCell<Option<(std::time::Instant, Option<Vec<String>>)>>,
     /// The effort picked in the chat for the CLI's session (its `/effort`).
     pub(crate) cli_chat_effort_pick: Option<String>,
     /// The level under the pointer while the effort slider is dragged; set
@@ -1678,6 +1691,7 @@ impl TypedActionView for TerminalView {
             | TerminalAction::ToggleChatLine { .. }
             | TerminalAction::SetChatView { .. }
             | TerminalAction::StopChatAgent
+            | TerminalAction::ChatAccessPicked { .. }
             | TerminalAction::AnswerAcpPermission { .. }
             | TerminalAction::ShowEarlierChat
             | TerminalAction::JumpToLatestChat

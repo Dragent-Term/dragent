@@ -20,6 +20,25 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
         return "/pair-scan";
       }
     }
+    // A notification's own links (Android builds them): open the agent's tab,
+    // or answer it. Only these two shapes, with checked parts; anything else
+    // stays Home.
+    if (url.protocol === "dragent:" && url.hostname === "machine") {
+      const [desktop, kind, pane] = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+      if (desktop && MACHINE_ID.test(desktop)) {
+        if (kind === "pane" && pane && PANE_ID.test(pane)) return `/machine/${desktop}/pane/${pane.toLowerCase()}`;
+        const answerPane = url.searchParams.get("pane");
+        const choice = url.searchParams.get("choice");
+        if (kind === "answer" && answerPane && PANE_ID.test(answerPane) && (choice === "allow" || choice === "deny")) {
+          return `/machine/${desktop}/answer?pane=${answerPane.toLowerCase()}&choice=${choice}`;
+        }
+        if (kind === undefined) return `/machine/${desktop}`;
+      }
+    }
     return "/";
   } catch { return "/"; }
 }
+
+const PANE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A desktop's device id: a UUID too (never a path or a query). */
+const MACHINE_ID = PANE_ID;

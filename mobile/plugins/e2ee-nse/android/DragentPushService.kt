@@ -106,7 +106,7 @@ class DragentPushService : ExpoFirebaseMessagingService() {
       // Open in front: the app shows its own banner, and the notification
       // goes quietly into the shade. Otherwise it pops up.
       val inApp = outcome is DragentPushOutcome.Show && inForeground(ctx) &&
-        DragentForegroundPush.deliver(outcome.title, outcome.body, outcome.desktop)
+        DragentForegroundPush.deliver(outcome.title, outcome.body, outcome.desktop, outcome.pane)
       val channel = if (inApp) QUIET_CHANNEL else CHANNEL
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         val system = ctx.getSystemService(NotificationManager::class.java)
@@ -162,9 +162,16 @@ class DragentPushService : ExpoFirebaseMessagingService() {
           tag = "dragent-placeholder"
         }
       }
-      if (launch != null) {
+      // A tap opens what it is about: the agent's tab when the push names its
+      // pane, else its desktop (the app's own links, as Allow/Deny use).
+      val open = (outcome as? DragentPushOutcome.Show)?.let { shown ->
+        val path = shown.pane?.let { "machine/${Uri.encode(shown.desktop)}/pane/${Uri.encode(it)}" }
+          ?: "machine/${Uri.encode(shown.desktop)}"
+        Intent(Intent.ACTION_VIEW, Uri.parse("dragent://$path")).setPackage(ctx.packageName)
+      } ?: launch
+      if (open != null) {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        builder.setContentIntent(PendingIntent.getActivity(ctx, tag.hashCode(), launch, flags))
+        builder.setContentIntent(PendingIntent.getActivity(ctx, tag.hashCode(), open, flags))
       }
       try {
         manager.notify(tag, 0, builder.build())

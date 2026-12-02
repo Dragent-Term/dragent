@@ -1469,6 +1469,16 @@ pub enum WorkspaceAction {
         pane_uuid: uuid::Uuid,
         fresh: bool,
     },
+    /// Start a pane's terminal agent again on the same conversation with
+    /// different launch flags: `access` (an access level id) and/or `model`
+    /// (`"default"` lets the agent choose). Only while it is between turns.
+    RelaunchAgentWith {
+        pane_uuid: uuid::Uuid,
+        access: Option<String>,
+        model: Option<String>,
+        /// Reasoning effort (`"default"` lets the agent choose).
+        effort: Option<String>,
+    },
     OpenBufferSearch {
         seed_selection: bool,
     },

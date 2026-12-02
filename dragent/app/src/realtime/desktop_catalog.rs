@@ -147,6 +147,9 @@ pub struct LocalTab {
     pub surface_id: usize,
     pub kind: TabKind,
     pub title: String,
+    /// The pane's id (terminal and agent tabs): what a notification about
+    /// its agent names, so a tap on the phone opens this tab.
+    pub pane: Option<String>,
     pub agent_kind: Option<String>,
     pub agent_state: Option<AgentState>,
     /// What the agent needs from the person now, beside its state.
@@ -322,6 +325,10 @@ pub struct CatalogTab {
     pub workspace_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
+    /// The pane's id: a notification about its agent names it, so the phone
+    /// opens this tab from a tap. Sealed with the rest of the catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -520,6 +527,7 @@ pub fn aggregate(items: &[IndexedContribution<'_>]) -> CatalogPayload {
                 id: wire_id,
                 kind: tab.kind.as_str().to_string(),
                 title: tab.title.clone(),
+                pane: tab.pane.clone(),
                 active: tab.local_id == *active_tab as u64,
                 visible: visible.contains(&(tab.local_id as usize)),
                 workspace_id: Some(workspace_id.clone()),
@@ -1007,6 +1015,7 @@ mod tests {
             local_id: local,
             surface_id: surface,
             kind,
+            pane: None,
             title: format!("tab-{local}"),
             agent_kind: (kind == TabKind::Agent).then(|| "claude".to_string()),
             agent_state: (kind == TabKind::Agent).then_some(AgentState::Working),
@@ -1096,6 +1105,19 @@ mod tests {
         assert_eq!(feat_tab.kind, "agent");
         assert_eq!(feat_tab.agent_kind.as_deref(), Some("claude"));
         assert!(validate_for_publish(&payload).is_ok());
+    }
+
+    #[test]
+    fn a_tabs_pane_id_reaches_the_phone_so_a_notification_tap_opens_it() {
+        let mut c = repo_contribution("win-a");
+        let pane = "0190a8f2-7c1e-7d11-9b1c-4d0c2c7f2a51".to_string();
+        c.tabs[0].pane = Some(pane.clone());
+        let payload = aggregate(&[IndexedContribution { index: 0, contribution: &c }]);
+        assert!(payload.tabs.iter().any(|tab| tab.pane.as_deref() == Some(pane.as_str())));
+        let wire = serde_json::to_value(&payload).unwrap();
+        assert!(wire["tabs"].as_array().unwrap().iter().any(|tab| tab["pane"] == pane.as_str()));
+        // A tab without one sends no field (older phones ignore it either way).
+        assert!(wire["tabs"].as_array().unwrap().iter().any(|tab| tab.get("pane").is_none()));
     }
 
     #[test]
@@ -1301,6 +1323,7 @@ mod tests {
         let good_tab = CatalogTab {
             id: 1,
             kind: "terminal".into(),
+            pane: None,
             title: "t".into(),
             active: true,
             visible: true,
@@ -1392,6 +1415,7 @@ mod tests {
                 local_id: id,
                 surface_id: 1,
                 kind: TabKind::Terminal,
+                pane: None,
                 title: format!("tab-{id}"),
                 agent_kind: None,
                 agent_state: None,

@@ -36,7 +36,7 @@ bindgen = ["uniffi/cli"]
 dragent_e2ee = { path = "../../../../dragent/crates/dragent_e2ee" }
 uniffi = { version = "=0.32.2", default-features = false }
 zeroize = { version = "=1.8.2" }
-sha2 = "=0.10.9"
+sha2 = "=0.11.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

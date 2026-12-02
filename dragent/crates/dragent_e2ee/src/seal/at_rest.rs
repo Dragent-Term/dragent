@@ -54,7 +54,8 @@ pub fn seal(
     fill_random(&mut nonce)?;
     let ct = XChaCha20Poly1305::new((&*key.0).into())
         .encrypt(
-            XNonce::from_slice(&nonce),
+            // A fixed-size array: the conversion can't fail.
+            &XNonce::from(nonce),
             Payload {
                 msg: plaintext,
                 aad: ad,
@@ -73,7 +74,7 @@ pub fn open(
 ) -> Result<Zeroizing<Vec<u8>>, OpenError> {
     XChaCha20Poly1305::new((&*key.0).into())
         .decrypt(
-            XNonce::from_slice(nonce),
+            &XNonce::from(*nonce),
             Payload {
                 msg: ciphertext,
                 aad: ad,

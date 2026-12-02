@@ -897,6 +897,144 @@ impl WorkspaceView {
         true
     }
 
+    /// Start a tab's terminal agent again on the same conversation with
+    /// its access level and/or model changed: the agent is stopped the way
+    /// sleep stops it, and resumed in the same pane with its launch options
+    /// edited. Only between turns, so nothing it is doing is cut off.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn relaunch_agent_with(
+        &mut self,
+        pane_uuid: Uuid,
+        access: Option<String>,
+        model: Option<String>,
+        effort: Option<String>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        use crate::terminal::view::agent_launch_choices as choices;
+        let Some((tab_id, pane)) = self.host_owned_tabs.iter().find_map(|(id, owned)| {
+            (owned.pane.read(ctx, |view, _| view.pane_uuid) == pane_uuid).then(|| (*id, owned.pane.clone()))
+        }) else {
+            return;
+        };
+        let (provider, busy, shell) = pane.read(ctx, |view, app| {
+            (
+                view.cli_chat_provider(app),
+                view.cli_chat_busy(app),
+                view.launch_shell.clone().unwrap_or_else(|| "sh".to_string()),
+            )
+        });
+        let say = |text: &str, ctx: &mut ViewContext<Self>| {
+            let text = text.to_string();
+            ctx.update_view(&pane, |terminal, terminal_ctx| terminal.show_chat_notice(text, terminal_ctx));
+        };
+        let Some(provider) = provider else {
+            return;
+        };
+        let Some(mut record) = dragent_host::agent_sessions::load(pane_uuid).filter(|record| record.active) else {
+            say("This agent can't be restarted here: Dragent has no record of its conversation.", ctx);
+            return;
+        };
+        // Hooks say when a turn ends; agents without hooks are judged by
+        // their terminal going quiet.
+        let reports_turns = dragent_host::agent_sessions::load_activity(pane_uuid).is_some();
+        let between_turns = !busy
+            && (!reports_turns || dragent_host::agent_sessions::is_between_turns(pane_uuid));
+        if !between_turns {
+            say("Wait until it finishes, then pick again: changing this restarts the agent.", ctx);
+            return;
+        }
+        let Some(mut options) = record.resume_options.clone() else {
+            say("This agent can't be restarted here: it wasn't started in a way Dragent can resume.", ctx);
+            return;
+        };
+        let mut what = Vec::new();
+        if let Some(level) = access.as_deref().and_then(choices::Access::from_id) {
+            match choices::with_access(&provider, &options, level) {
+                Some(edited) => options = edited,
+                None => return,
+            }
+            what.push(level.label().to_string());
+        }
+        if let Some(model) = model.as_deref() {
+            match choices::with_model(&provider, &options, Some(model)) {
+                Some(edited) => options = edited,
+                None => return,
+            }
+            what.push(if model == "default" { "its default model".to_string() } else { model.to_string() });
+        }
+        if let Some(level) = effort.as_deref() {
+            match choices::with_effort(&provider, &options, Some(level)) {
+                Some(edited) => options = edited,
+                None => return,
+            }
+            what.push(if level == "default" { "its default effort".to_string() } else { format!("{level} effort") });
+        }
+        if what.is_empty() {
+            return;
+        }
+        record.resume_options = Some(options);
+        // Resume the conversation; one never used starts again instead.
+        let command = if record.used {
+            dragent_host::agent_sessions::resume_command(&record, &record.cwd, &shell)
+        } else {
+            dragent_host::agent_sessions::start_over_command(&record, &shell)
+        };
+        let Some(command) = command else {
+            say("This agent can't be restarted here: its conversation can't be resumed.", ctx);
+            return;
+        };
+        let name = self.host_recovery_plan(&pane, ctx).name;
+        let notice = format!("Restarting {name} with {}…", what.join(" and "));
+        log::info!("[agent-relaunch] {pane_uuid}: {notice}");
+        // Stop it as sleep does, then resume it with the new options once
+        // the old process is gone (its record must settle first).
+        let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
+            return;
+        };
+        let Some(session_id) = owned.session_id.take() else {
+            return;
+        };
+        if let Some(cancel) = owned.stream.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        owned.slot.unbind();
+        let (workspace_id, client) = (owned.workspace_id.clone(), owned.client.clone());
+        ctx.update_view(&pane, |terminal, terminal_ctx| {
+            // The chat keeps its input and conversation through the restart
+            // (marked first, while its agent is still the running command).
+            terminal.begin_chat_relaunch(notice.clone(), terminal_ctx);
+            let theme = terminal.theme;
+            terminal.model.update(terminal_ctx, |model, model_ctx| model.end_running_command(&theme, model_ctx));
+        });
+        let (tx, rx) = futures::channel::oneshot::channel();
+        crate::bg::detach(move || {
+            if let Err(error) = client
+                .map(Ok)
+                .unwrap_or_else(dragent_host::HostClient::ensure_host)
+                .and_then(|client| client.close_terminal(&workspace_id, &session_id))
+            {
+                log::warn!("[agent-relaunch] stopping {pane_uuid} failed: {error}");
+            }
+            // The launch monitor records the exit a moment after the signal.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let _ = tx.send(());
+        });
+        ctx.spawn(rx, move |view, _, ctx| {
+            view.replace_pane_session(tab_id, Some(command), ctx);
+        });
+    }
+
+    #[cfg(target_family = "wasm")]
+    pub(crate) fn relaunch_agent_with(
+        &mut self,
+        _pane_uuid: Uuid,
+        _access: Option<String>,
+        _model: Option<String>,
+        _effort: Option<String>,
+        _ctx: &mut ViewContext<Self>,
+    ) {
+    }
+
     /// Start looking for wake requests (once, when the window is built).
     #[cfg(not(target_family = "wasm"))]
     pub(super) fn start_wake_requests(&mut self, ctx: &mut ViewContext<Self>) {

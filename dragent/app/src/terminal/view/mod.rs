@@ -51,6 +51,7 @@ pub use terminal_view::TerminalView;
 pub(crate) use terminal_panels::effort_slider_preview;
 
 pub(crate) mod terminal_agent_transcript;
+pub(crate) mod agent_launch_choices;
 pub(crate) mod terminal_cli_chat;
 pub(crate) mod acp_conversation;
 pub(crate) mod terminal_acp_chat;

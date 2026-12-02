@@ -1,15 +1,15 @@
 //! The crypto resolver handed to `snow`.
 //!
-//! `snow` 0.10.0 does not wipe key material when its internal objects are
+//! `snow` 0.10.x does not wipe key material when its internal objects are
 //! dropped, and with our feature set (§3.2: no `use-getrandom`) its default
 //! resolver has no RNG. This resolver therefore supplies:
 //!
 //! - the RNG: the operating system generator via `getrandom` 0.3.4;
-//! - X25519: `x25519-dalek` 2.0.1 [`StaticSecret`], which zeroises on drop;
-//! - ChaChaPoly: `chacha20poly1305` 0.10.1 with the Noise nonce layout
+//! - X25519: `x25519-dalek` 3.0.0 [`StaticSecret`], which zeroises on drop;
+//! - ChaChaPoly: `chacha20poly1305` 0.11.0 with the Noise nonce layout
 //!   (32 zero bits, then the 64-bit counter little-endian), holding its key in
 //!   a [`Zeroizing`] buffer;
-//! - SHA-256: `snow`'s own implementation (`sha2` 0.10.9) unchanged.
+//! - SHA-256: `snow`'s own implementation (`sha2` 0.11.3 as of snow 0.10.2) unchanged.
 //!
 //! These are adapters over the pinned primitives, written to match `snow`'s
 //! default resolver byte for byte; the Noise test vectors (`vectors/noise/`)
@@ -20,7 +20,7 @@
 //! key, handshake hash) and its stack temporaries during `split` are not wiped
 //! by `snow` itself.
 
-use chacha20poly1305::aead::AeadInPlace;
+use chacha20poly1305::aead::AeadInOut;
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 use snow::params::{CipherChoice, DHChoice, HashChoice};
 use snow::resolvers::{CryptoResolver, DefaultResolver};
@@ -172,7 +172,7 @@ impl Cipher for ZeroizingChaChaPoly {
         let len = plaintext.len();
         out[..len].copy_from_slice(plaintext);
         let tag = ChaCha20Poly1305::new((&*self.key).into())
-            .encrypt_in_place_detached(&Self::nonce(nonce).into(), authtext, &mut out[..len])
+            .encrypt_inout_detached(&Self::nonce(nonce).into(), authtext, (&mut out[..len]).into())
             // Only fails for messages longer than 2^38 bytes; Noise caps at 65,535.
             .expect("ChaCha20-Poly1305 message within length limit");
         out[len..len + TAGLEN].copy_from_slice(&tag);
@@ -190,12 +190,14 @@ impl Cipher for ZeroizingChaChaPoly {
             return Err(snow::Error::Decrypt);
         }
         let len = ciphertext.len() - TAGLEN;
+        // Exactly TAGLEN bytes by the check above; a checked conversion all the same.
+        let tag = chacha20poly1305::Tag::try_from(&ciphertext[len..]).map_err(|_| snow::Error::Decrypt)?;
         out[..len].copy_from_slice(&ciphertext[..len]);
-        let result = ChaCha20Poly1305::new((&*self.key).into()).decrypt_in_place_detached(
+        let result = ChaCha20Poly1305::new((&*self.key).into()).decrypt_inout_detached(
             &Self::nonce(nonce).into(),
             authtext,
-            &mut out[..len],
-            ciphertext[len..].into(),
+            (&mut out[..len]).into(),
+            &tag,
         );
         if result.is_err() {
             // Don't leave unauthenticated bytes behind in the caller's buffer.

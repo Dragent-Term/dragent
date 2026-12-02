@@ -89,6 +89,20 @@ export function machineTabPath(
   };
 }
 
+/** Opens the tab showing `pane` (from a notification), else the desktop. */
+export function machinePanePath(
+  deviceId: string,
+  pane: string,
+): {
+  pathname: "/machine/[deviceId]/pane/[pane]";
+  params: { deviceId: string; pane: string };
+} {
+  return {
+    pathname: "/machine/[deviceId]/pane/[pane]",
+    params: { deviceId: routeSegment(deviceId), pane },
+  };
+}
+
 export function machineCoordinationDetailPath(
   deviceId: string,
   teamId: string,

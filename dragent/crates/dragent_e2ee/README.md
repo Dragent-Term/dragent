@@ -36,13 +36,13 @@ cargo test  -p dragent --features e2ee <your tests>
 
 ## Dependency pins (§3.2)
 
-`snow =0.10.0` with features exactly `use-curve25519`, `use-chacha20poly1305`,
-`use-sha2` (not `std`: in snow 0.10.0 it switches on ring, blake2 and
+`snow =0.10.2` with features exactly `use-curve25519`, `use-chacha20poly1305`,
+`use-sha2` (not `std`: in snow 0.10.0 it switched on ring, blake2 and
 getrandom 0.2). Because that leaves snow without an RNG, and because snow does
 not wipe keys, the crate hands snow its own resolver: the OS RNG via
-`getrandom =0.3.4`, X25519 via `x25519-dalek =2.0.1` `StaticSecret`
+`getrandom =0.3.4`, X25519 via `x25519-dalek =3.0.0` `StaticSecret`
 (zeroise-on-drop; low-order points refused) and ChaChaPoly via
-`chacha20poly1305 =0.10.1` with a zeroising key. SHA-256 is snow's own. The
+`chacha20poly1305 =0.11.0` with a zeroising key. SHA-256 is snow's own. The
 Noise vectors run through these adapters.
 
 `scripts/check-deps.sh` (also run by `tests/dep_pins.rs`) fails if snow gains

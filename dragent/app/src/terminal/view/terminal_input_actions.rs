@@ -300,6 +300,12 @@ impl TerminalView {
                     .read(ctx, |editor, _| editor.get_text().to_string())
                     .trim()
                     .to_string();
+                if self.chat_relaunching(ctx) && self.cli_chat_on {
+                    // Typed into a half-started agent it would be lost or
+                    // misread: keep it in the box until the agent is back.
+                    self.show_chat_notice("Still restarting — send it again in a moment.".into(), ctx);
+                    return;
+                }
                 let tool = self.active_ai_tool(ctx);
                 // `!<command>` runs in the persistent scratch shell shown in a card
                 // above the input INSTEAD of going to the AI tool — state (cd/env)

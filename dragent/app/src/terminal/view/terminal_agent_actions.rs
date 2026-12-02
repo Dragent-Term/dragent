@@ -142,7 +142,36 @@ impl TerminalView {
             }
             TerminalAction::SetAgentModel { model_id, .. } if self.cli_model_picker(ctx).is_some() => {
                 self.model_menu_open = false;
-                self.switch_cli_model(model_id.clone(), ctx);
+                let provider = self.cli_chat_provider(ctx);
+                if provider.as_deref() == Some("claude") {
+                    self.switch_cli_model(model_id.clone(), ctx);
+                } else if provider.as_deref() == Some("opencode") {
+                    // OpenCode switches live, in its own model list, by name.
+                    let name = self
+                        .cli_model_picker(ctx)
+                        .and_then(|picker| picker.choices.into_iter().find(|c| c.id == *model_id))
+                        .map(|choice| choice.name)
+                        .filter(|name| name != model_id)
+                        .unwrap_or_else(|| {
+                            // No name known: its id, as words (OpenCode's list
+                            // matches loosely).
+                            model_id.rsplit('/').next().unwrap_or(model_id).replace(['-', '_'], " ")
+                        });
+                    if model_id != "default" {
+                        self.switch_opencode_model(model_id.clone(), name, ctx);
+                    }
+                } else if self.cli_model_picker(ctx).is_some_and(|picker| picker.current != *model_id) {
+                    // Other agents take a model at launch: start it again on
+                    // the same conversation with the new one.
+                    self.cli_chat_model_pick = Some(model_id.clone());
+                    ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::RelaunchAgentWith {
+                        pane_uuid: self.pane_uuid,
+                        access: None,
+                        model: Some(model_id.clone()),
+                        effort: None,
+                    });
+                    ctx.notify();
+                }
             }
             TerminalAction::SetAgentModel { model_id, .. } if self.acp_model_picker(ctx).is_some() => {
                 self.model_menu_open = false;

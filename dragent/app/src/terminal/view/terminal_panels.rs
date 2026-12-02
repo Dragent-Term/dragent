@@ -585,6 +585,9 @@ impl TerminalView {
         )
         .with_width(260.0)
         .finish();
+        // A click anywhere outside closes it (in the chat, the terminal, or
+        // another pane), not only a pick or the trigger.
+        let popover = Self::dismissible_popover(popover, TerminalAction::ToggleModelMenu);
 
         Stack::new()
             .with_child(trigger)

@@ -1083,7 +1083,9 @@ impl E2eEndpoint {
         let mut out = Vec::new();
         if let ChannelEnd::Lost(fault) = &end {
             out.push(Output::Send(close_frame(chan, WireClose::ProtocolError)));
-            log::warn!("[e2ee] channel lost: {}", fault_class(fault));
+            // The class and the detail (which check: "no owner", "inconsistent
+            // resume", …), never content: a lost channel is otherwise a guess.
+            log::warn!("[e2ee] channel lost: {} ({fault})", fault_class(fault));
         }
         if e.pairing.is_some() {
             let counted = self.pairing.as_ref().and_then(|o| o.tentative) == Some(chan);

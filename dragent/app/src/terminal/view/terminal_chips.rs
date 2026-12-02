@@ -109,6 +109,8 @@ pub(crate) struct PillMenuRow {
     pub subtitle: String,
     pub selected: bool,
     pub action: TerminalAction,
+    /// Sent to the workspace after `action` (a change only it can make).
+    pub then: Option<crate::workspace::WorkspaceAction>,
 }
 
 impl TerminalView {
@@ -595,6 +597,7 @@ impl TerminalView {
                 subtitle: m.subtitle().to_string(),
                 selected: *m == mode,
                 action: TerminalAction::SetChatMode { mode: *m },
+                then: None,
             })
             .collect();
         self.render_pill_menu(app, theme, mono, mode.label().to_string(), rows)
@@ -681,7 +684,7 @@ impl TerminalView {
             let ms = self
                 .block_render_context(app)
                 .mouse_state(&format!("mode-row-{}", row.label));
-            let (row_label, row_subtitle, row_action) = (row.label, row.subtitle, row.action);
+            let (row_label, row_subtitle, row_action, row_then) = (row.label, row.subtitle, row.action, row.then);
             let row = EventHandler::new(
                 Hoverable::new(ms, move |state| {
                     let hovered = state.is_hovered();
@@ -741,6 +744,9 @@ impl TerminalView {
             )
             .on_left_mouse_down(move |event_ctx, _app, _pos| {
                 event_ctx.dispatch_typed_action(row_action.clone());
+                if let Some(then) = row_then.clone() {
+                    event_ctx.dispatch_typed_action(then);
+                }
                 DispatchEventResult::StopPropagation
             })
             .finish();
@@ -764,6 +770,8 @@ impl TerminalView {
         )
         .with_width(250.0)
         .finish();
+        // A click anywhere outside closes it, as the model menu does.
+        let popover = Self::dismissible_popover(popover, TerminalAction::ToggleModeMenu);
 
         Stack::new()
             .with_child(trigger)

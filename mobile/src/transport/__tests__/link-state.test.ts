@@ -221,3 +221,25 @@ test("a failed handshake never sends DATA and never falls back", () => {
   assert.equal(t.link.getStatus().problem, "handshake");
   assert.deepEqual(t.out.map((f) => f.kind), ["hs"]);
 });
+
+test("§4.6: a resume the desktop refuses (closed before it sent anything) reconnects fresh", async () => {
+  const t = setup();
+  t.rpc.setConnectionEpoch(1);
+  t.link.attach();
+  const a = t.out[0]!.chan;
+  t.hs2(a);
+  t.desk(a, "json", enc({ type: "rpc-stream", v: 1, stream: "runtime.events", seq: 1, payload: { seq: 1 } }));
+  t.link.detach(); // socket lost (the phone slept): a's resume point is kept
+  t.link.attach();
+  const b = t.out.at(-1)!.chan;
+  t.hs2(b);
+  assert.match(t.records(b)[0]!.text, /"resume"/, "resumes from a");
+  // The desktop can't honour it: it closes b before sending anything.
+  t.link.onFrame(enc({ kind: "close", step: 0, chan: b, ctr: 0, body: "01", peer: null } satisfies FakeFrame));
+  assert.equal(t.link.getStatus().state, "retrying");
+  t.clock.advance(DESKTOP_LINK_TIMING.maxRetryMs);
+  const c = t.out.at(-1)!;
+  assert.equal(c.kind, "hs");
+  t.hs2(c.chan);
+  assert.equal(t.records(c.chan)[0]!.text, "hello {}", "no resume from the refused channel");
+});

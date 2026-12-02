@@ -487,6 +487,9 @@ impl TypedActionView for WorkspaceView {
             WorkspaceAction::RestartHostSession { pane_uuid, fresh } => {
                 self.restart_host_session(*pane_uuid, *fresh, ctx)
             }
+            WorkspaceAction::RelaunchAgentWith { pane_uuid, access, model, effort } => {
+                self.relaunch_agent_with(*pane_uuid, access.clone(), model.clone(), effort.clone(), ctx)
+            }
             WorkspaceAction::NewBrowserWorkspaceTab => self.open_browser_workspace_tab(ctx),
             WorkspaceAction::NewBrowserTab { url } => self.open_browser_pane_tab(url.clone(), ctx),
             WorkspaceAction::SplitActiveTabWithBrowser => self.split_with_browser(ctx),

@@ -151,7 +151,18 @@ impl TerminalView {
         if let Some(id) = self.agent_id.as_deref().filter(|id| supported(id)) {
             return Some(id.to_string());
         }
-        self.active_ai_tool(ctx).map(|tool| tool.cli()).filter(|cli| supported(cli)).map(str::to_string)
+        let now = web_time::Instant::now();
+        if let Some(cli) = self.active_ai_tool(ctx).map(|tool| tool.cli()).filter(|cli| supported(cli)) {
+            self.cli_chat_seen.set(Some((cli, now)));
+            return Some(cli.to_string());
+        }
+        // No agent running this instant (a pick restarting or redrawing it):
+        // still its chat for a few seconds, or until a restart is over.
+        let restarting = self.chat_relaunch.is_some_and(|since| since.elapsed() < Duration::from_secs(30));
+        self.cli_chat_seen
+            .get()
+            .filter(|(_, at)| restarting || now.duration_since(*at) < Duration::from_secs(4))
+            .map(|(cli, _)| cli.to_string())
     }
 
     pub(crate) fn cli_chat_available<C: warpui::ReadModel>(&self, ctx: &C) -> bool {
@@ -210,35 +221,37 @@ impl TerminalView {
         ctx.notify();
     }
 
-    /// The chat's input: Dragent's agent input, the same box and the same
-    /// controls in the same places. The prompt; then along the bottom + (attach), the CLI / Chat switch
-    /// where the agent's mode picker sits, the model picker (the agent's own
-    /// models), and on the right the mic and Send / Stop. Typing goes to the
-    /// rich input editor, which the chat sends from.
+    /// The chat's input, drawn like the phone's message box: one rounded
+    /// pill with a soft shadow, floating over the bottom of the conversation.
+    /// What you type on top; along the bottom + (attach), the CLI / Chat
+    /// switch, the model picker, then on the right the mic and the round
+    /// Send / Stop button (shown while there is something to send, or while
+    /// the agent works). Typing goes to the rich input editor, which the
+    /// chat sends from.
     pub(crate) fn render_chat_composer(&self, app: &AppContext) -> Box<dyn Element> {
         use crate::terminal::view::actions::TerminalAction;
-        use crate::terminal::view::terminal_chips::PillMenuRow;
-        use warpui::elements::{ChildView, Expanded};
+        use warpui::elements::{ChildView, ConstrainedBox, Expanded};
+        use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
         let theme = self.theme;
         let mono = self.mono_family;
 
-        let prompt_glyph = Container::new(crate::icons::render_icon(
-            crate::icons::AppIcon::ChevronRight,
-            theme.ansi_green(),
-            crate::theme::INPUT_FONT_SIZE,
-        ))
-        .with_padding_right(8.0)
+        // What you type: no prompt glyph, padded like the phone's field.
+        let editor = ConstrainedBox::new(
+            Container::new(ChildView::new(&self.rich_input_editor).finish())
+                .with_padding_left(8.0)
+                .with_padding_right(8.0)
+                .with_padding_top(9.0)
+                .with_padding_bottom(9.0)
+                .finish(),
+        )
+        .with_min_height(COMPOSER_CONTROL)
         .finish();
-        let editor_row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .with_child(prompt_glyph)
-            .with_child(Box::new(Expanded::new(1.0, ChildView::new(&self.rich_input_editor).finish())))
-            .finish();
 
         let mut controls = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
-        controls = controls.with_child(super::terminal_helpers::input_icon_button(
-            crate::icons::AppIcon::Plus,
-            theme.sub_text(),
+        controls = controls.with_child(composer_round_button(
+            crate::icons::render_icon(crate::icons::AppIcon::Plus, theme.sub_text(), 18.0),
+            Some(theme.panel_background()),
+            None,
             TerminalAction::OpenFilePicker,
         ));
         // The same "CLI | Chat" switch as the CLI view's input: both views in
@@ -246,7 +259,12 @@ impl TerminalView {
         let chrome = self.model.read(app, |m, _| {
             m.with_core(|core| crate::terminal::render::sample_ai_chrome(core.active_emulator(), &theme))
         });
-        controls = controls.with_child(crate::console::ai_toolbar::view_switch_chip(
+        // The switch and pickers share the middle: it takes what the round
+        // buttons leave, and cuts off its own end when the pane is narrow,
+        // so + and mic / Send always stay inside the box. (Their menus
+        // open on their own layer, so the cut never hides a menu.)
+        let mut middle = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
+        middle = middle.with_child(crate::console::ai_toolbar::view_switch_chip(
             self.cli_chat_on,
             TerminalAction::SetChatView { chat: true },
             TerminalAction::SetChatView { chat: false },
@@ -254,61 +272,450 @@ impl TerminalView {
             &theme,
             mono,
         ));
+        if let Some(access) = self.render_access_selector(app, &theme, mono) {
+            middle = middle.with_child(access);
+        }
         if self.chat_model_picker(app).is_some() {
-            controls = controls.with_child(self.render_model_selector(app, &theme, mono));
+            middle = middle.with_child(self.render_model_selector(app, &theme, mono));
         }
-        controls = controls.with_child(Box::new(Expanded::new(1.0, warpui::elements::Empty::new().finish())));
-        if let Some(mic) = self.render_input_mic_button() {
-            controls = controls.with_child(mic);
-        }
-        let has_text = !self.rich_input_editor.read(app, |e, _| e.get_text().trim().is_empty());
-        controls = controls.with_child(self.render_input_send_button(
-            self.cli_chat_busy(app),
-            has_text,
-            TerminalAction::SubmitRichInput,
-            TerminalAction::StopChatAgent,
-        ));
+        controls = controls.with_child(Box::new(Expanded::new(
+            1.0,
+            warpui::elements::Clipped::new(middle.finish()).finish(),
+        )));
 
-        let inner = Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_child(editor_row)
-            .with_child(Container::new(controls.finish()).with_padding_top(6.0).finish())
-            .finish();
-        let editor_container = Container::new(inner)
+        let busy = self.cli_chat_busy(app);
+        let has_text = !self.rich_input_editor.read(app, |e, _| e.get_text().trim().is_empty());
+        if crate::voice::supported() {
+            // Idle: a plain mic. Connecting: a spinner (no audio flows yet).
+            // Recording: red, ringed.
+            let (glyph, ring) = match self.voice_ui {
+                crate::voice::VoiceUiState::Idle => {
+                    (crate::icons::render_icon(crate::icons::AppIcon::Microphone, theme.sub_text(), 19.0), None)
+                }
+                crate::voice::VoiceUiState::Connecting => {
+                    (crate::icons::render_spinner(self.voice_spin, theme.accent, 17.0), Some(theme.accent))
+                }
+                crate::voice::VoiceUiState::Recording => {
+                    (crate::icons::render_icon(crate::icons::AppIcon::Microphone, theme.ui_red(), 19.0), Some(theme.ui_red()))
+                }
+            };
+            controls = controls.with_child(composer_round_button(glyph, None, ring, TerminalAction::ToggleVoiceInput));
+        }
+        // Send while there is something to send, Stop while the agent works
+        // and there isn't; nothing otherwise.
+        let stop_mode = busy && !has_text;
+        if self.chat_relaunching(app) {
+            // Restarting: a spinner where Send sits; nothing is sent yet.
+            controls = controls.with_child(composer_round_button(
+                crate::icons::render_spinner(self.voice_spin, theme.sub_text(), 17.0),
+                Some(theme.panel_background()),
+                None,
+                TerminalAction::SubmitRichInput,
+            ));
+        } else if has_text || busy {
+            let glyph = if stop_mode {
+                ConstrainedBox::new(
+                    Container::new(warpui::elements::Empty::new().finish())
+                        .with_background_color(theme.solid_background())
+                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
+                        .finish(),
+                )
+                .with_width(13.0)
+                .with_height(13.0)
+                .finish()
+            } else {
+                crate::icons::render_icon(crate::icons::AppIcon::ArrowUp, theme.solid_background(), 19.0)
+            };
+            let action = if stop_mode { TerminalAction::StopChatAgent } else { TerminalAction::SubmitRichInput };
+            controls = controls.with_child(composer_round_button(glyph, Some(theme.main_text()), None, action));
+        }
+
+        let pill = Container::new(
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_spacing(2.0)
+                .with_child(editor)
+                .with_child(controls.finish())
+                .finish(),
+        )
+        .with_background_color(theme.surface_1())
+        .with_border(Border::all(1.0).with_border_color(theme.outline()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(26.0)))
+        .with_drop_shadow(DropShadow {
+            color: warpui::color::ColorU::new(0, 0, 0, 26),
+            offset: warpui::geometry::vector::vec2f(0.0, 2.0),
+            blur_radius: 6.0,
+            spread_radius: 0.0,
+        })
+        .with_padding_left(7.0)
+        .with_padding_right(7.0)
+        .with_padding_top(7.0)
+        .with_padding_bottom(7.0)
+        .finish();
+        // A notice (why a pick didn't apply) sits above the box, as the
+        // phone shows its errors.
+        let pill: Box<dyn Element> = match self.input_notice.as_deref() {
+            Some(notice) => Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(6.0)
+                .with_child(
+                    Container::new(
+                        Text::new(notice.to_string(), crate::fonts::ui_role(self.mono_family), crate::theme::text_size(12.5))
+                            .with_color(theme.main_text())
+                            .finish(),
+                    )
+                    .with_background_color(theme.surface_1())
+                    .with_border(Border::all(1.0).with_border_color(theme.outline()))
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(999.0)))
+                    .with_padding_left(12.0)
+                    .with_padding_right(12.0)
+                    .with_padding_top(6.0)
+                    .with_padding_bottom(6.0)
+                    .finish(),
+                )
+                .with_child(pill)
+                .finish(),
+            None => pill,
+        };
+        // Sits on the conversation's own background, inset like the phone's.
+        Container::new(pill)
             .with_background_color(theme.pane_surface())
             .with_padding_left(12.0)
             .with_padding_right(12.0)
-            .with_padding_top(10.0)
-            .with_padding_bottom(4.0)
-            .finish();
-        // No folder chip row on top, like Dragent's agent input. A top rule
-        // keeps the input apart from the conversation.
-        Container::new(editor_container)
-            .with_border(warpui_core::scene::Border::top(1.0).with_border_color(theme.outline()))
+            .with_padding_top(6.0)
+            .with_padding_bottom(8.0)
             .finish()
     }
 
-    /// The model selector's list for the CLI's own session (Claude Code):
-    /// what it runs now, and a pick here switches it with the CLI's `/model`.
+    /// The agent is being restarted for a new access level or model: keep
+    /// the chat and its input, say so above it, and hold sending until the
+    /// agent is back.
+    pub(crate) fn begin_chat_relaunch(&mut self, notice: String, ctx: &mut ViewContext<Self>) {
+        self.chat_relaunch = Some(web_time::Instant::now());
+        self.input_notice = Some(notice.clone());
+        // Look again while it comes back, so the notice and the held send
+        // end without waiting for some other redraw.
+        fn check(view: &mut TerminalView, notice: String, ctx: &mut ViewContext<TerminalView>) {
+            // Over once the agent is back and drawing (or after 30 s).
+            let timed_out = view.chat_relaunch.is_some_and(|since| since.elapsed() > Duration::from_secs(30));
+            if !timed_out && (view.chat_relaunching(ctx) || view.active_ai_tool_inner(ctx).is_none()) {
+                ctx.spawn(Timer::after(Duration::from_millis(500)), move |view, _, ctx| check(view, notice, ctx));
+                return;
+            }
+            view.chat_relaunch = None;
+            if view.input_notice.as_deref() == Some(notice.as_str()) {
+                view.input_notice = None;
+            }
+            ctx.notify();
+        }
+        ctx.spawn(Timer::after(Duration::from_millis(500)), move |view, _, ctx| check(view, notice, ctx));
+        ctx.notify();
+    }
+
+    /// The restart is still under way: the agent hasn't drawn its screen
+    /// since it was stopped (at most 30 s, so a restart that never comes
+    /// back doesn't hold the input forever).
+    pub(crate) fn chat_relaunching<C: warpui::ReadModel>(&self, ctx: &C) -> bool {
+        let Some(since) = self.chat_relaunch else {
+            return false;
+        };
+        if since.elapsed() > Duration::from_secs(30) {
+            return false;
+        }
+        let output_at = self.session_core.lock().output_at;
+        // Back once its own screen is drawing: output well after the stop
+        // (the shell's prompt and the typed command come first).
+        let running = self.model.read(ctx, |model, _| model.is_command_running());
+        let drawn = running && output_at.is_some_and(|at| at > since + Duration::from_millis(1500));
+        !drawn
+    }
+
+    /// A short message over the chat's input (why a pick didn't apply),
+    /// gone after a few seconds.
+    pub(crate) fn show_chat_notice(&mut self, text: String, ctx: &mut ViewContext<Self>) {
+        // A refused pick no longer shows as chosen.
+        self.cli_chat_access_pick = None;
+        self.cli_chat_model_pick = None;
+        self.input_notice = Some(text.clone());
+        ctx.spawn(Timer::after(Duration::from_secs(6)), move |view, _, ctx| {
+            if view.input_notice.as_deref() == Some(text.as_str()) {
+                view.input_notice = None;
+                ctx.notify();
+            }
+        });
+        ctx.notify();
+    }
+
+    /// The model selector's list for the CLI's own session: what it runs
+    /// now and the models it can run. Claude Code switches live with its
+    /// `/model`; every other agent is started again on the same
+    /// conversation with its model flag (between turns).
     pub(crate) fn cli_model_picker<C: warpui::ReadModel>(&self, ctx: &C) -> Option<dragent_acp::Picker> {
-        if self.acp_chat.is_some() || !self.showing_cli_chat(ctx) || self.cli_chat_provider(ctx).as_deref() != Some("claude") {
+        if self.acp_chat.is_some() || !self.showing_cli_chat(ctx) {
             return None;
         }
-        let choices = claude_models()?;
+        let provider = self.cli_chat_provider(ctx)?;
+        if provider == "claude" {
+            let choices = claude_models()?;
+            let current = self
+                .cli_chat_model_pick
+                .clone()
+                .or_else(|| self.cli_chat.as_ref()?.model.as_deref().map(|m| claude_choice_for(&choices, m)))
+                .unwrap_or_else(|| "default".into());
+            return Some(dragent_acp::Picker { current, choices, via: dragent_acp::SetVia::Model });
+        }
+        if !super::agent_launch_choices::takes_model(&provider) {
+            return None;
+        }
+        let choices = instant_choices(&provider);
+        let launched = self
+            .cli_launch_options()
+            .and_then(|options| super::agent_launch_choices::current_model(&provider, &options));
         let current = self
             .cli_chat_model_pick
             .clone()
-            .or_else(|| self.cli_chat.as_ref()?.model.as_deref().map(|m| claude_choice_for(&choices, m)))
+            .or(launched)
             .unwrap_or_else(|| "default".into());
         Some(dragent_acp::Picker { current, choices, via: dragent_acp::SetVia::Model })
     }
 
-    /// The effort picker for the CLI's own session (Claude Code): a pick
-    /// here switches it with the CLI's `/effort`.
+    /// The agent's screen as plain text (what it shows right now).
+    fn agent_screen_text<C: warpui::ReadModel>(&self, ctx: &C) -> String {
+        self.model.read(ctx, |m, _| {
+            m.with_core(|core| {
+                // Full-screen agents draw on the alternate screen, others
+                // (Claude Code inline) on the normal one: read what shows.
+                let alt = core.alt_screen_emulator();
+                let lines = if alt.alt_screen_active() {
+                    alt.alt_screen_all_lines()
+                } else {
+                    core.active_emulator().grid().screen_styled_lines()
+                };
+                lines.iter().map(|line| line.plain_text()).collect::<Vec<_>>().join("\n")
+            })
+        })
+    }
+
+    /// Switch OpenCode's model in the running session, as a person does:
+    /// open its model list (`/models`), type the model's name, press Enter.
+    /// (OpenCode takes a resumed session's model from its last message, so
+    /// a restart with `--model` can't change it.) Nothing is typed unless
+    /// OpenCode's list is on screen: typed into its prompt instead, the name
+    /// would be sent as a message.
+    pub(crate) fn switch_opencode_model(&mut self, id: String, name: String, ctx: &mut ViewContext<Self>) {
+        if self.cli_chat_busy(ctx) {
+            self.show_chat_notice("Wait until it finishes, then pick again.".into(), ctx);
+            return;
+        }
+        self.cli_chat_model_pick = Some(id.clone());
+        // The new model starts on its Default variant (picked below).
+        self.cli_chat_effort_pick = None;
+        self.manager.writer().write(b"/models");
+        ctx.spawn(Timer::after(Duration::from_millis(250)), |view, _, _| {
+            view.manager.writer().write(b"\r");
+        });
+        // Wait for the list (up to ~3 s), then filter it by name and pick.
+        fn when_open(view: &mut TerminalView, name: String, tries: u32, ctx: &mut ViewContext<TerminalView>) {
+            if view.agent_screen_text(ctx).contains("Select model") {
+                view.manager.writer().write(name.as_bytes());
+                ctx.spawn(Timer::after(Duration::from_millis(450)), |view, _, ctx| {
+                    view.manager.writer().write(b"\r");
+                    // A model with variants opens a second list next.
+                    ctx.spawn(Timer::after(Duration::from_millis(300)), |view, _, ctx| settle(view, 10, ctx));
+                });
+                return;
+            }
+            if tries == 0 {
+                view.show_chat_notice("OpenCode didn't open its model list; nothing was changed.".into(), ctx);
+                return;
+            }
+            ctx.spawn(Timer::after(Duration::from_millis(200)), move |view, _, ctx| {
+                when_open(view, name, tries - 1, ctx)
+            });
+        }
+        // After the pick: a model with variants asks which one in a second
+        // list. Take its Default (typed as the filter, so the right row is
+        // picked wherever the cursor starts). Whatever list is still open at
+        // the end is closed with Esc, so the prompt always takes input again.
+        fn settle(view: &mut TerminalView, tries: u32, ctx: &mut ViewContext<TerminalView>) {
+            let screen = view.agent_screen_text(ctx);
+            if screen.contains("Select variant") {
+                view.manager.writer().write(b"Default");
+                ctx.spawn(Timer::after(Duration::from_millis(400)), |view, _, ctx| {
+                    view.manager.writer().write(b"\r");
+                    ctx.spawn(Timer::after(Duration::from_millis(500)), |view, _, ctx| close_leftover(view, ctx));
+                });
+                return;
+            }
+            if tries == 0 {
+                close_leftover(view, ctx);
+                return;
+            }
+            ctx.spawn(Timer::after(Duration::from_millis(200)), move |view, _, ctx| settle(view, tries - 1, ctx));
+        }
+        fn close_leftover(view: &mut TerminalView, ctx: &mut ViewContext<TerminalView>) {
+            let screen = view.agent_screen_text(ctx);
+            if screen.contains("Select model") || screen.contains("Select variant") {
+                view.manager.writer().write(b"\x1b");
+                view.show_chat_notice("OpenCode's list didn't take the pick; it was closed. Try again.".into(), ctx);
+            }
+        }
+        ctx.spawn(Timer::after(Duration::from_millis(400)), move |view, _, ctx| when_open(view, name, 14, ctx));
+        ctx.notify();
+    }
+
+    /// Switch OpenCode's variant in the running session, as a person does:
+    /// open its variant list (`/variants`), type the variant, press Enter.
+    /// Nothing is typed unless the list is on screen; a list left open is
+    /// closed, so the prompt always takes input again.
+    pub(crate) fn switch_opencode_variant(&mut self, level: String, ctx: &mut ViewContext<Self>) {
+        if self.cli_chat_busy(ctx) {
+            self.show_chat_notice("Wait until it finishes, then pick again.".into(), ctx);
+            return;
+        }
+        self.cli_chat_effort_pick = Some(level.clone());
+        self.manager.writer().write(b"/variants");
+        ctx.spawn(Timer::after(Duration::from_millis(250)), |view, _, _| {
+            view.manager.writer().write(b"\r");
+        });
+        // OpenCode's list names its first row "Default".
+        let typed = if level == "default" { "Default".to_string() } else { level };
+        fn when_open(view: &mut TerminalView, typed: String, tries: u32, ctx: &mut ViewContext<TerminalView>) {
+            if view.agent_screen_text(ctx).contains("Select variant") {
+                view.manager.writer().write(typed.as_bytes());
+                ctx.spawn(Timer::after(Duration::from_millis(400)), |view, _, ctx| {
+                    view.manager.writer().write(b"\r");
+                    ctx.spawn(Timer::after(Duration::from_millis(600)), |view, _, ctx| {
+                        if view.agent_screen_text(ctx).contains("Select variant") {
+                            view.manager.writer().write(b"\x1b");
+                            view.show_chat_notice("OpenCode's list didn't take the pick; it was closed. Try again.".into(), ctx);
+                        }
+                    });
+                });
+                return;
+            }
+            if tries == 0 {
+                view.cli_chat_effort_pick = None;
+                view.show_chat_notice("OpenCode didn't open its variant list; nothing was changed.".into(), ctx);
+                return;
+            }
+            ctx.spawn(Timer::after(Duration::from_millis(200)), move |view, _, ctx| {
+                when_open(view, typed, tries - 1, ctx)
+            });
+        }
+        ctx.spawn(Timer::after(Duration::from_millis(400)), move |view, _, ctx| when_open(view, typed, 14, ctx));
+        ctx.notify();
+    }
+
+    /// The options the agent in this pane was launched with, from its
+    /// session record (read at most every couple of seconds: the chat's
+    /// pickers ask on every frame).
+    pub(crate) fn cli_launch_options(&self) -> Option<Vec<String>> {
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let fresh = self
+                .cli_launch_options
+                .borrow()
+                .as_ref()
+                .is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(2));
+            if !fresh {
+                let options = dragent_host::agent_sessions::load(self.pane_uuid)
+                    .filter(|record| record.active)
+                    .and_then(|record| record.resume_options);
+                *self.cli_launch_options.borrow_mut() = Some((std::time::Instant::now(), options));
+            }
+            self.cli_launch_options.borrow().as_ref().and_then(|(_, options)| options.clone())
+        }
+        #[cfg(target_family = "wasm")]
+        None
+    }
+
+    /// The chat agent's access levels and the one it runs with now; `None`
+    /// for an agent without access flags or one Dragent can't restart.
+    pub(crate) fn chat_access<C: warpui::ReadModel>(
+        &self,
+        ctx: &C,
+    ) -> Option<(Vec<super::agent_launch_choices::Access>, super::agent_launch_choices::Access)> {
+        use super::agent_launch_choices::{access_levels, current_access, Access};
+        if self.acp_chat.is_some() || !self.showing_cli_chat(ctx) {
+            return None;
+        }
+        let provider = self.cli_chat_provider(ctx)?;
+        let levels = access_levels(&provider);
+        let options = self.cli_launch_options()?;
+        if levels.is_empty() {
+            return None;
+        }
+        let launched = current_access(&provider, &options);
+        // A pick shows at once; the record catches up when the agent is back.
+        let picked = self
+            .cli_chat_access_pick
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < Duration::from_secs(30))
+            .and_then(|(id, _)| Access::from_id(id))
+            .filter(|picked| *picked != launched);
+        Some((levels, picked.unwrap_or(launched)))
+    }
+
+    /// The access picker in the chat's input: a soft pill naming the level,
+    /// its menu above it. Picking another restarts the agent with it.
+    pub(crate) fn render_access_selector(
+        &self,
+        app: &AppContext,
+        theme: &crate::theme::Theme,
+        mono: warpui::fonts::FamilyId,
+    ) -> Option<Box<dyn Element>> {
+        use crate::terminal::view::actions::TerminalAction;
+        use crate::terminal::view::terminal_chips::PillMenuRow;
+        let (levels, current) = self.chat_access(app)?;
+        let rows = levels
+            .iter()
+            .map(|level| PillMenuRow {
+                label: level.label().to_string(),
+                subtitle: level.subtitle().to_string(),
+                selected: *level == current,
+                action: TerminalAction::ChatAccessPicked { access: level.id().to_string() },
+                then: (*level != current).then(|| crate::workspace::WorkspaceAction::RelaunchAgentWith {
+                    pane_uuid: self.pane_uuid,
+                    access: Some(level.id().to_string()),
+                    model: None,
+                    effort: None,
+                }),
+            })
+            .collect();
+        Some(self.render_pill_menu(app, theme, mono, current.short_label().to_string(), rows))
+    }
+
+    /// The effort (variant) picker for the CLI's own session, under the
+    /// models: Claude Code's `/effort`; OpenCode's variants of the model it
+    /// runs (switched live in its own list); Codex's and Copilot's reasoning
+    /// effort (the agent restarted on the same conversation with its flag).
+    /// `None` for an agent without one (Gemini, Qwen; Cursor's effort is in
+    /// its model names).
     pub(crate) fn cli_effort_picker<C: warpui::ReadModel>(&self, ctx: &C) -> Option<dragent_acp::Picker> {
-        self.cli_model_picker(ctx)?;
-        let choices = known_efforts("claude")?;
-        let current = self.cli_chat_effort_pick.clone().unwrap_or_default();
+        let models = self.cli_model_picker(ctx)?;
+        let provider = self.cli_chat_provider(ctx)?;
+        let choice = |id: &str| dragent_acp::Choice { id: id.into(), name: id.into(), description: None };
+        let (choices, current) = match provider.as_str() {
+            "claude" => (known_efforts("claude")?, self.cli_chat_effort_pick.clone().unwrap_or_default()),
+            "opencode" => {
+                let variants = crate::teams::live_models::variants("opencode", &models.current)?;
+                let mut choices = vec![choice("default")];
+                choices.extend(variants.iter().map(|v| choice(v)));
+                (choices, self.cli_chat_effort_pick.clone().unwrap_or_else(|| "default".into()))
+            }
+            "codex" | "copilot" => {
+                let levels = super::agent_launch_choices::effort_levels(&provider)?;
+                let launched = self
+                    .cli_launch_options()
+                    .and_then(|options| super::agent_launch_choices::current_effort(&provider, &options));
+                let mut choices = vec![choice("default")];
+                choices.extend(levels.iter().map(|level| choice(level)));
+                let current = self.cli_chat_effort_pick.clone().or(launched).unwrap_or_else(|| "default".into());
+                (choices, current)
+            }
+            _ => return None,
+        };
         Some(dragent_acp::Picker { current, choices, via: dragent_acp::SetVia::ConfigOption("effort".into()) })
     }
 
@@ -325,7 +732,23 @@ impl TerminalView {
         if self.acp_effort_picker(ctx).is_some() {
             self.acp_choose_effort(level, ctx);
         } else if self.cli_effort_picker(ctx).is_some() {
-            self.switch_cli_effort(level, ctx);
+            match self.cli_chat_provider(ctx).as_deref() {
+                Some("claude") => self.switch_cli_effort(level, ctx),
+                Some("opencode") => self.switch_opencode_variant(level, ctx),
+                Some(_) => {
+                    // Codex, Copilot: started again with the effort flag.
+                    self.cli_chat_effort_pick = Some(level.clone());
+                    self.model_menu_open = false;
+                    ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::RelaunchAgentWith {
+                        pane_uuid: self.pane_uuid,
+                        access: None,
+                        model: None,
+                        effort: Some(level),
+                    });
+                    ctx.notify();
+                }
+                None => {}
+            }
         }
     }
 
@@ -375,6 +798,25 @@ impl TerminalView {
         ctx.spawn(Timer::after(Duration::from_millis(delay)), |view, _, _| {
             view.manager.writer().write(b"\r");
         });
+        // Mid-conversation Claude asks "Switch model? This conversation is
+        // cached for the current model…" (Yes is preselected). The pick
+        // already said switch: answer it, or it holds every prompt after.
+        fn confirm(view: &mut TerminalView, tries: u32, ctx: &mut ViewContext<TerminalView>) {
+            let compact: String = view
+                .agent_screen_text(ctx)
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+                .to_lowercase();
+            if compact.contains("switchmodel?") && compact.contains("thisconversationiscached") {
+                view.manager.writer().write(b"\r");
+                return;
+            }
+            if tries > 0 {
+                ctx.spawn(Timer::after(Duration::from_millis(250)), move |view, _, ctx| confirm(view, tries - 1, ctx));
+            }
+        }
+        ctx.spawn(Timer::after(Duration::from_millis(delay as u64 + 300)), |view, _, ctx| confirm(view, 16, ctx));
         ctx.notify();
     }
 
@@ -631,6 +1073,39 @@ impl TerminalView {
             ),
         ))
     }
+}
+
+/// The chat input's round controls: the phone's 38-point buttons.
+const COMPOSER_CONTROL: f32 = 38.0;
+
+/// A round control in the chat input (+, mic, Send / Stop), centred glyph,
+/// optional fill and ring.
+fn composer_round_button(
+    glyph: Box<dyn Element>,
+    fill: Option<warpui::color::ColorU>,
+    ring: Option<warpui::color::ColorU>,
+    action: crate::terminal::view::actions::TerminalAction,
+) -> Box<dyn Element> {
+    use warpui::elements::{Align, ConstrainedBox, DispatchEventResult, EventHandler};
+    use warpui_core::scene::{Border, CornerRadius, Radius};
+    let mut circle = Container::new(Align::new(glyph).finish())
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(COMPOSER_CONTROL / 2.0)));
+    if let Some(fill) = fill {
+        circle = circle.with_background_color(fill);
+    }
+    if let Some(ring) = ring {
+        circle = circle.with_border(Border::all(1.0).with_border_color(ring));
+    }
+    let sized = ConstrainedBox::new(circle.finish())
+        .with_width(COMPOSER_CONTROL)
+        .with_height(COMPOSER_CONTROL)
+        .finish();
+    EventHandler::new(sized)
+        .on_left_mouse_down(move |event_ctx, _app, _pos| {
+            event_ctx.dispatch_typed_action(action.clone());
+            DispatchEventResult::StopPropagation
+        })
+        .finish()
 }
 
 /// The floating "↓ Latest" pill over a chat scrolled away from its end.

@@ -166,6 +166,11 @@ interface ChanState {
   nextMsgId: number;
   /** §4.6: true after the desktop answered on this channel (resume drained). */
   drained: boolean;
+  /**
+   * The desktop sent at least one authenticated record here: it accepted the
+   * channel (and its resume). One it closed before sending anything refused it.
+   */
+  heard: boolean;
   /** Requests and subscriptions sent here before the desktop drained (note 3). */
   readonly sinceHello: { readonly ids: Set<string>; readonly streams: Set<string> };
   /** Old channel only: when its tail window ends, and whether `bye{rekeyed}` came. */
@@ -493,6 +498,7 @@ export class E2eeDesktopLink implements DesktopChannelOwner {
       parts: new Map(),
       nextMsgId: 1,
       drained: p.resume === null,
+      heard: false,
       sinceHello: { ids: new Set(), streams: new Set() },
       windDownAt: null,
     };
@@ -560,6 +566,7 @@ export class E2eeDesktopLink implements DesktopChannelOwner {
       this.protocolError(s, true);
       return;
     }
+    s.heard = true;
     let msg;
     try {
       msg = s.reasm.feed(inbound.record);
@@ -935,7 +942,13 @@ export class E2eeDesktopLink implements DesktopChannelOwner {
       return;
     }
     if (s !== this.cur) return;
-    this.retire(s, reason, true);
+    // Resume only from a channel the desktop accepted. One it closed before
+    // sending anything refused the resume (its record of the old channel didn't
+    // match): resuming from it again is refused again, and every screen waits
+    // until it times out. Start fresh instead, as reopening the app does.
+    if (!s.heard) linkDebug("closed before the desktop sent anything; reconnecting without resume", {});
+    this.retire(s, reason, s.heard);
+    if (!s.heard) this.resumePoint = null;
     this.cur = null;
     this.loss("interrupted");
   }

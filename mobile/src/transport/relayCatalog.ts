@@ -81,6 +81,11 @@ export interface RelayTab {
   readonly workspace_id: string | null;
   /** Owning project id when the publisher supplies one; null for legacy catalogs. */
   readonly project_id: string | null;
+  /**
+   * The pane's id (terminal and agent tabs): a notification about its agent
+   * names it, so a tap opens this tab. Absent from older desktops.
+   */
+  readonly pane?: string | null;
   /** Explicit agent identity on a terminal/agent pane; null unless the host states it. */
   readonly agent_kind: string | null;
   readonly agent_state: RelayAgentState | null;
@@ -332,6 +337,14 @@ function parseAgentActivityList(value: unknown): readonly RelayAgentActivity[] |
   return Object.freeze(entries);
 }
 
+const PANE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The tab showing `pane` (a notification's agent), if the catalog has it. */
+export function tabForPane(tabs: readonly RelayTab[], pane: string): RelayTab | null {
+  const wanted = pane.toLowerCase();
+  return tabs.find((tab) => tab.pane === wanted) ?? null;
+}
+
 function parseTab(entry: unknown): RelayTab | null {
   if (!isRecord(entry) || !isRelayTabKind(entry.kind)) return null;
   if (typeof entry.id !== "number" || !Number.isSafeInteger(entry.id) || entry.id < 0 ||
@@ -376,10 +389,13 @@ function parseTab(entry: unknown): RelayTab | null {
   const agentWork = isAgent ? parseAgentWork(entry.agent_work ?? entry.agentWork) : null;
   const agentStep = isAgent ? parseAgentStep(entry.agent_step ?? entry.agentStep) : null;
   const agentActivity = isAgent ? parseAgentActivityList(entry.agent_activity ?? entry.agentActivity) : null;
+  // A pane id is a UUID; anything else is ignored rather than dropping the tab.
+  const pane = typeof entry.pane === "string" && PANE_ID.test(entry.pane) ? entry.pane.toLowerCase() : null;
   return Object.freeze({
     id: entry.id,
     kind: entry.kind,
     title,
+    pane,
     active: entry.active === true,
     visible: entry.visible === true,
     workspace_id: workspaceId,
