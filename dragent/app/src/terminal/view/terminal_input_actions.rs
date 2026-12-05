@@ -147,6 +147,82 @@ impl TerminalView {
                     paths.iter().map(std::path::PathBuf::from).collect();
                 self.receive_context_files(paths, ctx);
             }
+            TerminalAction::ChatMenuKey { key } => {
+                self.chat_menu_scrolled.set(false);
+                // Tab picks too, as Enter does.
+                let key = if key == "tab" { "enter".to_string() } else { key.clone() };
+                let keystroke = warpui::keymap::Keystroke { key, ..Default::default() };
+                ctx.update_view(&self.rich_input_editor, |editor, ectx| {
+                    warpui::TypedActionView::handle_action(
+                        editor,
+                        &crate::workspace::InputEditorAction::KeyDown(keystroke),
+                        ectx,
+                    );
+                });
+                ctx.notify();
+            }
+            TerminalAction::HoverChatMention { index, x, y } => {
+                // Only a pointer that really moved takes the highlight (rows
+                // move under a resting pointer as the arrows scroll the list).
+                let at = (*x, *y);
+                if self.chat_menu_pointer.replace(Some(at)) != Some(at) {
+                    let index = *index;
+                    let editor = self.menu_editor(ctx);
+                    ctx.update_view(&editor, |editor, ectx| editor.set_mention_selected(index, ectx));
+                }
+            }
+            TerminalAction::ScrollChatMenu { down } => {
+                let rows = self.menu_editor(ctx).read(ctx, |e, _| e.chat_mention_menu().map(|m| m.2.len()).unwrap_or(0));
+                let top = rows.saturating_sub(super::chat_mentions::MENU_VISIBLE_ROWS);
+                let offset = self.chat_menu_offset.get();
+                self.chat_menu_offset.set(if *down { (offset + 1).min(top) } else { offset.saturating_sub(1) });
+                self.chat_menu_scrolled.set(true);
+                ctx.notify();
+            }
+            TerminalAction::OpenContextMenu => {
+                // The chat's input, or Dragent's own.
+                let editor = if self.showing_cli_chat(ctx) { self.rich_input_editor.clone() } else { self.command_editor.clone() };
+                ctx.update_view(&editor, |editor, ectx| editor.open_mention_menu(ectx));
+                ctx.notify();
+            }
+            TerminalAction::UseSuggestion { text } => {
+                // The chat's input, or Dragent's own.
+                let editor = if self.showing_cli_chat(ctx) { self.rich_input_editor.clone() } else { self.command_editor.clone() };
+                let text = text.clone();
+                ctx.update_view(&editor, |editor, ectx| {
+                    editor.set_text(&text, ectx);
+                    ectx.focus_self();
+                });
+                ctx.notify();
+            }
+            TerminalAction::ToggleEffortMenu => {
+                // One popover at a time.
+                self.effort_menu_open = !self.effort_menu_open;
+                self.model_menu_open = false;
+                self.mode_menu_open = false;
+                ctx.notify();
+            }
+            TerminalAction::PickChatMention { index } => {
+                let index = *index;
+                let editor = self.menu_editor(ctx);
+                ctx.update_view(&editor, |editor, ectx| {
+                    editor.pick_mention_index(index, ectx);
+                    ectx.focus_self();
+                });
+                ctx.notify();
+            }
+            TerminalAction::RemoveContextLink { index } => {
+                if *index < self.context_links.len() {
+                    self.context_links.remove(*index);
+                    ctx.notify();
+                }
+            }
+            TerminalAction::RemoveChatFile { index } => {
+                if *index < self.chat_files.len() {
+                    self.chat_files.remove(*index);
+                    ctx.notify();
+                }
+            }
             TerminalAction::RemovePendingAttachment { index } => {
                 if *index < self.pending_attachments.len() {
                     self.pending_attachments.remove(*index);
@@ -175,7 +251,11 @@ impl TerminalView {
             TerminalAction::Submit => {
                 let is_question_focused = self.question_editor.read(ctx, |e, cx| e.is_focused(cx));
                 let is_feedback_focused = self.feedback_editor.read(ctx, |e, cx| e.is_focused(cx));
-                if is_question_focused {
+                if is_question_focused && self.cli_ask_open(ctx) {
+                    // The same field answers a terminal agent's question in
+                    // its chat.
+                    self.answer_chat_question_words(ctx);
+                } else if is_question_focused {
                     // Enter in the "Other" field submits the typed answer to the
                     // open question card.
                     let text = self
@@ -295,11 +375,28 @@ impl TerminalView {
                 if self.voice_session.is_some() {
                     self.voice_rebase_pending = true;
                 }
+                let chat = self.showing_cli_chat(ctx);
                 let text = self
                     .rich_input_editor
-                    .read(ctx, |editor, _| editor.get_text().to_string())
+                    .read(ctx, |editor, _| {
+                        // In a chat, `@` skills and MCP servers are spelled
+                        // out so any agent knows what they name.
+                        if chat { editor.text_with_named_chips() } else { editor.get_text().to_string() }
+                    })
                     .trim()
                     .to_string();
+                // Linked work goes with the message (its details), then the
+                // chat's file chips, as paths.
+                let text = if chat && !self.context_links.is_empty() && !text.starts_with('!') {
+                    crate::workspace::project_links::prompt_with_links(&text, &self.context_links)
+                } else {
+                    text
+                };
+                let text = if chat && !self.chat_files.is_empty() && !text.starts_with('!') {
+                    super::chat_mentions::message_with_files(&text, &self.chat_files)
+                } else {
+                    text
+                };
                 if self.chat_relaunching(ctx) && self.cli_chat_on {
                     // Typed into a half-started agent it would be lost or
                     // misread: keep it in the box until the agent is back.
@@ -345,6 +442,10 @@ impl TerminalView {
                             view.manager.writer().write(b"\r");
                         },
                     );
+                }
+                if chat && !text.is_empty() && !text.starts_with('!') {
+                    self.chat_files.clear();
+                    self.context_links.clear();
                 }
                 ctx.update_view(&self.rich_input_editor, |editor, ectx| {
                     editor.set_text("", ectx);

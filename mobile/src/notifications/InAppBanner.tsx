@@ -59,6 +59,7 @@ function remember(
       title: clean(content.title, 120) || "Dragent",
       body: clean(content.body, 400),
       desktop: desktopOf(data?.dragent_desktop),
+      pane: isPaneId(data?.dragent_pane) ? data.dragent_pane.toLowerCase() : null,
       at: notification.date > 1e12 ? notification.date : notification.date * 1000,
     },
     read,
@@ -93,7 +94,7 @@ export function InAppBanners() {
   const show = useCallback((title: unknown, body: unknown, desktop: unknown, pane: unknown = null) => {
     const shownTitle = clean(title, 120) || "Dragent";
     const shownBody = clean(body, 400);
-    recordNotification({ title: shownTitle, body: shownBody, desktop: desktopOf(desktop) });
+    recordNotification({ title: shownTitle, body: shownBody, desktop: desktopOf(desktop), pane: isPaneId(pane) ? pane.toLowerCase() : null });
     next.current += 1;
     setBanner({ id: next.current, title: shownTitle, body: shownBody, desktop: desktopOf(desktop), pane: isPaneId(pane) ? pane : null });
   }, []);

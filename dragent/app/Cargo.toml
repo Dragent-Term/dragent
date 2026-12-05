@@ -1,6 +1,6 @@
 [package]
 name = "dragent"
-version = "0.2.9-rc.20"
+version = "0.2.9-rc.21"
 edition = "2021"
 description = "Dragent — self-healing terminal application"
 license.workspace = true
@@ -138,6 +138,7 @@ js-sys = "0.3.69"
 # (ONNX), MCP, OS keychain, native HTTP/TLS/WebSocket, file watching, process +
 # libc. The wasm viewer gates out the code that uses these.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+sysinfo = { workspace = true, features = ["disk"] }
 # Built-in browser panes: the system web engine (WKWebView, WebView2,
 # WebKitGTK) embedded as a child view, so nothing extra is bundled.
 wry = { version = "0.57.1", features = ["devtools"] }
@@ -191,6 +192,7 @@ cairo-rs = { version = "0.18", features = ["png"] }
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Globalization",
+    "Win32_System_Power",
     "Win32_Security_WinTrust",
     "Win32_Security_Cryptography_Catalog",
     "Win32_Security_Cryptography_Sip",

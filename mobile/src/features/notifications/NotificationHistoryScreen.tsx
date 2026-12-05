@@ -5,7 +5,7 @@ import { AppText, Button, Control, DragentMark, EmptyState } from "../../compone
 import { confirmAction } from "../../components/confirmAction";
 import { useTheme } from "../../theme";
 import { radii, spacing } from "../../theme/tokens";
-import { machinePath } from "../../machines/routes";
+import { machinePanePath, machinePath } from "../../machines/routes";
 import { pairedDesktopName } from "../../transport/e2ee/native";
 import { clearNotificationHistory, markAllNotificationsRead, useNotificationHistory } from "../../notifications/history";
 import type { NotificationEntry } from "../../notifications/historyModel";
@@ -24,7 +24,8 @@ function timeOf(at: number): string {
 
 /**
  * What this phone was told, newest first: every alert it received from your
- * desktops, kept on this phone only. Tapping one opens its desktop.
+ * desktops, kept on this phone only. Tapping one opens its agent's tab (else
+ * its desktop).
  */
 export function NotificationHistoryScreen() {
   const { theme } = useTheme();
@@ -81,7 +82,13 @@ export function NotificationHistoryScreen() {
           <Control
             accessibilityRole="button"
             accessibilityLabel={`${item.title}. ${item.body}`}
-            onPress={() => (item.desktop ? router.push(machinePath(item.desktop)) : router.navigate("/"))}
+            onPress={() =>
+              // The agent's tab when the alert names its pane, else its desktop.
+              item.desktop && item.pane
+                ? router.push(machinePanePath(item.desktop, item.pane))
+                : item.desktop
+                  ? router.push(machinePath(item.desktop))
+                  : router.navigate("/")}
             style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.colors.surfaceRaised : theme.colors.surface, borderColor: theme.colors.border }]}
           >
             <View style={[styles.mark, { backgroundColor: theme.colors.surfaceRaised }]}>

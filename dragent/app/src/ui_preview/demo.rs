@@ -755,7 +755,7 @@ fn terminal(ui: FamilyId, mono: FamilyId, t: &Theme) -> Box<dyn Element> {
         ))
         .with_child(text(
             mono,
-            "›  Ask AI or run a command",
+            "›  Run a command",
             15.0,
             t.disabled_text(),
         ));

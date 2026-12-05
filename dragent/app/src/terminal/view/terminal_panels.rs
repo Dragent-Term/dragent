@@ -563,8 +563,11 @@ impl TerminalView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(header)
             .with_child(scrolling_list);
-        if let Some(effort) = self.chat_effort_picker(app) {
-            body = body.with_child(self.render_effort_slider(&effort, app, &theme, mono));
+        // The chat has its own effort button beside the mic.
+        if !self.showing_cli_chat(app) {
+            if let Some(effort) = self.chat_effort_picker(app) {
+                body = body.with_child(self.render_effort_slider(&effort, app, &theme, mono));
+            }
         }
         let body = body.finish();
 
@@ -1111,10 +1114,14 @@ impl TerminalView {
 
         let chips_header = self.render_input_chips_header(app);
 
-        let mut editor_row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .with_child(prompt_child)
-            .with_child(Box::new(Expanded::new(1.0, editor_child)));
+        // Dragent's own agent tab gets the chat's composer: a rounded box,
+        // no prompt glyph, round buttons along its bottom.
+        let pill = self.is_builtin_agent_tab();
+        let mut editor_row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Start);
+        if !pill {
+            editor_row = editor_row.with_child(prompt_child);
+        }
+        let mut editor_row = editor_row.with_child(Box::new(Expanded::new(1.0, editor_child)));
         if let Some(mode) = vim_mode {
             editor_row = editor_row.with_child(input_bar::render_vim_mode_badge(
                 mode,
@@ -1123,60 +1130,9 @@ impl TerminalView {
                 mono,
             ));
         }
-        // Mode chip. Three states, cycled by `toggle_lock`:
-        //   auto (classifier decides) → locked shell → locked agent → auto
-        //
-        // The unlocked state MUST be visible. Previously the chip rendered
-        // only the detected type, so "auto, currently shell" and "pinned to
-        // shell" looked identical — auto-detection appeared not to exist, and
-        // there was no sign that clicking had switched it off.
-        let is_agent = self.input_config.input_type == DetectedInputType::Agent;
-        let locked = self.input_config.is_locked;
-        let auto_on = self.editor_settings.input_autodetection_enabled;
-        // Keep the trigger compact and let the icon identify the destination:
-        // terminal for shell input, agent glyph for agent input. The full
-        // auto/locked state remains available in the hover tooltip below.
-        let mode_icon = if is_agent {
-            crate::icons::AppIcon::Agent
-        } else {
-            crate::icons::AppIcon::Terminal
-        };
-        let label = String::new();
-        let tooltip = if !auto_on {
-            "Auto-detection is off in Settings — click to switch mode".to_string()
-        } else if !locked {
-            format!(
-                "Auto-detecting — currently {}. Click to pin it.",
-                if is_agent { "agent" } else { "shell" }
-            )
-        } else if !is_agent {
-            "Pinned to shell — click to pin to agent".to_string()
-        } else {
-            "Pinned to agent — click to return to auto-detect".to_string()
-        };
-        // The mode chip is an editing affordance — hidden for a read-only viewer.
-        if !self.remote_read_only {
-            let mode_indicator_el = Container::new(self.render_status_chip(
-                app,
-                "chip-input-mode",
-                Some(mode_icon),
-                label,
-                if is_agent {
-                    theme.accent
-                } else {
-                    theme.sub_text()
-                },
-                &tooltip,
-                locked,
-                &theme,
-                mono,
-                Some(TerminalAction::ToggleInputTypeLock),
-            ))
-            .with_padding_left(6.0)
-            .finish();
-            editor_row = editor_row.with_child(mode_indicator_el);
-        }
-
+        // No mode chip: the input keeps its tab's mode (shell in a
+        // terminal, agent in an agent tab).
+        let mut pill_mode_chip: Option<Box<dyn Element>> = None;
         let editor_row = editor_row.finish();
 
         let mut editor_container_inner =
@@ -1189,7 +1145,21 @@ impl TerminalView {
             };
             editor_container_inner = editor_container_inner.with_child(row);
         }
-        editor_container_inner = editor_container_inner.with_child(editor_row);
+        editor_container_inner = editor_container_inner.with_child(if pill {
+            // Padded like the chat's text field.
+            ConstrainedBox::new(
+                Container::new(editor_row)
+                    .with_padding_left(8.0)
+                    .with_padding_right(8.0)
+                    .with_padding_top(9.0)
+                    .with_padding_bottom(9.0)
+                    .finish(),
+            )
+            .with_min_height(super::terminal_cli_chat::COMPOSER_CONTROL)
+            .finish()
+        } else {
+            editor_row
+        });
         if let Some(hint) = token_hint {
             editor_container_inner = editor_container_inner
                 .with_child(input_bar::render_token_hint_row(&hint, &theme, mono));
@@ -1210,7 +1180,55 @@ impl TerminalView {
         // AGENT INPUT ONLY: in shell mode every control here (attach, modes,
         // model, mic, send) is an agent affordance, so the whole row is
         // omitted and the shell composer stays a bare prompt.
-        if self.input_config.input_type == crate::agent::DetectedInputType::Agent
+        if pill && !self.remote_read_only {
+            // The chat's control row: + on the left, the mode, model, history
+            // and context controls in the middle (cut off at their end when
+            // the pane is narrow), mic and Send / Stop round on the right.
+            let mut controls = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
+            controls = controls.with_child(super::terminal_cli_chat::composer_round_button(
+                crate::icons::render_icon(
+                    crate::icons::AppIcon::Plus,
+                    if self.pending_attachments.is_empty() { theme.sub_text() } else { theme.accent },
+                    18.0,
+                ),
+                Some(theme.panel_background()),
+                None,
+                // + opens the `@` menu: attach files, link work, files.
+                TerminalAction::OpenContextMenu,
+            ));
+            let mut middle = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
+            if let Some(chip) = pill_mode_chip.take() {
+                middle = middle.with_child(chip);
+            }
+            middle = middle
+                .with_child(self.render_mode_selector(app, &theme, mono))
+                .with_child(self.render_model_selector(app, &theme, mono))
+                .with_child(self.render_history_panel(app, &theme, mono));
+            if let Some(meter) = self.render_context_meter(app, &theme, mono) {
+                middle = middle.with_child(meter);
+            }
+            controls = controls.with_child(Box::new(Expanded::new(
+                1.0,
+                warpui::elements::Clipped::new(middle.finish()).finish(),
+            )));
+            if let Some(mic) = self.composer_mic(&theme) {
+                controls = controls.with_child(mic);
+            }
+            let agent_busy = self.agent_controller.read(app, |c, _| c.is_busy());
+            let has_text = !self.command_editor.read(app, |e, _| e.get_text().trim().is_empty())
+                || !self.context_links.is_empty()
+                || !self.pending_attachments.is_empty();
+            if let Some(send) = super::terminal_cli_chat::composer_send(
+                agent_busy,
+                has_text,
+                TerminalAction::Submit,
+                TerminalAction::StopAgentStream,
+                &theme,
+            ) {
+                controls = controls.with_child(send);
+            }
+            editor_container_inner = editor_container_inner.with_child(controls.finish());
+        } else if self.input_config.input_type == crate::agent::DetectedInputType::Agent
             && !self.remote_read_only
         {
             let mut controls = Flex::row()
@@ -1275,15 +1293,40 @@ impl TerminalView {
         // rounding — the input sits directly on the pane background. Bottom
         // spacing keeps the controls row ~15px above the window bottom
         // (container 4 + margin 8 + the icons' own 3px inner padding).
-        let editor_container = EventHandler::new(
+        let composer: Box<dyn Element> = if pill {
+            // The chat's rounded box, inset from the pane's edges as the
+            // chat's is.
+            Container::new({
+                let pill_box = self.with_context_tab(
+                    Self::composer_pill(&theme, editor_container_inner.with_spacing(2.0).finish()),
+                    app,
+                    &theme,
+                );
+                // The `@` menu, else the `/` menu, right on top, full width.
+                match self.render_slash_palette(app, &theme, mono) {
+                    Some(palette) if !self.command_editor.read(app, |e, _| e.mention_active()) => Self::above_full_width(
+                        pill_box,
+                        ConstrainedBox::new(palette).with_min_width(100_000.0).finish(),
+                    ),
+                    _ => self.with_menu_above(pill_box, app, &theme),
+                }
+            })
+            .with_background_color(theme.pane_surface())
+            .with_padding_left(12.0)
+            .with_padding_right(12.0)
+            .with_padding_top(8.0)
+            .with_padding_bottom(12.0)
+            .finish()
+        } else {
             Container::new(editor_container_inner.finish())
                 .with_background_color(theme.pane_surface())
                 .with_padding_left(12.0)
                 .with_padding_right(12.0)
                 .with_padding_top(10.0)
                 .with_padding_bottom(4.0)
-                .finish(),
-        )
+                .finish()
+        };
+        let editor_container = EventHandler::new(composer)
         .on_middle_mouse_down(|event_ctx, _app, _pos| {
             event_ctx.dispatch_typed_action(TerminalAction::Paste);
             DispatchEventResult::StopPropagation
@@ -1352,7 +1395,8 @@ impl TerminalView {
             inner_col = inner_col.with_child(attached_header);
         }
 
-        let editor_container = match self.render_slash_palette(app, &theme, mono) {
+        let classic_palette = if pill { None } else { self.render_slash_palette(app, &theme, mono) };
+        let editor_container = match classic_palette.map(|p| ConstrainedBox::new(p).with_width(480.0).finish()) {
             Some(palette) => Stack::new()
                 .with_child(editor_container)
                 .with_positioned_overlay_child(
@@ -1501,7 +1545,7 @@ impl TerminalView {
 
 /// An effort level in plain words: its name, and what it means for the
 /// work. None: the agent's own setting.
-fn effort_words(level: Option<&str>) -> (String, &'static str) {
+pub(crate) fn effort_words(level: Option<&str>) -> (String, &'static str) {
     match level {
         None => ("Agent default".into(), "Uses the agent's own setting until you pick a level."),
         Some("minimal") => ("Minimal".into(), "Answers straight away, barely thinking."),

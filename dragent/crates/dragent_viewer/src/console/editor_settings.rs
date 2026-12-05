@@ -10,12 +10,13 @@ use warpui::fonts::Weight;
 
 // ── Terminal preferences ──────────────────────────────────────────────────────
 
-/// How the terminal cursor is drawn in the grid.
+/// How the terminal cursor is drawn in the grid (and its command line).
+/// Editors and text boxes always draw a bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum CursorStyle {
-    Block,
     #[default]
+    Block,
     Bar,
     Underline,
 }
@@ -125,6 +126,11 @@ pub struct TerminalPrefs {
     pub line_height_pct: u32,
     #[serde(default)]
     pub cursor_style: CursorStyle,
+    /// The person picked `cursor_style` in Settings. Until then the
+    /// terminal draws a block (files from before the block default record
+    /// "bar" for everyone, chosen or not).
+    #[serde(default)]
+    pub cursor_style_chosen: bool,
     #[serde(default = "default_true")]
     pub cursor_blink: bool,
     /// Caret blink interval in milliseconds. Applies to both the editor
@@ -184,6 +190,17 @@ fn default_scrollback_lines() -> usize {
     SCROLLBACK_LINES_DEFAULT
 }
 
+impl TerminalPrefs {
+    /// The terminal's cursor: the one picked in Settings, else a block.
+    pub fn terminal_cursor(&self) -> CursorStyle {
+        if self.cursor_style_chosen {
+            self.cursor_style
+        } else {
+            CursorStyle::Block
+        }
+    }
+}
+
 impl Default for TerminalPrefs {
     fn default() -> Self {
         Self {
@@ -192,7 +209,8 @@ impl Default for TerminalPrefs {
             ui_font_family: None,
             font_size: default_font_size(),
             line_height_pct: default_line_height_pct(),
-            cursor_style: CursorStyle::Bar,
+            cursor_style: CursorStyle::Block,
+            cursor_style_chosen: false,
             cursor_blink: true,
             cursor_blink_rate_ms: default_cursor_blink_rate_ms(),
             mac_option_as_alt: MacOptionAsAlt::Auto,
@@ -472,7 +490,8 @@ mod tests {
         assert!(s.vim_mode_enabled);
         assert_eq!(s.terminal.font_size, 14.0);
         assert_eq!(s.terminal.line_height_pct, 115);
-        assert_eq!(s.terminal.cursor_style, CursorStyle::Bar);
+        assert_eq!(s.terminal.cursor_style, CursorStyle::Block);
+        assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Block);
         assert!(s.terminal.cursor_blink);
         assert!(s.terminal.default_shell.is_none());
         assert!(s.terminal.font_family.is_none());
@@ -484,6 +503,16 @@ mod tests {
         assert!(s.terminal.copy_trims_gutter);
         assert!(s.terminal.word_separator.is_none());
         assert!(s.terminal.middle_click_paste.is_none());
+    }
+
+    #[test]
+    fn the_terminal_cursor_is_a_block_until_one_is_picked() {
+        // A file from before the block default says "bar", unchosen.
+        let s: EditorSettings = serde_json::from_str(r#"{"terminal":{"cursor_style":"bar"}}"#).unwrap();
+        assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Block);
+        let s: EditorSettings =
+            serde_json::from_str(r#"{"terminal":{"cursor_style":"underline","cursor_style_chosen":true}}"#).unwrap();
+        assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Underline);
     }
 
     #[test]

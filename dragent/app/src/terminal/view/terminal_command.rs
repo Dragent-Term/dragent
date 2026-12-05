@@ -182,30 +182,36 @@ impl TerminalView {
         self.input_config.input_type
     }
 
-    pub(crate) fn toggle_input_type_lock(&mut self, ctx: &mut ViewContext<Self>) {
-        self.input_config.toggle_lock();
-        self.sync_input_placeholder(ctx);
-        ctx.notify();
-    }
+    /// The input's mode follows its tab and can't be switched.
+    pub(crate) fn toggle_input_type_lock(&mut self, _ctx: &mut ViewContext<Self>) {}
 
     /// Update the command editor placeholder to match the current detected input type.
     pub(crate) fn sync_input_placeholder(&mut self, ctx: &mut ViewContext<Self>) {
         let input_type = self.input_config.input_type;
         let placeholder = match input_type {
             DetectedInputType::Agent => "Ask Dragent\u{2026}",
-            DetectedInputType::Shell => "Ask AI or run a command",
+            DetectedInputType::Shell => "Run a command",
         };
         let is_agent = input_type == DetectedInputType::Agent;
+        // Dragent's own agent tab is a chat: its cursor is always a bar.
+        let bar = self.is_builtin_agent_tab().then_some(crate::console::editor_settings::CursorStyle::Bar);
         ctx.update_view(&self.command_editor, |editor, ectx| {
             editor.set_placeholder(placeholder, ectx);
             editor.set_agent_mode(is_agent, ectx);
+            editor.cursor_style_override = bar;
+            // Dragent's own tab: `@` opens the chat's file menu.
+            editor.set_mention_sources(bar.is_some());
         });
     }
 
-    pub fn set_tab_session_kind(&mut self, kind: TabSessionKind) {
+    /// Make this an agent or a terminal tab, and set its input up to match
+    /// right away (agent mode, its placeholder, `@` menu and bar cursor):
+    /// left for later, a new agent tab's `@` did nothing.
+    pub fn set_tab_session_kind(&mut self, kind: TabSessionKind, ctx: &mut ViewContext<Self>) {
         self.tab_session_kind = kind;
         let autodetect = self.editor_settings.input_autodetection_enabled;
         self.input_config = InputConfig::for_tab_kind(kind, autodetect);
+        self.sync_input_placeholder(ctx);
     }
 
     /// Bind this session to an agent-registry identity. The chip, rail, and
@@ -235,41 +241,9 @@ impl TerminalView {
         }
     }
 
-    /// Spawn a debounced heuristic classification. The generation counter aborts stale results.
-    pub(crate) fn spawn_classify(&mut self, text: String, ctx: &mut ViewContext<Self>) {
-        // A dedicated agent conversation stays a conversation while typing.
-        // Explicit /shell or input-mode selection still opens the shell view.
-        if self.is_builtin_agent_tab() { return; }
-        if text.trim().is_empty() {
-            return;
-        }
-
-        self.classify_generation = self.classify_generation.wrapping_add(1);
-        let generation = self.classify_generation;
-        let classify_ctx = self.build_classify_context(ctx);
-        ctx.spawn(
-            Timer::after(Duration::from_millis(60)),
-            move |view, _, mut ctx| {
-                if view.classify_generation != generation {
-                    return;
-                }
-                if view.input_config.is_locked || view.is_builtin_agent_tab() {
-                    return;
-                }
-                let mut ctx_snapshot = classify_ctx.clone();
-                ctx_snapshot.current_type = view.input_config.input_type;
-                let Some(result) = HeuristicInputClassifier::new().classify(&text, &ctx_snapshot)
-                else {
-                    return;
-                };
-                if view.input_config.input_type != result {
-                    view.input_config.input_type = result;
-                    view.sync_input_placeholder(&mut ctx);
-                    ctx.notify();
-                }
-            },
-        );
-    }
+    /// Typing never changes the input's mode: a terminal tab's input stays
+    /// a shell, an agent tab's an agent.
+    pub(crate) fn spawn_classify(&mut self, _text: String, _ctx: &mut ViewContext<Self>) {}
 
     pub(crate) fn record_command_for_suggestions(
         &mut self,
@@ -331,6 +305,25 @@ impl TerminalView {
             InputEditorEvent::AcceptGhost => {
                 self.accept_rich_ghost(ctx);
             }
+            InputEditorEvent::MentionQueryChanged { anchor, query, trigger } => {
+                if self.showing_cli_chat(ctx) {
+                    self.refresh_chat_mentions(self.rich_input_editor.clone(), *anchor, *trigger, query.clone(), ctx);
+                } else {
+                    // The CLI view types `@` straight to the agent, which has
+                    // its own menu: ours stays shut there.
+                    ctx.update_view(&self.rich_input_editor, |editor, ectx| editor.close_mention(ectx));
+                }
+            }
+            InputEditorEvent::MentionAttach { path } => {
+                self.add_chat_files(vec![path.clone()], ctx);
+            }
+            InputEditorEvent::MentionMenuChanged => ctx.notify(),
+            InputEditorEvent::MentionClosed => {
+                self.mention_link_kind = None;
+                ctx.notify();
+            }
+            InputEditorEvent::MentionPick { kind, payload } => self.handle_mention_pick(*kind, payload.clone(), ctx),
+            InputEditorEvent::MentionRun { command } => self.run_chat_command(command.clone(), ctx),
             _ => {}
         }
     }
@@ -423,10 +416,35 @@ impl TerminalView {
             InputEditorEvent::HistoryNavigate { previous } => {
                 self.recall_command_history(*previous, ctx);
             }
-            InputEditorEvent::MentionQueryChanged { anchor, query } => {
-                self.refresh_mention_candidates(*anchor, query.clone(), ctx);
+            InputEditorEvent::MentionQueryChanged { anchor, query, trigger } => {
+                if self.is_builtin_agent_tab() {
+                    self.refresh_chat_mentions(self.command_editor.clone(), *anchor, *trigger, query.clone(), ctx);
+                } else {
+                    self.refresh_mention_candidates(*anchor, query.clone(), ctx);
+                }
             }
-            InputEditorEvent::MentionClosed => {}
+            // A file picked from Dragent's `@` menu: attached (its content
+            // goes with the message, shown as a chip above the input). A
+            // folder: its path goes into the message.
+            InputEditorEvent::MentionAttach { path } => {
+                if path.is_dir() {
+                    let text = format!("{} ", path.display());
+                    ctx.update_view(&self.command_editor, |editor, ectx| editor.insert_text_at_cursor(&text, ectx));
+                } else {
+                    self.recent_chat_files.retain(|p| p != path);
+                    self.recent_chat_files.insert(0, path.clone());
+                    self.recent_chat_files.truncate(8);
+                    self.receive_context_files(vec![path.clone()], ctx);
+                }
+                ctx.notify();
+            }
+            InputEditorEvent::MentionMenuChanged => ctx.notify(),
+            InputEditorEvent::MentionClosed => {
+                self.mention_link_kind = None;
+                ctx.notify();
+            }
+            InputEditorEvent::MentionPick { kind, payload } => self.handle_mention_pick(*kind, payload.clone(), ctx),
+            InputEditorEvent::MentionRun { .. } => {}
             // The command editor can share the generic InputEditor surface,
             // but document-workspace context-menu actions are handled by the
             // project sidebar owner. They are intentionally ignored here.

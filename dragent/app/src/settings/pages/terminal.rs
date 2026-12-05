@@ -75,20 +75,6 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
     // ── Input ─────────────────────────────────────────────────────────────────
     // Typography, cursor, and keybinding mode moved to Appearance and Editor
     // (editor standard); agent-input behavior stays here.
-    let input_card = card_rows(
-        theme,
-        vec![toggle_row(
-            theme,
-            ui_font,
-            id,
-            view.hover("autodetect_terminal"),
-            "Input autodetection",
-            Some("Detect shell vs agent input automatically."),
-            view.editor_settings.input_autodetection_enabled,
-            SettingsAction::ToggleInputAutodetect,
-        )],
-    );
-
     // ── macOS option key ────────────────────────────────────────────────────
     let mac_modes = [
         MacOptionAsAlt::Auto,
@@ -244,7 +230,6 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .with_child(group_label(theme, ui_font, "History"))
         .with_child(scrollback_card(view, theme))
         .with_child(group_label(theme, ui_font, "Input"))
-        .with_child(input_card)
         .with_child(group_label(theme, ui_font, "macOS option key"))
         .with_child(mac_card)
         .with_child(group_label(theme, ui_font, "Clipboard"))

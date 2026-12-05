@@ -117,6 +117,7 @@ impl TerminalView {
             }
             TerminalAction::ToggleModelMenu => {
                 self.model_menu_open = !self.model_menu_open;
+                self.effort_menu_open = false;
                 self.mode_menu_open = false;
                 // The model list comes from /api/v1/account, which nothing in a
                 // terminal-only session fetches. Kick a fetch on first open so
@@ -178,7 +179,9 @@ impl TerminalView {
                 self.acp_choose_model(model_id.clone(), ctx);
             }
             TerminalAction::SetChatEffort { level } => {
-                // The menu stays open: effort is a slider under the models.
+                // Picked from the chat's effort popover: it closes. (Under the
+                // models in the terminal view's menu, that menu stays open.)
+                self.effort_menu_open = false;
                 self.set_chat_effort(level.clone(), ctx);
             }
             TerminalAction::EffortPointer { x, phase } => {
@@ -232,11 +235,6 @@ impl TerminalView {
                 self.chat_mode = *mode;
                 self.mode_menu_open = false;
                 self.model_menu_open = false;
-                // Selecting an agent mode implies agent input — lock to Agent so
-                // the next prompt runs the mode rather than being shell-detected.
-                self.input_config.input_type = DetectedInputType::Agent;
-                self.input_config.is_locked = true;
-                self.sync_input_placeholder(ctx);
                 ctx.notify();
             }
             TerminalAction::SlashPaletteMove { forward } => {
@@ -483,7 +481,7 @@ impl TerminalView {
                     analysis.suggested_command.as_deref().unwrap_or("none; investigate and implement the required change"),
                 );
 
-                self.set_tab_session_kind(TabSessionKind::Agent);
+                self.set_tab_session_kind(TabSessionKind::Agent, ctx);
                 self.input_config.input_type = DetectedInputType::Agent;
                 self.input_config.is_locked = true;
                 self.submit_agent_query_with_system_context(
@@ -510,7 +508,7 @@ impl TerminalView {
                         });
                     }
                     self.attached_blocks = attached;
-                    self.set_tab_session_kind(TabSessionKind::Agent);
+                    self.set_tab_session_kind(TabSessionKind::Agent, ctx);
                     self.input_config.input_type = DetectedInputType::Agent;
                     ctx.notify();
                 }

@@ -228,6 +228,703 @@ impl TerminalView {
     /// Send / Stop button (shown while there is something to send, or while
     /// the agent works). Typing goes to the rich input editor, which the
     /// chat sends from.
+    /// What goes with the next message, in a tab on top of the input: the
+    /// input's top edge is its bottom, its top corners round. Files (each
+    /// its type icon and name), linked work (its service's mark, number and
+    /// title), each with an × to take it off. The chat's and Dragent's.
+    pub(crate) fn render_context_tab(&self, app: &AppContext, theme: &crate::theme::Theme) -> Option<Box<dyn Element>> {
+        use crate::terminal::view::actions::TerminalAction;
+        use warpui::elements::{ConstrainedBox, DispatchEventResult, EventHandler, Hoverable};
+        use warpui_core::assets::asset_cache::AssetSource;
+        use warpui_core::image_cache::CacheOption;
+        use warpui_core::scene::{Border, CornerRadius, Radius};
+        let theme = *theme;
+        let font = crate::fonts::ui_role(self.mono_family);
+        let chat = self.showing_cli_chat(app);
+        let file_icon = |path: &std::path::Path| -> Box<dyn Element> {
+            if path.is_dir() {
+                crate::icons::render_icon(crate::icons::AppIcon::Folder, theme.sub_text(), 14.0)
+            } else {
+                ConstrainedBox::new(
+                    warpui::elements::Image::new(
+                        AssetSource::Bundled { path: dragent_editor::FileKind::from_path(path).icon_asset() },
+                        CacheOption::BySize,
+                    )
+                    .contain()
+                    .finish(),
+                )
+                .with_width(14.0)
+                .with_height(14.0)
+                .finish()
+            }
+        };
+        // (icon, words, what the × does)
+        let mut items: Vec<(Box<dyn Element>, String, TerminalAction)> = Vec::new();
+        if chat {
+            for (index, path) in self.chat_files.iter().enumerate() {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+                items.push((file_icon(path), name, TerminalAction::RemoveChatFile { index }));
+            }
+        } else if self.is_builtin_agent_tab() {
+            for (index, attachment) in self.pending_attachments.iter().enumerate() {
+                let icon = match attachment.any_path() {
+                    Some(path) => file_icon(path),
+                    None => crate::icons::render_icon(crate::icons::AppIcon::File, theme.sub_text(), 14.0),
+                };
+                items.push((icon, attachment.name().to_string(), TerminalAction::RemovePendingAttachment { index }));
+            }
+        }
+        for (index, link) in self.context_links.iter().enumerate() {
+            let words = format!("{} {}", link.identifier, link.title).trim().to_string();
+            items.push((
+                crate::workspace::project_prompt::link_mark(&theme, font, link.kind, 13.0),
+                words,
+                TerminalAction::RemoveContextLink { index },
+            ));
+        }
+        if items.is_empty() {
+            return None;
+        }
+        let mut row = warpui::elements::Wrap::row().with_spacing(6.0).with_run_spacing(6.0);
+        for (i, (icon, words, remove)) in items.into_iter().enumerate() {
+            let words: String = if words.chars().count() > 40 { words.chars().take(39).chain(std::iter::once('…')).collect() } else { words };
+            let close = Hoverable::new(self.block_render_context(app).mouse_state(&format!("context-chip-x-{i}")), move |state| {
+                Container::new(crate::icons::render_icon(
+                    crate::icons::AppIcon::XClose,
+                    if state.is_hovered() { theme.main_text() } else { theme.disabled_text() },
+                    10.0,
+                ))
+                .with_uniform_padding(2.0)
+                .finish()
+            })
+            .finish();
+            let close = EventHandler::new(close)
+                .on_left_mouse_down(move |event_ctx, _, _| {
+                    event_ctx.dispatch_typed_action(remove.clone());
+                    DispatchEventResult::StopPropagation
+                })
+                .finish();
+            row = row.with_child(
+                Container::new(
+                    Flex::row()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_spacing(6.0)
+                        .with_child(icon)
+                        .with_child(Text::new(words, font, crate::theme::text_size(12.0)).with_color(theme.main_text()).finish())
+                        .with_child(close)
+                        .finish(),
+                )
+                .with_background_color(theme.panel_background())
+                .with_border(Border::all(1.0).with_border_color(theme.outline()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+                .with_padding_left(7.0)
+                .with_padding_right(5.0)
+                .with_padding_top(4.0)
+                .with_padding_bottom(4.0)
+                .finish(),
+            );
+        }
+        let mut edge = Border::all(1.0).with_border_color(theme.outline());
+        edge.bottom = false;
+        Some(
+            // Inset so its sides meet the input's straight top edge, clear
+            // of its rounded corners.
+            Container::new(
+                Container::new(row.finish())
+                    .with_background_color(theme.surface_1())
+                    .with_border(edge)
+                    .with_corner_radius(CornerRadius::with_top(Radius::Pixels(14.0)))
+                    .with_padding_left(10.0)
+                    .with_padding_right(10.0)
+                    .with_padding_top(8.0)
+                    .with_padding_bottom(8.0)
+                    .finish(),
+            )
+            .with_padding_left(18.0)
+            .with_padding_right(18.0)
+            .finish(),
+        )
+    }
+
+    /// The input with its tab of what goes with the message on top, the
+    /// tab's bottom meeting the input's top edge.
+    pub(crate) fn with_context_tab(&self, input: Box<dyn Element>, app: &AppContext, theme: &crate::theme::Theme) -> Box<dyn Element> {
+        match self.render_context_tab(app, theme) {
+            Some(tab) => Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_child(tab).with_child(input).finish(),
+            None => input,
+        }
+    }
+
+    /// The input whose `@` / `/` menu is open: Dragent's own, else the
+    /// chat's.
+    pub(crate) fn menu_editor(&self, app: &AppContext) -> warpui::ViewHandle<crate::workspace::InputEditor> {
+        if self.command_editor.read(app, |e, _| e.mention_active()) {
+            self.command_editor.clone()
+        } else {
+            self.rich_input_editor.clone()
+        }
+    }
+
+    /// The open `@` / `/` menu, as wide as the input it sits on. Compact
+    /// single-line rows, seven at a time, following the highlight (the
+    /// wheel scrolls). `/`: commands, then skills. `@`: attach files, the
+    /// kinds of work to link, connecting a service, then files and folders
+    /// (or, searching one kind, what it found). A small heading over each
+    /// group when there's more than one.
+    pub(crate) fn render_chat_menu(&self, app: &AppContext, theme: &crate::theme::Theme) -> Option<Box<dyn Element>> {
+        use super::chat_mentions::MENU_VISIBLE_ROWS;
+        use crate::console::mention_popup::MentionKind;
+        use crate::terminal::view::actions::TerminalAction;
+        use warpui::elements::{ConstrainedBox, DispatchEventResult, EventHandler, Expanded};
+        use warpui_core::assets::asset_cache::AssetSource;
+        use warpui_core::image_cache::CacheOption;
+        use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
+        let theme = *theme;
+        let font = crate::fonts::ui_role(self.mono_family);
+        let (trigger, query, rows, selected, at_start) = self.menu_editor(app).read(app, |editor, _| {
+            editor.chat_mention_menu().map(|(t, q, rows, sel, start)| (t, q, rows.to_vec(), sel, start))
+        })?;
+        let searching = self.mention_link_kind;
+        // Nothing to show yet, or a mid-sentence `/` that may just be text.
+        if rows.is_empty() && searching.is_none() && (query.is_empty() || (trigger == '/' && !at_start)) {
+            return None;
+        }
+        // The window of rows on show follows the highlight (unless the wheel
+        // moved it since the last key).
+        let top = rows.len().saturating_sub(MENU_VISIBLE_ROWS);
+        let mut offset = self.chat_menu_offset.get().min(top);
+        if !self.chat_menu_scrolled.get() {
+            if selected < offset {
+                offset = selected;
+            } else if selected >= offset + MENU_VISIBLE_ROWS {
+                offset = selected + 1 - MENU_VISIBLE_ROWS;
+            }
+        }
+        self.chat_menu_offset.set(offset);
+
+        let dim = |text: String, size: f32| -> Box<dyn Element> {
+            Text::new(text, font, crate::theme::text_size(size)).with_color(theme.sub_text()).finish()
+        };
+        let medium = warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium);
+        let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(1.0);
+        if let Some(kind) = searching {
+            list = list.with_child(
+                Container::new(
+                    Flex::row()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_spacing(6.0)
+                        .with_child(crate::workspace::project_prompt::link_mark(&theme, font, kind, 12.0))
+                        .with_child(dim(format!("Searching {}s · type to filter · Esc to close", kind.label()), 11.0))
+                        .finish(),
+                )
+                .with_padding_left(8.0)
+                .with_padding_top(4.0)
+                .with_padding_bottom(4.0)
+                .finish(),
+            );
+        }
+        if rows.is_empty() {
+            let empty = if searching.is_some() {
+                if query.is_empty() { "Loading…" } else { "Nothing found" }
+            } else if trigger == '/' {
+                "No matching commands or skills"
+            } else {
+                "No matching files"
+            };
+            list = list.with_child(Container::new(dim(empty.to_string(), 12.5)).with_uniform_padding(8.0).finish());
+        }
+        let group = |r: &crate::console::mention_popup::MentionEntry| -> &'static str {
+            match r.kind {
+                MentionKind::Skill => "Skills",
+                MentionKind::Command => "Commands",
+                MentionKind::Action if r.payload == "attach" => "Add",
+                MentionKind::Action | MentionKind::LinkKind => "Link work",
+                MentionKind::Link => "Results",
+                MentionKind::File | MentionKind::Mcp => "Files",
+            }
+        };
+        let groups: std::collections::HashSet<&str> = rows.iter().map(group).collect();
+        for (index, row) in rows.iter().enumerate().skip(offset).take(MENU_VISIBLE_ROWS) {
+            if groups.len() > 1 && searching.is_none() && (index == offset || group(&rows[index - 1]) != group(row)) {
+                list = list.with_child(
+                    Container::new(dim(group(row).to_string(), 11.0))
+                        .with_padding_left(8.0)
+                        .with_padding_top(if index == offset { 2.0 } else { 6.0 })
+                        .with_padding_bottom(2.0)
+                        .finish(),
+                );
+            }
+            let icon: Option<Box<dyn Element>> = match row.kind {
+                MentionKind::File if row.is_dir => Some(crate::icons::render_icon(crate::icons::AppIcon::Folder, theme.sub_text(), 14.0)),
+                MentionKind::File => Some(
+                    ConstrainedBox::new(
+                        warpui::elements::Image::new(
+                            AssetSource::Bundled { path: dragent_editor::FileKind::from_path(&row.path).icon_asset() },
+                            CacheOption::BySize,
+                        )
+                        .contain()
+                        .finish(),
+                    )
+                    .with_width(14.0)
+                    .with_height(14.0)
+                    .finish(),
+                ),
+                MentionKind::Skill => Some(crate::icons::render_icon(crate::icons::AppIcon::Sparkle, theme.sub_text(), 13.0)),
+                MentionKind::Mcp => Some(crate::icons::render_icon(crate::icons::AppIcon::Plug, theme.sub_text(), 13.0)),
+                MentionKind::Command => None,
+                MentionKind::Action => Some(match row.payload.as_str() {
+                    "attach" => crate::icons::render_icon(crate::icons::AppIcon::Asset("icons/paperclip.svg"), theme.sub_text(), 13.0),
+                    "connect" => crate::icons::render_icon(crate::icons::AppIcon::Plug, theme.sub_text(), 13.0),
+                    _ => crate::icons::render_icon(crate::icons::AppIcon::TriangleAlert, theme.ui_yellow(), 13.0),
+                }),
+                MentionKind::LinkKind | MentionKind::Link => Some(
+                    serde_json::from_str::<crate::workspace::project_links::LinkKind>(&row.payload)
+                        .ok()
+                        .or_else(|| {
+                            serde_json::from_str::<crate::workspace::project_links::PromptLink>(&row.payload).ok().map(|l| l.kind)
+                        })
+                        .map(|kind| crate::workspace::project_prompt::link_mark(&theme, font, kind, 13.0))
+                        .unwrap_or_else(|| crate::icons::render_icon(crate::icons::AppIcon::TaskList, theme.sub_text(), 13.0)),
+                ),
+            };
+            let (name, hint, detail) = if row.kind == MentionKind::File {
+                let trimmed = row.label.trim_end_matches('/');
+                let name = trimmed.rsplit('/').next().unwrap_or(trimmed).to_string();
+                let folder = trimmed.strip_suffix(name.as_str()).unwrap_or("").trim_end_matches('/').to_string();
+                (if row.is_dir { format!("{name}/") } else { name }, String::new(), folder)
+            } else if row.kind == MentionKind::LinkKind {
+                (row.label.clone(), "›".to_string(), row.detail.clone())
+            } else {
+                (row.label.clone(), row.hint.clone(), row.detail.lines().next().unwrap_or_default().to_string())
+            };
+            let mut line = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(8.0);
+            // Every row keeps the icon's room, so names line up.
+            line = line.with_child(
+                ConstrainedBox::new(icon.unwrap_or_else(|| warpui::elements::Empty::new().finish())).with_width(14.0).finish(),
+            );
+            line = line.with_child(Text::new(name, font, crate::theme::text_size(12.5)).with_color(theme.main_text()).with_style(medium).finish());
+            if !hint.is_empty() {
+                line = line.with_child(dim(hint, 11.5));
+            }
+            line = line.with_child(Box::new(Expanded::new(1.0, warpui::elements::Clipped::new(dim(detail, 12.0)).finish())));
+            // Where a skill lives (Project, Personal, Plugin), or that a
+            // command shows the agent's own screen in the terminal.
+            if (row.kind == MentionKind::Skill && !row.tag.is_empty()) || row.tag == "Terminal" || row.tag == "Recent" {
+                line = line.with_child(dim(row.tag.clone(), 11.0));
+            }
+            let mut cell = Container::new(line.finish())
+                .with_padding_left(8.0)
+                .with_padding_right(8.0)
+                .with_padding_top(6.0)
+                .with_padding_bottom(6.0)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
+            if index == selected {
+                cell = cell.with_background_color(theme.accent_overlay());
+            }
+            list = list.with_child(
+                EventHandler::new(cell.finish())
+                    .on_mouse_in(
+                        move |event_ctx, _app, pos| {
+                            event_ctx.dispatch_typed_action(TerminalAction::HoverChatMention { index, x: pos.x(), y: pos.y() });
+                            DispatchEventResult::PropagateToParent
+                        },
+                        None,
+                    )
+                    .on_left_mouse_down(move |event_ctx, _app, _pos| {
+                        event_ctx.dispatch_typed_action(TerminalAction::PickChatMention { index });
+                        DispatchEventResult::StopPropagation
+                    })
+                    .finish(),
+            );
+        }
+        // The menu keeps its clicks and wheel to itself.
+        let menu = EventHandler::new(
+            Container::new(list.finish())
+                .with_background_color(theme.surface_1())
+                .with_border(Border::all(1.0).with_border_color(theme.outline()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+                .with_drop_shadow(DropShadow {
+                    color: warpui::color::ColorU::new(0, 0, 0, 30),
+                    offset: warpui::geometry::vector::vec2f(0.0, 3.0),
+                    blur_radius: 12.0,
+                    spread_radius: 0.0,
+                })
+                .with_uniform_padding(4.0)
+                .finish(),
+        )
+        .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+        .on_scroll_wheel(|event_ctx, _app, _pos, delta, _precise, _mods| {
+            if delta.y().abs() > 0.5 {
+                event_ctx.dispatch_typed_action(TerminalAction::ScrollChatMenu { down: delta.y() < 0.0 });
+            }
+            DispatchEventResult::StopPropagation
+        })
+        .finish();
+        // As wide as the input, whatever the pane's width.
+        Some(ConstrainedBox::new(menu).with_min_width(100_000.0).finish())
+    }
+
+    /// The effort button beside the mic: a strength meter and the level's
+    /// name. It opens a popover listing each level with what it means.
+    fn render_effort_selector(&self, app: &AppContext, theme: &crate::theme::Theme) -> Option<Box<dyn Element>> {
+        use crate::terminal::view::actions::TerminalAction;
+        use warpui::elements::{
+            ChildAnchor, ConstrainedBox, DispatchEventResult, EventHandler, Expanded, Hoverable, OffsetPositioning,
+            ParentAnchor, ParentOffsetBounds, Stack,
+        };
+        use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
+        let effort = self.chat_effort_picker(app)?;
+        if effort.choices.is_empty() {
+            return None;
+        }
+        let theme = *theme;
+        let font = crate::fonts::ui_role(self.mono_family);
+        let count = effort.choices.len();
+        let at = effort.choices.iter().position(|c| c.id == effort.current);
+        let open = self.effort_menu_open;
+        let medium = warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium);
+
+        // The button: meter + name, lit while its popover is open or hovered.
+        let label = at.map(|i| effort.choices[i].name.clone()).unwrap_or_else(|| "Effort".to_string());
+        let lit_bars = at.map(|i| effort_bars(i, count)).unwrap_or(0);
+        let trigger = Hoverable::new(self.block_render_context(app).mouse_state("chat-effort-trigger"), move |state| {
+            let hot = open || state.is_hovered();
+            Container::new(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(7.0)
+                    .with_child(effort_meter(lit_bars, theme.accent, theme.surface_3()))
+                    .with_child(
+                        Text::new(label.clone(), font, crate::theme::text_size(12.5))
+                            .with_color(if hot { theme.main_text() } else { theme.sub_text() })
+                            .with_style(medium)
+                            .finish(),
+                    )
+                    .finish(),
+            )
+            .with_padding_left(10.0)
+            .with_padding_right(11.0)
+            .with_padding_top(8.0)
+            .with_padding_bottom(8.0)
+            .with_background_color(if hot { theme.panel_background() } else { warpui::color::ColorU::transparent_black() })
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(COMPOSER_CONTROL / 2.0)))
+            .finish()
+        })
+        .finish();
+        let trigger = EventHandler::new(trigger)
+            .on_left_mouse_down(|event_ctx, _, _| {
+                event_ctx.dispatch_typed_action(TerminalAction::ToggleEffortMenu);
+                DispatchEventResult::StopPropagation
+            })
+            .finish();
+        if !open {
+            return Some(trigger);
+        }
+
+        // The popover: a title and a line on what effort does, then one row
+        // per level (meter, name, what it means, a tick on the current one).
+        let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(2.0);
+        list = list.with_child(
+            Container::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                    .with_spacing(2.0)
+                    .with_child(
+                        Text::new("Thinking effort".to_string(), font, crate::theme::text_size(13.0))
+                            .with_color(theme.main_text())
+                            .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Semibold))
+                            .finish(),
+                    )
+                    .with_child(
+                        Text::new("How hard the agent thinks before it answers.".to_string(), font, crate::theme::text_size(11.5))
+                            .with_color(theme.sub_text())
+                            .finish(),
+                    )
+                    .finish(),
+            )
+            .with_padding_left(10.0)
+            .with_padding_right(10.0)
+            .with_padding_top(8.0)
+            .with_padding_bottom(8.0)
+            .finish(),
+        );
+        for (index, choice) in effort.choices.iter().enumerate() {
+            let current = at == Some(index);
+            let (_, about) = super::terminal_panels::effort_words(Some(choice.id.as_str()));
+            let about = choice.description.clone().filter(|d| !d.is_empty()).unwrap_or_else(|| about.to_string());
+            let name = choice.name.clone();
+            let level = choice.id.clone();
+            let bars = effort_bars(index, count);
+            let row = Hoverable::new(self.block_render_context(app).mouse_state(&format!("chat-effort-{level}")), move |state| {
+                let mut text = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Start).with_spacing(1.0).with_child(
+                    Text::new(name.clone(), font, crate::theme::text_size(12.5))
+                        .with_color(theme.main_text())
+                        .with_style(medium)
+                        .finish(),
+                );
+                if !about.is_empty() {
+                    text = text.with_child(
+                        Text::new(about.clone(), font, crate::theme::text_size(11.5)).with_color(theme.sub_text()).finish(),
+                    );
+                }
+                let mut line = Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(10.0)
+                    .with_child(effort_meter(bars, if current { theme.accent } else { theme.sub_text() }, theme.surface_3()))
+                    .with_child(Box::new(Expanded::new(1.0, text.finish())));
+                if current {
+                    line = line.with_child(crate::icons::render_icon(crate::icons::AppIcon::Check, theme.accent, 13.0));
+                }
+                let mut cell = Container::new(line.finish())
+                    .with_padding_left(10.0)
+                    .with_padding_right(10.0)
+                    .with_padding_top(7.0)
+                    .with_padding_bottom(7.0)
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)));
+                if current {
+                    cell = cell.with_background_color(theme.accent_overlay());
+                } else if state.is_hovered() {
+                    cell = cell.with_background_color(theme.panel_background());
+                }
+                cell.finish()
+            })
+            .finish();
+            let level_for_click = choice.id.clone();
+            list = list.with_child(
+                EventHandler::new(row)
+                    .on_left_mouse_down(move |event_ctx, _, _| {
+                        event_ctx.dispatch_typed_action(TerminalAction::SetChatEffort { level: level_for_click.clone() });
+                        DispatchEventResult::StopPropagation
+                    })
+                    .finish(),
+            );
+        }
+        let popover = ConstrainedBox::new(
+            Container::new(list.finish())
+                .with_background_color(theme.surface_1())
+                .with_border(Border::all(1.0).with_border_color(theme.outline()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+                .with_drop_shadow(DropShadow {
+                    color: warpui::color::ColorU::new(0, 0, 0, 40),
+                    offset: warpui::geometry::vector::vec2f(0.0, 4.0),
+                    blur_radius: 16.0,
+                    spread_radius: 0.0,
+                })
+                .with_uniform_padding(5.0)
+                .finish(),
+        )
+        .with_width(300.0)
+        .finish();
+        let popover = Self::dismissible_popover(popover, TerminalAction::ToggleEffortMenu);
+        Some(
+            Stack::new()
+                .with_child(trigger)
+                .with_positioned_overlay_child(
+                    popover,
+                    OffsetPositioning::offset_from_parent(
+                        warpui::geometry::vector::vec2f(0.0, -10.0),
+                        ParentOffsetBounds::WindowByPosition,
+                        ParentAnchor::TopRight,
+                        ChildAnchor::BottomRight,
+                    ),
+                )
+                .finish(),
+        )
+    }
+
+    /// The first screen of an agent conversation (Dragent's and every other
+    /// agent's chat): the agent's icon in a soft disc, a title and a line
+    /// under it, and three ways to begin as cards. A card puts its words
+    /// in the input to edit and send.
+    pub(crate) fn render_agent_welcome(&self, name: &str, app: &AppContext) -> Box<dyn Element> {
+        use crate::terminal::view::actions::TerminalAction;
+        use warpui::elements::{Align, ConstrainedBox, DispatchEventResult, EventHandler, Hoverable, MainAxisAlignment, MainAxisSize};
+        use warpui_core::assets::asset_cache::AssetSource;
+        use warpui_core::image_cache::CacheOption;
+        use warpui_core::scene::{Border, CornerRadius, Radius};
+        let theme = self.theme;
+        let ui = crate::fonts::ui_role(self.mono_family);
+        let image: Box<dyn Element> = match self.session_agent_image(theme.is_dark) {
+            Some(crate::workspace::AgentImage::Bundled(path)) => {
+                warpui::elements::Image::new(AssetSource::Bundled { path }, CacheOption::BySize).contain().finish()
+            }
+            Some(crate::workspace::AgentImage::File(path)) => {
+                warpui::elements::Image::new(AssetSource::LocalFile { path }, CacheOption::BySize).contain().finish()
+            }
+            None => warpui::elements::Image::new(AssetSource::Bundled { path: "icons/dragent-icon.png" }, CacheOption::BySize)
+                .contain()
+                .finish(),
+        };
+        let disc = ConstrainedBox::new(
+            Container::new(Align::new(ConstrainedBox::new(image).with_width(28.0).with_height(28.0).finish()).finish())
+                .with_background_color(theme.surface_1())
+                .with_border(Border::all(1.0).with_border_color(theme.outline()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(999.0)))
+                .finish(),
+        )
+        .with_width(56.0)
+        .with_height(56.0)
+        .finish();
+
+        const STARTS: [(&str, &str, crate::icons::AppIcon); 3] = [
+            ("Explain this project", "How is it organised, and where do things live?", crate::icons::AppIcon::FolderOpen),
+            ("Find and fix a bug", "Look for something broken and repair it", crate::icons::AppIcon::Bolt),
+            ("Write tests", "Cover my recent changes with tests", crate::icons::AppIcon::CircleCheck),
+        ];
+        let mut cards = warpui::elements::Wrap::row()
+            .with_main_axis_alignment(MainAxisAlignment::Center)
+            .with_spacing(10.0)
+            .with_run_spacing(10.0);
+        for (i, (title, about, icon)) in STARTS.into_iter().enumerate() {
+            let prompt = match i {
+                0 => "Explain how this project is organised and where the main pieces live.",
+                1 => "Find a bug in this project and fix it.",
+                _ => "Write tests for my recent changes.",
+            };
+            let card = Hoverable::new(self.block_render_context(app).mouse_state(&format!("welcome-start-{i}")), move |state| {
+                let hot = state.is_hovered();
+                ConstrainedBox::new(
+                    Container::new(
+                        Flex::column()
+                            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                            .with_spacing(6.0)
+                            .with_child(crate::icons::render_icon(icon, if hot { theme.accent } else { theme.sub_text() }, 15.0))
+                            .with_child(
+                                Text::new(title.to_string(), ui, crate::theme::text_size(12.5))
+                                    .with_color(theme.main_text())
+                                    .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
+                                    .finish(),
+                            )
+                            .with_child(
+                                Text::new(about.to_string(), ui, crate::theme::text_size(11.5))
+                                    .with_color(theme.sub_text())
+                                    .soft_wrap(true)
+                                    .finish(),
+                            )
+                            .finish(),
+                    )
+                    .with_uniform_padding(12.0)
+                    .with_background_color(if hot { theme.surface_2() } else { theme.surface_1() })
+                    .with_border(Border::all(1.0).with_border_color(if hot { theme.accent } else { theme.outline() }))
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+                    .finish(),
+                )
+                .with_width(190.0)
+                .finish()
+            })
+            .finish();
+            cards = cards.with_child(
+                EventHandler::new(card)
+                    .on_left_mouse_down(move |event_ctx, _, _| {
+                        event_ctx.dispatch_typed_action(TerminalAction::UseSuggestion { text: prompt.to_string() });
+                        DispatchEventResult::StopPropagation
+                    })
+                    .finish(),
+            );
+        }
+
+        let column = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_spacing(10.0)
+            .with_child(disc)
+            .with_child(
+                Container::new(
+                    Text::new("What should we work on?".to_string(), ui, crate::theme::text_size(20.0))
+                        .with_color(theme.main_text())
+                        .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Semibold))
+                        .finish(),
+                )
+                .with_padding_top(6.0)
+                .finish(),
+            )
+            .with_child(
+                Text::new(format!("{name} works in this workspace. Ask anything, or start with one of these."), ui, crate::theme::text_size(13.0))
+                    .with_color(theme.sub_text())
+                    .finish(),
+            )
+            .with_child(Container::new(cards.finish()).with_padding_top(14.0).finish())
+            .finish();
+        Container::new(
+            Flex::row()
+                .with_main_axis_alignment(MainAxisAlignment::Center)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_child(ConstrainedBox::new(column).with_max_width(640.0).finish())
+                .finish(),
+        )
+        .with_padding_top(72.0)
+        .with_padding_bottom(32.0)
+        .finish()
+    }
+
+    /// The composer's mic: plain while idle, a spinner while connecting,
+    /// red and ringed while recording. None where voice isn't supported.
+    pub(crate) fn composer_mic(&self, theme: &crate::theme::Theme) -> Option<Box<dyn Element>> {
+        use crate::terminal::view::actions::TerminalAction;
+        if !crate::voice::supported() {
+            return None;
+        }
+        let (glyph, ring) = match self.voice_ui {
+            crate::voice::VoiceUiState::Idle => {
+                (crate::icons::render_icon(crate::icons::AppIcon::Microphone, theme.sub_text(), 19.0), None)
+            }
+            crate::voice::VoiceUiState::Connecting => {
+                (crate::icons::render_spinner(self.voice_spin, theme.accent, 17.0), Some(theme.accent))
+            }
+            crate::voice::VoiceUiState::Recording => {
+                (crate::icons::render_icon(crate::icons::AppIcon::Microphone, theme.ui_red(), 19.0), Some(theme.ui_red()))
+            }
+        };
+        Some(composer_round_button(glyph, None, ring, TerminalAction::ToggleVoiceInput))
+    }
+
+    /// `pill` with the open `@` / `/` menu right on top of it, its full
+    /// width (the chat's composer and Dragent's).
+    pub(crate) fn with_menu_above(&self, pill: Box<dyn Element>, app: &AppContext, theme: &crate::theme::Theme) -> Box<dyn Element> {
+        match self.render_chat_menu(app, theme) {
+            Some(menu) => Self::above_full_width(pill, menu),
+            None => pill,
+        }
+    }
+
+    /// `over` placed right on top of `base`, exactly as wide as it.
+    pub(crate) fn above_full_width(base: Box<dyn Element>, over: Box<dyn Element>) -> Box<dyn Element> {
+        use warpui::elements::{AnchorPair, OffsetType, ParentOffsetBounds, PositioningAxis, Stack, XAxisAnchor, YAxisAnchor};
+        let at = warpui::elements::OffsetPositioning::from_axes(
+            PositioningAxis::relative_to_parent(
+                ParentOffsetBounds::ParentBySize,
+                OffsetType::Pixel(0.0),
+                AnchorPair::new(XAxisAnchor::Left, XAxisAnchor::Left),
+            ),
+            PositioningAxis::relative_to_parent(
+                ParentOffsetBounds::Unbounded,
+                OffsetType::Pixel(-6.0),
+                AnchorPair::new(YAxisAnchor::Top, YAxisAnchor::Bottom),
+            ),
+        );
+        Stack::new().with_child(base).with_positioned_child(over, at).finish()
+    }
+
+    /// The phone-style pill both composers sit in.
+    pub(crate) fn composer_pill(theme: &crate::theme::Theme, content: Box<dyn Element>) -> Box<dyn Element> {
+        use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
+        Container::new(content)
+            .with_background_color(theme.surface_1())
+            .with_border(Border::all(1.0).with_border_color(theme.outline()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(26.0)))
+            .with_drop_shadow(DropShadow {
+                color: warpui::color::ColorU::new(0, 0, 0, 26),
+                offset: warpui::geometry::vector::vec2f(0.0, 2.0),
+                blur_radius: 6.0,
+                spread_radius: 0.0,
+            })
+            .with_padding_left(7.0)
+            .with_padding_right(7.0)
+            .with_padding_top(7.0)
+            .with_padding_bottom(7.0)
+            .finish()
+    }
+
     pub(crate) fn render_chat_composer(&self, app: &AppContext) -> Box<dyn Element> {
         use crate::terminal::view::actions::TerminalAction;
         use warpui::elements::{ChildView, ConstrainedBox, Expanded};
@@ -248,11 +945,12 @@ impl TerminalView {
         .finish();
 
         let mut controls = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
+        // + opens the `@` menu: attach files, link work, files.
         controls = controls.with_child(composer_round_button(
             crate::icons::render_icon(crate::icons::AppIcon::Plus, theme.sub_text(), 18.0),
             Some(theme.panel_background()),
             None,
-            TerminalAction::OpenFilePicker,
+            TerminalAction::OpenContextMenu,
         ));
         // The same "CLI | Chat" switch as the CLI view's input: both views in
         // sight, the current one lit.
@@ -264,14 +962,7 @@ impl TerminalView {
         // so + and mic / Send always stay inside the box. (Their menus
         // open on their own layer, so the cut never hides a menu.)
         let mut middle = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
-        middle = middle.with_child(crate::console::ai_toolbar::view_switch_chip(
-            self.cli_chat_on,
-            TerminalAction::SetChatView { chat: true },
-            TerminalAction::SetChatView { chat: false },
-            chrome,
-            &theme,
-            mono,
-        ));
+        middle = middle.with_child(crate::console::ai_toolbar::view_switch_chip(self.view_switch(app), chrome, &theme));
         if let Some(access) = self.render_access_selector(app, &theme, mono) {
             middle = middle.with_child(access);
         }
@@ -283,27 +974,17 @@ impl TerminalView {
             warpui::elements::Clipped::new(middle.finish()).finish(),
         )));
 
-        let busy = self.cli_chat_busy(app);
-        let has_text = !self.rich_input_editor.read(app, |e, _| e.get_text().trim().is_empty());
-        if crate::voice::supported() {
-            // Idle: a plain mic. Connecting: a spinner (no audio flows yet).
-            // Recording: red, ringed.
-            let (glyph, ring) = match self.voice_ui {
-                crate::voice::VoiceUiState::Idle => {
-                    (crate::icons::render_icon(crate::icons::AppIcon::Microphone, theme.sub_text(), 19.0), None)
-                }
-                crate::voice::VoiceUiState::Connecting => {
-                    (crate::icons::render_spinner(self.voice_spin, theme.accent, 17.0), Some(theme.accent))
-                }
-                crate::voice::VoiceUiState::Recording => {
-                    (crate::icons::render_icon(crate::icons::AppIcon::Microphone, theme.ui_red(), 19.0), Some(theme.ui_red()))
-                }
-            };
-            controls = controls.with_child(composer_round_button(glyph, None, ring, TerminalAction::ToggleVoiceInput));
+        // Effort sits on the right, beside the mic, where it's seen.
+        if let Some(effort) = self.render_effort_selector(app, &theme) {
+            controls = controls.with_child(effort);
         }
-        // Send while there is something to send, Stop while the agent works
-        // and there isn't; nothing otherwise.
-        let stop_mode = busy && !has_text;
+        let busy = self.cli_chat_busy(app);
+        let has_text = !self.rich_input_editor.read(app, |e, _| e.get_text().trim().is_empty())
+            || !self.chat_files.is_empty()
+            || !self.context_links.is_empty();
+        if let Some(mic) = self.composer_mic(&theme) {
+            controls = controls.with_child(mic);
+        }
         if self.chat_relaunching(app) {
             // Restarting: a spinner where Send sits; nothing is sent yet.
             controls = controls.with_child(composer_round_button(
@@ -312,46 +993,24 @@ impl TerminalView {
                 None,
                 TerminalAction::SubmitRichInput,
             ));
-        } else if has_text || busy {
-            let glyph = if stop_mode {
-                ConstrainedBox::new(
-                    Container::new(warpui::elements::Empty::new().finish())
-                        .with_background_color(theme.solid_background())
-                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
-                        .finish(),
-                )
-                .with_width(13.0)
-                .with_height(13.0)
-                .finish()
-            } else {
-                crate::icons::render_icon(crate::icons::AppIcon::ArrowUp, theme.solid_background(), 19.0)
-            };
-            let action = if stop_mode { TerminalAction::StopChatAgent } else { TerminalAction::SubmitRichInput };
-            controls = controls.with_child(composer_round_button(glyph, Some(theme.main_text()), None, action));
+        } else if let Some(send) =
+            composer_send(busy, has_text, TerminalAction::SubmitRichInput, TerminalAction::StopChatAgent, &theme)
+        {
+            controls = controls.with_child(send);
         }
 
-        let pill = Container::new(
+        let pill = Self::composer_pill(
+            &theme,
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(2.0)
                 .with_child(editor)
                 .with_child(controls.finish())
                 .finish(),
-        )
-        .with_background_color(theme.surface_1())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(26.0)))
-        .with_drop_shadow(DropShadow {
-            color: warpui::color::ColorU::new(0, 0, 0, 26),
-            offset: warpui::geometry::vector::vec2f(0.0, 2.0),
-            blur_radius: 6.0,
-            spread_radius: 0.0,
-        })
-        .with_padding_left(7.0)
-        .with_padding_right(7.0)
-        .with_padding_top(7.0)
-        .with_padding_bottom(7.0)
-        .finish();
+        );
+        // What goes with the message sits in a tab on the box's top edge;
+        // the `@` / `/` menu right on top of both, the box's full width.
+        let pill = self.with_menu_above(self.with_context_tab(pill, app, &theme), app, &theme);
         // A notice (why a pick didn't apply) sits above the box, as the
         // phone shows its errors.
         let pill: Box<dyn Element> = match self.input_notice.as_deref() {
@@ -428,6 +1087,359 @@ impl TerminalView {
         let running = self.model.read(ctx, |model, _| model.is_command_running());
         let drawn = running && output_at.is_some_and(|at| at > since + Duration::from_millis(1500));
         !drawn
+    }
+
+    /// What the chat's agent is waiting on the person for, if anything: a
+    /// question it asked (with its options), or a permission prompt (with
+    /// what it wants to do).
+    pub(crate) fn chat_prompt<C: warpui::ReadModel>(&self, ctx: &C) -> Option<ChatPrompt> {
+        if self.acp_chat.is_some() || !self.showing_cli_chat(ctx) {
+            return None;
+        }
+        let chat = self.cli_chat.as_ref()?;
+        let last_tool = chat.rows.iter().rev().find(|row| row.role == "tool");
+        if let Some(row) = last_tool.filter(|row| row.running && row.ask.is_some()) {
+            return Some(ChatPrompt::Question { id: row.id.clone(), ask: row.ask.clone()?, by_message: false });
+        }
+        // A question the agent asked without waiting, at the end of its
+        // turn: nothing said since, and it isn't working.
+        let asked_at = chat.rows.iter().rposition(|row| {
+            row.ask.is_some()
+                && row.tool.as_deref().is_some_and(|tool| dragent_host::agent_transcript::ASYNC_QUESTION_TOOLS.contains(&tool))
+        });
+        if let Some(at) = asked_at {
+            let answered = chat.rows[at + 1..].iter().any(|row| row.role == "user") || self.cli_chat_sent.is_some();
+            if !answered && !self.cli_chat_busy(ctx) {
+                let row = &chat.rows[at];
+                return Some(ChatPrompt::Question { id: row.id.clone(), ask: row.ask.clone()?, by_message: true });
+            }
+        }
+        if chat.waiting {
+            let provider = self.cli_chat_provider(ctx)?;
+            // What it wants to run: the tool step still waiting.
+            let what = last_tool
+                .filter(|row| row.running)
+                .map(|row| match &row.tool {
+                    Some(tool) if !row.text.is_empty() => format!("{tool}: {}", row.text),
+                    Some(tool) => tool.clone(),
+                    None => row.text.clone(),
+                })
+                .filter(|text| !text.trim().is_empty());
+            // Allow / Deny are the keys the agent's own prompt takes; the
+            // agents whose prompts are known to take them (as the phone's).
+            let answerable = matches!(provider.as_str(), "claude" | "codex" | "gemini" | "qwen");
+            return Some(ChatPrompt::Permission { what, answerable });
+        }
+        None
+    }
+
+    /// The answers in progress for form `id` (fresh when it's a new form).
+    fn ask_progress(&mut self, id: &str, questions: usize) -> &mut CliAskProgress {
+        use super::cli_question::Answer;
+        if self.cli_ask.as_ref().is_none_or(|p| p.id != id || p.answers.len() != questions) {
+            self.cli_ask = Some(CliAskProgress {
+                id: id.to_string(),
+                current: 0,
+                answers: vec![Answer::Options(Vec::new()); questions],
+                sending: false,
+            });
+        }
+        self.cli_ask.as_mut().expect("just set")
+    }
+
+    /// A terminal agent's question form is open in the chat.
+    pub(crate) fn cli_ask_open<C: warpui::ReadModel>(&self, ctx: &C) -> bool {
+        matches!(self.chat_prompt(ctx), Some(ChatPrompt::Question { .. }))
+    }
+
+    /// The chat's agent, when its question form can be filled in from here.
+    fn ask_form<C: warpui::ReadModel>(&self, ctx: &C) -> Option<super::cli_question::Form> {
+        self.cli_chat_provider(ctx).and_then(|provider| super::cli_question::Form::of(&provider))
+    }
+
+    /// A click in the chat's prompt card. A question: option `n` answers
+    /// the current question (one choice: and moves on; several: toggles it).
+    /// A permission prompt: `Some(_)` allows (Enter), `None` denies (Esc).
+    pub(crate) fn answer_chat_prompt(&mut self, option: Option<u32>, ctx: &mut ViewContext<Self>) {
+        use super::cli_question::{Answer, ENTER, ESC};
+        match self.chat_prompt(ctx) {
+            None => {
+                self.show_chat_notice("It isn't waiting for an answer any more.".into(), ctx);
+            }
+            Some(ChatPrompt::Permission { .. }) => {
+                let key = if option.is_some() { ENTER } else { ESC };
+                self.type_into_agent(vec![(key.to_string(), 0, None)], ctx);
+            }
+            Some(ChatPrompt::Question { id, ask, by_message }) => {
+                if !by_message && self.ask_form(ctx).is_none() {
+                    return;
+                }
+                let Some(pick) = option.map(|n| n as usize) else { return };
+                let progress = self.ask_progress(&id, ask.questions.len());
+                if progress.sending {
+                    return;
+                }
+                let current = progress.current.min(ask.questions.len().saturating_sub(1));
+                let Some(question) = ask.questions.get(current) else { return };
+                if pick >= question.options.len() {
+                    return;
+                }
+                // A reply by message can name any number of options: tick,
+                // then Send (the agent's tool may not say it takes several).
+                if question.multi_select || by_message {
+                    let mut chosen = match &progress.answers[current] {
+                        Answer::Options(chosen) => chosen.clone(),
+                        Answer::Words(_) => Vec::new(),
+                    };
+                    if let Some(at) = chosen.iter().position(|&i| i == pick) {
+                        chosen.remove(at);
+                    } else {
+                        chosen.push(pick);
+                    }
+                    progress.answers[current] = Answer::Options(chosen);
+                    ctx.notify();
+                } else {
+                    progress.answers[current] = Answer::Options(vec![pick]);
+                    self.continue_chat_question(ctx);
+                }
+            }
+        }
+    }
+
+    /// The words typed in the question's field answer the current question.
+    pub(crate) fn answer_chat_question_words(&mut self, ctx: &mut ViewContext<Self>) {
+        let Some(ChatPrompt::Question { id, ask, by_message }) = self.chat_prompt(ctx) else { return };
+        if !by_message && self.ask_form(ctx).is_none() {
+            return;
+        }
+        let words = self.question_editor.read(ctx, |e, _| e.get_text().to_string());
+        if words.trim().is_empty() {
+            return;
+        }
+        let progress = self.ask_progress(&id, ask.questions.len());
+        if progress.sending {
+            return;
+        }
+        let current = progress.current.min(ask.questions.len().saturating_sub(1));
+        if ask.questions.get(current).is_none_or(|q| !q.custom || (q.multi_select && !by_message)) {
+            return;
+        }
+        progress.answers[current] = super::cli_question::Answer::Words(words.trim().to_string());
+        ctx.update_view(&self.question_editor, |e, ectx| e.set_text("", ectx));
+        self.continue_chat_question(ctx);
+    }
+
+    /// The current question is answered: show the next, or after the last
+    /// type every answer into the agent's form and submit it.
+    pub(crate) fn continue_chat_question(&mut self, ctx: &mut ViewContext<Self>) {
+        use super::cli_question::answer_keys;
+        let Some(ChatPrompt::Question { id, ask, by_message }) = self.chat_prompt(ctx) else { return };
+        let form = self.ask_form(ctx);
+        if !by_message && form.is_none() {
+            return;
+        }
+        let progress = self.ask_progress(&id, ask.questions.len());
+        if progress.sending || progress.answers.get(progress.current).is_none_or(|a| !a.is_given()) {
+            return;
+        }
+        if progress.current + 1 < ask.questions.len() {
+            progress.current += 1;
+            ctx.notify();
+            return;
+        }
+        if by_message {
+            // The agent asked and ended its turn: the answers go back as an
+            // ordinary message, sent the way the chat sends anything typed.
+            let message = answers_message(&ask, &progress.answers);
+            progress.sending = true;
+            ctx.update_view(&self.rich_input_editor, |e, ectx| e.set_text(&message, ectx));
+            warpui::TypedActionView::handle_action(self, &crate::terminal::view::actions::TerminalAction::SubmitRichInput, ctx);
+            ctx.notify();
+            return;
+        }
+        let Some(form) = form else { return };
+        let Some(keys) = answer_keys(form, &ask, &progress.answers) else {
+            self.show_chat_notice("Those answers don't fit its form: answer it in its terminal.".into(), ctx);
+            return;
+        };
+        progress.sending = true;
+        let answers = progress.answers.clone();
+        // Ticks wait to be confirmed: allow for that before the review.
+        let typing: u64 = keys.iter().map(|(_, wait, ticks)| (*wait).max(40) + if ticks.is_some() { 800 } else { 0 }).sum();
+        self.type_into_agent(keys, ctx);
+        if let super::cli_question::Finish::Review(marker) = super::cli_question::finish(form, &ask) {
+            // The agent shows the answers for review: submitted only once
+            // that screen lists exactly the person's picks. Anything else
+            // (a pick the agent missed or added) is never sent.
+            fn submit_review(
+                view: &mut TerminalView,
+                marker: &'static str,
+                ask: dragent_host::agent_transcript::AgentAsk,
+                answers: Vec<super::cli_question::Answer>,
+                tries: u32,
+                ctx: &mut ViewContext<TerminalView>,
+            ) {
+                // Submitted once the review shows (as before). Whether it lists
+                // exactly the picks is logged, not enforced: the chat's read
+                // of an agent's screen isn't trusted to block an answer.
+                let screen = view.agent_screen_text(ctx);
+                match super::cli_question::review_matches(&screen, marker, &ask, &answers) {
+                    Some(matches) => {
+                        if !matches {
+                            log::warn!("[chat-question] the review on screen doesn't read as the picks; submitting anyway");
+                        }
+                        view.manager.writer().write(super::cli_question::ENTER.as_bytes());
+                    }
+                    None if tries > 0 => {
+                        ctx.spawn(Timer::after(Duration::from_millis(250)), move |view, _, ctx| {
+                            submit_review(view, marker, ask, answers, tries - 1, ctx)
+                        });
+                    }
+                    None => {
+                        log::warn!("[chat-question] the agent's review never showed; not submitted");
+                        view.show_chat_notice("Its form is waiting for you to submit: finish it in its terminal.".into(), ctx);
+                    }
+                }
+            }
+            let ask = ask.clone();
+            ctx.spawn(Timer::after(Duration::from_millis(typing + 300)), move |view, _, ctx| {
+                submit_review(view, marker, ask, answers, 16, ctx)
+            });
+        }
+        ctx.notify();
+    }
+
+    /// Leave the agent's form to talk it over (Claude's "Chat about this")
+    /// or reject it (OpenCode's Dismiss); then the chat's input is yours.
+    pub(crate) fn leave_chat_question(&mut self, ctx: &mut ViewContext<Self>) {
+        let Some(ChatPrompt::Question { id, ask, by_message }) = self.chat_prompt(ctx) else { return };
+        if by_message {
+            return;
+        }
+        let Some(form) = self.ask_form(ctx) else { return };
+        let progress = self.ask_progress(&id, ask.questions.len());
+        if progress.sending {
+            return;
+        }
+        let current = progress.current.min(ask.questions.len().saturating_sub(1));
+        let Some(keys) = super::cli_question::leave_keys(form, &ask, &progress.answers, current) else { return };
+        progress.sending = true;
+        self.type_into_agent(keys, ctx);
+        ctx.focus(&self.rich_input_editor);
+        ctx.notify();
+    }
+
+    /// Type `keys` into the agent's terminal one at a time, as a person
+    /// does (a burst can read as a paste), waiting after each as given. A
+    /// tick in a several-choices list is confirmed on screen before going
+    /// on; one the screen plainly shows unticked is pressed once more.
+    pub(crate) fn type_into_agent(&mut self, keys: Vec<super::cli_question::Key>, ctx: &mut ViewContext<Self>) {
+        use super::cli_question::{tick_state, Key};
+        use std::collections::VecDeque;
+        fn send(view: &mut TerminalView, mut keys: VecDeque<Key>, ctx: &mut ViewContext<TerminalView>) {
+            let Some((key, wait, ticks)) = keys.pop_front() else { return };
+            view.manager.writer().write(key.as_bytes());
+            match ticks {
+                Some(label) => {
+                    let started = web_time::Instant::now();
+                    ctx.spawn(Timer::after(Duration::from_millis(wait.max(40))), move |view, _, ctx| {
+                        confirm(view, key, label, false, started, keys, ctx)
+                    });
+                }
+                None if !keys.is_empty() => {
+                    ctx.spawn(Timer::after(Duration::from_millis(wait.max(40))), move |view, _, ctx| send(view, keys, ctx));
+                }
+                None => {}
+            }
+        }
+        /// Wait for the tick to show (up to ~2 s); a plainly unticked box
+        /// gets the key once more. Then the rest of the keys.
+        fn confirm(
+            view: &mut TerminalView,
+            key: String,
+            label: String,
+            retried: bool,
+            started: web_time::Instant,
+            keys: VecDeque<Key>,
+            ctx: &mut ViewContext<TerminalView>,
+        ) {
+            let state = tick_state(&view.agent_screen_text(ctx), &label);
+            let waited = started.elapsed();
+            if state == Some(true) || waited > Duration::from_millis(1500) {
+                if state != Some(true) {
+                    log::info!("[chat-question] the tick on {label:?} hasn't shown yet; going on");
+                }
+                send(view, keys, ctx);
+                return;
+            }
+            // Never pressed again: a tick that's merely slow to show would be
+            // undone. The review check before submitting catches a lost one.
+            let _ = retried;
+            ctx.spawn(Timer::after(Duration::from_millis(100)), move |view, _, ctx| {
+                confirm(view, key, label, retried, started, keys, ctx)
+            });
+        }
+        send(self, keys.into_iter().collect(), ctx);
+        self.agent_transcript_follow.set(true);
+        ctx.notify();
+    }
+
+    /// What the agent waits on, as a card at the end of the conversation:
+    /// its question (option rows to pick from) or its permission prompt
+    /// (Allow / Deny), drawn like Dragent's own.
+    pub(crate) fn render_chat_prompt(&self, app: &AppContext) -> Option<Box<dyn Element>> {
+        use crate::terminal::render::agent_block_approval::{build_cli_permission, build_cli_question};
+        use crate::terminal::view::actions::TerminalAction;
+        let prompt = self.chat_prompt(app)?;
+        let agent = self
+            .cli_chat_provider(app)
+            .map(|provider| agent_display_name(&provider).to_string())
+            .unwrap_or_else(|| "The agent".into());
+        let ctx = self.block_render_context(app);
+        let mono = self.mono_family;
+        let terminal = TerminalAction::SetChatView { chat: false };
+        Some(match prompt {
+            ChatPrompt::Question { id, ask, by_message } => {
+                use super::cli_question::Answer;
+                // Answers in progress for this form (none yet: the first question).
+                let progress = self
+                    .cli_ask
+                    .as_ref()
+                    .filter(|p| p.id == id && p.answers.len() == ask.questions.len())
+                    .cloned()
+                    .unwrap_or_else(|| CliAskProgress {
+                        id,
+                        current: 0,
+                        answers: vec![Answer::Options(Vec::new()); ask.questions.len()],
+                        sending: false,
+                    });
+                build_cli_question(
+                    &agent,
+                    &ask,
+                    &progress,
+                    if by_message { super::terminal_cli_chat::QuestionWay::Message } else {
+                        self.ask_form(app).map(super::terminal_cli_chat::QuestionWay::Form).unwrap_or(super::terminal_cli_chat::QuestionWay::Terminal)
+                    },
+                    &|i| TerminalAction::AnswerChatPrompt { option: Some(i as u32) },
+                    terminal,
+                    &ctx,
+                    self.theme,
+                    mono,
+                )
+            }
+            ChatPrompt::Permission { what, answerable } => build_cli_permission(
+                &agent,
+                what.as_deref(),
+                answerable.then_some((
+                    TerminalAction::AnswerChatPrompt { option: Some(0) },
+                    TerminalAction::AnswerChatPrompt { option: None },
+                )),
+                terminal,
+                &ctx,
+                self.theme,
+                mono,
+            ),
+        })
     }
 
     /// A short message over the chat's input (why a pick didn't apply),
@@ -820,17 +1832,25 @@ impl TerminalView {
         ctx.notify();
     }
 
+    /// The one terminal / quick chat button, the same in both views.
+    pub(crate) fn view_switch(&self, app: &AppContext) -> crate::console::ai_toolbar::ViewSwitch<crate::terminal::view::actions::TerminalAction> {
+        use crate::terminal::view::actions::TerminalAction;
+        crate::console::ai_toolbar::ViewSwitch {
+            chat: self.cli_chat_on,
+            show_chat: TerminalAction::SetChatView { chat: true },
+            show_terminal: TerminalAction::SetChatView { chat: false },
+            mouse: self.block_render_context(app).mouse_state("chat-view-switch"),
+            tooltip: self.branch_diff_tooltip_styles(),
+        }
+    }
+
     /// The input panel's actions, with the CLI / Chat switch when this
     /// tab's agent can be shown as a chat.
     pub(crate) fn ai_panel_actions_with_view(&self, app: &AppContext) -> crate::console::ai_toolbar::AiPanelActions<crate::terminal::view::actions::TerminalAction> {
         use crate::terminal::view::actions::TerminalAction;
         let mut actions = Self::ai_panel_actions();
         if self.cli_chat_available(app) {
-            actions.view_switch = Some((
-                self.cli_chat_on,
-                TerminalAction::SetChatView { chat: true },
-                TerminalAction::SetChatView { chat: false },
-            ));
+            actions.view_switch = Some(self.view_switch(app));
             if self.cli_chat_on {
                 let has_text = self.rich_input_editor.read(app, |editor, _| !editor.get_text().trim().is_empty());
                 actions.send = Some(crate::console::ai_toolbar::SendButton {
@@ -1005,7 +2025,8 @@ impl TerminalView {
                 note("This agent's conversation can't be shown as a chat. Switch back to CLI below.", &view)
             }
             Some(chat) if chat.rows.is_empty() && self.cli_chat_sent.is_none() => {
-                note("Nothing here yet. Send a message below to start.", &view)
+                let name = self.cli_chat_provider(app).map(|p| agent_display_name(&p).to_string()).unwrap_or_else(|| "The agent".into());
+                self.render_agent_welcome(&name, app)
             }
             Some(chat) => {
                 let (rows, hidden) = recent_rows(&chat.rows, self.chat_window);
@@ -1019,7 +2040,19 @@ impl TerminalView {
                     });
                 }
                 let lines = layout::layout(&entries, chat.working, chat.waiting);
-                with_earlier(hidden, chat_view::render(&lines, &view, &|_: &()| warpui::elements::Empty::new().finish()), &view)
+                let conversation =
+                    with_earlier(hidden, chat_view::render(&lines, &view, &|_: &()| warpui::elements::Empty::new().finish()), &view);
+                // What the agent waits on closes the conversation, where it
+                // asked: the same card Dragent's own questions use.
+                match self.render_chat_prompt(app) {
+                    Some(card) => Flex::column()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                        .with_spacing(12.0)
+                        .with_child(conversation)
+                        .with_child(card)
+                        .finish(),
+                    None => conversation,
+                }
             }
             }
         };
@@ -1075,12 +2108,144 @@ impl TerminalView {
     }
 }
 
+/// An agent's name as the app shows it.
+fn agent_display_name(provider: &str) -> &str {
+    match provider {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "gemini" => "Gemini CLI",
+        "qwen" => "Qwen Code",
+        "opencode" => "OpenCode",
+        "mimo" => "MiMo",
+        "copilot" => "Copilot CLI",
+        "cursor-agent" => "Cursor",
+        other => other,
+    }
+}
+
+/// How a question card's answers reach the agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QuestionWay {
+    /// Typed into the agent's own form.
+    Form(super::cli_question::Form),
+    /// Sent as an ordinary message (the agent didn't wait for a form).
+    Message,
+    /// Not from here: its form's keys aren't known.
+    Terminal,
+}
+
+/// The answers as one message: "Tools: Docker, Make" (one line a question).
+pub(crate) fn answers_message(ask: &dragent_host::agent_transcript::AgentAsk, answers: &[super::cli_question::Answer]) -> String {
+    use super::cli_question::Answer;
+    ask.questions
+        .iter()
+        .zip(answers)
+        .map(|(question, answer)| {
+            let given = match answer {
+                Answer::Words(words) => words.trim().to_string(),
+                Answer::Options(chosen) => chosen
+                    .iter()
+                    .filter_map(|&i| question.options.get(i))
+                    .map(|o| o.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
+            let name = if question.header.is_empty() { &question.question } else { &question.header };
+            if ask.questions.len() == 1 && question.header.is_empty() { given } else { format!("{name}: {given}") }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The person's way through an agent's question form, in the chat.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CliAskProgress {
+    /// The form's transcript row.
+    pub id: String,
+    /// The question shown.
+    pub current: usize,
+    /// Per question, the answer so far.
+    pub answers: Vec<super::cli_question::Answer>,
+    /// All answered and being typed into the agent's form.
+    pub sending: bool,
+}
+
+/// What a terminal agent shown as a chat is waiting on the person for.
+#[derive(Clone, Debug)]
+pub(crate) enum ChatPrompt {
+    /// The question(s) it asked (`id`: the transcript row, so answers in
+    /// progress belong to this form and no other). `by_message`: the agent
+    /// didn't wait for a form (Codex outside Plan mode): the answer goes as
+    /// an ordinary message.
+    Question { id: String, ask: dragent_host::agent_transcript::AgentAsk, by_message: bool },
+    /// A permission prompt: what it wants to do (when known), and whether
+    /// its Allow / Deny keys are known.
+    Permission { what: Option<String>, answerable: bool },
+}
+
 /// The chat input's round controls: the phone's 38-point buttons.
-const COMPOSER_CONTROL: f32 = 38.0;
+pub(crate) const COMPOSER_CONTROL: f32 = 38.0;
+/// A small strength meter: four bars rising left to right, the first
+/// `filled` lit. Shows an effort level at a glance.
+fn effort_meter(filled: usize, lit: warpui::color::ColorU, unlit: warpui::color::ColorU) -> Box<dyn Element> {
+    use warpui::elements::{ConstrainedBox, Empty};
+    use warpui_core::scene::{CornerRadius, Radius};
+    let mut bars = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::End).with_spacing(2.0);
+    for (i, height) in [5.0, 8.0, 11.0, 14.0].into_iter().enumerate() {
+        bars = bars.with_child(
+            Container::new(ConstrainedBox::new(Empty::new().finish()).with_width(3.0).with_height(height).finish())
+                .with_background_color(if i < filled { lit } else { unlit })
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(1.0)))
+                .finish(),
+        );
+    }
+    ConstrainedBox::new(bars.finish()).with_height(14.0).finish()
+}
+
+/// How many of the meter's four bars a level lights: spread evenly over
+/// the agent's levels, the lowest one bar, the highest all four.
+fn effort_bars(index: usize, count: usize) -> usize {
+    if count <= 1 {
+        return 4;
+    }
+    1 + (index * 3 + (count - 1) / 2) / (count - 1)
+}
+
 
 /// A round control in the chat input (+, mic, Send / Stop), centred glyph,
 /// optional fill and ring.
-fn composer_round_button(
+/// The composer's Send / Stop: ↑ while there is something to send, a
+/// filled square while the agent works and there isn't; nothing otherwise.
+pub(crate) fn composer_send(
+    busy: bool,
+    has_text: bool,
+    send: crate::terminal::view::actions::TerminalAction,
+    stop: crate::terminal::view::actions::TerminalAction,
+    theme: &crate::theme::Theme,
+) -> Option<Box<dyn Element>> {
+    use warpui::elements::ConstrainedBox;
+    use warpui_core::scene::{CornerRadius, Radius};
+    if !has_text && !busy {
+        return None;
+    }
+    let stop_mode = busy && !has_text;
+    let glyph = if stop_mode {
+        ConstrainedBox::new(
+            Container::new(warpui::elements::Empty::new().finish())
+                .with_background_color(theme.solid_background())
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
+                .finish(),
+        )
+        .with_width(13.0)
+        .with_height(13.0)
+        .finish()
+    } else {
+        crate::icons::render_icon(crate::icons::AppIcon::ArrowUp, theme.solid_background(), 19.0)
+    };
+    Some(composer_round_button(glyph, Some(theme.main_text()), None, if stop_mode { stop } else { send }))
+}
+
+pub(crate) fn composer_round_button(
     glyph: Box<dyn Element>,
     fill: Option<warpui::color::ColorU>,
     ring: Option<warpui::color::ColorU>,
@@ -1368,5 +2533,43 @@ mod model_tests {
         .unwrap();
         assert_eq!(last_claude_model(&path).as_deref(), Some("claude-haiku-5-5"));
         std::fs::remove_file(&path).ok();
+    }
+}
+
+#[cfg(test)]
+mod question_message_tests {
+    use super::answers_message;
+    use crate::terminal::view::cli_question::Answer;
+    use dragent_host::agent_transcript::AgentAsk;
+
+    #[test]
+    fn answers_go_back_as_one_plain_message() {
+        let ask = AgentAsk::from_input(&serde_json::json!({"questions":[
+            {"title":"Tools","question":"Which tools do you use?","options":["Git","Docker","Make","npm"]}
+        ]})).unwrap();
+        assert_eq!(answers_message(&ask, &[Answer::Options(vec![3, 1])]), "Tools: npm, Docker");
+        let form = AgentAsk::from_input(&serde_json::json!({"questions":[
+            {"question":"Pick a color","options":["Red","Blue"]},
+            {"header":"Size","question":"Pick a size","options":["S","M"]}
+        ]})).unwrap();
+        assert_eq!(
+            answers_message(&form, &[Answer::Options(vec![1]), Answer::Words("XL please".into())]),
+            "Pick a color: Blue\nSize: XL please"
+        );
+        let one = AgentAsk::from_input(&serde_json::json!({"questions":[{"question":"Pick a fruit","options":["Apple"]}]})).unwrap();
+        assert_eq!(answers_message(&one, &[Answer::Options(vec![0])]), "Apple", "a lone question needs no label");
+    }
+}
+
+
+#[cfg(test)]
+mod effort_meter_tests {
+    #[test]
+    fn levels_spread_over_the_four_bars() {
+        let five: Vec<usize> = (0..5).map(|i| super::effort_bars(i, 5)).collect();
+        assert_eq!(five, [1, 2, 3, 3, 4]);
+        let three: Vec<usize> = (0..3).map(|i| super::effort_bars(i, 3)).collect();
+        assert_eq!(three, [1, 3, 4]);
+        assert_eq!(super::effort_bars(0, 1), 4);
     }
 }

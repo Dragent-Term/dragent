@@ -265,11 +265,13 @@ impl View for InputEditor {
 
         let passthrough_keys = self.passthrough_keys.clone();
         let native_slash_trigger = self.native_slash_commands && self.buffer.trim().is_empty();
+        let chat_shown = self.chat_shown.clone();
         let event_handler = EventHandler::new(child)
             .on_keydown(move |event_ctx, _app, keystroke| {
                 // Native slash commands belong to the wrapped CLI, including
                 // the initial slash. Do not also insert them into this buffer.
                 if native_slash_trigger
+                    && !chat_shown.as_ref().is_some_and(|f| f.load(Ordering::Relaxed))
                     && keystroke.key == "/"
                     && !keystroke.cmd
                     && !keystroke.ctrl
@@ -340,6 +342,19 @@ impl View for InputEditor {
                             .dispatch_typed_action(InputEditorAction::ActivateContextMenuSelection);
                         return DispatchEventResult::StopPropagation;
                     }
+                }
+                // An agent chat's menu: the pane moves, picks and closes it
+                // (once). Handling the key here too moved the highlight two
+                // rows per press, and picked and sent on one Enter.
+                if mention_active
+                    && chat_shown.as_ref().is_some_and(|f| f.load(Ordering::Relaxed))
+                    && !keystroke.cmd
+                    && !keystroke.ctrl
+                    && !keystroke.alt
+                    && !keystroke.meta
+                    && matches!(keystroke.key.as_str(), "up" | "down" | "escape" | "enter" | "tab")
+                {
+                    return DispatchEventResult::PropagateToParent;
                 }
                 if mention_active
                     && !keystroke.cmd

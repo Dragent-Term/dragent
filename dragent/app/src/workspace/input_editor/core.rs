@@ -119,6 +119,7 @@ impl InputEditor {
             viewport_handle: None,
             passthrough_keys: None,
             native_slash_commands: false,
+            chat_shown: None,
             buffer,
             document_capabilities,
             cursor,
@@ -191,6 +192,9 @@ impl InputEditor {
             workflow_arg_highlight: None,
             vim_status_hint: None,
             is_agent_mode: false,
+            mention_sources: false,
+            mention_trigger: '@',
+            slash_menu: false,
             suppress_command_highlight: false,
             secure,
             chip_spans: Vec::new(),
@@ -871,6 +875,11 @@ impl InputEditor {
     }
 
     /// Reserve an empty input's initial `/` and subsequent proxy keys for its parent.
+    /// Share the "an agent chat shows this input" flag (see `chat_shown`).
+    pub fn set_chat_shown_flag(&mut self, flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.chat_shown = Some(flag);
+    }
+
     pub fn enable_native_slash_commands(&mut self) {
         self.native_slash_commands = true;
         self.passthrough_keys = Some(Arc::new(AtomicBool::new(false)));
@@ -1007,7 +1016,7 @@ impl InputEditor {
         self.schedule_cursor_blink(ctx);
         self.publish_buffer_change(true, ctx);
         self.schedule_fold_refresh(ctx);
-        if self.is_agent_mode {
+        if self.is_agent_mode || self.mention_sources {
             self.refresh_mention_state(ctx);
         }
         ctx.notify();
@@ -1190,6 +1199,9 @@ impl InputEditor {
         }
         self.mention_candidates = entries;
         self.mention_selected = 0;
+        if self.mention_sources {
+            ctx.emit(InputEditorEvent::MentionMenuChanged);
+        }
         ctx.notify();
     }
 
@@ -1207,7 +1219,7 @@ impl InputEditor {
             return;
         }
         let chars = self.char_vec();
-        if chars.get(at) != Some(&'@') {
+        if chars.get(at) != Some(&self.mention_trigger) {
             self.close_mention(ctx);
             return;
         }
@@ -1217,7 +1229,7 @@ impl InputEditor {
             return;
         }
         let query: String = query_chars.iter().collect();
-        ctx.emit(InputEditorEvent::MentionQueryChanged { anchor: at, query });
+        ctx.emit(InputEditorEvent::MentionQueryChanged { anchor: at, query, trigger: self.mention_trigger });
     }
 
     pub(crate) fn close_mention(&mut self, ctx: &mut ViewContext<Self>) {
@@ -1226,6 +1238,156 @@ impl InputEditor {
             self.mention_selected = 0;
             ctx.emit(InputEditorEvent::MentionClosed);
         }
+    }
+
+    /// Act on a picked `@` entry. Outside an agent chat every pick is a file
+    /// chip in the text. In an agent chat (`mention_sources`) a file leaves
+    /// the text and is handed to the view as an attachment (shown with its
+    /// icon and name above the text); a skill or MCP server becomes a chip.
+    pub(crate) fn pick_mention(
+        &mut self,
+        mention_anchor: usize,
+        entry: MentionEntry,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        use crate::console::mention_popup::MentionKind;
+        if !self.mention_sources {
+            self.insert_chip(mention_anchor, entry.path, entry.label, entry.is_dir, ctx);
+            return;
+        }
+        if let Some(command) = entry.insert.clone().filter(|_| {
+            entry.run && mention_anchor == 0 && self.char_vec().len() == self.cursor
+        }) {
+            // A command alone in the message: run it, leaving the input empty.
+            self.snapshot_undo();
+            self.buffer.clear();
+            self.chip_spans.clear();
+            self.invalidate_buffer_content();
+            self.cursor = 0;
+            self.close_mention(ctx);
+            self.publish_buffer_change(true, ctx);
+            ctx.emit(InputEditorEvent::MentionRun { command });
+            ctx.notify();
+            return;
+        }
+        if let Some(text) = entry.insert.clone() {
+            // A command: its text replaces the trigger and query.
+            self.snapshot_undo();
+            let mut chars = self.char_vec();
+            let start = mention_anchor.min(chars.len());
+            let end = self.cursor.min(chars.len()).max(start);
+            self.drop_and_rebase_chips(start, end);
+            let inserted: Vec<char> = format!("{text} ").chars().collect();
+            chars.splice(start..end, inserted.iter().copied());
+            self.buffer = chars.into_iter().collect();
+            self.invalidate_buffer_content();
+            self.rebase_chips(start, inserted.len() as isize);
+            self.cursor = start + inserted.len();
+            self.close_mention(ctx);
+            self.publish_buffer_change(true, ctx);
+            ctx.notify();
+            return;
+        }
+        if matches!(entry.kind, MentionKind::Action | MentionKind::LinkKind | MentionKind::Link) {
+            // Clear what was typed after `@`. A kind of linked work keeps the
+            // menu open (now searching it); anything else closes it and
+            // takes the `@` too.
+            let keep_open = entry.kind == MentionKind::LinkKind;
+            self.snapshot_undo();
+            let mut chars = self.char_vec();
+            let start = if keep_open { mention_anchor + 1 } else { mention_anchor }.min(chars.len());
+            let end = self.cursor.min(chars.len()).max(start);
+            self.drop_and_rebase_chips(start, end);
+            chars.drain(start..end);
+            self.buffer = chars.into_iter().collect();
+            self.invalidate_buffer_content();
+            self.cursor = start;
+            ctx.emit(InputEditorEvent::MentionPick { kind: entry.kind, payload: entry.payload.clone() });
+            if keep_open {
+                self.mention_candidates.clear();
+                self.mention_selected = 0;
+                self.publish_buffer_change(true, ctx);
+                self.refresh_mention_state(ctx);
+            } else {
+                self.close_mention(ctx);
+                self.publish_buffer_change(true, ctx);
+            }
+            ctx.notify();
+            return;
+        }
+        match entry.kind {
+            MentionKind::File => {
+                self.snapshot_undo();
+                let mut chars = self.char_vec();
+                let start = mention_anchor.min(chars.len());
+                let end = self.cursor.min(chars.len()).max(start);
+                chars.drain(start..end);
+                self.buffer = chars.into_iter().collect();
+                self.invalidate_buffer_content();
+                self.cursor = start;
+                self.drop_and_rebase_chips(start, end);
+                self.close_mention(ctx);
+                self.publish_buffer_change(true, ctx);
+                ctx.emit(InputEditorEvent::MentionAttach { path: entry.path });
+                ctx.notify();
+            }
+            kind => {
+                self.insert_chip(mention_anchor, entry.path, entry.label, entry.is_dir, ctx);
+                if let Some(chip) = self.chip_spans.iter_mut().find(|c| c.range.end == self.cursor) {
+                    chip.kind = kind;
+                }
+            }
+        }
+    }
+
+    /// The open menu in an agent chat: its trigger, the typed query, the
+    /// rows and the highlighted row.
+    /// Last: whether the trigger begins the message.
+    pub fn chat_mention_menu(&self) -> Option<(char, String, &[MentionEntry], usize, bool)> {
+        let at = self.active_mention?;
+        let chars = self.char_vec();
+        let query: String = chars.get(at + 1..self.cursor.min(chars.len())).map(|q| q.iter().collect()).unwrap_or_default();
+        Some((self.mention_trigger, query, &self.mention_candidates, self.mention_selected, at == 0))
+    }
+
+    /// Highlight row `index` of the open menu (the pointer moved onto it).
+    pub fn set_mention_selected(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
+        if self.active_mention.is_some() && index < self.mention_candidates.len() && index != self.mention_selected {
+            self.mention_selected = index;
+            ctx.emit(InputEditorEvent::MentionMenuChanged);
+            ctx.notify();
+        }
+    }
+
+    /// Pick row `index` of the open menu (a click on the chat's menu).
+    pub fn pick_mention_index(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
+        if let (Some(at), Some(entry)) = (self.active_mention, self.mention_candidates.get(index).cloned()) {
+            self.pick_mention(at, entry, ctx);
+        }
+    }
+
+    /// The text to send: each skill / MCP chip spelled out so any agent
+    /// knows what it names; everything else as typed.
+    pub fn text_with_named_chips(&self) -> String {
+        use crate::console::mention_popup::MentionKind;
+        let chars = self.char_vec();
+        let mut out = String::new();
+        let mut at = 0;
+        for chip in &self.chip_spans {
+            let (start, end) = (chip.range.start.min(chars.len()), chip.range.end.min(chars.len()));
+            if start < at {
+                continue;
+            }
+            out.extend(&chars[at..start]);
+            match chip.kind {
+                MentionKind::Skill => out.push_str(&format!("the \"{}\" skill", chip.label)),
+                MentionKind::Mcp => out.push_str(&format!("the \"{}\" MCP server", chip.label)),
+                _ => out.extend(&chars[start..end]),
+            }
+            at = end;
+        }
+        out.extend(&chars[at.min(chars.len())..]);
+        out
     }
 
     /// Replace the typed `@query` at `[mention_anchor, cursor)` with `label`
@@ -1258,6 +1420,7 @@ impl InputEditor {
             path,
             label,
             is_dir,
+            kind: crate::console::mention_popup::MentionKind::File,
         });
         self.chip_spans.sort_by_key(|c| c.range.start);
         self.close_mention(ctx);

@@ -166,37 +166,11 @@ impl TerminalView {
             self.command_editor
                 .read(ctx, |editor, _| editor.get_text().trim().to_string())
         };
-        if command.is_empty() {
+        // Linked work alone is enough to send (in an agent tab).
+        if command.is_empty() && (self.context_links.is_empty() || !self.is_builtin_agent_tab()) {
             self.restore_history_input_config(ctx);
             ctx.notify();
             return;
-        }
-
-        // Slash commands for explicitly switching input mode.
-        match command.as_str() {
-            "/agent" => {
-                self.input_config.input_type = DetectedInputType::Agent;
-                self.input_config.is_locked = true;
-                ctx.update_view(&self.command_editor, |editor, ectx| {
-                    editor.set_text("", ectx);
-                });
-                self.sync_input_placeholder(ctx);
-                self.restore_history_input_config(ctx);
-                ctx.notify();
-                return;
-            }
-            "/shell" => {
-                self.input_config.input_type = DetectedInputType::Shell;
-                self.input_config.is_locked = true;
-                ctx.update_view(&self.command_editor, |editor, ectx| {
-                    editor.set_text("", ectx);
-                });
-                self.sync_input_placeholder(ctx);
-                self.restore_history_input_config(ctx);
-                ctx.notify();
-                return;
-            }
-            _ => {}
         }
 
         // User-invoked skills are slash commands even when model invocation is
@@ -228,6 +202,13 @@ impl TerminalView {
         match input_type {
             DetectedInputType::Agent => {
                 self.resolve_mention_chips(ctx);
+                // Linked work goes with the message: its details.
+                let command = if self.context_links.is_empty() {
+                    command
+                } else {
+                    let links = std::mem::take(&mut self.context_links);
+                    crate::workspace::project_links::prompt_with_links(&command, &links)
+                };
                 self.submit_agent_query(command, ctx);
             }
             DetectedInputType::Shell => {
@@ -250,11 +231,8 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         match kind {
-            SlashCommandKind::InputMode(t) => {
-                self.input_config.input_type = t;
-                self.input_config.is_locked = true;
-                self.sync_input_placeholder(ctx);
-            }
+            // The input keeps its tab's mode.
+            SlashCommandKind::InputMode(_) => {}
             SlashCommandKind::Clear => {
                 self.pending_attachments.clear();
                 self.attached_blocks.clear();
@@ -819,6 +797,10 @@ impl TerminalView {
         paths: Vec<std::path::PathBuf>,
         ctx: &mut ViewContext<Self>,
     ) {
+        if self.showing_cli_chat(ctx) {
+            self.add_chat_files(paths, ctx);
+            return;
+        }
         if self.active_ai_tool(ctx).is_some() {
             self.insert_paths_into_rich_input(&paths, ctx);
             return;

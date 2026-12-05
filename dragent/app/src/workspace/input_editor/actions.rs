@@ -229,7 +229,7 @@ impl TypedActionView for InputEditor {
                     self.active_mention,
                     self.mention_candidates.get(*index).cloned(),
                 ) {
-                    self.insert_chip(at, entry.path, entry.label, entry.is_dir, ctx);
+                    self.pick_mention(at, entry, ctx);
                 }
             }
             InputEditorAction::OpenDiagnostic(index) => self.open_diagnostic(*index, ctx),

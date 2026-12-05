@@ -109,6 +109,14 @@ export const DESKTOP_LINK_TIMING = Object.freeze({
   handshakeMs: 10_000,
   /** §4.6 step 5: the old channel's tail and `bye{rekeyed}` window. */
   windDownMs: 10_000,
+  /**
+   * A new channel with requests out and not one record back from the desktop
+   * by now is dead: it refused the channel (a resume it couldn't honour) and
+   * its CLOSE never arrived. Longer than a resume may legitimately wait for
+   * the old channel (§4.6 step 3: 10 s), shorter than a request's timeout
+   * (15 s), so the screens recover instead of failing.
+   */
+  firstWordMs: 12_000,
   firstRetryMs: 500,
   maxRetryMs: 30_000,
 });
@@ -171,6 +179,8 @@ interface ChanState {
    * channel (and its resume). One it closed before sending anything refused it.
    */
   heard: boolean;
+  /** When `hello` went out (the watchdog for a desktop that never answers). */
+  readonly openedAt: number;
   /** Requests and subscriptions sent here before the desktop drained (note 3). */
   readonly sinceHello: { readonly ids: Set<string>; readonly streams: Set<string> };
   /** Old channel only: when its tail window ends, and whether `bye{rekeyed}` came. */
@@ -425,6 +435,22 @@ export class E2eeDesktopLink implements DesktopChannelOwner {
       this.old = null;
       this.reseedAll();
     }
+    // The desktop never said a word on the new channel while requests wait:
+    // it refused it and its CLOSE was lost. Start fresh, as reopening the app
+    // does, instead of letting every screen time out.
+    if (
+      this.cur && !this.pending && !this.cur.heard &&
+      this.cur.sinceHello.ids.size + this.cur.sinceHello.streams.size > 0 &&
+      now - this.cur.openedAt >= DESKTOP_LINK_TIMING.firstWordMs
+    ) {
+      linkDebug("desktop silent on the new channel; reconnecting without resume", {});
+      const s = this.cur;
+      this.retire(s, "local", false);
+      this.resumePoint = null;
+      this.cur = null;
+      this.loss("interrupted");
+      return;
+    }
     if (this.cur && !this.pending) {
       let due = false;
       try { due = this.cur.ch.rekeyDue(now); } catch { due = false; }
@@ -499,6 +525,7 @@ export class E2eeDesktopLink implements DesktopChannelOwner {
       nextMsgId: 1,
       drained: p.resume === null,
       heard: false,
+      openedAt: this.o.clock.now(),
       sinceHello: { ids: new Set(), streams: new Set() },
       windDownAt: null,
     };

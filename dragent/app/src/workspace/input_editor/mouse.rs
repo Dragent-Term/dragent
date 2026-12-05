@@ -377,7 +377,7 @@ impl InputEditor {
                     cursor: self.cursor,
                 });
             }
-            if self.is_agent_mode {
+            if self.is_agent_mode || self.mention_sources {
                 self.refresh_mention_state(ctx);
             }
             ctx.notify();
@@ -399,7 +399,7 @@ impl InputEditor {
         if let Some(char_idx) = self.char_index_at_position(drag_pos, ctx) {
             self.cursor = self.clamp_off_chip_nearest(char_idx);
             self.cursor_visible = true;
-            if self.is_agent_mode {
+            if self.is_agent_mode || self.mention_sources {
                 self.refresh_mention_state(ctx);
             }
             ctx.notify();
@@ -449,7 +449,7 @@ impl InputEditor {
             } else {
                 self.selection_anchor = None;
             }
-            if self.is_agent_mode {
+            if self.is_agent_mode || self.mention_sources {
                 self.refresh_mention_state(ctx);
             }
         }

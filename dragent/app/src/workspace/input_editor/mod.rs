@@ -110,6 +110,9 @@ pub struct InputEditor {
     pub(crate) passthrough_keys: Option<Arc<AtomicBool>>,
     /// Let the enclosing AI tool own a slash command from its first keystroke.
     pub(crate) native_slash_commands: bool,
+    /// Set while an agent chat shows this input: `/` then opens the chat's
+    /// own menu instead of going to the agent's terminal.
+    pub(crate) chat_shown: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub(crate) buffer: String,
     /// Per-buffer performance policy. Large files stay editable; this only
     /// gates expensive editor decorations and language intelligence.
@@ -249,6 +252,15 @@ pub struct InputEditor {
     /// When true the input is routed to the agent — suppress shell syntax
     /// highlighting so text renders as plain white.
     pub(crate) is_agent_mode: bool,
+    /// `@` opens the picker here too (an agent chat's input), and its picks
+    /// follow the chat's rules (see `pick_mention`).
+    pub(crate) mention_sources: bool,
+    /// What opened the live menu: `@` (files, servers) or `/` (commands,
+    /// skills; only as the first character of an agent chat's message).
+    pub(crate) mention_trigger: char,
+    /// `/` opens the menu too (the chat's input; Dragent's has its own
+    /// slash palette).
+    pub(crate) slash_menu: bool,
     /// Suppress shell syntax highlighting (green commands etc.) WITHOUT the
     /// other agent-mode behaviour (@-mentions, Changed-event gating). Set for
     /// the AI-tool rich input, which is always a plain prompt on dark chrome.

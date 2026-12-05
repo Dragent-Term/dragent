@@ -491,16 +491,6 @@ pub(crate) enum SlashCommandKind {
 pub(crate) fn built_in_slash_commands() -> Vec<SlashCommand> {
     vec![
         SlashCommand {
-            name: "/agent".into(),
-            description: "Switch this input to agent mode".into(),
-            kind: SlashCommandKind::InputMode(crate::agent::DetectedInputType::Agent),
-        },
-        SlashCommand {
-            name: "/shell".into(),
-            description: "Switch this input to shell mode".into(),
-            kind: SlashCommandKind::InputMode(crate::agent::DetectedInputType::Shell),
-        },
-        SlashCommand {
             name: "/clear".into(),
             description: "Start a fresh conversation".into(),
             kind: SlashCommandKind::Clear,

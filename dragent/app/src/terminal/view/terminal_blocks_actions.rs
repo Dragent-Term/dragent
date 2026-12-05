@@ -282,6 +282,24 @@ impl TerminalView {
             TerminalAction::StopChatAgent => {
                 self.stop_cli_agent(ctx);
             }
+            TerminalAction::AnswerChatPrompt { option } => {
+                self.answer_chat_prompt(*option, ctx);
+            }
+            TerminalAction::ChatQuestionContinue => {
+                self.continue_chat_question(ctx);
+            }
+            TerminalAction::ChatQuestionWords => {
+                self.answer_chat_question_words(ctx);
+            }
+            TerminalAction::ChatQuestionLeave => {
+                self.leave_chat_question(ctx);
+            }
+            TerminalAction::ChatQuestionBack => {
+                if let Some(progress) = self.cli_ask.as_mut() {
+                    progress.current = progress.current.saturating_sub(1);
+                }
+                ctx.notify();
+            }
             TerminalAction::ChatAccessPicked { access } => {
                 self.mode_menu_open = false;
                 self.cli_chat_access_pick = Some((access.clone(), std::time::Instant::now()));

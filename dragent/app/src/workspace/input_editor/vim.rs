@@ -222,6 +222,9 @@ impl InputEditor {
                     } else {
                         self.mention_selected - 1
                     };
+                    if self.mention_sources {
+                        ctx.emit(InputEditorEvent::MentionMenuChanged);
+                    }
                     ctx.notify();
                 }
                 return;
@@ -230,6 +233,9 @@ impl InputEditor {
                 if !self.mention_candidates.is_empty() {
                     self.mention_selected =
                         (self.mention_selected + 1) % self.mention_candidates.len();
+                    if self.mention_sources {
+                        ctx.emit(InputEditorEvent::MentionMenuChanged);
+                    }
                     ctx.notify();
                 }
                 return;
@@ -241,12 +247,15 @@ impl InputEditor {
             }
             if no_mods && !keystroke.shift && keystroke.key == "enter" {
                 if let Some(entry) = self.mention_candidates.get(self.mention_selected).cloned() {
-                    self.insert_chip(at, entry.path, entry.label, entry.is_dir, ctx);
-                } else {
-                    self.close_mention(ctx);
-                    ctx.notify();
+                    self.pick_mention(at, entry, ctx);
+                    return;
                 }
-                return;
+                self.close_mention(ctx);
+                ctx.notify();
+                // Nothing to pick in a chat: Enter still sends the message.
+                if !self.mention_sources {
+                    return;
+                }
             }
         }
         // Undo: Ctrl+Z or Cmd+Z
@@ -638,7 +647,7 @@ impl InputEditor {
             if changed {
                 self.schedule_fold_refresh(ctx);
             }
-            if self.is_agent_mode {
+            if self.is_agent_mode || self.mention_sources {
                 self.refresh_mention_state(ctx);
             }
             ctx.notify();

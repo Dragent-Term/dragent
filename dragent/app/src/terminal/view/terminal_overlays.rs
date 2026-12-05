@@ -548,7 +548,15 @@ impl TerminalView {
         } else {
             canvas
         };
-        let wrapped = self.wrap_terminal_input(canvas, true, mouse_passthrough);
+        // The chat is ours, not the agent's screen: no click on it may reach
+        // the agent. (Forwarded, a click on a question card landed on
+        // whatever row of the agent's own list lay under it, toggling
+        // options nobody picked.)
+        let wrapped = if chat {
+            self.wrap_terminal_input(canvas, false, false)
+        } else {
+            self.wrap_terminal_input(canvas, true, mouse_passthrough)
+        };
         let alt_id = format!("terminal_alt_viewport_{}", self.pane_uuid);
         let canvas_container = SavePosition::new(
             Container::new(TerminalSizeElement::new(self.resize_tx.clone(), wrapped).finish())

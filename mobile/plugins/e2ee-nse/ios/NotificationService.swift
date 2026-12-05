@@ -45,9 +45,13 @@ public class NotificationService: UNNotificationServiceExtension {
     // what the app needs to open the right desktop on tap.
     var info: [AnyHashable: Any] = [:]
     if let desktop = outcome.desktopId { info["dragent_desktop"] = desktop }
-    // Allow / Deny on the notification (the app registers the category).
-    if let pane = outcome.answerPane, outcome.desktopId != nil {
+    // The agent's pane: a tap opens its tab (any notification about one).
+    if let pane = outcome.openPane ?? outcome.answerPane, outcome.desktopId != nil {
       info["dragent_pane"] = pane
+    }
+    // Allow / Deny on the notification (the app registers the category):
+    // only while the agent waits on a permission prompt.
+    if outcome.answerPane != nil, outcome.desktopId != nil {
       c.categoryIdentifier = "dragent-answer"
     }
     c.userInfo = info

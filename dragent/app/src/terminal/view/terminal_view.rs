@@ -360,6 +360,28 @@ pub struct TerminalView {
     /// Files the user attached for the NEXT agent query.
     /// Drained on submit; images go multimodal, text files inline.
     pub(crate) pending_attachments: Vec<crate::agent::attachments::LoadedAttachment>,
+    /// Files dropped on (or `@`-picked in) an agent chat, shown as icon +
+    /// name chips in its input and sent as paths with the next message.
+    pub(crate) chat_files: Vec<std::path::PathBuf>,
+    /// Work linked from the `@` menu (pull requests, issues…), sent with
+    /// the next message (chat and Dragent).
+    pub(crate) context_links: Vec<crate::workspace::project_links::PromptLink>,
+    /// The `@` menu is searching this kind of linked work.
+    pub(crate) mention_link_kind: Option<crate::workspace::project_links::LinkKind>,
+    /// Newest `@` link search (older answers are dropped).
+    pub(crate) link_search_generation: u64,
+    /// True while this tab shows its agent as a chat (shared with the input,
+    /// so `/` stays there for the chat's menu). Kept current at render.
+    pub(crate) chat_shown_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// First row the chat's `@` / `/` menu shows (it shows a window of rows
+    /// that follows the highlight), and whether the wheel moved it last (so
+    /// it isn't pulled back to the highlight until a key moves that).
+    pub(crate) chat_menu_offset: std::cell::Cell<usize>,
+    pub(crate) chat_menu_scrolled: std::cell::Cell<bool>,
+    /// Where the pointer last was over the chat's menu.
+    pub(crate) chat_menu_pointer: std::cell::Cell<Option<(f32, f32)>>,
+    /// Files attached in this chat lately, newest first: `@` lists them first.
+    pub(crate) recent_chat_files: Vec<std::path::PathBuf>,
     /// Persistent scratch shell driven by the `!` prefix while an AI CLI tool
     /// owns the terminal. State (cd/env) persists across commands; output history
     /// survives closing the card. Spawned lazily on the first `!cmd`.
@@ -536,6 +558,8 @@ pub struct TerminalView {
     pub(crate) mode_menu_open: bool,
     /// True while the model quick-switch dropdown is open.
     pub(crate) model_menu_open: bool,
+    /// The chat's effort popover (beside the mic) is open.
+    pub(crate) effort_menu_open: bool,
     pub(crate) agent_model_override: Option<String>,
     /// Keyboard-selected row in the slash-command palette, when open. "Open"
     /// itself is derived each render from the live buffer text (see
@@ -544,6 +568,9 @@ pub struct TerminalView {
     pub(crate) slash_palette_selected: usize,
     /// Scroll state for the bounded slash-command palette.
     pub(crate) slash_scroll_state: ClippedScrollStateHandle,
+    /// First row Dragent's `/` menu shows (a window that follows the
+    /// highlight).
+    pub(crate) slash_menu_offset: std::cell::Cell<usize>,
     /// True while the session history panel is open.
     pub(crate) history_panel_open: bool,
     /// Chat lines (step groups, step details) the person opened, by key.
@@ -570,6 +597,9 @@ pub struct TerminalView {
     /// The chat's agent is being started again with a new access level or
     /// model (since when): the input stays, sending waits.
     pub(crate) chat_relaunch: Option<web_time::Instant>,
+    /// The person's answers to the agent's question form so far (the chat
+    /// sends them all once the last question is answered).
+    pub(crate) cli_ask: Option<super::terminal_cli_chat::CliAskProgress>,
     /// The agent this tab's chat is for and when it was last seen running:
     /// a pick (model, access) briefly leaves no agent running, and the chat
     /// must not blink out meanwhile.
@@ -1352,7 +1382,8 @@ impl View for TerminalView {
         // Pending attachments: a strip of thumbnails/chips sitting directly ON
         // TOP of the input (its own surface, like the agent activity strip) —
         // never inside the input box.
-        if !self.pending_attachments.is_empty() {
+        // Dragent's own tab shows them in the tab on its input instead.
+        if !self.pending_attachments.is_empty() && !self.is_builtin_agent_tab() {
             pane_col = pane_col.with_child(self.render_attachment_strip(&theme, self.mono_family));
         }
 
@@ -1612,6 +1643,15 @@ impl TypedActionView for TerminalView {
             | TerminalAction::ClearBlockHints
             | TerminalAction::AttachDroppedFiles { .. }
             | TerminalAction::RemovePendingAttachment { .. }
+            | TerminalAction::RemoveChatFile { .. }
+            | TerminalAction::RemoveContextLink { .. }
+            | TerminalAction::PickChatMention { .. }
+            | TerminalAction::ChatMenuKey { .. }
+            | TerminalAction::ToggleEffortMenu
+            | TerminalAction::UseSuggestion { .. }
+            | TerminalAction::OpenContextMenu
+            | TerminalAction::HoverChatMention { .. }
+            | TerminalAction::ScrollChatMenu { .. }
             | TerminalAction::ClearInputEditorSelection
             | TerminalAction::HistoryUp
             | TerminalAction::HistoryDown
@@ -1692,6 +1732,11 @@ impl TypedActionView for TerminalView {
             | TerminalAction::SetChatView { .. }
             | TerminalAction::StopChatAgent
             | TerminalAction::ChatAccessPicked { .. }
+            | TerminalAction::AnswerChatPrompt { .. }
+            | TerminalAction::ChatQuestionContinue
+            | TerminalAction::ChatQuestionBack
+            | TerminalAction::ChatQuestionWords
+            | TerminalAction::ChatQuestionLeave
             | TerminalAction::AnswerAcpPermission { .. }
             | TerminalAction::ShowEarlierChat
             | TerminalAction::JumpToLatestChat

@@ -54,6 +54,43 @@ pub enum TerminalAction {
     RemovePendingAttachment {
         index: usize,
     },
+    /// A key for an agent chat's open `@` / `/` menu (↑ ↓ Enter Tab Esc).
+    ChatMenuKey {
+        key: String,
+    },
+    /// The pointer moved onto a row of the chat's menu: highlight it.
+    HoverChatMention {
+        index: usize,
+        /// Where the pointer is: a row that slid under a pointer that didn't
+        /// move reports the same place, and mustn't take the highlight.
+        x: f32,
+        y: f32,
+    },
+    /// The wheel turned over the chat's menu: show earlier or later rows.
+    ScrollChatMenu {
+        down: bool,
+    },
+    /// The agent input's + button: open its `@` menu (attach files, link
+    /// work, files…).
+    OpenContextMenu,
+    /// Put a starting suggestion's words in the agent's input.
+    UseSuggestion {
+        text: String,
+    },
+    /// Open or close the chat's effort popover.
+    ToggleEffortMenu,
+    /// Pick a row of an agent chat's `@` / `/` menu.
+    PickChatMention {
+        index: usize,
+    },
+    /// Take a linked piece of work off the next message, by index.
+    RemoveContextLink {
+        index: usize,
+    },
+    /// Take a file chip off an agent chat's input, by index.
+    RemoveChatFile {
+        index: usize,
+    },
     /// Dismiss the ↑/↓ command-history popover, restoring the typed buffer.
     CloseCmdHistory,
     /// Resize the history popover by a vertical delta (px) from DragResizeElement.
@@ -239,6 +276,24 @@ pub enum TerminalAction {
     },
     /// Stop the terminal agent shown as a chat, with the key it stops on.
     StopChatAgent,
+    /// Answer what the chat's terminal agent is waiting on, as typed in its
+    /// terminal: `Some(n)` moves down `n` options and presses Enter (Allow
+    /// is `Some(0)`, the preselected first option); `None` presses Esc
+    /// (Deny).
+    AnswerChatPrompt {
+        option: Option<u32>,
+    },
+    /// The chat's question form: the current question (several choices) is
+    /// answered; go on to the next, or send them all after the last.
+    ChatQuestionContinue,
+    /// The chat's question form: back to the previous question.
+    ChatQuestionBack,
+    /// The chat's question form: answer the current question with the
+    /// words typed in its field.
+    ChatQuestionWords,
+    /// The chat's question form: leave it (Claude's "Chat about this",
+    /// OpenCode's Dismiss).
+    ChatQuestionLeave,
     /// An access level was picked in the chat's input (its id): close the
     /// menu and show it as chosen while the agent restarts with it.
     ChatAccessPicked {

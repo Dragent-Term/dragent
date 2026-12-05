@@ -368,6 +368,14 @@ impl WorkspaceView {
         self.sweep_agents(Sweep::Workspace(tabs, agents), ctx);
     }
 
+    /// Put these agents to sleep now (picked in the status bar's Load
+    /// panel). Each still has to pass every rule (not working, nothing
+    /// running in its background, resumable…); the rest stay awake.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn sleep_agent_panes(&mut self, panes: HashSet<Uuid>, ctx: &mut ViewContext<Self>) {
+        self.sweep_agents(Sweep::Chosen(panes), ctx);
+    }
+
     /// Find the agents that may sleep, then ask about them or, when the
     /// person already said so, put them to sleep.
     #[cfg(not(target_family = "wasm"))]

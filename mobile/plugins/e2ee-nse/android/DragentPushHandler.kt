@@ -26,6 +26,8 @@ sealed class DragentPushOutcome {
     val desktop: String,
     /** An agent's pane waiting on a permission prompt: Allow / Deny buttons. */
     val pane: String? = null,
+    /** The agent's pane it's about (any kind): a tap opens that tab. */
+    val openPane: String? = null,
   ) : DragentPushOutcome()
   /** Cancel these tags; nothing is shown. */
   data class Dismiss(val tags: List<String>) : DragentPushOutcome()
@@ -146,9 +148,12 @@ object DragentPushHandler {
     return AGENT_ICONS[title.substring(0, at)]
   }
 
-  fun answerPane(kind: Int, tab: String): String? {
+  fun answerPane(kind: Int, tab: String): String? = if (kind == 2) openPane(tab) else null
+
+  /** Any notification about a real pane (a UUID that isn't all zeros): a tap opens its tab. */
+  fun openPane(tab: String): String? {
     val hex = tab.replace("-", "").lowercase()
-    if (kind != 2 || hex.length != 32 || !hex.all { it in '0'..'9' || it in 'a'..'f' } || hex.all { it == '0' }) return null
+    if (hex.length != 32 || !hex.all { it in '0'..'9' || it in 'a'..'f' } || hex.all { it == '0' }) return null
     return tab.lowercase()
   }
 
@@ -176,6 +181,7 @@ object DragentPushHandler {
       group = thread(n.desktopId, n.workspaceId),
       desktop = n.desktopId,
       pane = answerPane(n.kind, n.tabId),
+      openPane = openPane(n.tabId),
     )
   }
 }

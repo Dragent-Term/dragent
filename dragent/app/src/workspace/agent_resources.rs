@@ -38,6 +38,8 @@ pub(crate) struct AgentResources {
     pub paused: Vec<HeldAgent>,
     /// What each running agent holds ("1.2 GB"), by pane.
     pub memory: HashMap<Uuid, String>,
+    /// The same in bytes, and what paused agents hold, by pane.
+    pub memory_bytes: HashMap<Uuid, u64>,
     /// Rows whose button was pressed, and when.
     pressed: HashMap<String, Instant>,
 }
@@ -110,7 +112,14 @@ fn read() -> AgentResources {
     else {
         return AgentResources::default();
     };
+    let memory_bytes = found
+        .running
+        .iter()
+        .chain(found.paused.iter())
+        .filter_map(|agent| Some((agent.pane.parse().ok()?, agent.bytes)))
+        .collect();
     AgentResources {
+        memory_bytes,
         waiting: found
             .waiting
             .into_iter()

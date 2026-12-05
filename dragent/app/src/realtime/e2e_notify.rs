@@ -256,8 +256,9 @@ impl Pusher {
         self.notify_about(sealer, kind, title, body, NIL, now_ms)
     }
 
-    /// …about one tab: `tab` is an agent's pane id, which the phone sends
-    /// back to answer it from the notification (`agent.answer`).
+    /// …about one tab: `tab` is an agent's pane id. A tap on the phone opens
+    /// that tab; for a permission request (kind 2) the phone also sends it
+    /// back to answer from the notification (`agent.answer`).
     pub fn notify_about(
         &mut self,
         sealer: &Sealer<'_>,

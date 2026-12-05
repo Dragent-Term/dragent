@@ -226,6 +226,173 @@ impl WorkspaceView {
                 }
                 ctx.notify();
             }
+            WorkspaceAction::ToggleAwakeMenu => {
+                let open = !self.awake_menu_open;
+                self.close_status_menus();
+                self.awake_menu_open = open;
+                ctx.notify();
+            }
+            WorkspaceAction::CloseAwakeMenu => {
+                if self.awake_menu_open {
+                    self.awake_menu_open = false;
+                    ctx.notify();
+                }
+            }
+            WorkspaceAction::ToggleDiskMenu => {
+                let open = !self.disk_menu_open;
+                self.close_status_menus();
+                self.disk_menu_open = open;
+                self.disk_clear_armed = None;
+                self.disk_notice = None;
+                #[cfg(not(target_family = "wasm"))]
+                if open {
+                    super::status_disk::rescan();
+                    self.redraw_while_disk_measures(ctx);
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::CloseDiskMenu => {
+                if self.disk_menu_open {
+                    self.disk_menu_open = false;
+                    self.disk_clear_armed = None;
+                    ctx.notify();
+                }
+            }
+            WorkspaceAction::ClearDiskEntry(path) => {
+                #[cfg(not(target_family = "wasm"))]
+                if self.disk_clear_armed.as_ref() == Some(path) {
+                    self.disk_clear_armed = None;
+                    self.clear_disk_paths(vec![path.clone()], ctx);
+                } else {
+                    self.disk_clear_armed = Some(path.clone());
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::ClearSafeBuildFolders => {
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    let paths: Vec<_> = super::status_disk::scan()
+                        .entries
+                        .into_iter()
+                        .filter(|e| e.safe && e.kind == super::status_disk::Kind::Build)
+                        .map(|e| e.path)
+                        .collect();
+                    self.clear_disk_paths(paths, ctx);
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::PortsSheetResized { delta } => {
+                // Dragging the top edge up (negative) makes it taller.
+                self.ports_sheet_height = (self.ports_sheet_height - delta)
+                    .clamp(super::ports_bar::PORTS_SHEET_MIN, super::ports_bar::PORTS_SHEET_MAX);
+                ctx.notify();
+            }
+            WorkspaceAction::ToggleExternalPorts => {
+                self.ports_external_open = !self.ports_external_open;
+                ctx.notify();
+            }
+            WorkspaceAction::SharePort { port } => {
+                if !self.account_logged_in_cache {
+                    self.open_login_prompt(ctx);
+                    return;
+                }
+                let port = *port;
+                let sm = crate::realtime::manager::SessionManager::handle(ctx);
+                ctx.update_model(&sm, |m, mctx| m.create_port_forward(mctx, port, format!("Port {port}")));
+                ctx.notify();
+            }
+            WorkspaceAction::StopListeningPort { pid } => {
+                if self.port_stop_armed == Some(*pid) {
+                    self.port_stop_armed = None;
+                    #[cfg(not(target_family = "wasm"))]
+                    {
+                        // A terminal session that ends because of this stop
+                        // was stopped, not lost: it isn't restarted.
+                        super::host_tabs::note_deliberate_stop();
+                        super::listening_ports::stop(*pid);
+                    }
+                } else {
+                    self.port_stop_armed = Some(*pid);
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::ToggleLoadMenu => {
+                let open = !self.load_menu_open;
+                self.close_status_menus();
+                self.load_menu_open = open;
+                #[cfg(not(target_family = "wasm"))]
+                if open {
+                    self.redraw_while_load_open(ctx);
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::CloseLoadMenu => {
+                if self.load_menu_open {
+                    self.load_menu_open = false;
+                    ctx.notify();
+                }
+            }
+            WorkspaceAction::LoadOpenAgent { tab_id } => {
+                self.load_menu_open = false;
+                self.handle_action(&WorkspaceAction::SelectTab { tab_id: *tab_id }, ctx);
+                ctx.notify();
+            }
+            WorkspaceAction::LoadSleepAgents(panes) => {
+                #[cfg(not(target_family = "wasm"))]
+                self.sleep_agent_panes(panes.iter().copied().collect(), ctx);
+                #[cfg(target_family = "wasm")]
+                let _ = panes;
+                ctx.notify();
+            }
+            WorkspaceAction::ToggleUpdatesMenu => {
+                let open = !self.updates_menu_open;
+                self.close_status_menus();
+                self.updates_menu_open = open;
+                ctx.notify();
+            }
+            WorkspaceAction::CloseUpdatesMenu => {
+                if self.updates_menu_open {
+                    self.updates_menu_open = false;
+                    ctx.notify();
+                }
+            }
+            WorkspaceAction::CheckForUpdates => {
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    crate::autoupdate::request_check();
+                    let agents: Vec<_> = self.prompt_installed_agents.iter().copied().collect();
+                    super::status_updates::check_tools(agents, true);
+                    self.redraw_while_checking_updates(ctx);
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::UpdateAgentTools(agents) => {
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    let (tools, _, _) = super::status_updates::tool_updates();
+                    let commands: Vec<String> = tools
+                        .iter()
+                        .filter(|t| agents.contains(&t.agent))
+                        .filter_map(|t| t.command.clone())
+                        .collect();
+                    if !commands.is_empty() {
+                        self.updates_menu_open = false;
+                        let title = match agents.as_slice() {
+                            [one] => format!("Update {}", one.label()),
+                            _ => "Update agents".to_string(),
+                        };
+                        // One after another; a failure doesn't stop the rest.
+                        self.open_page_command_terminal(&title, None, &commands.join("; "), ctx);
+                        super::status_updates::forget(agents);
+                    }
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::ChooseAwake(choice) => {
+                crate::settings::shortcut_settings::choose_awake(*choice);
+                self.awake_menu_open = false;
+                ctx.notify();
+            }
             WorkspaceAction::CloseUsageMenu => {
                 if self.usage_menu_open {
                     self.usage_menu_open = false;
@@ -508,6 +675,242 @@ impl WorkspaceView {
 }
 
 impl WorkspaceView {
+    /// The status bar's items on the right, before Ports. Also tells Stay
+    /// awake how many agents work in this window.
+    pub(crate) fn status_bar_items(&self, app: &AppContext) -> Vec<Box<dyn Element>> {
+        use crate::settings::shortcut_settings as wake;
+        let working = self.left_panel_view.read(app, |panel, _| {
+            panel
+                .tabs
+                .iter()
+                .flat_map(|row| row.agents.iter())
+                .filter(|agent| agent.activity_known && matches!(agent.status, super::worktree_status::WorktreeAgentStatus::Working { .. }))
+                .count()
+        });
+        wake::set_window_agents_working(&super::desktop_catalog::contributor_key(self), working);
+        let dev = crate::settings::AppSettings::global().dev_permissions.clone();
+        let mut items = Vec::new();
+        #[cfg(not(target_family = "wasm"))]
+        {
+            // Agents are checked now and then on their own (every few hours).
+            super::status_updates::check_tools(self.prompt_installed_agents.iter().copied().collect(), false);
+            let (tools, _, _) = super::status_updates::tool_updates();
+            if let Some(pill) = super::status_updates::render_updates_button(
+                &crate::autoupdate::update_state(),
+                tools.len(),
+                self.updates_menu_open,
+                &self.theme,
+                self.ui_font,
+                self.workspace_view_id,
+                &self.new_tab_picker_mouse_states,
+            ) {
+                items.push(pill);
+            }
+        }
+        #[cfg(not(target_family = "wasm"))]
+        items.push(super::status_load::render_load_button(
+            &super::status_load::measured(),
+            self.load_menu_open,
+            &self.theme,
+            self.ui_font,
+            self.mono_font,
+            self.workspace_view_id,
+            &self.new_tab_picker_mouse_states,
+        ));
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let (free, total) = super::status_disk::free_space();
+            items.push(super::status_disk::render_disk_button(
+                free,
+                total,
+                self.disk_menu_open,
+                &self.theme,
+                self.ui_font,
+                self.mono_font,
+                self.workspace_view_id,
+                &self.new_tab_picker_mouse_states,
+            ));
+        }
+        items.push(super::status_awake::render_awake_button(
+            wake::awake_status(&dev),
+            self.awake_menu_open,
+            &self.theme,
+            self.ui_font,
+            self.mono_font,
+            self.workspace_view_id,
+            &self.new_tab_picker_mouse_states,
+        ));
+        items
+    }
+
+    /// The Ports tray's rows: each workspace's listening ports (by
+    /// workspace, then port), and every other one on the computer.
+    pub(crate) fn listening_rows(
+        &self,
+        app: &AppContext,
+        forwarded: &[u16],
+    ) -> (Vec<super::ports_bar::ListeningRow>, Vec<super::ports_bar::ListeningRow>) {
+        #[cfg(not(target_family = "wasm"))]
+        {
+            // Each workspace's own folder, named as the workspace.
+            let roots: Vec<(std::path::PathBuf, String)> =
+                self.workspaces.iter().map(|w| (w.root.clone(), w.title.clone())).collect();
+            let (mut mine, mut external) = (Vec::new(), Vec::new());
+            for (workspace, p) in super::listening_ports::place(&super::listening_ports::listening(), &roots) {
+                let row = super::ports_bar::ListeningRow {
+                    port: p.port,
+                    pid: p.pid,
+                    // Any workspace's process can be stopped, an agent's
+                    // too, except this very app.
+                    stoppable: workspace.is_some() && p.pid != std::process::id(),
+                    program: p.program,
+                    workspace: workspace.clone().unwrap_or_default(),
+                    address: p.address,
+                    shared: forwarded.contains(&p.port),
+                    stop_armed: self.port_stop_armed == Some(p.pid),
+                };
+                if workspace.is_some() { mine.push(row) } else { external.push(row) }
+            }
+            mine.sort_by(|a, b| a.workspace.cmp(&b.workspace).then(a.port.cmp(&b.port)));
+            (mine, external)
+        }
+        #[cfg(target_family = "wasm")]
+        {
+            let _ = (app, forwarded);
+            (Vec::new(), Vec::new())
+        }
+    }
+
+    /// Close every status bar popover (one shows at a time).
+    pub(crate) fn close_status_menus(&mut self) {
+        self.usage_menu_open = false;
+        self.awake_menu_open = false;
+        self.updates_menu_open = false;
+        self.load_menu_open = false;
+        self.disk_menu_open = false;
+    }
+
+    /// Clear these Disk space entries off the UI thread, then say what
+    /// was freed.
+    #[cfg(not(target_family = "wasm"))]
+    fn clear_disk_paths(&mut self, paths: Vec<std::path::PathBuf>, ctx: &mut ViewContext<Self>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.disk_notice = Some("Clearing…".into());
+        let (tx, rx) = futures::channel::oneshot::channel();
+        crate::bg::detach(move || {
+            let (mut freed, mut failed) = (0u64, None);
+            for path in paths {
+                match super::status_disk::clear(&path) {
+                    Ok(bytes) => freed += bytes,
+                    Err(error) => failed = Some(error),
+                }
+            }
+            let _ = tx.send((freed, failed));
+        });
+        ctx.spawn(rx, |view, result, ctx| {
+            if let Ok((freed, failed)) = result {
+                view.disk_notice = Some(match failed {
+                    Some(error) => format!("Freed {}. One couldn't be cleared: {error}", super::status_load::size(freed)),
+                    None => format!("Freed {}.", super::status_load::size(freed)),
+                });
+            }
+            ctx.notify();
+        });
+    }
+
+    /// Redraw while Disk space measures, so sizes show as they land.
+    #[cfg(not(target_family = "wasm"))]
+    fn redraw_while_disk_measures(&mut self, ctx: &mut ViewContext<Self>) {
+        ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_millis(600)), |view, _, ctx| {
+            ctx.notify();
+            if view.disk_menu_open && super::status_disk::scan().measuring {
+                view.redraw_while_disk_measures(ctx);
+            }
+        });
+    }
+
+    /// Keep the Load panel live while it's open.
+    #[cfg(not(target_family = "wasm"))]
+    fn redraw_while_load_open(&mut self, ctx: &mut ViewContext<Self>) {
+        ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_secs(2)), |view, _, ctx| {
+            if view.load_menu_open {
+                ctx.notify();
+                view.redraw_while_load_open(ctx);
+            }
+        });
+    }
+
+    /// Every agent in this window, as the Load panel lists them: by
+    /// workspace, working ones first.
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn load_agents(&self, app: &AppContext) -> Vec<super::status_load::LoadAgent> {
+        use super::status_load::{AgentPhase, LoadAgent};
+        use super::worktree_status::WorktreeAgentStatus as S;
+        let names: std::collections::HashMap<usize, String> =
+            self.workspaces.iter().map(|w| (w.id, w.title.clone())).collect();
+        let resources = &self.agent_resources;
+        let mut agents: Vec<LoadAgent> = self.left_panel_view.read(app, |panel, _| {
+            panel
+                .tabs
+                .iter()
+                .flat_map(|tab| tab.agents.iter().map(move |agent| (tab, agent)))
+                .map(|(tab, agent)| {
+                    let id = agent.pane_id.to_string();
+                    let phase = if super::agent_sleep::is_pane_asleep(agent.pane_id) {
+                        AgentPhase::Asleep
+                    } else if resources.waiting.iter().any(|a| a.id == id) {
+                        AgentPhase::WaitingForMemory
+                    } else if resources.paused.iter().any(|a| a.id == id) {
+                        AgentPhase::Paused
+                    } else {
+                        match agent.status {
+                            S::Working { .. } => AgentPhase::Working,
+                            S::Permission | S::Review | S::Failed => AgentPhase::NeedsYou,
+                            S::Idle => AgentPhase::Idle,
+                        }
+                    };
+                    LoadAgent {
+                        workspace: tab
+                            .workspace_id
+                            .and_then(|w| names.get(&w).cloned())
+                            .or_else(|| tab.project_label.clone())
+                            .unwrap_or_else(|| "This window".into()),
+                        workspace_id: tab.workspace_id,
+                        tab_id: tab.id,
+                        pane: agent.pane_id,
+                        name: tab.label.clone(),
+                        tool: agent.tool.map(|t| t.label().to_string()).unwrap_or_else(|| "Agent".into()),
+                        image: agent.image.clone(),
+                        phase,
+                        bytes: resources.memory_bytes.get(&agent.pane_id).copied(),
+                    }
+                })
+                .collect()
+        });
+        let rank = |p: AgentPhase| match p {
+            AgentPhase::Working => 0,
+            AgentPhase::NeedsYou => 1,
+            AgentPhase::WaitingForMemory | AgentPhase::Paused => 2,
+            AgentPhase::Idle => 3,
+            AgentPhase::Asleep => 4,
+        };
+        agents.sort_by(|a, b| a.workspace.cmp(&b.workspace).then(rank(a.phase).cmp(&rank(b.phase))));
+        agents
+    }
+
+    /// Redraw now and then while an update check runs, so its result shows.
+    #[cfg(not(target_family = "wasm"))]
+    fn redraw_while_checking_updates(&mut self, ctx: &mut ViewContext<Self>) {
+        ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_millis(700)), |view, _, ctx| {
+            ctx.notify();
+            if super::status_updates::tool_updates().2 {
+                view.redraw_while_checking_updates(ctx);
+            }
+        });
+    }
+
     /// The header's agent usage chip.
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn usage_chip(

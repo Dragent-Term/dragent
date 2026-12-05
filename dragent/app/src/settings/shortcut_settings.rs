@@ -91,6 +91,8 @@ pub enum AwakeMode {
     Off,
     /// Hold a wake lock only while agents run (and the keep-awake toggle is on).
     Auto,
+    /// Hold a wake lock until `awake_until` (unix seconds), then let go.
+    Timed,
 }
 
 impl AwakeMode {
@@ -99,6 +101,7 @@ impl AwakeMode {
             Self::On => "On",
             Self::Off => "Off",
             Self::Auto => "Auto",
+            Self::Timed => "For a while",
         }
     }
 
@@ -107,6 +110,7 @@ impl AwakeMode {
             Self::On => "Keep the machine awake while Dragent runs",
             Self::Off => "Let the machine sleep normally",
             Self::Auto => "Keep awake only while agents are running",
+            Self::Timed => "Keep awake for a set time, then sleep normally",
         }
     }
 }
@@ -325,6 +329,9 @@ pub struct DevPermissionsSettings {
     pub keep_awake_while_agents_run: bool,
     #[serde(default)]
     pub awake_mode: AwakeMode,
+    /// With `AwakeMode::Timed`: when to let go (unix seconds).
+    #[serde(default)]
+    pub awake_until: Option<u64>,
 }
 
 impl Default for DevPermissionsSettings {
@@ -332,6 +339,7 @@ impl Default for DevPermissionsSettings {
         Self {
             keep_awake_while_agents_run: false,
             awake_mode: AwakeMode::Off,
+            awake_until: None,
         }
     }
 }
@@ -418,99 +426,309 @@ pub fn query_permission_report() -> PermissionReport {
 }
 
 // ── Wake lock ────────────────────────────────────────────────────────────────
+//
+// One lock for the whole app, held through the OS's own mechanism:
+//   macOS   `caffeinate -ims -w <our pid>`: system and disk stay awake (the
+//           display may still dim and sleep); it ends with us if we crash.
+//   Linux   `systemd-inhibit --what=idle:sleep` around a tiny shell loop that
+//           exits when we do.
+//   Windows a parked thread holding `SetThreadExecutionState(ES_CONTINUOUS |
+//           ES_SYSTEM_REQUIRED)`; Windows drops it with the thread.
 
-/// Whether any agent run is currently active. Set by the automations runtime
-/// (`AutomationRuntime::reconcile`); read by [`sync_wake_lock`].
+/// Automation runs in progress. Set by the automations runtime.
 static AGENTS_RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn set_agents_running(running: bool) {
     AGENTS_RUNNING.store(running, Ordering::Relaxed);
 }
 
+/// Agents working in each window's tabs (window key → count), as their
+/// sidebars report them.
+fn working_by_window() -> &'static Mutex<std::collections::HashMap<String, usize>> {
+    static MAP: OnceLock<Mutex<std::collections::HashMap<String, usize>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Report how many agents work in a window's tabs. Re-checks the lock
+/// when the total changes.
+pub fn set_window_agents_working(window: &str, count: usize) {
+    let changed = {
+        let Ok(mut map) = working_by_window().lock() else { return };
+        let before: usize = map.values().sum();
+        if count == 0 {
+            map.remove(window);
+        } else {
+            map.insert(window.to_string(), count);
+        }
+        before != map.values().sum::<usize>()
+    };
+    if changed {
+        sync_wake_lock(&crate::settings::AppSettings::global().dev_permissions);
+    }
+}
+
+/// Agents working in every window's tabs.
+pub fn agents_working() -> usize {
+    working_by_window().lock().map(|m| m.values().sum()).unwrap_or(0)
+}
+
+/// Anything at work: an agent in a tab or an automation run.
 pub fn agents_running() -> bool {
-    AGENTS_RUNNING.load(Ordering::Relaxed)
+    AGENTS_RUNNING.load(Ordering::Relaxed) || agents_working() > 0
+}
+
+pub fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Pure decision function (tested): should a wake lock be held right now?
 pub fn should_hold_wake(mode: AwakeMode, keep_awake: bool, running: bool) -> bool {
+    should_hold_wake_at(mode, keep_awake, running, None, 0)
+}
+
+/// As [`should_hold_wake`], with a timed hold's end and the time now.
+pub fn should_hold_wake_at(mode: AwakeMode, keep_awake: bool, running: bool, until: Option<u64>, now: u64) -> bool {
     match mode {
         AwakeMode::On => true,
         AwakeMode::Off => false,
         AwakeMode::Auto => keep_awake && running,
+        AwakeMode::Timed => until.is_some_and(|until| now < until),
     }
 }
 
-fn wake_child() -> &'static Mutex<Option<std::process::Child>> {
-    static CHILD: OnceLock<Mutex<Option<std::process::Child>>> = OnceLock::new();
-    CHILD.get_or_init(|| Mutex::new(None))
+/// What the lock is doing and why, for the status bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AwakeStatus {
+    /// Sleep as usual.
+    MaySleep,
+    /// Following agents: none at work, so the computer may sleep.
+    Watching,
+    /// Following agents: this many at work, so awake.
+    ForAgents(usize),
+    /// Awake for this many more seconds.
+    ForTime(u64),
+    /// Awake until changed.
+    Always,
+}
+
+pub fn awake_status(dev: &DevPermissionsSettings) -> AwakeStatus {
+    let now = now_unix();
+    match dev.awake_mode {
+        AwakeMode::Off => AwakeStatus::MaySleep,
+        AwakeMode::On => AwakeStatus::Always,
+        AwakeMode::Auto if !dev.keep_awake_while_agents_run => AwakeStatus::MaySleep,
+        AwakeMode::Auto => match agents_working() {
+            0 if AGENTS_RUNNING.load(Ordering::Relaxed) => AwakeStatus::ForAgents(1),
+            0 => AwakeStatus::Watching,
+            n => AwakeStatus::ForAgents(n),
+        },
+        AwakeMode::Timed => match dev.awake_until {
+            Some(until) if until > now => AwakeStatus::ForTime(until - now),
+            _ => AwakeStatus::MaySleep,
+        },
+    }
+}
+
+impl AwakeStatus {
+    pub fn held(self) -> bool {
+        matches!(self, AwakeStatus::ForAgents(_) | AwakeStatus::ForTime(_) | AwakeStatus::Always)
+    }
+}
+
+/// Whether this computer has a way to stay awake we can use.
+pub fn wake_lock_supported() -> bool {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        true
+    }
+    #[cfg(target_os = "linux")]
+    {
+        static FOUND: OnceLock<bool> = OnceLock::new();
+        *FOUND.get_or_init(|| dragent_host::host_tools::command("systemd-inhibit").arg("--version").output().is_ok_and(|o| o.status.success()))
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    {
+        false
+    }
+}
+
+enum Holder {
+    #[allow(dead_code)]
+    Child(std::process::Child),
+    #[allow(dead_code)]
+    Thread(std::sync::mpsc::Sender<()>),
+}
+
+fn holder() -> &'static Mutex<Option<Holder>> {
+    static HOLDER: OnceLock<Mutex<Option<Holder>>> = OnceLock::new();
+    HOLDER.get_or_init(|| Mutex::new(None))
 }
 
 pub fn wake_lock_held() -> bool {
-    let Ok(mut guard) = wake_child().lock() else {
+    let Ok(mut guard) = holder().lock() else {
         return false;
     };
-    match guard.as_mut().map(|c| c.try_wait()) {
-        // Child reaped itself (killed externally) — drop the stale handle.
-        Some(Ok(Some(_))) => {
-            *guard = None;
-            false
-        }
-        Some(Ok(None)) => true,
-        _ => guard.is_some(),
+    match guard.as_mut() {
+        Some(Holder::Child(child)) => match child.try_wait() {
+            // Ended on its own (killed outside): forget it.
+            Ok(Some(_)) => {
+                *guard = None;
+                false
+            }
+            _ => true,
+        },
+        Some(Holder::Thread(_)) => true,
+        None => false,
     }
 }
 
-/// Acquire the OS wake lock (`caffeinate` on macOS; no-op + log elsewhere).
+/// Acquire the OS wake lock (see the section notes for how, per OS).
 pub fn acquire_wake_lock(reason: &str) {
     if wake_lock_held() {
         return;
     }
+    let pid = std::process::id().to_string();
     #[cfg(target_os = "macos")]
-    {
-        match std::process::Command::new("caffeinate")
-            .args(["-dims", "-w", &std::process::id().to_string()])
-            // `caffeinate -w <pid>` exits with the pid; instead hold with
-            // plain flags so the lock lives until we kill the child.
-            .arg("-i")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            Ok(child) => {
-                // `-w` + plain spawn conflict: `caffeinate -w pid` waits for
-                // the pid, which is exactly "hold while Dragent runs". Keep
-                // the child so `release` can kill it.
-                *wake_child().lock().unwrap() = Some(child);
-                log::info!("[wake] acquired ({reason})");
+    let held = std::process::Command::new("caffeinate")
+        .args(["-ims", "-w", &pid])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(Holder::Child);
+    #[cfg(target_os = "linux")]
+    let held = dragent_host::host_tools::command("systemd-inhibit")
+        .args(["--what=idle:sleep", "--who=Dragent", "--why=Agents are working", "--mode=block", "sh", "-c"])
+        .arg(format!("while kill -0 {pid} 2>/dev/null; do sleep 20; done"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(Holder::Child);
+    #[cfg(windows)]
+    let held: std::io::Result<Holder> = {
+        let _ = &pid;
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        std::thread::Builder::new().name("wake-lock".into()).spawn(move || {
+            use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+            // SAFETY: plain Win32 call on this thread; undone below before it ends.
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
+            // Wait for release (or the sender dropping with the app).
+            let _ = rx.recv();
+            // SAFETY: as above.
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        })
+        .map(|_| Holder::Thread(tx))
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    let held: std::io::Result<Holder> = {
+        let _ = &pid;
+        Err(std::io::Error::other("no wake lock on this platform"))
+    };
+    match held {
+        Ok(h) => {
+            if let Ok(mut guard) = holder().lock() {
+                *guard = Some(h);
             }
-            Err(e) => log::warn!("[wake] caffeinate spawn failed: {e}"),
+            log::info!("[wake] acquired ({reason})");
         }
-        return;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        log::info!("[wake] keep-awake requested ({reason}) — no OS implementation on this platform, ignoring");
+        Err(e) => log::warn!("[wake] couldn't keep the computer awake: {e}"),
     }
 }
 
 pub fn release_wake_lock() {
-    let child = wake_child().lock().ok().and_then(|mut c| c.take());
-    if let Some(mut child) = child {
-        let _ = child.kill();
-        let _ = child.wait();
-        log::info!("[wake] released");
+    let taken = holder().lock().ok().and_then(|mut h| h.take());
+    match taken {
+        Some(Holder::Child(mut child)) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            log::info!("[wake] released");
+        }
+        Some(Holder::Thread(stop)) => {
+            let _ = stop.send(());
+            log::info!("[wake] released");
+        }
+        None => {}
     }
 }
 
 /// Reconcile the OS wake lock with the current settings. Call after every
 /// settings save, on `AppSettingsChanged`, and when agent activity changes.
+/// The first call also starts a quiet check every 20 s, so a timed hold
+/// ends on time even when nothing else happens.
 pub fn sync_wake_lock(dev: &DevPermissionsSettings) {
-    let want = should_hold_wake(dev.awake_mode, dev.keep_awake_while_agents_run, agents_running());
+    static TICKER: std::sync::Once = std::sync::Once::new();
+    TICKER.call_once(|| {
+        let _ = std::thread::Builder::new().name("wake-check".into()).spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            let dev = crate::settings::AppSettings::global().dev_permissions.clone();
+            apply_wake(&dev);
+        });
+    });
+    apply_wake(dev);
+}
+
+fn apply_wake(dev: &DevPermissionsSettings) {
+    let want = should_hold_wake_at(dev.awake_mode, dev.keep_awake_while_agents_run, agents_running(), dev.awake_until, now_unix());
     if want {
-        acquire_wake_lock("settings sync");
+        acquire_wake_lock("stay awake");
     } else {
         release_wake_lock();
+    }
+}
+
+/// The ways to stay awake the status bar offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AwakeChoice {
+    Sleep,
+    WhileAgentsWork,
+    ForHours(u64),
+    Always,
+}
+
+/// Apply a choice from the status bar: save it and re-check the lock.
+pub fn choose_awake(choice: AwakeChoice) {
+    let mut settings = (*crate::settings::AppSettings::global()).clone();
+    let dev = &mut settings.dev_permissions;
+    match choice {
+        AwakeChoice::Sleep => {
+            dev.awake_mode = AwakeMode::Off;
+            dev.awake_until = None;
+        }
+        AwakeChoice::WhileAgentsWork => {
+            dev.awake_mode = AwakeMode::Auto;
+            dev.keep_awake_while_agents_run = true;
+            dev.awake_until = None;
+        }
+        AwakeChoice::ForHours(hours) => {
+            dev.awake_mode = AwakeMode::Timed;
+            dev.awake_until = Some(now_unix() + hours * 3600);
+        }
+        AwakeChoice::Always => {
+            dev.awake_mode = AwakeMode::On;
+            dev.awake_until = None;
+        }
+    }
+    let dev = dev.clone();
+    settings.save();
+    sync_wake_lock(&dev);
+}
+
+/// The choice the current settings amount to (a timed hold that ended
+/// reads as sleep).
+pub fn current_awake_choice(dev: &DevPermissionsSettings) -> AwakeChoice {
+    match dev.awake_mode {
+        AwakeMode::Off => AwakeChoice::Sleep,
+        AwakeMode::On => AwakeChoice::Always,
+        AwakeMode::Auto if dev.keep_awake_while_agents_run => AwakeChoice::WhileAgentsWork,
+        AwakeMode::Auto => AwakeChoice::Sleep,
+        AwakeMode::Timed => match dev.awake_until {
+            Some(until) if until > now_unix() => AwakeChoice::ForHours(0),
+            _ => AwakeChoice::Sleep,
+        },
     }
 }
 

@@ -236,7 +236,7 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             .into_iter()
             .map(|style| SegmentOption {
                 label: style.label().to_string(),
-                selected: prefs.cursor_style == style,
+                selected: prefs.terminal_cursor() == style,
                 hover: view.hover(&format!("cursor_{style:?}")),
                 action: SettingsAction::SelectCursorStyle(style),
             })

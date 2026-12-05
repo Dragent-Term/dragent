@@ -506,11 +506,14 @@ impl View for WorkspaceView {
             .is_some_and(|root| root.is_dir());
         let editor_only_bottom_bar = self.tabs.is_empty()
             && (self.document_center_open || self.editor_pane_in_layout() || folder_selected);
-        if !settings_active
+        let status_bar_shown = !settings_active
             && !self.project_start_visible
             && (active_tab.is_some_and(|t| Some(t.id) != self.mirror_tab_id)
-                || editor_only_bottom_bar)
-        {
+                || editor_only_bottom_bar);
+        // The Usage button lives in the bottom status bar; on screens
+        // without that bar it stays in the header so it's never missing.
+        self.usage_in_status_bar.set(status_bar_shown);
+        if status_bar_shown {
             let sm = SessionManager::handle(app);
             // Feed the sidebar's source-control panel from the active
             // session's git model (single source of truth: the bottom-bar
@@ -578,6 +581,9 @@ impl View for WorkspaceView {
                         url: forward.url.clone(),
                     })
                     .collect(),
+                listening: Vec::new(),
+                external: Vec::new(),
+                external_open: false,
                 busy: m.forward_busy(),
                 error: m.forward_error().map(str::to_string),
                 notice: self.ports_notice.clone(),
@@ -595,7 +601,14 @@ impl View for WorkspaceView {
                 }),
                 language_services: self.language_service_status.clone(),
             });
+            let right = self.status_bar_items(app);
+            let mut ports_snapshot = ports_snapshot;
+            let (listening, external) = self.listening_rows(app, &ports_snapshot.forwards.iter().map(|f| f.port).collect::<Vec<_>>());
+            ports_snapshot.listening = listening;
+            ports_snapshot.external = external;
             terminal_column = terminal_column.with_child(super::ports_bar::render_ports_bar(
+                self.usage_chip(header_mouse_state),
+                right,
                 &ports_snapshot,
                 self.ports_open,
                 self.language_services_open,
@@ -731,7 +744,7 @@ impl View for WorkspaceView {
             start_empty,
             header_workspace_tabs,
             self.header_pills(app, &self.theme, settings_active || start_empty),
-            self.usage_chip(header_mouse_state),
+            (!status_bar_shown).then(|| self.usage_chip(header_mouse_state)).flatten(),
         ));
         let center_column =
             center_column.with_child(Shrinkable::new(1.0, terminal_column).finish());
@@ -1186,7 +1199,7 @@ impl View for WorkspaceView {
                             Some(self.render_workspace_tab_strip(app, &theme))
                         },
                         self.header_pills(app, &self.theme, settings_active || start_empty),
-                        self.usage_chip(header_mouse_state),
+                        (!status_bar_shown).then(|| self.usage_chip(header_mouse_state)).flatten(),
                     ),
                 )
                 .finish(),
@@ -1279,16 +1292,32 @@ impl View for WorkspaceView {
                         url: forward.url.clone(),
                     })
                     .collect(),
+                listening: Vec::new(),
+                external: Vec::new(),
+                external_open: self.ports_external_open,
                 busy: manager.forward_busy(),
                 error: manager.forward_error().map(str::to_string),
                 notice: self.ports_notice.clone(),
                 git: None,
                 language_services: self.language_service_status.clone(),
             });
+            let mut snapshot = snapshot;
+            let (listening, external) = self.listening_rows(app, &snapshot.forwards.iter().map(|f| f.port).collect::<Vec<_>>());
+            snapshot.listening = listening;
+            snapshot.external = external;
+            let bar_width = app
+                .element_position_by_id_at_last_frame(self.window_id, super::ports_bar::STATUS_BAR_TAG)
+                .map(|rect| rect.width());
             match super::ports_bar::render_workspace_sheet(
                 &snapshot,
                 self.ports_open,
                 self.language_services_open,
+                super::ports_bar::SheetLayout {
+                    width: bar_width,
+                    height: self.ports_sheet_height,
+                    scroll: &self.ports_scroll,
+                    drag: &self.ports_drag,
+                },
                 &theme,
                 ui,
                 self.mono_font,

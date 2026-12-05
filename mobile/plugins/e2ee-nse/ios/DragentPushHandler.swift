@@ -62,6 +62,9 @@ public struct DragentPushOutcome: Equatable {
   /// An agent's pane waiting on a permission prompt: the notification
   /// offers Allow and Deny, answered through the app (`agent.answer`).
   public var answerPane: String? = nil
+  /// The agent's pane the notification is about (any kind): a tap opens
+  /// that agent's tab.
+  public var openPane: String? = nil
 
   public static func placeholder(_ p: DragentPushPlaceholder, _ why: DragentPushFailure) -> DragentPushOutcome {
     DragentPushOutcome(title: p.title, body: p.body, threadIdentifier: nil, notificationId: nil, desktopId: nil, failure: why)
@@ -162,7 +165,14 @@ public enum DragentPushHandler {
   /// §8 step 4.4: threadIdentifier = SHA-256(desktop || workspace), hex.
   /// "Needs you" (kind 2) about a real pane: answerable.
   public static func answerPane(kind: UInt8, tab: String) -> String? {
-    guard kind == 2, let bytes = uuidBytes(tab), bytes.contains(where: { $0 != 0 }) else { return nil }
+    guard kind == 2 else { return nil }
+    return openPane(tab: tab)
+  }
+
+  /// Any notification about a real pane (a UUID that isn't all zeros):
+  /// tapping it opens that agent's tab.
+  public static func openPane(tab: String) -> String? {
+    guard let bytes = uuidBytes(tab), bytes.contains(where: { $0 != 0 }) else { return nil }
     return tab.lowercased()
   }
 
@@ -206,7 +216,8 @@ public enum DragentPushHandler {
       notificationId: id,
       desktopId: n.desktopId,
       failure: nil,
-      answerPane: answerPane(kind: n.kind, tab: n.tabId)
+      answerPane: answerPane(kind: n.kind, tab: n.tabId),
+      openPane: openPane(tab: n.tabId)
     )
   }
 }

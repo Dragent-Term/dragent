@@ -124,7 +124,7 @@ class Clock implements RealtimeClock {
   }
 }
 
-function setup() {
+function setup(opts: { failOnLoss?: boolean } = {}) {
   const clock = new Clock();
   const native = fakeNative();
   const out: FakeFrame[] = [];
@@ -135,6 +135,8 @@ function setup() {
     native, security: new PhoneSecurity(native, clock.now), account: "a", phone: "p", desktop: "d", clock, rpc,
     sendBinary: (b) => { out.push(dec<FakeFrame>(b)); return true; },
     onInputLost: (handles, message) => lost.push({ handles, message }),
+    // As the app does: a lost channel fails the desktop requests waiting on it.
+    ...(opts.failOnLoss ? { onChannelLost: () => rpc.failChannelTraffic(() => false) } : {}),
   });
   const deskSeq = new Map<string, number>();
   /** The desktop sends one record on `chan`. */
@@ -242,4 +244,52 @@ test("§4.6: a resume the desktop refuses (closed before it sent anything) recon
   assert.equal(c.kind, "hs");
   t.hs2(c.chan);
   assert.equal(t.records(c.chan)[0]!.text, "hello {}", "no resume from the refused channel");
+});
+
+/** A resumed channel b whose desktop has received the phone's hello. */
+function resumedChannel() {
+  const t = setup({ failOnLoss: true });
+  t.rpc.setConnectionEpoch(1);
+  t.link.attach();
+  const a = t.out[0]!.chan;
+  t.hs2(a);
+  t.desk(a, "json", enc({ type: "rpc-stream", v: 1, stream: "runtime.events", seq: 1, payload: { seq: 1 } }));
+  t.link.detach(); // the phone slept: a's resume point is kept
+  t.link.attach();
+  const b = t.out.at(-1)!.chan;
+  t.hs2(b);
+  assert.match(t.records(b)[0]!.text, /"resume"/);
+  return { t, b };
+}
+
+test("§4.6: a desktop silent on the new channel while requests wait is dead: reconnect fresh before they time out", async () => {
+  const { t, b } = resumedChannel();
+  // A tab opens; the desktop refused b but its CLOSE never arrived.
+  const req = t.rpc.request("tabs.list", {}).catch((e: unknown) => e);
+  t.clock.advance(DESKTOP_LINK_TIMING.firstWordMs - 1_000);
+  assert.equal(t.link.getStatus().state, "open", "a resume may wait up to 10 s");
+  t.clock.advance(1_000);
+  assert.equal(t.link.getStatus().state, "retrying", "given up on b");
+  assert.ok(await req, "the waiting request is failed, not left to time out");
+  t.clock.advance(DESKTOP_LINK_TIMING.maxRetryMs);
+  const c = t.out.at(-1)!;
+  assert.equal(c.kind, "hs");
+  assert.notEqual(c.chan, b);
+  t.hs2(c.chan);
+  assert.equal(t.records(c.chan)[0]!.text, "hello {}", "no resume from the dead channel");
+});
+
+test("§4.6: an idle new channel, or one the desktop answered on, is never given up", () => {
+  {
+    const { t } = resumedChannel();
+    t.clock.advance(DESKTOP_LINK_TIMING.firstWordMs * 3);
+    assert.equal(t.link.getStatus().state, "open", "nothing asked, nothing owed");
+  }
+  {
+    const { t, b } = resumedChannel();
+    void t.rpc.request("tabs.list", {}).catch(() => undefined);
+    t.desk(b, "json", enc({ type: "rpc-stream", v: 1, stream: "runtime.events", seq: 2, payload: { seq: 2 } }));
+    t.clock.advance(DESKTOP_LINK_TIMING.firstWordMs * 2);
+    assert.equal(t.link.getStatus().state, "open", "the desktop accepted b");
+  }
 });

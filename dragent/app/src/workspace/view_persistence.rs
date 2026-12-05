@@ -413,7 +413,7 @@ impl WorkspaceView {
                         ctx.update_view(&handle, |view, tctx| {
                             view.launch_shell = Some(shell.clone());
                             if host_binding.is_some_and(|binding| binding.agent) {
-                                view.set_tab_session_kind(crate::agent::TabSessionKind::Agent);
+                                view.set_tab_session_kind(crate::agent::TabSessionKind::Agent, tctx);
                             }
                             // The session keeps its registry identity: tabs,
                             // rail, and input editor resolve the definition

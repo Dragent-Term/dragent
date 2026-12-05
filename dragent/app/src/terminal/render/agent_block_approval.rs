@@ -548,10 +548,38 @@ fn option_row(
     theme: Theme,
     mono: FamilyId,
 ) -> Box<dyn Element> {
-    let ms = ctx.mouse_state(&format!("q-{block_id}-{current}-{idx}"));
+    option_row_with(
+        label,
+        description,
+        multi,
+        is_selected,
+        is_cursor,
+        &format!("q-{block_id}-{current}-{idx}"),
+        TerminalAction::PickAgentQuestionOption { action_id, option: label.to_string() },
+        ctx,
+        theme,
+        mono,
+    )
+}
+
+/// An answer row (radio dot or checkbox, label, description) that sends
+/// `on_pick` when clicked: shared by every agent's question card.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn option_row_with(
+    label: &str,
+    description: &str,
+    multi: bool,
+    is_selected: bool,
+    is_cursor: bool,
+    mouse_key: &str,
+    on_pick: TerminalAction,
+    ctx: &BlockRenderContext<'_>,
+    theme: Theme,
+    mono: FamilyId,
+) -> Box<dyn Element> {
+    let ms = ctx.mouse_state(mouse_key);
     let label_render = label.to_string();
     let desc_render = description.to_string();
-    let label_click = label.to_string();
 
     Box::new(
         Hoverable::new(ms, move |state| {
@@ -643,10 +671,7 @@ fn option_row(
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |event_ctx, _app, _pos| {
-            event_ctx.dispatch_typed_action(TerminalAction::PickAgentQuestionOption {
-                action_id,
-                option: label_click.clone(),
-            });
+            event_ctx.dispatch_typed_action(on_pick.clone());
         }),
     )
 }
@@ -791,8 +816,21 @@ fn approval_button(
             feedback: None,
         }
     };
+    approval_button_with(label, is_run, &format!("agent-{block_id}-{label}"), action, ctx, theme, mono)
+}
 
-    let mouse_state = ctx.mouse_state(&format!("agent-{block_id}-{label}"));
+/// An action-required button (`is_run`: the filled primary one) that sends
+/// `action`: shared by every agent's approval card.
+pub(crate) fn approval_button_with(
+    label: &str,
+    is_run: bool,
+    mouse_key: &str,
+    action: TerminalAction,
+    ctx: &BlockRenderContext<'_>,
+    theme: Theme,
+    mono: FamilyId,
+) -> Box<dyn Element> {
+    let mouse_state = ctx.mouse_state(mouse_key);
     Box::new(
         Hoverable::new(mouse_state, move |state| {
             let base_bg = if is_run {
@@ -893,3 +931,262 @@ fn allow_always_button(
         }),
     )
 }
+
+// ── A terminal agent's question / approval, shown in its chat ───────────────
+
+/// A terminal agent's question form in its chat, drawn exactly like
+/// Dragent's own: one question at a time ("Question 2 of 3" and dots), its
+/// header chip, the question, its option rows and a field for the person's
+/// own words. One choice: a click picks it and moves on. Several: clicks
+/// toggle, then Continue. After the last question the answers go to the
+/// agent. `form`: how the agent's form takes answers (`None`: not known, so
+/// the card offers its terminal instead).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_cli_question(
+    agent: &str,
+    ask: &dragent_host::agent_transcript::AgentAsk,
+    progress: &crate::terminal::view::terminal_cli_chat::CliAskProgress,
+    way: crate::terminal::view::terminal_cli_chat::QuestionWay,
+    on_pick: &dyn Fn(usize) -> TerminalAction,
+    show_terminal: TerminalAction,
+    ctx: &BlockRenderContext<'_>,
+    theme: Theme,
+    mono: FamilyId,
+) -> Box<dyn Element> {
+    use crate::terminal::view::cli_question::Answer;
+    use crate::terminal::view::terminal_cli_chat::QuestionWay;
+    let form = match way {
+        QuestionWay::Form(form) => Some(form),
+        _ => None,
+    };
+    // Answerable from the card: its form's keys are known, or it goes as a message.
+    let answerable = way != QuestionWay::Terminal;
+    let several_ok = match way {
+        QuestionWay::Form(form) => form.takes_several(),
+        QuestionWay::Message => true,
+        QuestionWay::Terminal => false,
+    };
+    let header = agent_block_header(&format!("{agent} · Question"), theme.accent, theme, mono);
+    let total = ask.questions.len();
+    let current = progress.current.min(total.saturating_sub(1));
+    let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(10.0);
+    let chosen_of = |answer: Option<&Answer>| -> Vec<usize> {
+        match answer {
+            Some(Answer::Options(chosen)) => chosen.clone(),
+            _ => Vec::new(),
+        }
+    };
+    if progress.sending {
+        col = col.with_child(
+            Text::new(format!("Sending your answers to {agent}…"), mono, crate::theme::text_size(13.5))
+                .with_color(theme.sub_text())
+                .finish(),
+        );
+        for (question, answer) in ask.questions.iter().zip(&progress.answers) {
+            let given = match answer {
+                Answer::Words(words) => words.clone(),
+                Answer::Options(chosen) => chosen
+                    .iter()
+                    .filter_map(|&i| question.options.get(i))
+                    .map(|o| o.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
+            if !given.is_empty() {
+                col = col.with_child(
+                    Text::new(format!("{} → {given}", question.question), mono, crate::theme::text_size(12.5))
+                        .with_color(theme.main_text())
+                        .finish(),
+                );
+            }
+        }
+        return cli_card(header, col.finish(), theme);
+    }
+    let Some(question) = ask.questions.get(current) else {
+        return cli_card(header, col.finish(), theme);
+    };
+    let chosen = chosen_of(progress.answers.get(current));
+    // A reply by message takes any number of picks: tick boxes and Send.
+    let ticks = question.multi_select || way == QuestionWay::Message;
+    if total > 1 {
+        let mut dots = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(5.0).with_child(
+            Text::new(format!("Question {} of {}", current + 1, total), mono, crate::theme::text_size(11.5))
+                .with_color(theme.sub_text())
+                .finish(),
+        );
+        for i in 0..total {
+            let color = if i < current { theme.ui_green() } else if i == current { theme.accent } else { theme.outline() };
+            dots = dots.with_child(dot(color, 6.0));
+        }
+        col = col.with_child(dots.finish());
+    }
+    if !question.header.is_empty() {
+        col = col.with_child(
+            Flex::row()
+                .with_child(
+                    Container::new(
+                        Text::new(question.header.to_uppercase(), mono, crate::theme::text_size(10.0))
+                            .with_color(theme.accent)
+                            .with_style(Properties { weight: Weight::Semibold, ..Default::default() })
+                            .finish(),
+                    )
+                    .with_padding_left(6.0)
+                    .with_padding_right(6.0)
+                    .with_padding_top(2.0)
+                    .with_padding_bottom(2.0)
+                    .with_background_color(ColorU::new(theme.accent.r, theme.accent.g, theme.accent.b, 28))
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
+                    .finish(),
+                )
+                .finish(),
+        );
+    }
+    col = col.with_child(
+        Text::new(question.question.clone(), mono, crate::theme::text_size(14.5))
+            .with_color(theme.main_text())
+            .with_style(Properties { weight: Weight::Medium, ..Default::default() })
+            .finish(),
+    );
+    if !question.options.is_empty() {
+        let mut opts = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(6.0);
+        for (i, option) in question.options.iter().enumerate() {
+            opts = opts.with_child(option_row_with(
+                &option.label,
+                &option.description,
+                ticks,
+                chosen.contains(&i),
+                false,
+                &format!("cli-q-{current}-{i}"),
+                if answerable { on_pick(i) } else { show_terminal.clone() },
+                ctx,
+                theme,
+                mono,
+            ));
+        }
+        col = col.with_child(opts.finish());
+    }
+    // Their own words, in Dragent's question field (Enter or Send).
+    if answerable && question.custom && (!question.multi_select || way == QuestionWay::Message) {
+        if let Some(editor) = ctx.question_editor {
+            let field = Container::new(ChildView::new(editor).finish())
+                .with_padding_left(10.0)
+                .with_padding_right(8.0)
+                .with_padding_top(6.0)
+                .with_padding_bottom(6.0)
+                .with_background_color(theme.surface_2())
+                .with_border(Border::all(1.0).with_border_color(theme.outline()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
+                .finish();
+            col = col.with_child(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(8.0)
+                    .with_child(Box::new(Expanded::new(1.0, field)))
+                    .with_child(approval_button_with("Send", true, &format!("cli-q-words-{current}"), TerminalAction::ChatQuestionWords, ctx, theme, mono))
+                    .finish(),
+            );
+        }
+    }
+    let last = current + 1 == total;
+    let hint = match way {
+        QuestionWay::Terminal => format!("Answer this in {agent}'s terminal."),
+        QuestionWay::Message => "Tick one or more (or type your own), then send.".to_string(),
+        _ if question.multi_select => "Pick one or more, then continue.".to_string(),
+        _ if question.options.is_empty() => "Type your answer and send it.".to_string(),
+        _ if last => "Pick an option or type your own answer.".to_string(),
+        _ => "Pick an option to go on to the next question.".to_string(),
+    };
+    // The hint on its own line; the buttons in a row that wraps, so a
+    // narrow pane moves the last of them to a second line rather than
+    // cutting them off.
+    col = col.with_child(Text::new(hint, mono, crate::theme::text_size(12.0)).with_color(theme.sub_text()).finish());
+    let mut actions = warpui::elements::Wrap::row().with_spacing(8.0).with_run_spacing(8.0);
+    if answerable {
+        if current > 0 {
+            actions = actions.with_child(approval_button_with("Back", false, &format!("cli-q-back-{current}"), TerminalAction::ChatQuestionBack, ctx, theme, mono));
+        }
+        if ticks && !chosen.is_empty() && several_ok {
+            let label = match (last, way) {
+                (true, QuestionWay::Message) => "Send",
+                (true, _) => "Submit",
+                (false, _) => "Continue",
+            };
+            actions = actions.with_child(approval_button_with(label, true, &format!("cli-q-next-{current}"), TerminalAction::ChatQuestionContinue, ctx, theme, mono));
+        }
+    }
+    if let Some(leave) = form.and_then(|form| form.leave_label()) {
+        actions = actions.with_child(approval_button_with(leave, false, "cli-q-leave", TerminalAction::ChatQuestionLeave, ctx, theme, mono));
+    }
+    actions = actions.with_child(approval_button_with("Show terminal", !answerable, "cli-q-terminal", show_terminal, ctx, theme, mono));
+    col = col.with_child(actions.finish());
+    cli_card(header, col.finish(), theme)
+}
+
+/// A terminal agent's permission prompt in its chat, drawn like Dragent's
+/// "Action Required": what it wants to do, then Allow / Deny (when its keys
+/// are known) and the way to its terminal.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn build_cli_permission(
+    agent: &str,
+    what: Option<&str>,
+    answers: Option<(TerminalAction, TerminalAction)>,
+    show_terminal: TerminalAction,
+    ctx: &BlockRenderContext<'_>,
+    theme: Theme,
+    mono: FamilyId,
+) -> Box<dyn Element> {
+    let header = agent_block_header(&format!("{agent} · Action Required"), theme.accent, theme, mono);
+    let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(10.0);
+    col = col.with_child(
+        Text::new(format!("{agent} wants your permission to continue."), mono, crate::theme::text_size(13.5))
+            .with_color(theme.disabled_text())
+            .finish(),
+    );
+    if let Some(what) = what {
+        col = col.with_child(
+            Container::new(
+                Text::new(what.to_string(), mono, crate::theme::text_size(13.0)).with_color(theme.main_text()).finish(),
+            )
+            .with_padding_left(10.0)
+            .with_padding_right(10.0)
+            .with_padding_top(8.0)
+            .with_padding_bottom(8.0)
+            .with_background_color(theme.surface_2())
+            .with_border(Border::all(1.0).with_border_color(theme.outline()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
+            .finish(),
+        );
+    }
+    let mut buttons = warpui::elements::Wrap::row().with_spacing(8.0).with_run_spacing(8.0);
+    if let Some((allow, deny)) = answers {
+        buttons = buttons
+            .with_child(approval_button_with("Allow", true, "cli-p-allow", allow, ctx, theme, mono))
+            .with_child(approval_button_with("Deny", false, "cli-p-deny", deny, ctx, theme, mono));
+    }
+    buttons = buttons.with_child(approval_button_with("Show terminal", false, "cli-p-terminal", show_terminal, ctx, theme, mono));
+    col = col.with_child(buttons.finish());
+    cli_card(header, col.finish(), theme)
+}
+
+/// The card both share: Dragent's block chrome.
+fn cli_card(header: Box<dyn Element>, body: Box<dyn Element>, theme: Theme) -> Box<dyn Element> {
+    Container::new(
+        Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_child(header)
+            .with_child(
+                Container::new(body)
+                    .with_padding_left(16.0)
+                    .with_padding_right(13.0)
+                    .with_padding_top(10.0)
+                    .with_padding_bottom(12.0)
+                    .finish(),
+            )
+            .finish(),
+    )
+    .with_background_color(theme.surface_1())
+    .with_border(Border::all(1.0).with_border_color(theme.outline()))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+    .finish()
+}
+

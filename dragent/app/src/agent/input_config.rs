@@ -27,9 +27,12 @@ impl InputConfig {
             TabSessionKind::Shell => DetectedInputType::Shell,
             TabSessionKind::Agent => DetectedInputType::Agent,
         };
+        // A tab's input keeps its tab's mode: a terminal stays a shell, an
+        // agent tab stays an agent. Nothing switches it by guessing.
+        let _ = autodetection_enabled;
         Self {
             input_type,
-            is_locked: !autodetection_enabled,
+            is_locked: true,
         }
     }
 
@@ -96,17 +99,18 @@ mod tests {
     }
 
     #[test]
-    fn for_shell_tab_with_autodetect() {
+    fn a_shell_tab_stays_a_shell() {
+        // Nothing switches an input by guessing: it keeps its tab's mode.
         let cfg = InputConfig::for_tab_kind(TabSessionKind::Shell, true);
         assert_eq!(cfg.input_type, DetectedInputType::Shell);
-        assert!(!cfg.is_locked);
+        assert!(cfg.is_locked);
     }
 
     #[test]
-    fn for_agent_tab_with_autodetect() {
+    fn an_agent_tab_stays_an_agent() {
         let cfg = InputConfig::for_tab_kind(TabSessionKind::Agent, true);
         assert_eq!(cfg.input_type, DetectedInputType::Agent);
-        assert!(!cfg.is_locked);
+        assert!(cfg.is_locked);
     }
 
     #[test]

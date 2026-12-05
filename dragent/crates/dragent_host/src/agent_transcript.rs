@@ -53,6 +53,117 @@ pub struct Row {
     /// The agent's id for a tool call, to pair it with its result.
     #[serde(skip)]
     call: Option<String>,
+    /// A question the agent asked the person (Claude's `AskUserQuestion`),
+    /// for the chat to show its options.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<AgentAsk>,
+}
+
+/// The questions an agent asked at once (Claude's `AskUserQuestion`), as
+/// its tool call gave them: one, or a form of several.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct AgentAsk {
+    pub questions: Vec<AskQuestion>,
+}
+
+/// One question of an agent's form.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct AskQuestion {
+    /// Its short header (`DB`), when it has one.
+    pub header: String,
+    pub question: String,
+    /// Its options, in the order the agent shows them (none: a question
+    /// answered only in words).
+    pub options: Vec<AskOption>,
+    /// Several options may be chosen.
+    pub multi_select: bool,
+    /// The agent also takes an answer in the person's own words.
+    pub custom: bool,
+}
+
+/// One option of an agent's question.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct AskOption {
+    pub label: String,
+    pub description: String,
+}
+
+/// The tools agents ask the person with: Claude Code (and Qwen Code's
+/// display name), OpenCode, Codex, Gemini CLI, Qwen Code and Cursor.
+pub const QUESTION_TOOLS: &[&str] = &[
+    "AskUserQuestion",
+    "question",
+    "request_user_input",
+    "request_user_input_async",
+    "ask_user",
+    "ask_user_question",
+    "AskQuestion",
+];
+
+/// Question tools that don't wait for the answer: the agent shows the
+/// question and ends its turn, and the answer comes as an ordinary message
+/// (Codex outside Plan mode).
+pub const ASYNC_QUESTION_TOOLS: &[&str] = &["request_user_input_async"];
+
+impl AgentAsk {
+    /// From a question tool's input. Every agent's takes the same shape,
+    /// with its own spellings: `{questions: [{header, question, options:
+    /// [{label, description}] | [label], multiSelect | multiple, custom,
+    /// type}]}`. `None` when it isn't one, or any question in it is
+    /// malformed (the chat then offers the terminal rather than answer part
+    /// of a form).
+    pub fn from_input(input: &serde_json::Value) -> Option<Self> {
+        let text = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let questions: Option<Vec<AskQuestion>> = input
+            .get("questions")?
+            .as_array()?
+            .iter()
+            .map(|q| {
+                // Codex's async form names a question by `title` (sometimes
+                // with no `question` at all).
+                let title = text(q.get("title"));
+                let mut question = text(q.get("question").or_else(|| q.get("prompt")));
+                if question.is_empty() {
+                    question = title.clone();
+                }
+                let options: Vec<AskOption> = q
+                    .get("options")
+                    .and_then(|o| o.as_array())
+                    .map(|list| {
+                        list.iter()
+                            .map(|o| match o.as_str() {
+                                Some(label) => AskOption { label: label.trim().to_string(), description: String::new() },
+                                None => AskOption {
+                                    label: text(o.get("label").or_else(|| o.get("value"))),
+                                    description: text(o.get("description")),
+                                },
+                            })
+                            .filter(|o| !o.label.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                // A question answered only in words (Gemini's `type: text`).
+                let words_only = q.get("type").and_then(|t| t.as_str()) == Some("text");
+                let header = {
+                    let header = text(q.get("header"));
+                    if header.is_empty() && title != question { title.clone() } else { header }
+                };
+                (!question.is_empty() && (!options.is_empty() || words_only)).then(|| AskQuestion {
+                    header,
+                    question,
+                    multi_select: q
+                        .get("multiSelect")
+                        .or_else(|| q.get("multiple"))
+                        .and_then(|m| m.as_bool())
+                        .unwrap_or(false),
+                    custom: options.is_empty() || q.get("custom").and_then(|c| c.as_bool()).unwrap_or(true),
+                    options,
+                })
+            })
+            .collect();
+        let questions = questions?;
+        (!questions.is_empty()).then_some(AgentAsk { questions })
+    }
 }
 
 impl Row {
@@ -70,6 +181,7 @@ impl Row {
             added: None,
             removed: None,
             call: None,
+            ask: None,
         }
     }
 }
@@ -218,8 +330,10 @@ fn tool_row(
     } else {
         tool_summary(&name, input)
     };
+    let ask = QUESTION_TOOLS.contains(&name.as_str()).then(|| AgentAsk::from_input(input)).flatten();
     Row {
         tool: Some(name),
+        ask,
         at,
         running: call.is_some(),
         path,
@@ -1399,6 +1513,52 @@ mod tests {
 
     fn lines(text: &str) -> Vec<String> {
         text.lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn a_claude_question_keeps_its_options_until_answered() {
+        let ask = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Which database?","header":"DB","multiSelect":false,"options":[{"label":"Postgres","description":"x"},{"label":"SQLite","description":"y"}]}]}}]}}"#;
+        let rows = parse_claude(&lines(&format!("{ask}\n")));
+        let row = rows.last().unwrap();
+        assert!(row.running, "not answered yet");
+        let ask = row.ask.clone().unwrap();
+        assert_eq!(ask.questions.len(), 1);
+        let q = &ask.questions[0];
+        assert_eq!((q.header.as_str(), q.question.as_str(), q.multi_select, q.custom), ("DB", "Which database?", false, true));
+        assert_eq!(
+            q.options,
+            vec![
+                AskOption { label: "Postgres".into(), description: "x".into() },
+                AskOption { label: "SQLite".into(), description: "y".into() },
+            ]
+        );
+        // A form keeps every question, in order.
+        let form = AgentAsk::from_input(&serde_json::json!({"questions":[
+            {"header":"Color","question":"Pick a color","options":[{"label":"Red"},{"label":"Blue"}]},
+            {"header":"Tools","question":"Pick tools","multiSelect":true,"options":["Hammer","Saw"]}
+        ]})).unwrap();
+        assert_eq!(form.questions.iter().map(|q| (q.question.as_str(), q.multi_select)).collect::<Vec<_>>(), vec![("Pick a color", false), ("Pick tools", true)]);
+        // OpenCode: `multiple`, `custom: false` (no own words).
+        let open = AgentAsk::from_input(&serde_json::json!({"questions":[
+            {"header":"H","question":"Pick","multiple":true,"custom":false,"options":[{"label":"A","description":"a"}]}
+        ]})).unwrap();
+        assert!(open.questions[0].multi_select && !open.questions[0].custom);
+        // Gemini: a question answered only in words.
+        let words = AgentAsk::from_input(&serde_json::json!({"questions":[{"question":"Your name?","type":"text"}]})).unwrap();
+        assert!(words.questions[0].options.is_empty() && words.questions[0].custom);
+        // Codex's async form: `title`, plain-string options.
+        let codex = AgentAsk::from_input(&serde_json::json!({"questions":[
+            {"title":"Tools","question":"Which tools do you use?","options":["Git","Docker"]},
+            {"title":"Which size?","options":["S","M"]}
+        ]})).unwrap();
+        assert_eq!((codex.questions[0].header.as_str(), codex.questions[0].question.as_str()), ("Tools", "Which tools do you use?"));
+        assert_eq!((codex.questions[1].header.as_str(), codex.questions[1].question.as_str()), ("", "Which size?"));
+        assert_eq!(codex.questions[0].options[1].label, "Docker");
+        // Other tools carry no question.
+        let bash = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"b","name":"Bash","input":{"command":"ls"}}]}}"#;
+        assert_eq!(parse_claude(&lines(&format!("{bash}\n"))).last().unwrap().ask, None);
+        // A malformed question is no question.
+        assert_eq!(AgentAsk::from_input(&serde_json::json!({"questions":[{"question":"?","options":[]}]})), None);
     }
 
     #[test]

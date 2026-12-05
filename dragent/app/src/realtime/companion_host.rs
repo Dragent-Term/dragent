@@ -2897,9 +2897,14 @@ pub(crate) mod e2ee_host {
                 .filter(|(p, _)| *p == phone)
                 .map(|(_, h)| *h)
                 .collect();
+            // What was compared, for a refused resume (counters only).
+            let claimed = resume.as_ref().map(|r| r.last_sent_ctr);
             let (gate, actions) = match ResumeGate::on_hello(resume, old, ledger, handles, now_ms) {
                 Ok(v) => v,
                 Err(_) => {
+                    log::warn!(
+                        "[e2ee] refusing a resume: old channel {old:?}, the phone says it sent through {claimed:?}"
+                    );
                     let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("inconsistent resume"));
                     return self.drain_endpoint();
                 }

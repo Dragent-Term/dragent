@@ -816,10 +816,10 @@ impl WorkspaceView {
             unreachable!("host panes are terminals");
         };
         let handle = handle.clone();
-        ctx.update_view(&handle, |view, _| {
+        ctx.update_view(&handle, |view, tctx| {
             view.launch_shell = Some(shell);
             view.pane_uuid = pane_uuid;
-            view.set_tab_session_kind(TabSessionKind::Agent);
+            view.set_tab_session_kind(TabSessionKind::Agent, tctx);
         });
         super::tabs_panes::subscribe_workspace_pane(
             tab_id,

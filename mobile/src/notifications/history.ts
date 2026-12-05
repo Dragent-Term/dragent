@@ -25,12 +25,12 @@ export async function loadNotificationHistory(): Promise<void> {
 }
 
 export function recordNotification(
-  input: { id?: string | null; title: string; body: string; desktop: string | null; at?: number },
+  input: { id?: string | null; title: string; body: string; desktop: string | null; pane?: string | null; at?: number },
   read = false,
 ): void {
   const at = input.at ?? Date.now();
   const id = input.id || `${at}:${input.title}:${input.body}`.slice(0, 300);
-  publish(addEntry(entries, { id, title: input.title, body: input.body, desktop: input.desktop, at }, read));
+  publish(addEntry(entries, { id, title: input.title, body: input.body, desktop: input.desktop, pane: input.pane ?? null, at }, read));
 }
 
 export function markAllNotificationsRead(): void {

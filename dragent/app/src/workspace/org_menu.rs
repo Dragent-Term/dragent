@@ -287,12 +287,15 @@ pub(crate) fn render_org_footer(
 
     column
         .with_child(
-            Container::new(row.finish())
+            // The status bar's height, so their top rules line up straight.
+            Container::new(
+                ConstrainedBox::new(row.finish())
+                    .with_height(super::ports_bar::BOTTOM_BAR_HEIGHT - 1.0)
+                    .finish(),
+            )
                 .with_border(Border::top(1.0).with_border_color(theme.border()))
                 .with_padding_left(8.0)
                 .with_padding_right(8.0)
-                .with_padding_top(7.0)
-                .with_padding_bottom(7.0)
                 .finish(),
         )
         .finish()

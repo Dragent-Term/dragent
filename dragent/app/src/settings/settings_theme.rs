@@ -180,6 +180,7 @@ impl SettingsView {
             }
             SettingsAction::SelectCursorStyle(style) => {
                 self.editor_settings.terminal.cursor_style = *style;
+                self.editor_settings.terminal.cursor_style_chosen = true;
                 self.editor_settings.save();
                 ctx.emit(SettingsEvent::EditorSettingsChanged);
             }

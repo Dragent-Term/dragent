@@ -2540,7 +2540,7 @@ pub(crate) fn link_icon(kind: LinkKind) -> AppIcon {
 }
 
 /// The mark for linked work of `kind` in its brand colour (menus).
-fn link_mark(theme: &Theme, ui: FamilyId, kind: LinkKind, size: f32) -> Box<dyn Element> {
+pub(crate) fn link_mark(theme: &Theme, ui: FamilyId, kind: LinkKind, size: f32) -> Box<dyn Element> {
     match kind {
         LinkKind::PullRequest => render_icon(AppIcon::PullRequest, theme.main_text(), size),
         LinkKind::Item(provider) => crate::integrations::marks::mark(theme, ui, provider, size),

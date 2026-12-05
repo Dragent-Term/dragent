@@ -708,9 +708,11 @@ impl LeftPanelView {
                             || !(watching && view.active_tab_id == Some(*row))
                     });
                     for (pane, kind, title, body, _) in notifications {
-                        // A permission request can be answered from the phone's notification.
-                        let answerable = (kind == crate::notifications::Kind::AgentNeedsYou).then_some(pane);
-                        crate::notifications::notify_for_pane(ctx, kind, &title, &body, None, answerable);
+                        // Every agent alert names its pane: a tap on the
+                        // phone opens that tab (and a permission request can
+                        // be answered from the notification; the phone offers
+                        // Allow / Deny by the alert's kind, not by the pane).
+                        crate::notifications::notify_for_pane(ctx, kind, &title, &body, None, Some(pane));
                     }
                     // The workspace redraws too: its catalog for the phone
                     // carries these states.

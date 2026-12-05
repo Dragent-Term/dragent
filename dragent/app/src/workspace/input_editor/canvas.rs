@@ -69,6 +69,9 @@ use warpui_core::units::IntoPixels;
 
 use super::InputEditor;
 
+/// The gap between the caret and an empty input's placeholder text.
+const PLACEHOLDER_INSET: f32 = 1.0;
+
 impl InputEditor {
     pub(crate) fn render_empty_state(&self, cx: &AppContext) -> Box<dyn Element> {
         let placeholder_el = Box::new(
@@ -85,7 +88,9 @@ impl InputEditor {
             // on the first line, where typing starts, not the box's middle
             // (or between the lines of a wrapped placeholder).
             let placeholder_el = Container::new(placeholder_el)
-                .with_padding_left(4.0)
+                // The caret sits right before the placeholder's first letter,
+                // as it does before typed text.
+                .with_padding_left(PLACEHOLDER_INSET)
                 .finish();
             let first_line = ConstrainedBox::new(Empty::new().finish())
                 .with_height(self.font_size() * self.line_height_ratio())
@@ -109,7 +114,9 @@ impl InputEditor {
             // the placeholder and at a different vertical anchor from typed
             // text. Share the normal line overlay so both states line up.
             let placeholder_el = Container::new(placeholder_el)
-                .with_padding_left(4.0)
+                // The caret sits right before the placeholder's first letter,
+                // as it does before typed text.
+                .with_padding_left(PLACEHOLDER_INSET)
                 .finish();
             self.line_with_overlays(
                 placeholder_el,
@@ -133,7 +140,14 @@ impl InputEditor {
                 .with_child(canvas)
                 .finish()
         } else if self.mode == InputMode::TerminalCommand {
-            canvas
+            // Keep the placeholder's line at its own height: stretched to a
+            // taller input (the chat's and Dragent's are), the caret centred
+            // in the stretched box while the placeholder stayed at its top.
+            // (A wrapped placeholder keeps all its lines.)
+            Flex::column()
+                .with_main_axis_size(MainAxisSize::Min)
+                .with_child(canvas)
+                .finish()
         } else {
             self.single_line_canvas(canvas)
         }

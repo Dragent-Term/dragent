@@ -191,9 +191,22 @@ pub enum InputEditorEvent {
     MentionQueryChanged {
         anchor: usize,
         query: String,
+        /// `@` or `/`.
+        trigger: char,
     },
     /// The `@`-mention popup closed (accepted, cancelled, or cursor moved away).
     MentionClosed,
+    /// The open menu's rows or highlighted row changed (an agent chat draws
+    /// the menu itself, so it must redraw).
+    MentionMenuChanged,
+    /// A file picked from an agent chat's `@`: attach it to the message.
+    MentionAttach { path: std::path::PathBuf },
+    /// A command picked at the start of an empty message in an agent chat:
+    /// run it (the text is gone from the input).
+    MentionRun { command: String },
+    /// An action, a kind of linked work or a linked item picked from an
+    /// agent chat's `@` menu.
+    MentionPick { kind: crate::console::mention_popup::MentionKind, payload: String },
     /// A context-menu command owned by the document workspace rather than the
     /// text buffer itself (for example Markdown preview or the document
     /// terminal). Clipboard and edit commands are executed directly by the
@@ -672,6 +685,8 @@ pub struct ChipSpan {
     pub path: std::path::PathBuf,
     pub label: String,
     pub is_dir: bool,
+    /// What the chip names (a file unless picked from an agent chat's `@`).
+    pub kind: crate::console::mention_popup::MentionKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -30,6 +30,21 @@ use super::{InputEditor, WorkspaceAction};
 type States = RefCell<HashMap<String, MouseStateHandle>>;
 
 pub const PORTS_BUTTON_TAG: &str = "workspace_ports_button";
+/// The whole status bar: the Ports sheet spans its width, just above it.
+pub const STATUS_BAR_TAG: &str = "workspace_status_bar";
+/// The Ports sheet's height bounds; it starts at `PORTS_SHEET_DEFAULT`.
+pub const PORTS_SHEET_MIN: f32 = 220.0;
+pub const PORTS_SHEET_MAX: f32 = 900.0;
+pub const PORTS_SHEET_DEFAULT: f32 = 360.0;
+
+/// How the Ports sheet is sized and scrolled.
+pub struct SheetLayout<'a> {
+    /// The status bar's width last frame (the space between the sidebars).
+    pub width: Option<f32>,
+    pub height: f32,
+    pub scroll: &'a warpui::elements::ClippedScrollStateHandle,
+    pub drag: &'a warpui::elements::DragResizeHandle,
+}
 pub const LANGUAGE_SERVICES_BUTTON_TAG: &str = "workspace_language_services_button_anchor";
 
 #[derive(Clone, Debug, Default)]
@@ -39,9 +54,33 @@ pub struct PortRow {
     pub url: String,
 }
 
+/// A port a program listens on.
+#[derive(Clone, Debug, Default)]
+pub struct ListeningRow {
+    pub port: u16,
+    pub pid: u32,
+    pub program: String,
+    /// The workspace it belongs to (empty: external).
+    pub workspace: String,
+    /// Where it listens ("127.0.0.1:3000").
+    pub address: String,
+    /// Yours to stop (not an agent's or Dragent's own).
+    pub stoppable: bool,
+    /// Already forwarded (shared): no Share button.
+    pub shared: bool,
+    /// Stop was pressed once: the next press stops it.
+    pub stop_armed: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct PortsSnapshot {
     pub forwards: Vec<PortRow>,
+    /// Ports this window's workspaces' programs listen on, by workspace.
+    pub listening: Vec<ListeningRow>,
+    /// Every other listening port on this computer.
+    pub external: Vec<ListeningRow>,
+    /// The External ports section is unfolded.
+    pub external_open: bool,
     pub busy: bool,
     pub error: Option<String>,
     pub notice: Option<String>,
@@ -64,7 +103,15 @@ pub struct GitSnapshot {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Height of the bars along the bottom of the window (this status bar and
+/// the left sidebar's organisation footer), top rule included.
+pub(crate) const BOTTOM_BAR_HEIGHT: f32 = 36.0;
+
 pub fn render_ports_bar(
+    // The agent Usage button, at the bar's left end (its popover opens up).
+    usage: Option<Box<dyn Element>>,
+    // The status items on the right (Stay awake, …), before Ports.
+    right: Vec<Box<dyn Element>>,
     snap: &PortsSnapshot,
     ports_open: bool,
     language_services_open: bool,
@@ -80,7 +127,8 @@ pub fn render_ports_bar(
         .entry("workspace_status_ports".into())
         .or_default()
         .clone();
-    let count = snap.forwards.len();
+    let count = snap.forwards.len() + snap.listening.iter().filter(|l| !l.shared).count();
+    let _ = &snap.external;
     let ports_button = Hoverable::new(ports_state, move |state| {
         let active = ports_open || state.is_hovered();
         let button = Container::new(
@@ -153,6 +201,9 @@ pub fn render_ports_bar(
     let mut rail = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(6.0);
+    if let Some(usage) = usage {
+        rail = rail.with_child(usage);
+    }
     // Pull/push only appear when there's something to sync. The branch and
     // working-tree chips were removed: Source Control in the sidebar shows
     // both.
@@ -199,19 +250,24 @@ pub fn render_ports_bar(
 
     rail = rail
         .with_child(Expanded::new(1.0, warpui::elements::Empty::new().finish()).finish())
+        .with_children(right)
         .with_child(language_services_button)
         .with_child(ports_button);
 
-    let rail = Container::new(rail.finish())
+    // Fixed height, the same as the left sidebar's footer, so the two top
+    // rules meet in one straight line along the bottom of the window.
+    let rail = Container::new(
+        ConstrainedBox::new(rail.finish())
+            .with_height(BOTTOM_BAR_HEIGHT - 1.0)
+            .finish(),
+    )
         .with_padding_left(10.0)
         .with_padding_right(8.0)
-        .with_padding_top(4.0)
-        .with_padding_bottom(4.0)
         .with_background_color(theme.panel_background())
         .with_border(Border::top(1.0).with_border_color(theme.outline()))
         .finish();
 
-    rail
+    SavePosition::new(rail, STATUS_BAR_TAG).finish()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -276,6 +332,7 @@ pub fn render_workspace_sheet(
     snap: &PortsSnapshot,
     ports_open: bool,
     language_services_open: bool,
+    layout: SheetLayout<'_>,
     theme: &Theme,
     ui: FamilyId,
     mono: FamilyId,
@@ -283,14 +340,24 @@ pub fn render_workspace_sheet(
     id: EntityId,
     states: &States,
 ) -> Option<(Box<dyn Element>, OffsetPositioning)> {
-    let (panel, anchor) = if ports_open {
-        (
-            ConstrainedBox::new(render_panel(snap, theme, ui, mono, port_editor, id, states))
-                .with_max_width(820.0)
-                .finish(),
-            PORTS_BUTTON_TAG,
-        )
-    } else if language_services_open {
+    if ports_open {
+        // Spans the bar from sidebar to sidebar, right above it, at its own
+        // height (dragged from its top edge), whatever the list's length.
+        let height = layout.height.clamp(PORTS_SHEET_MIN, PORTS_SHEET_MAX);
+        let mut sheet = ConstrainedBox::new(render_panel(snap, height, &layout, theme, ui, mono, port_editor, id, states)).with_height(height);
+        if let Some(width) = layout.width.filter(|w| *w > 0.0) {
+            sheet = sheet.with_width(width);
+        }
+        let offset = OffsetPositioning::offset_from_save_position_element(
+            STATUS_BAR_TAG,
+            vec2f(0.0, 0.0),
+            PositionedElementOffsetBounds::WindowByPosition,
+            PositionedElementAnchor::TopLeft,
+            ChildAnchor::BottomLeft,
+        );
+        return Some((sheet.finish(), offset));
+    }
+    let (panel, anchor) = if language_services_open {
         (
             language_services_tray::render_tray(
                 &snap.language_services,
@@ -316,8 +383,11 @@ pub fn render_workspace_sheet(
     Some((panel, offset))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_panel(
     snap: &PortsSnapshot,
+    height: f32,
+    layout: &SheetLayout<'_>,
     theme: &Theme,
     ui: FamilyId,
     mono: FamilyId,
@@ -396,7 +466,38 @@ fn render_panel(
         .with_child(Box::new(close))
         .finish();
 
-    let mut panel = Flex::column()
+    // The grip along the top edge: drag it to make the sheet taller or
+    // shorter (only a drag changes its height, never the list).
+    let grip = warpui::elements::DragResizeElement::new(
+        layout.drag.clone(),
+        Container::new(
+            Flex::row()
+                .with_main_axis_alignment(warpui::elements::MainAxisAlignment::Center)
+                .with_main_axis_size(warpui::elements::MainAxisSize::Max)
+                .with_child(
+                    Container::new(
+                        ConstrainedBox::new(warpui::elements::Empty::new().finish())
+                            .with_width(38.0)
+                            .with_height(4.0)
+                            .finish(),
+                    )
+                    .with_background_color(theme.surface_3())
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(2.0)))
+                    .finish(),
+                )
+                .finish(),
+        )
+        .with_padding_top(5.0)
+        .with_padding_bottom(5.0)
+        .finish(),
+        move |delta, event_ctx, _app| {
+            event_ctx.dispatch_typed_action_for(id, WorkspaceAction::PortsSheetResized { delta });
+        },
+        None,
+    )
+    .finish();
+
+    let mut top = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
         .with_child(tray_header)
@@ -423,7 +524,7 @@ fn render_panel(
         );
 
     if let Some(message) = snap.error.as_deref().or(snap.notice.as_deref()) {
-        panel = panel.with_child(
+        top = top.with_child(
             Text::new(message.to_string(), ui, crate::theme::text_size(10.5))
                 .with_color(if snap.error.is_some() {
                     theme.ui_red()
@@ -434,9 +535,14 @@ fn render_panel(
         );
     }
 
-    panel = panel.with_child(table_header(theme, ui));
+    // Everything listed scrolls inside the sheet's height.
+    let mut list = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_spacing(8.0)
+        .with_child(running_here(snap, theme, ui, mono, id, states))
+        .with_child(table_header(theme, ui));
     if snap.forwards.is_empty() {
-        panel = panel.with_child(
+        list = list.with_child(
             Container::new(
                 Text::new(
                     "No forwarded ports. Enter a local port above to expose it securely.",
@@ -452,15 +558,45 @@ fn render_panel(
         );
     } else {
         for (index, forward) in snap.forwards.iter().enumerate() {
-            panel = panel.with_child(port_row(forward, index, theme, ui, mono, id, states));
+            list = list.with_child(port_row(forward, index, theme, ui, mono, id, states));
         }
     }
+    let scrolling = warpui::elements::ClippedScrollable::vertical(
+        layout.scroll.clone(),
+        Container::new(list.finish()).with_padding_right(6.0).finish(),
+        warpui::elements::ScrollbarWidth::Auto,
+        theme.outline().into(),
+        theme.sub_text().into(),
+        theme.solid_bg().into(),
+    )
+    .with_overlayed_scrollbar()
+    .finish();
 
-    Container::new(panel.finish())
-        .with_padding_left(12.0)
-        .with_padding_right(12.0)
-        .with_padding_top(12.0)
-        .with_padding_bottom(12.0)
+    let body = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_child(grip)
+        .with_child(
+            Container::new(top.finish())
+                .with_padding_left(12.0)
+                .with_padding_right(12.0)
+                .with_padding_bottom(10.0)
+                .finish(),
+        )
+        .with_child(
+            Expanded::new(
+                1.0,
+                Container::new(scrolling)
+                    .with_padding_left(12.0)
+                    .with_padding_right(6.0)
+                    .with_padding_bottom(8.0)
+                    .finish(),
+            )
+            .finish(),
+        )
+        .finish();
+
+    let _ = height;
+    Container::new(body)
         .with_background_color(theme.solid_bg())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .finish()
@@ -599,9 +735,10 @@ fn port_row(
                 .with_width(68.0)
                 .finish(),
             )
-            .with_child(action_button(
-                AppIcon::ChevronRight,
-                "Open",
+            .with_child(icon_button(
+                AppIcon::Globe,
+                "Open forwarded address",
+                false,
                 &format!("ports_open_{index}"),
                 WorkspaceAction::OpenPortForward { url: open_url },
                 theme,
@@ -609,9 +746,10 @@ fn port_row(
                 id,
                 states,
             ))
-            .with_child(action_button(
+            .with_child(icon_button(
                 AppIcon::Copy,
-                "Copy",
+                "Copy forwarded address",
+                false,
                 &format!("ports_copy_{index}"),
                 WorkspaceAction::CopyPortForwardValue {
                     port: forward.port,
@@ -622,9 +760,10 @@ fn port_row(
                 id,
                 states,
             ))
-            .with_child(action_button(
+            .with_child(icon_button(
                 AppIcon::XClose,
-                "Stop",
+                "Stop forwarding",
+                false,
                 &format!("ports_stop_{index}"),
                 WorkspaceAction::ClosePortForward {
                     forward_id: close_id,
@@ -638,6 +777,249 @@ fn port_row(
     )
     .with_padding_top(5.0)
     .with_padding_bottom(5.0)
+    .with_border(Border::top(1.0).with_border_color(theme.outline()))
+    .finish()
+}
+
+/// "Running here": each workspace's listening ports under its name (its
+/// programs, its agents, a Dragent built from it), then every other port
+/// on the computer, folded away.
+fn running_here(
+    snap: &PortsSnapshot,
+    theme: &Theme,
+    ui: FamilyId,
+    mono: FamilyId,
+    id: EntityId,
+    states: &States,
+) -> Box<dyn Element> {
+    let rows = &snap.listening;
+    let mut section = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+    section = section.with_child(
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    Text::new("Running here", ui, crate::theme::text_size(11.5))
+                        .with_color(theme.main_text())
+                        .finish(),
+                )
+                .finish(),
+            )
+            .with_child(
+                Text::new(
+                    format!("{} workspace · {} external", rows.len(), snap.external.len()),
+                    ui,
+                    crate::theme::text_size(10.0),
+                )
+                .with_color(theme.disabled_text())
+                .finish(),
+            )
+            .finish(),
+    );
+    if rows.is_empty() {
+        section = section.with_child(
+            Container::new(
+                Text::new(
+                    "Nothing listening in your workspaces. Start a dev server and it shows here.",
+                    ui,
+                    crate::theme::text_size(10.5),
+                )
+                .with_color(theme.disabled_text())
+                .finish(),
+            )
+            .with_padding_top(8.0)
+            .with_padding_bottom(6.0)
+            .finish(),
+        );
+    }
+    let mut last: Option<&str> = None;
+    for row in rows {
+        if last != Some(row.workspace.as_str()) {
+            let count = rows.iter().filter(|r| r.workspace == row.workspace).count();
+            section = section.with_child(
+                Container::new(
+                    Flex::row()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_spacing(6.0)
+                        .with_child(render_icon(AppIcon::Folder, theme.sub_text(), 11.0))
+                        .with_child(
+                            Expanded::new(
+                                1.0,
+                                Text::new(truncate(&row.workspace, 48), ui, crate::theme::text_size(11.0))
+                                    .with_color(theme.main_text())
+                                    .finish(),
+                            )
+                            .finish(),
+                        )
+                        .with_child(count_badge(count, false, theme, mono))
+                        .finish(),
+                )
+                .with_padding_top(10.0)
+                .with_padding_bottom(4.0)
+                .finish(),
+            );
+            last = Some(row.workspace.as_str());
+        }
+        section = section.with_child(listening_row(row, theme, ui, mono, id, states));
+    }
+
+    // Everything else on the computer, folded.
+    if !snap.external.is_empty() {
+        let toggle_state = states.borrow_mut().entry("ports_external_toggle".into()).or_default().clone();
+        let open = snap.external_open;
+        let count = snap.external.len();
+        let toggle = Hoverable::new(toggle_state, move |state| {
+            Container::new(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(6.0)
+                    .with_child(
+                        Expanded::new(
+                            1.0,
+                            Text::new("External ports", ui, crate::theme::text_size(10.5))
+                                .with_color(if state.is_hovered() { theme.main_text() } else { theme.sub_text() })
+                                .finish(),
+                        )
+                        .finish(),
+                    )
+                    .with_child(count_badge(count, false, theme, mono))
+                    .with_child(render_icon(
+                        if open { AppIcon::ChevronDown } else { AppIcon::ChevronRight },
+                        theme.sub_text(),
+                        10.0,
+                    ))
+                    .finish(),
+            )
+            .with_padding_top(8.0)
+            .with_padding_bottom(8.0)
+            .with_border(Border::top(1.0).with_border_color(theme.outline()))
+            .finish()
+        })
+        .with_cursor(Cursor::PointingHand)
+        .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, WorkspaceAction::ToggleExternalPorts))
+        .finish();
+        section = section.with_child(Container::new(toggle).with_margin_top(8.0).finish());
+        if open {
+            const MAX_EXTERNAL: usize = 25;
+            for row in snap.external.iter().take(MAX_EXTERNAL) {
+                section = section.with_child(listening_row(row, theme, ui, mono, id, states));
+            }
+            if snap.external.len() > MAX_EXTERNAL {
+                section = section.with_child(
+                    Text::new(format!("and {} more", snap.external.len() - MAX_EXTERNAL), ui, crate::theme::text_size(10.0))
+                        .with_color(theme.disabled_text())
+                        .finish(),
+                );
+            }
+        }
+    }
+    Container::new(section.finish()).with_padding_bottom(8.0).finish()
+}
+
+/// One listening port: the port, the program and its address, and what
+/// can be done (Stop only for programs that are yours).
+fn listening_row(
+    row: &ListeningRow,
+    theme: &Theme,
+    ui: FamilyId,
+    mono: FamilyId,
+    id: EntityId,
+    states: &States,
+) -> Box<dyn Element> {
+    let port = row.port;
+    let address = format!("http://localhost:{port}");
+    let mut actions = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(2.0);
+    actions = actions
+        .with_child(icon_button(
+            AppIcon::Globe,
+            "Open in browser",
+            false,
+            &format!("listen_open_{port}"),
+            WorkspaceAction::NewBrowserTab {
+                url: dragent_workspace_model::BrowserUrl::from_address_or_search(&address).ok(),
+            },
+            theme,
+            ui,
+            id,
+            states,
+        ))
+        .with_child(icon_button(
+            AppIcon::Copy,
+            "Copy address",
+            false,
+            &format!("listen_copy_{port}"),
+            WorkspaceAction::CopyPortForwardValue { port, value: address.clone() },
+            theme,
+            ui,
+            id,
+            states,
+        ));
+    if row.stoppable && !row.shared && !row.workspace.is_empty() {
+        actions = actions.with_child(icon_button(
+            AppIcon::Share,
+            "Share (forward this port)",
+            false,
+            &format!("listen_share_{port}"),
+            WorkspaceAction::SharePort { port },
+            theme,
+            ui,
+            id,
+            states,
+        ));
+    }
+    if row.stoppable {
+        actions = actions.with_child(icon_button(
+            AppIcon::XClose,
+            if row.stop_armed { "Click again to stop it" } else { "Stop" },
+            row.stop_armed,
+            &format!("listen_stop_{port}"),
+            WorkspaceAction::StopListeningPort { pid: row.pid },
+            theme,
+            ui,
+            id,
+            states,
+        ));
+    }
+    Container::new(
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(10.0)
+            .with_child(
+                ConstrainedBox::new(
+                    Text::new(port.to_string(), mono, crate::theme::text_size(12.0))
+                        .with_color(theme.main_text())
+                        .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Bold))
+                        .finish(),
+                )
+                .with_width(58.0)
+                .finish(),
+            )
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    Flex::column()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                        .with_spacing(2.0)
+                        .with_child(
+                            Text::new(truncate(&row.program, 34), ui, crate::theme::text_size(11.0))
+                                .with_color(theme.main_text())
+                                .finish(),
+                        )
+                        .with_child(
+                            Text::new(row.address.clone(), mono, crate::theme::text_size(10.0))
+                                .with_color(theme.disabled_text())
+                                .finish(),
+                        )
+                        .finish(),
+                )
+                .finish(),
+            )
+            .with_child(actions.finish())
+            .finish(),
+    )
+    .with_padding_top(6.0)
+    .with_padding_bottom(6.0)
     .with_border(Border::top(1.0).with_border_color(theme.outline()))
     .finish()
 }
@@ -681,6 +1063,45 @@ fn action_button(
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
             .finish()
         })
+        .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, action.clone())),
+    )
+}
+
+/// A row's action as an icon alone, named by its tooltip. `danger`: the
+/// confirming press of a Stop (red).
+#[allow(clippy::too_many_arguments)]
+fn icon_button(
+    icon: AppIcon,
+    label: &str,
+    danger: bool,
+    key: &str,
+    action: WorkspaceAction,
+    theme: &Theme,
+    ui: FamilyId,
+    id: EntityId,
+    states: &States,
+) -> Box<dyn Element> {
+    let state = states.borrow_mut().entry(key.into()).or_default().clone();
+    let label = label.to_string();
+    let theme = *theme;
+    Box::new(
+        Hoverable::new(state, move |state| {
+            let hovered = state.is_hovered();
+            let (bg, fg) = if danger {
+                (theme.ui_red(), theme.solid_background())
+            } else if hovered {
+                (theme.surface_2(), theme.main_text())
+            } else {
+                (warpui::color::ColorU::transparent_black(), theme.sub_text())
+            };
+            let button = Container::new(render_icon(icon, fg, 12.0))
+                .with_uniform_padding(6.0)
+                .with_background_color(bg)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+                .finish();
+            tooltip_above(button, hovered, label.clone(), &theme, ui)
+        })
+        .with_cursor(Cursor::PointingHand)
         .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, action.clone())),
     )
 }

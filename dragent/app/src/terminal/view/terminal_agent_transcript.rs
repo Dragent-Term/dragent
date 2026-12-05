@@ -50,11 +50,7 @@ impl TerminalView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(crate::terminal::render::agent_transcript::MESSAGE_GAP);
         if blocks.is_empty() {
-            column = column.with_child(Container::new(
-                Flex::column().with_spacing(10.0)
-                    .with_child(Text::new("What would you like to work on?".to_string(), self.mono_family, crate::theme::text_size(18.0)).with_color(theme.main_text()).finish())
-                    .with_child(Text::new("Ask Dragent to explore, build, or fix something in this workspace.".to_string(), self.mono_family, crate::theme::text_size(13.0)).with_color(theme.sub_text()).finish())
-                    .finish()).with_padding_top(40.0).with_padding_bottom(24.0).finish());
+            column = column.with_child(self.render_agent_welcome("Dragent", app));
         }
         if !blocks.is_empty() {
             // The shared chat layout: your message, the turn timer, replies,

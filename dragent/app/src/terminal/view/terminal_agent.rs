@@ -559,7 +559,8 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
         if let Some((kind, what)) = moment {
             // "Dragent · <tab>", like every agent's (the phone shows its icon).
             let (title, _) = crate::notifications::agent_alert("Dragent", &self.display_title(ctx), kind, None);
-            crate::notifications::notify(ctx, kind, &title, &what, None);
+            // Its pane, so a tap on the phone opens this tab.
+            crate::notifications::notify_for_pane(ctx, kind, &title, &what, None, Some(self.pane_uuid));
         }
     }
 

@@ -71,6 +71,26 @@ const CRASH_RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// Shortest time between two automatic replacements of one pane's session.
 const AUTO_RESTART_GAP: Duration = Duration::from_secs(30);
 
+/// When the person last stopped a program from Dragent (the Ports tray's
+/// Stop). A session ending within `DELIBERATE_STOP_WINDOW` after that was
+/// stopped on purpose: it isn't restarted as if it had been lost.
+static DELIBERATE_STOP: std::sync::Mutex<Option<web_time::Instant>> = std::sync::Mutex::new(None);
+const DELIBERATE_STOP_WINDOW: Duration = Duration::from_secs(10);
+
+pub(crate) fn note_deliberate_stop() {
+    if let Ok(mut at) = DELIBERATE_STOP.lock() {
+        *at = Some(web_time::Instant::now());
+    }
+}
+
+fn stopped_on_purpose() -> bool {
+    DELIBERATE_STOP
+        .lock()
+        .ok()
+        .and_then(|at| *at)
+        .is_some_and(|at| at.elapsed() < DELIBERATE_STOP_WINDOW)
+}
+
 impl HostOwnedTab {
     fn may_restart_crashed_agent(&self) -> bool {
         self.crash_restarts
@@ -239,8 +259,8 @@ impl WorkspaceView {
         if tab_kind == TabSessionKind::Agent {
             if let WorkspacePane::Terminal(handle) = &pane {
                 let handle = handle.clone();
-                ctx.update_view(&handle, |view: &mut TerminalView, _| {
-                    view.set_tab_session_kind(TabSessionKind::Agent);
+                ctx.update_view(&handle, |view: &mut TerminalView, tctx| {
+                    view.set_tab_session_kind(TabSessionKind::Agent, tctx);
                 });
             }
         }
@@ -1263,6 +1283,10 @@ impl WorkspaceView {
                 .auto_restarted_at
                 .is_some_and(|at| at.elapsed() < AUTO_RESTART_GAP)
         {
+            return false;
+        }
+        if stopped_on_purpose() {
+            log::info!("[host-tab] session ended after a Stop: not restarting it tab={tab_id}");
             return false;
         }
         owned.auto_restarted_at = Some(web_time::Instant::now());

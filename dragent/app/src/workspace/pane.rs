@@ -205,7 +205,7 @@ impl WorkspacePane {
                 terminal_ctx,
             );
             if tab_kind == TabSessionKind::Agent {
-                view.set_tab_session_kind(TabSessionKind::Agent);
+                view.set_tab_session_kind(TabSessionKind::Agent, terminal_ctx);
             }
             view
         });

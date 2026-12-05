@@ -72,6 +72,40 @@ pub struct MentionEntry {
     /// chip renders in the input buffer.
     pub label: String,
     pub is_dir: bool,
+    /// What it names: a file (the default), or, in an agent chat, one of
+    /// the agent's skills or MCP servers.
+    pub kind: MentionKind,
+    /// Dim text after the name (what a command or skill does).
+    pub detail: String,
+    /// A small tag at the end of the row (a skill's scope: Project, Personal).
+    pub tag: String,
+    /// Picking it types this text in place of what was typed after the
+    /// trigger (a `/command`), instead of making a chip or an attachment.
+    pub insert: Option<String>,
+    /// What a command takes after its name (`<pr>`), shown dim beside it.
+    pub hint: String,
+    /// Picked at the start of an otherwise empty message, it runs at once
+    /// (a command) instead of being typed in.
+    pub run: bool,
+    /// What an action, kind or linked item stands for.
+    pub payload: String,
+}
+
+/// What an `@` pick names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum MentionKind {
+    #[default]
+    File,
+    Skill,
+    Mcp,
+    Command,
+    /// Something to do: attach files, connect a service (`payload`).
+    Action,
+    /// A kind of linked work to search (pull requests, GitHub issues…);
+    /// `payload` is the kind, as JSON.
+    LinkKind,
+    /// One piece of linked work found by that search; `payload` is it, as JSON.
+    Link,
 }
 
 /// Score `candidates` (paths relative to `repo_root`, as returned by
@@ -95,6 +129,13 @@ pub fn score_and_filter(
                     path: repo_root.join(rel),
                     label,
                     is_dir: false,
+                    kind: MentionKind::File,
+                    detail: String::new(),
+                    tag: String::new(),
+                    insert: None,
+                    hint: String::new(),
+                    run: false,
+                    payload: String::new(),
                 },
             ))
         })

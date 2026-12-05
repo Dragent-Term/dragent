@@ -317,9 +317,10 @@ impl InputEditor {
         {
             if let Some(cursor_col) = line_cursor_col {
                 let cursor_x = self.caret_x_on_line(line_text, cursor_col, app, syntax_highlighted);
-                let centered_caret = self.remote_caret.is_none()
-                    && (self.is_source_editor()
-                        || !matches!(self.mode, InputMode::TerminalCommand));
+                // Centred on the line, as the line's text (and an empty
+                // input's placeholder) is: pinned to the line's bottom it
+                // sat off the text in the terminal-style inputs.
+                let centered_caret = self.remote_caret.is_none();
                 let cursor_y = if self.remote_caret.is_some() || centered_caret {
                     0.0
                 } else {
@@ -401,6 +402,10 @@ impl InputEditor {
     /// `mention_anchor_offset`. `None` while no popup is open.
     pub(crate) fn render_mention_popup(&self) -> Option<Box<dyn Element>> {
         if self.active_mention.is_none() || self.mention_candidates.is_empty() {
+            return None;
+        }
+        // An agent chat draws its menu itself, full width above the input.
+        if self.mention_sources {
             return None;
         }
         let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
@@ -1013,7 +1018,7 @@ impl InputEditor {
         }
         self.invalidate_buffer_content();
         self.rebase_chips(edit_at, inserted_len);
-        if self.is_agent_mode && c == '@' {
+        if (self.is_agent_mode || self.mention_sources) && c == '@' {
             let chars_now = self.char_vec();
             let is_boundary = edit_at == 0
                 || chars_now
@@ -1022,7 +1027,18 @@ impl InputEditor {
                     .unwrap_or(true);
             if is_boundary {
                 self.active_mention = Some(edit_at);
+                self.mention_trigger = '@';
             }
+        } else if self.mention_sources
+            && self.slash_menu
+            && c == '/'
+            && (edit_at == 0 || self.char_vec().get(edit_at - 1).is_some_and(|p| p.is_whitespace()))
+        {
+            // At the start of the message, or after a space mid-sentence
+            // (where the view offers only the person's own commands and
+            // skills, and shuts the menu when none match).
+            self.active_mention = Some(edit_at);
+            self.mention_trigger = '/';
         }
         self.apply_edit(ctx);
         let elapsed = edit_started.elapsed();
@@ -1063,9 +1079,20 @@ impl InputEditor {
 
     pub(crate) fn cursor_element(&self) -> Box<dyn Element> {
         use crate::console::editor_settings::{CursorStyle, EditorSettings};
-        let style = self
-            .cursor_style_override
-            .unwrap_or_else(|| EditorSettings::global().terminal.cursor_style);
+        // Editors and text boxes always draw a bar; only the terminal's own
+        // command line follows the terminal cursor setting.
+        let style = self.cursor_style_override.unwrap_or_else(|| {
+            // An agent's input (the chat's, Dragent's) is a text box too.
+            if matches!(self.mode, InputMode::TerminalCommand)
+                && !self.mention_sources
+                && !self.is_agent_mode
+                && !self.is_source_editor()
+            {
+                EditorSettings::global().terminal.terminal_cursor()
+            } else {
+                CursorStyle::Bar
+            }
+        });
         let h = self.font_size() + 2.0;
         match style {
             CursorStyle::Bar => Container::new(

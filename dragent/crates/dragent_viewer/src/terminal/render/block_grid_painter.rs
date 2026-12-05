@@ -141,7 +141,7 @@ pub fn paint_grid_line(
                 // the full block.
                 match crate::console::editor_settings::EditorSettings::global()
                     .terminal
-                    .cursor_style
+                    .terminal_cursor()
                 {
                     CursorStyle::Block => {
                         let rect = RectF::new(vec2f(x, origin.y()), vec2f(cell_w, cell_height));
@@ -209,7 +209,7 @@ pub fn paint_grid_line(
             let x = origin.x() + (c_col as f32 * cell_width);
             let (w, h, dy) = match crate::console::editor_settings::EditorSettings::global()
                 .terminal
-                .cursor_style
+                .terminal_cursor()
             {
                 CursorStyle::Block => (cell_width, cell_height, 0.0),
                 CursorStyle::Bar => (2.0, cell_height, 0.0),

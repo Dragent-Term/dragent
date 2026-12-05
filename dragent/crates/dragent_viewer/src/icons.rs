@@ -127,6 +127,10 @@ pub enum AppIcon {
     TriangleAlert,
     /// Browser panes.
     Globe,
+    /// Stay awake: held awake.
+    AwakeSun,
+    /// Stay awake: the computer may sleep.
+    SleepMoon,
 }
 
 impl AppIcon {
@@ -205,6 +209,8 @@ impl AppIcon {
             AppIcon::HardDrive => "icons/hard-drive.svg",
             AppIcon::TriangleAlert => "icons/triangle-alert.svg",
             AppIcon::Globe => "icons/globe.svg",
+            AppIcon::AwakeSun => "icons/awake-sun.svg",
+            AppIcon::SleepMoon => "icons/sleep-moon.svg",
             AppIcon::Bolt => "icons/bolt.svg",
             AppIcon::Palette => "icons/palette.svg",
             AppIcon::Keyboard => "icons/keyboard.svg",

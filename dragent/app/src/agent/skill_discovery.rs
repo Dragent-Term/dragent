@@ -15,7 +15,7 @@ pub const MAX_SKILL_DESCRIPTIONS_SIZE: usize = 50 * 1024;
 /// Dragent's own slash commands. A skill with one of these names is still
 /// run by its `/:name` form.
 pub const RESERVED_SLASH_COMMANDS: &[&str] =
-    &["agent", "shell", "clear", "plan", "debug", "multitask", "ask", "model"];
+    &["clear", "plan", "debug", "multitask", "ask", "model"];
 
 const CREATE_SKILL_BODY: &str = "Create or update an Agent Skill that follows the Agent Skills specification.\n\nStore each skill at `.agents/skills/<name>/SKILL.md` for a project or `~/.agents/skills/<name>/SKILL.md` globally. Use lowercase letters, digits, and hyphens for the name. Keep the description concise and explicit about when the skill should be used. Put supporting scripts, references, and assets beside SKILL.md and refer to them relative to the skill directory.";
 
@@ -754,14 +754,14 @@ mod tests {
             let content = valid(name, "Does a thing.", "Body");
             parse_skill_file(&content, Path::new("/skills/x/SKILL.md")).unwrap()
         };
-        let skills = || vec![skill("review"), skill("shell"), skill("tmp")];
+        let skills = || vec![skill("review"), skill("clear"), skill("tmp")];
 
         let (found, arguments) = invoked_among("/:review the auth module", skills()).unwrap();
         assert_eq!((found.name.as_str(), arguments.as_str()), ("review", "the auth module"));
         let (found, arguments) = invoked_among("  /review", skills()).unwrap();
         assert_eq!((found.name.as_str(), arguments.as_str()), ("review", ""));
-        assert!(invoked_among("/shell", skills()).is_none(), "/shell is Dragent's own command");
-        assert_eq!(invoked_among("/:shell", skills()).unwrap().0.name, "shell");
+        assert!(invoked_among("/clear", skills()).is_none(), "/clear is Dragent's own command");
+        assert_eq!(invoked_among("/:clear", skills()).unwrap().0.name, "clear");
         #[cfg(unix)]
         assert!(invoked_among("/tmp", skills()).is_none(), "a real path stays a path");
         assert_eq!(invoked_among("/:tmp", skills()).unwrap().0.name, "tmp");

@@ -120,19 +120,9 @@ impl TerminalView {
     /// Voice dictation and file attachments are agent inputs — flip the main
     /// input to Agent mode (and pin it so the per-keystroke autodetector can't
     /// flip it back to Shell mid-dictation). No-op when an AI tool owns input.
-    pub(crate) fn force_agent_input_mode(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.active_ai_tool(ctx).is_some() {
-            return;
-        }
-        if self.input_config.input_type != crate::agent::DetectedInputType::Agent
-            || !self.input_config.is_locked
-        {
-            self.input_config.input_type = crate::agent::DetectedInputType::Agent;
-            self.input_config.is_locked = true;
-            self.sync_input_placeholder(ctx);
-            ctx.notify();
-        }
-    }
+    /// Dictation and attachments go into the input as it is: its mode
+    /// follows its tab and never switches.
+    pub(crate) fn force_agent_input_mode(&mut self, _ctx: &mut ViewContext<Self>) {}
 
     pub(crate) fn toggle_voice_input(&mut self, ctx: &mut ViewContext<Self>) {
         use crate::voice::VoiceUiState;

@@ -95,6 +95,16 @@ pub fn self_update(tool: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Where an agent's newest version is published on the npm registry: its
+/// npm package, or (for one installed by its own script that also
+/// publishes there) that package.
+pub fn registry_package(tool: &str) -> Option<String> {
+    npm_package(tool).map(str::to_string).or_else(|| match tool {
+        "claude" => Some("@anthropic-ai/claude-code".to_string()),
+        _ => None,
+    })
+}
+
 /// The npm package an agent installs from, when it installs with npm.
 fn npm_package(tool: &str) -> Option<&'static str> {
     agent(tool)?.unix_install_command()?.strip_prefix("npm install -g ")

@@ -320,6 +320,28 @@ impl InputEditor {
         }
     }
 
+    /// Let `@` open the picker in this (agent chat) input.
+    pub fn set_mention_sources(&mut self, on: bool) {
+        self.mention_sources = on;
+    }
+
+    /// Open the `@` menu at the caret, as typing `@` would (the input's +
+    /// button): a space first when the caret follows a word.
+    pub fn open_mention_menu(&mut self, ctx: &mut ViewContext<Self>) {
+        let chars = self.char_vec();
+        let at = self.cursor.min(chars.len());
+        if at > 0 && !chars[at - 1].is_whitespace() {
+            self.insert_char(' ', ctx);
+        }
+        self.insert_char('@', ctx);
+        ctx.focus_self();
+    }
+
+    /// Let `/` open the chat's command menu in this input.
+    pub fn set_slash_menu(&mut self, on: bool) {
+        self.slash_menu = on;
+    }
+
     pub fn set_agent_mode(&mut self, agent: bool, ctx: &mut ViewContext<Self>) {
         if self.is_agent_mode != agent {
             self.is_agent_mode = agent;

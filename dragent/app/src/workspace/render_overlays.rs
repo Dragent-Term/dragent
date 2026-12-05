@@ -1330,7 +1330,8 @@ impl WorkspaceView {
             root
         };
 
-        // Header usage popover, anchored under the Usage button.
+        // Usage popover, anchored to the Usage button (above it when the
+        // button sits in the bottom status bar).
         #[cfg(not(target_family = "wasm"))]
         let root = if self.usage_menu_open {
             let agents = super::header_usage::popover_agents(
@@ -1338,6 +1339,7 @@ impl WorkspaceView {
                 &self.agent_usage,
             );
             let (menu, catcher, offset) = super::header_usage::usage_menu_overlay(
+                self.usage_in_status_bar.get(),
                 &agents,
                 self.usage_menu_agent,
                 &self.agent_usage,
@@ -1347,6 +1349,90 @@ impl WorkspaceView {
                 self.workspace_view_id,
                 &self.new_tab_picker_mouse_states,
                 &self.usage_tabs_scroll,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(catcher);
+            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
+        } else {
+            root
+        };
+
+        // Disk space panel, above its status bar drive.
+        #[cfg(not(target_family = "wasm"))]
+        let root = if self.disk_menu_open {
+            let (free, total) = super::status_disk::free_space();
+            let (menu, catcher, offset) = super::status_disk::disk_menu_overlay(
+                free,
+                total,
+                &super::status_disk::scan(),
+                self.disk_clear_armed.as_deref(),
+                self.disk_notice.as_deref(),
+                &theme,
+                ui,
+                self.mono_font,
+                self.workspace_view_id,
+                &self.new_tab_picker_mouse_states,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(catcher);
+            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
+        } else {
+            root
+        };
+
+        // Load panel, above its status bar graph.
+        #[cfg(not(target_family = "wasm"))]
+        let root = if self.load_menu_open {
+            let (menu, catcher, offset) = super::status_load::load_menu_overlay(
+                &super::status_load::measured(),
+                &self.load_agents(app),
+                &self.load_agents_scroll,
+                &theme,
+                ui,
+                self.mono_font,
+                self.workspace_view_id,
+                &self.new_tab_picker_mouse_states,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(catcher);
+            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
+        } else {
+            root
+        };
+
+        // Updates popover, above its status bar pill.
+        #[cfg(not(target_family = "wasm"))]
+        let root = if self.updates_menu_open {
+            let (tools, _, checking) = super::status_updates::tool_updates();
+            let (menu, catcher, offset) = super::status_updates::updates_menu_overlay(
+                &crate::autoupdate::update_state(),
+                &tools,
+                checking,
+                &theme,
+                ui,
+                self.mono_font,
+                self.workspace_view_id,
+                &self.new_tab_picker_mouse_states,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(catcher);
+            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
+        } else {
+            root
+        };
+
+        // Stay awake popover, above its status bar button.
+        let root = if self.awake_menu_open {
+            use crate::settings::shortcut_settings as wake;
+            let dev = crate::settings::AppSettings::global().dev_permissions.clone();
+            let (menu, catcher, offset) = super::status_awake::awake_menu_overlay(
+                wake::awake_status(&dev),
+                wake::current_awake_choice(&dev),
+                wake::wake_lock_supported(),
+                &theme,
+                ui,
+                self.workspace_view_id,
+                &self.new_tab_picker_mouse_states,
             );
             let mut stack = Stack::new().with_child(root);
             stack.add_overlay_child(catcher);

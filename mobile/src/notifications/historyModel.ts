@@ -10,12 +10,15 @@ export interface NotificationEntry {
   readonly body: string;
   /** The paired desktop it's about. */
   readonly desktop: string | null;
+  /** The agent's pane it's about (a tap opens its tab); absent on older entries. */
+  readonly pane?: string | null;
   /** Unix milliseconds it arrived. */
   readonly at: number;
   readonly read: boolean;
 }
 
 export const MAX_ENTRIES = 100;
+const PANE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The same alert seen twice this close together (banner, then tap) is one. */
 const SAME_ALERT_MS = 2 * 60 * 1000;
 
@@ -46,6 +49,8 @@ export function readEntries(raw: string | null): NotificationEntry[] {
         typeof item === "object" && item !== null &&
         typeof item.id === "string" && typeof item.title === "string" && typeof item.body === "string" &&
         (item.desktop === null || typeof item.desktop === "string") && typeof item.at === "number" && typeof item.read === "boolean")
+      // A pane goes into a route: only a well-formed one is kept.
+      .map((item) => ({ ...item, pane: typeof item.pane === "string" && PANE_ID.test(item.pane) ? item.pane.toLowerCase() : null }))
       .slice(0, MAX_ENTRIES);
   } catch {
     return [];

@@ -1010,9 +1010,35 @@ pub struct WorkspaceView {
     pub(crate) account_menu_open: bool,
     /// Header usage popover, and the agent tab it shows.
     pub(crate) usage_menu_open: bool,
+    /// The status bar's Stay awake popover is open.
+    pub(crate) awake_menu_open: bool,
+    /// The status bar's Updates popover is open.
+    pub(crate) updates_menu_open: bool,
+    /// The status bar's Load panel is open.
+    pub(crate) load_menu_open: bool,
+    /// A Running here port whose Stop was pressed once (its program's pid).
+    pub(crate) port_stop_armed: Option<u32>,
+    /// The Ports tray's External ports are unfolded.
+    pub(crate) ports_external_open: bool,
+    /// The Ports sheet's height (dragged from its top edge), its list's
+    /// scroll and the drag in progress.
+    pub(crate) ports_sheet_height: f32,
+    pub(crate) ports_scroll: warpui::elements::ClippedScrollStateHandle,
+    pub(crate) ports_drag: warpui::elements::DragResizeHandle,
+    /// The status bar's Disk space panel is open.
+    pub(crate) disk_menu_open: bool,
+    /// An entry whose Clear was pressed once.
+    pub(crate) disk_clear_armed: Option<std::path::PathBuf>,
+    /// What the last clear freed (or why it couldn't).
+    pub(crate) disk_notice: Option<String>,
+    /// The Usage button sits in the bottom status bar this frame (else in
+    /// the header, on screens without that bar): its popover opens upward.
+    pub(crate) usage_in_status_bar: std::cell::Cell<bool>,
     pub(crate) usage_menu_agent: Option<super::action::PromptAgent>,
     /// Sideways scroll for the usage popover's agent-icon row.
     pub(crate) usage_tabs_scroll: ClippedScrollStateHandle,
+    /// The Load panel's agent list, which scrolls once it's long.
+    pub(crate) load_agents_scroll: ClippedScrollStateHandle,
     /// Latest plan-limit readings per agent account, and whether a read is
     /// under way.
     #[cfg(not(target_family = "wasm"))]

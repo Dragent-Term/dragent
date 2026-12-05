@@ -791,144 +791,138 @@ impl TerminalView {
     /// while the buffer is a bare `/`-prefixed token (no space yet, i.e.
     /// still composing the command name). `None` while that shape isn't
     /// met, so callers can skip the overlay wrapper entirely.
+    /// Dragent's `/` menu, in the chat menu's look: compact one-line rows
+    /// (a skill's icon, the name, what it does dim, a skill's scope),
+    /// "Commands" and "Skills" headings when both show, seven rows at a
+    /// time following the highlight (the wheel scrolls), a rounded card.
     pub(crate) fn render_slash_palette(
         &self,
         app: &AppContext,
         theme: &Theme,
         mono: FamilyId,
     ) -> Option<Box<dyn Element>> {
-        let text = self
-            .command_editor
-            .read(app, |e, _| e.get_text().to_string());
+        use crate::terminal::view::terminal_helpers::SlashCommandKind;
+        let _ = mono;
+        let text = self.command_editor.read(app, |e, _| e.get_text().to_string());
         let candidates = slash_command_candidates(&text, &self.cwd(app))?;
-        let selected = self
-            .slash_palette_selected
-            .min(candidates.len().saturating_sub(1));
+        if candidates.is_empty() {
+            return None;
+        }
+        let selected = self.slash_palette_selected.min(candidates.len() - 1);
+        const VISIBLE: usize = 7;
+        let top = candidates.len().saturating_sub(VISIBLE);
+        let mut offset = self.slash_menu_offset.get().min(top);
+        if selected < offset {
+            offset = selected;
+        } else if selected >= offset + VISIBLE {
+            offset = selected + 1 - VISIBLE;
+        }
+        self.slash_menu_offset.set(offset);
 
-        let last_idx = candidates.len().saturating_sub(1);
-        let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
-        for (idx, cmd) in candidates.iter().enumerate() {
-            let is_selected = idx == selected;
-            let is_last = idx == last_idx;
-            let theme_row = *theme;
+        let theme = *theme;
+        let ui = crate::fonts::ui_role(self.mono_family);
+        let dim = |text: String, size: f32| -> Box<dyn Element> {
+            Text::new(text, ui, crate::theme::text_size(size)).with_color(theme.sub_text()).finish()
+        };
+        let is_skill = |c: &crate::terminal::view::terminal_helpers::SlashCommand| matches!(c.kind, SlashCommandKind::Skill(_));
+        let both = candidates.iter().any(|c| is_skill(c)) && candidates.iter().any(|c| !is_skill(c));
+        let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(1.0);
+        for (idx, cmd) in candidates.iter().enumerate().skip(offset).take(VISIBLE) {
+            let skill = is_skill(cmd);
+            if both && (idx == offset || is_skill(&candidates[idx - 1]) != skill) {
+                list = list.with_child(
+                    Container::new(dim(if skill { "Skills" } else { "Commands" }.to_string(), 11.0))
+                        .with_padding_left(8.0)
+                        .with_padding_top(if idx == offset { 2.0 } else { 6.0 })
+                        .with_padding_bottom(2.0)
+                        .finish(),
+                );
+            }
+            let tag = match &cmd.kind {
+                SlashCommandKind::Skill(s) => match s.source {
+                    crate::agent::skill_discovery::SkillSource::ProjectLocal { .. } => "Project",
+                    crate::agent::skill_discovery::SkillSource::Global => "Personal",
+                    crate::agent::skill_discovery::SkillSource::BuiltIn => "Built-in",
+                },
+                _ => "",
+            };
             let name = cmd.name.clone();
-            // Keep the palette compact. Descriptions are discovery metadata,
-            // not a second document: the full text is available in Settings
-            // and the skill body is loaded only after invocation.
-            let description: String = cmd.description.chars().take(96).collect();
+            let description: String = cmd.description.lines().next().unwrap_or_default().chars().take(120).collect();
             let click_name = name.clone();
-            let ms = self
-                .block_render_context(app)
-                .mouse_state(&format!("slash-row-{name}"));
-            let row = EventHandler::new(
-                Hoverable::new(ms, move |state| {
-                    let hovered = state.is_hovered();
-                    let bg = if is_selected {
-                        warpui::color::ColorU::new(
-                            theme_row.accent.r,
-                            theme_row.accent.g,
-                            theme_row.accent.b,
-                            30,
-                        )
-                    } else if hovered {
-                        theme_row.surface_3()
-                    } else {
-                        theme_row.surface_1()
-                    };
-                    let name_color = if is_selected {
-                        theme_row.accent
-                    } else {
-                        theme_row.main_text()
-                    };
-                    let mut row_container = Container::new(
-                        Flex::row()
-                            .with_main_axis_size(MainAxisSize::Max)
-                            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                            .with_spacing(10.0)
-                            .with_child(
-                                ConstrainedBox::new(
-                                    Text::new_inline(
-                                        name.clone(),
-                                        mono,
-                                        crate::theme::text_size(12.5),
-                                    )
-                                    .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
-                                    .with_color(name_color)
-                                    .with_style(warpui::fonts::Properties {
-                                        weight: warpui::fonts::Weight::Medium,
-                                        ..Default::default()
-                                    })
-                                    .finish(),
-                                )
-                                .with_width(155.0)
-                                .finish(),
-                            )
-                            .with_child(Box::new(Expanded::new(
-                                1.0,
-                                Text::new_inline(
-                                    description.clone(),
-                                    mono,
-                                    crate::theme::text_size(10.5),
-                                )
-                                .soft_wrap(false)
-                                .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
-                                .with_color(theme_row.sub_text())
-                                .finish(),
-                            )))
+            let is_selected = idx == selected;
+            let row = Hoverable::new(self.block_render_context(app).mouse_state(&format!("slash-row-{name}")), move |state| {
+                let mut line = Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(8.0)
+                    .with_child(
+                        ConstrainedBox::new(if skill {
+                            crate::icons::render_icon(crate::icons::AppIcon::Sparkle, theme.sub_text(), 13.0)
+                        } else {
+                            warpui::elements::Empty::new().finish()
+                        })
+                        .with_width(14.0)
+                        .finish(),
+                    )
+                    .with_child(
+                        Text::new(name.clone(), ui, crate::theme::text_size(12.5))
+                            .with_color(theme.main_text())
+                            .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
                             .finish(),
                     )
-                    .with_padding_left(10.0)
-                    .with_padding_right(10.0)
-                    .with_padding_top(7.0)
-                    .with_padding_bottom(7.0)
-                    .with_background_color(bg);
-                    if !is_last {
-                        row_container = row_container.with_border(
-                            warpui_core::scene::Border::bottom(1.0)
-                                .with_border_color(theme_row.outline()),
-                        );
-                    }
-                    row_container.finish()
-                })
-                .with_cursor(Cursor::PointingHand)
-                .finish(),
-            )
-            .on_left_mouse_down(move |event_ctx, _app, _pos| {
-                event_ctx.dispatch_typed_action(TerminalAction::RunSlashCommand {
-                    name: click_name.clone(),
-                });
-                DispatchEventResult::StopPropagation
+                    .with_child(Box::new(Expanded::new(
+                        1.0,
+                        warpui::elements::Clipped::new(dim(description.clone(), 12.0)).finish(),
+                    )));
+                if !tag.is_empty() {
+                    line = line.with_child(dim(tag.to_string(), 11.0));
+                }
+                let mut cell = Container::new(line.finish())
+                    .with_padding_left(8.0)
+                    .with_padding_right(8.0)
+                    .with_padding_top(6.0)
+                    .with_padding_bottom(6.0)
+                    .with_corner_radius(warpui_core::scene::CornerRadius::with_all(warpui_core::scene::Radius::Pixels(6.0)));
+                if is_selected {
+                    cell = cell.with_background_color(theme.accent_overlay());
+                } else if state.is_hovered() {
+                    cell = cell.with_background_color(theme.surface_2());
+                }
+                cell.finish()
             })
+            .with_cursor(Cursor::PointingHand)
             .finish();
-            list = list.with_child(row);
+            list = list.with_child(
+                EventHandler::new(row)
+                    .on_left_mouse_down(move |event_ctx, _app, _pos| {
+                        event_ctx.dispatch_typed_action(TerminalAction::RunSlashCommand { name: click_name.clone() });
+                        DispatchEventResult::StopPropagation
+                    })
+                    .finish(),
+            );
         }
-
-        let scrollable = ClippedScrollable::vertical(
-            self.slash_scroll_state.clone(),
-            list.finish(),
-            ScrollbarWidth::Auto,
-            theme.outline().into(),
-            theme.sub_text().into(),
-            theme.surface_1().into(),
-        )
-        .with_overlayed_scrollbar()
-        .finish();
-        let popover = ConstrainedBox::new(
-            Container::new(scrollable)
+        let card = EventHandler::new(
+            Container::new(list.finish())
                 .with_background_color(theme.surface_1())
-                .with_border(
-                    warpui_core::scene::Border::all(1.0).with_border_color(theme.outline()),
-                )
-                .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
-                    warpui_core::scene::Radius::Pixels(8.0),
-                ))
+                .with_border(warpui_core::scene::Border::all(1.0).with_border_color(theme.outline()))
+                .with_corner_radius(warpui_core::scene::CornerRadius::with_all(warpui_core::scene::Radius::Pixels(10.0)))
+                .with_drop_shadow(warpui_core::scene::DropShadow {
+                    color: warpui::color::ColorU::new(0, 0, 0, 30),
+                    offset: warpui::geometry::vector::vec2f(0.0, 3.0),
+                    blur_radius: 12.0,
+                    spread_radius: 0.0,
+                })
+                .with_uniform_padding(4.0)
                 .finish(),
         )
-        .with_width(480.0)
-        .with_max_height(440.0)
+        .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+        .on_scroll_wheel(|event_ctx, _app, _pos, delta, _precise, _mods| {
+            if delta.y().abs() > 0.5 {
+                event_ctx.dispatch_typed_action(TerminalAction::SlashPaletteMove { forward: delta.y() < 0.0 });
+            }
+            DispatchEventResult::StopPropagation
+        })
         .finish();
-
-        Some(popover)
+        Some(card)
     }
 
     pub(crate) fn render_context_meter(

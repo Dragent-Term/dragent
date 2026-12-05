@@ -26,3 +26,15 @@ test("at most MAX_ENTRIES are kept, and only what reads back as entries", () => 
   assert.deepEqual(readEntries(JSON.stringify([{ ...alert("x", 1), read: false }, { id: 3 }])).map((e) => e.id), ["x"]);
   assert.deepEqual(readEntries("not json"), []);
 });
+
+test("an alert keeps the agent pane it's about, so a tap opens that tab; a malformed one is dropped", () => {
+  const pane = "0190A8F2-7C1E-7D11-9B1C-4D0C2C7F2A51";
+  const list = addEntry([], { id: "n1", title: "Claude Code · repo", body: "Finished", desktop: "d1", pane, at: 1 });
+  const back = readEntries(JSON.stringify(list));
+  assert.equal(back[0]!.pane, pane.toLowerCase());
+  const tampered = readEntries(JSON.stringify([{ ...list[0], pane: "../settings" }]));
+  assert.equal(tampered.length, 1, "the alert itself stays");
+  assert.equal(tampered[0]!.pane, null);
+  const older = readEntries(JSON.stringify([{ id: "n0", title: "t", body: "b", desktop: "d1", at: 1, read: false }]));
+  assert.equal(older[0]!.pane, null, "entries saved before panes still open their desktop");
+});

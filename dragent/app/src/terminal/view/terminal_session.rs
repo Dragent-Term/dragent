@@ -275,7 +275,7 @@ impl TerminalView {
         }
         let command_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
-                "Ask AI or run a command",
+                "Run a command",
                 mono_family,
                 crate::theme::text_size(INPUT_FONT_SIZE),
                 theme.main_text(),
@@ -286,6 +286,8 @@ impl TerminalView {
                 editor_ctx.focus_handle(),
             )
         });
+        let chat_shown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let chat_shown_for_input = chat_shown_flag.clone();
         let rich_input_editor = ctx.add_typed_action_view(|editor_ctx| {
             // The rich input is an AI-tool prompt (Claude Code, cursor-agent, …),
             // never a shell command — so it suppresses shell syntax highlighting.
@@ -303,6 +305,11 @@ impl TerminalView {
                 editor_ctx.focus_handle(),
             );
             editor.set_suppress_command_highlight(true);
+            // `@` (files) and `/` (commands, skills) open the chat's own
+            // menus, only while the tab shows the chat.
+            editor.set_mention_sources(true);
+            editor.set_slash_menu(true);
+            editor.set_chat_shown_flag(chat_shown_for_input);
             editor.enable_native_slash_commands();
             editor
         });
@@ -980,6 +987,15 @@ impl TerminalView {
             shimmer_states: RefCell::new(HashMap::new()),
             diagram_states: RefCell::new(HashMap::new()),
             pending_attachments: Vec::new(),
+            chat_files: Vec::new(),
+            context_links: Vec::new(),
+            mention_link_kind: None,
+            link_search_generation: 0,
+            chat_shown_flag,
+            chat_menu_offset: std::cell::Cell::new(0),
+            chat_menu_scrolled: std::cell::Cell::new(false),
+            chat_menu_pointer: std::cell::Cell::new(None),
+            recent_chat_files: Vec::new(),
             side_shell: None,
             side_card_open: false,
             side_poll_armed: false,
@@ -1058,9 +1074,11 @@ impl TerminalView {
             chat_mode: crate::agent::chat_mode::ChatMode::default(),
             mode_menu_open: false,
             model_menu_open: false,
+            effort_menu_open: false,
             agent_model_override: None,
             slash_palette_selected: 0,
             slash_scroll_state: ClippedScrollStateHandle::new(),
+            slash_menu_offset: std::cell::Cell::new(0),
             history_panel_open: false,
             chat_open: std::collections::HashSet::new(),
             cli_chat_on: false,
@@ -1072,6 +1090,7 @@ impl TerminalView {
             cli_chat_model_pick: None,
             cli_chat_access_pick: None,
             chat_relaunch: None,
+            cli_ask: None,
             cli_chat_seen: std::cell::Cell::new(None),
             cli_launch_options: std::cell::RefCell::new(None),
             cli_chat_effort_pick: None,

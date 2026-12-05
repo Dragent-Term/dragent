@@ -216,6 +216,40 @@ fn remove_dir(dir: &Path) -> std::io::Result<u64> {
     Ok(freed)
 }
 
+/// One worktree's build folder, for a person to look at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CacheFolder {
+    /// The folder under `build-cache` (holding `target`).
+    pub dir: PathBuf,
+    /// The worktree it builds.
+    pub worktree: PathBuf,
+    /// Whether that worktree is still there.
+    pub worktree_exists: bool,
+    pub bytes: u64,
+}
+
+/// Every worktree's build folder under `org_dir`, largest first. Slow on
+/// big folders: call off the UI thread.
+pub fn cache_folders(org_dir: &Path) -> Vec<CacheFolder> {
+    let mut folders: Vec<CacheFolder> = worktree_dirs(org_dir)
+        .into_iter()
+        .map(|(dir, worktree)| CacheFolder {
+            bytes: dir_size(&dir.join(TARGET_DIRNAME)),
+            worktree_exists: worktree.exists(),
+            dir,
+            worktree,
+        })
+        .collect();
+    folders.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    folders
+}
+
+/// Remove one build folder listed by [`cache_folders`] (only its Cargo
+/// target and our note). Returns the bytes freed.
+pub fn remove_cache_folder(dir: &Path) -> std::io::Result<u64> {
+    remove_dir(dir)
+}
+
 /// Remove the build folder of `worktree`, which is being or has been
 /// removed. Returns the bytes freed.
 pub fn remove_for_worktree(org_dir: &Path, worktree: &Path) -> std::io::Result<u64> {

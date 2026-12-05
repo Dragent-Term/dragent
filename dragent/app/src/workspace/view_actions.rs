@@ -299,6 +299,25 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::ToggleAccountMenu
             | WorkspaceAction::CloseAccountMenu
             | WorkspaceAction::ToggleUsageMenu
+            | WorkspaceAction::ToggleAwakeMenu
+            | WorkspaceAction::CloseAwakeMenu
+            | WorkspaceAction::ChooseAwake(_)
+            | WorkspaceAction::ToggleDiskMenu
+            | WorkspaceAction::CloseDiskMenu
+            | WorkspaceAction::ClearDiskEntry(_)
+            | WorkspaceAction::ClearSafeBuildFolders
+            | WorkspaceAction::ToggleExternalPorts
+            | WorkspaceAction::PortsSheetResized { .. }
+            | WorkspaceAction::SharePort { .. }
+            | WorkspaceAction::StopListeningPort { .. }
+            | WorkspaceAction::ToggleLoadMenu
+            | WorkspaceAction::CloseLoadMenu
+            | WorkspaceAction::LoadOpenAgent { .. }
+            | WorkspaceAction::LoadSleepAgents(_)
+            | WorkspaceAction::ToggleUpdatesMenu
+            | WorkspaceAction::CloseUpdatesMenu
+            | WorkspaceAction::CheckForUpdates
+            | WorkspaceAction::UpdateAgentTools(_)
             | WorkspaceAction::CloseUsageMenu
             | WorkspaceAction::SelectUsageAgent(_)
             | WorkspaceAction::OpenPastSessions

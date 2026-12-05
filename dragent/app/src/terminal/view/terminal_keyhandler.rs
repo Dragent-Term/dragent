@@ -129,6 +129,7 @@ impl TerminalView {
         // Shown as a chat, Esc stops the agent (when it works) and never
         // closes the input the chat is typed in.
         let chat_shown = self.showing_cli_chat(app);
+        self.chat_shown_flag.store(chat_shown, std::sync::atomic::Ordering::Relaxed);
         let chat_busy = chat_shown && self.cli_chat_busy(app);
         let rich_input_proxy_chars = self.rich_input_proxy_chars;
         let history_search_open = self.history_search.open;
@@ -507,6 +508,22 @@ impl TerminalView {
                     event_ctx.dispatch_typed_action(TerminalAction::ToggleRichInput);
                     return DispatchEventResult::StopPropagation;
                 }
+                // The chat's `@` / `/` menu is open: its keys move, pick and
+                // close it. Enter picks the row, never sends the message.
+                if chat_shown
+                    && !keystroke.cmd
+                    && !keystroke.ctrl
+                    && !keystroke.alt
+                    && !keystroke.meta
+                    && matches!(keystroke.key.as_str(), "up" | "down" | "enter" | "escape" | "tab")
+                    && rich_input_editor_handle.read(app, |editor, _| {
+                        // Only while it has rows: with nothing to pick, Enter sends.
+                        editor.is_focused(app) && editor.chat_mention_menu().is_some_and(|(_, _, rows, _, _)| !rows.is_empty())
+                    })
+                {
+                    event_ctx.dispatch_typed_action(TerminalAction::ChatMenuKey { key: keystroke.key.clone() });
+                    return DispatchEventResult::StopPropagation;
+                }
                 // Rich input live-proxy mode: typing "/" as the very first
                 // character (or continuing while already proxying) forwards
                 // keystrokes straight to the wrapped CLI's PTY instead of the
@@ -566,7 +583,8 @@ impl TerminalView {
                         }
                         return DispatchEventResult::StopPropagation;
                     }
-                    if rich_focused && rich_input_proxy_chars == 0 {
+                    // In the chat, `/` opens the chat's own menu instead.
+                    if rich_focused && rich_input_proxy_chars == 0 && !chat_shown {
                         let is_slash_trigger = !keystroke.cmd
                             && !keystroke.ctrl
                             && !keystroke.alt

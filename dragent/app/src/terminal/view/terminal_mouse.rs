@@ -243,6 +243,11 @@ impl TerminalView {
         _modifiers: ModifiersState,
         ctx: &mut ViewContext<Self>,
     ) {
+        // Shown as a chat, the agent's screen isn't under the pointer: no
+        // click, drag or paste goes to it.
+        if self.showing_cli_chat(ctx) {
+            return;
+        }
         if self.maybe_middle_click_paste(button, kind, ctx) {
             ctx.notify();
             return;

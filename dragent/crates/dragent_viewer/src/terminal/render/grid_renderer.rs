@@ -135,7 +135,7 @@ fn build_row_element(
         cursor: Option<CursorStyle>,
     }
 
-    let cursor_style = EditorSettings::global().terminal.cursor_style;
+    let cursor_style = EditorSettings::global().terminal.terminal_cursor();
     let mut segs: Vec<Seg> = Vec::new();
     let mut col = 0usize;
     let mut cursor_placed = false;

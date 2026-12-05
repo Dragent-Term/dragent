@@ -39,12 +39,23 @@ pub struct AiPanelActions<A: Clone + std::fmt::Debug + Send + Sync + 'static> {
     pub open_file_picker: A,
     pub toggle_rich_input: A,
     pub toggle_voice_input: A,
-    /// The tab can show this agent as a chat: whether it does now, and the
-    /// actions that switch to the chat and to the terminal.
-    pub view_switch: Option<(bool, A, A)>,
+    /// The tab can show this agent as a chat: the one button that switches
+    /// between the terminal and the quick chat.
+    pub view_switch: Option<ViewSwitch<A>>,
     /// Shown as a chat: the round Send button at the end of the input,
     /// which turns into Stop while the agent works.
     pub send: Option<SendButton<A>>,
+}
+
+/// The terminal / quick chat switch: whether the chat shows now, the two
+/// switching actions, the button's hover state and its tooltip's look.
+#[derive(Clone, Debug)]
+pub struct ViewSwitch<A> {
+    pub chat: bool,
+    pub show_chat: A,
+    pub show_terminal: A,
+    pub mouse: warpui::elements::MouseStateHandle,
+    pub tooltip: warpui::ui_components::components::UiComponentStyles,
 }
 
 /// The chat's Send / Stop button.
@@ -166,44 +177,61 @@ fn send_button<A: Clone + std::fmt::Debug + Send + Sync + 'static>(button: SendB
         .finish()
 }
 
-/// "CLI | Chat": one outlined chip with the current view filled.
+/// One icon button that goes to the other view: in the terminal a chat
+/// bubble ("Quick chat UI"), in the chat a terminal ("Terminal UI"). Its
+/// tooltip shows above it on hover.
 pub(crate) fn view_switch_chip<A: Clone + std::fmt::Debug + Send + Sync + 'static>(
-    chat: bool,
-    show_chat: A,
-    show_terminal: A,
+    switch: ViewSwitch<A>,
     chrome: AiChromeColors,
     theme: &Theme,
-    mono: FamilyId,
 ) -> Box<dyn Element> {
-    let segment = |label: &'static str, selected: bool, action: A| -> Box<dyn Element> {
-        let theme = *theme;
-        let cell = Container::new(Box::new(
-            Text::new(label, mono, crate::theme::text_size(11.0))
-                .with_color(if selected { theme.accent } else { theme.sub_text() }),
-        ))
-        .with_padding_left(7.0)
-        .with_padding_right(7.0)
-        .with_padding_top(3.0)
-        .with_padding_bottom(3.0)
-        .with_background_color(if selected { chrome.chip_active_bg } else { chrome.chip_bg })
-        .finish();
-        EventHandler::new(cell)
-            .on_left_mouse_down(move |event_ctx, _, _| {
-                event_ctx.dispatch_typed_action(action.clone());
-                DispatchEventResult::StopPropagation
-            })
-            .finish()
+    use warpui::elements::{ChildAnchor, Hoverable, OffsetPositioning, ParentAnchor, ParentOffsetBounds, Stack};
+    use warpui::ui_components::components::UiComponent;
+    use warpui::ui_components::tool_tip::Tooltip;
+    let theme = *theme;
+    let (icon, label, action) = if switch.chat {
+        (AppIcon::TerminalPanel, "Terminal UI", switch.show_terminal.clone())
+    } else {
+        (AppIcon::MessageSquare, "Quick chat UI", switch.show_chat.clone())
     };
-    Container::new(
-        Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(segment("CLI", !chat, show_terminal))
-            .with_child(segment("Chat", chat, show_chat))
-            .finish(),
-    )
-    .with_border(Border::all(1.0).with_border_color(theme.outline()))
-    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-    .finish()
+    let tooltip_style = switch.tooltip;
+    let button = Hoverable::new(switch.mouse.clone(), move |state| {
+        let hovered = state.is_hovered();
+        let glyph = render_icon(icon, if hovered { theme.main_text() } else { theme.sub_text() }, 15.0);
+        let body = ConstrainedBox::new(
+            Container::new(warpui::elements::Align::new(glyph).finish())
+                .with_background_color(if hovered { chrome.chip_active_bg } else { chrome.chip_bg })
+                .with_border(Border::all(1.0).with_border_color(theme.outline()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
+                .finish(),
+        )
+        .with_width(28.0)
+        .with_height(26.0)
+        .finish();
+        if !hovered {
+            return body;
+        }
+        let tip = Tooltip::new(label.to_string(), tooltip_style).build().finish();
+        Stack::new()
+            .with_child(body)
+            .with_positioned_overlay_child(
+                tip,
+                OffsetPositioning::offset_from_parent(
+                    warpui::geometry::vector::vec2f(0.0, -6.0),
+                    ParentOffsetBounds::WindowByPosition,
+                    ParentAnchor::TopMiddle,
+                    ChildAnchor::BottomMiddle,
+                ),
+            )
+            .finish()
+    })
+    .finish();
+    EventHandler::new(button)
+        .on_left_mouse_down(move |event_ctx, _, _| {
+            event_ctx.dispatch_typed_action(action.clone());
+            DispatchEventResult::StopPropagation
+        })
+        .finish()
 }
 
 /// Helper — build a small clickable chip element.
@@ -402,8 +430,8 @@ pub fn render_ai_input_panel<A: Clone + std::fmt::Debug + Send + Sync + 'static>
         ),
     };
     chips_row = chips_row.with_child(brand_chip);
-    if let Some((chat, show_chat, show_terminal)) = actions.view_switch.clone() {
-        chips_row = chips_row.with_child(view_switch_chip(chat, show_chat, show_terminal, chrome, theme, mono));
+    if let Some(switch) = actions.view_switch.clone() {
+        chips_row = chips_row.with_child(view_switch_chip(switch, chrome, theme));
     }
     if let Some(selector) = model_selector {
         chips_row = chips_row.with_child(selector);

@@ -1697,6 +1697,43 @@ pub enum WorkspaceAction {
     /// The header Usage popover: agents, their accounts and plan limits.
     ToggleUsageMenu,
     CloseUsageMenu,
+    /// The status bar's Stay awake popover.
+    ToggleAwakeMenu,
+    CloseAwakeMenu,
+    /// The Ports sheet's top edge was dragged by `delta` pixels (down is
+    /// positive).
+    PortsSheetResized { delta: f32 },
+    /// Fold or unfold the Ports tray's External ports.
+    ToggleExternalPorts,
+    /// Forward a port a workspace program listens on (Running here → Share).
+    SharePort { port: u16 },
+    /// Stop the program behind a listening port: the first press asks, the
+    /// second stops it.
+    StopListeningPort { pid: u32 },
+    /// The status bar's Disk space panel.
+    ToggleDiskMenu,
+    CloseDiskMenu,
+    /// Clear a build folder or download cache: the first press asks, the
+    /// second clears.
+    ClearDiskEntry(std::path::PathBuf),
+    /// Clear every build folder whose worktree is gone.
+    ClearSafeBuildFolders,
+    /// The status bar's Load panel.
+    ToggleLoadMenu,
+    CloseLoadMenu,
+    /// Open an agent's tab from the Load panel.
+    LoadOpenAgent { tab_id: usize },
+    /// Put these agents to sleep (each still has to pass every rule).
+    LoadSleepAgents(Vec<uuid::Uuid>),
+    /// The status bar's Updates popover.
+    ToggleUpdatesMenu,
+    CloseUpdatesMenu,
+    /// Look for new versions of Dragent and the agents now.
+    CheckForUpdates,
+    /// Update these agents' tools, in a terminal over the page.
+    UpdateAgentTools(Vec<PromptAgent>),
+    /// A way to stay awake, picked in that popover.
+    ChooseAwake(crate::settings::shortcut_settings::AwakeChoice),
     /// Show one agent's tab in the usage popover.
     SelectUsageAgent(PromptAgent),
     /// Earlier agent conversations in this folder, and continuing one.

@@ -64,6 +64,15 @@ mod header;
 mod header_menus;
 #[cfg(not(target_family = "wasm"))]
 mod header_usage;
+mod status_awake;
+#[cfg(not(target_family = "wasm"))]
+mod status_updates;
+#[cfg(not(target_family = "wasm"))]
+mod status_load;
+#[cfg(not(target_family = "wasm"))]
+mod listening_ports;
+#[cfg(not(target_family = "wasm"))]
+mod status_disk;
 #[cfg(not(target_family = "wasm"))]
 mod past_sessions;
 pub(crate) use header_menus::{attention_menu_overlay, render_attention_bell, AutomationNotice};
@@ -100,7 +109,7 @@ mod project_context;
 mod project_data;
 pub(crate) mod project_icons;
 mod project_documents;
-mod project_links;
+pub(crate) mod project_links;
 pub(crate) mod project_naming;
 mod settings_projects;
 mod worktree_recovery;
@@ -118,7 +127,7 @@ mod popup_terminal_tests;
 mod import_worktree_tests;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) use cli_workers::{installed_agents, remember_installed_agents};
-mod project_prompt;
+pub(crate) mod project_prompt;
 pub(crate) use project_prompt::render_embedded_terminal_modal;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) use project_prompt::render_review_setup;

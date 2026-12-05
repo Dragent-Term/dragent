@@ -483,6 +483,8 @@ fn footer_button(
 /// click-catcher, positioning), like the account menu.
 #[allow(clippy::too_many_arguments)]
 pub fn usage_menu_overlay(
+    // Open above the button (it sits in the bottom status bar).
+    above: bool,
     agents: &[PromptAgent],
     selected: Option<PromptAgent>,
     accounts: &[AccountUsage],
@@ -631,13 +633,25 @@ pub fn usage_menu_overlay(
     })
     .finish();
 
-    let offset = OffsetPositioning::offset_from_save_position_element(
-        USAGE_MENU_TAG,
-        vec2f(0.0, 6.0),
-        PositionedElementOffsetBounds::WindowByPosition,
-        PositionedElementAnchor::BottomRight,
-        ChildAnchor::TopRight,
-    );
+    // Under the button in the header; above it in the bottom status bar
+    // (opening up from its left end, as the Ports popover opens up).
+    let offset = if above {
+        OffsetPositioning::offset_from_save_position_element(
+            USAGE_MENU_TAG,
+            vec2f(0.0, -6.0),
+            PositionedElementOffsetBounds::WindowByPosition,
+            PositionedElementAnchor::TopLeft,
+            ChildAnchor::BottomLeft,
+        )
+    } else {
+        OffsetPositioning::offset_from_save_position_element(
+            USAGE_MENU_TAG,
+            vec2f(0.0, 6.0),
+            PositionedElementOffsetBounds::WindowByPosition,
+            PositionedElementAnchor::BottomRight,
+            ChildAnchor::TopRight,
+        )
+    };
     (menu, catcher, offset)
 }
 
@@ -672,6 +686,7 @@ pub(crate) fn usage_popover_preview(font: FamilyId, theme: &Theme, view_id: Enti
     let agents: Vec<PromptAgent> = PromptAgent::ALL.into_iter().filter(|a| *a != PromptAgent::Dragent).take(14).collect();
     let states = States::default();
     let (menu, _, _) = usage_menu_overlay(
+        false,
         &agents,
         Some(selected),
         &accounts,
