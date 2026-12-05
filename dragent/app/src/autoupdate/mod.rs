@@ -124,12 +124,15 @@ pub fn restart_to_update() {
 
     #[cfg(windows)]
     let spawned = {
-        let command = format!(
-            "timeout /t 1 /nobreak >NUL & start \"\" \"{}\" {INSTALL_UPDATE_ARG}",
-            executable.display()
-        );
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // Handed to cmd.exe exactly as written. Passed as an ordinary
+        // argument, Rust escapes its quotes the C way (\"), which cmd.exe
+        // doesn't read: `start` then took `\\` as the program and Windows
+        // said it "cannot find '\\'", and the update never installed.
         std::process::Command::new("cmd.exe")
-            .args(["/C", &command])
+            .raw_arg(windows_restart_command_line(&executable.to_string_lossy()))
+            .creation_flags(CREATE_NO_WINDOW)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -149,6 +152,16 @@ pub fn restart_to_update() {
         }
         Err(error) => log::error!("[autoupdate] failed to start relaunch helper: {error}"),
     }
+}
+
+/// cmd.exe's whole command line for restarting into the installer: wait a
+/// second for this app to exit, then start it again with the install flag
+/// (`start ""` gives the window an empty title, so the quoted path is the
+/// program). `/S /C "…"`: cmd removes only the outer pair of quotes and
+/// runs the rest as typed.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_restart_command_line(executable: &str) -> String {
+    format!("/D /S /C \"timeout /t 1 /nobreak >NUL & start \"\" \"{executable}\" {INSTALL_UPDATE_ARG}\"")
 }
 
 // ── Manifest ──────────────────────────────────────────────────────────────────
@@ -404,6 +417,19 @@ fn cleanup_other_versions(keep: &str) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_windows_restart_line_is_read_by_cmd_as_written() {
+        let line = windows_restart_command_line(r"C:\Program Files\Dragent\Dragent.exe");
+        assert_eq!(
+            line,
+            r#"/D /S /C "timeout /t 1 /nobreak >NUL & start "" "C:\Program Files\Dragent\Dragent.exe" --dragent-install-update""#
+        );
+        // cmd's own quoting only: no C-style escaped quotes, which cmd
+        // passes through and `start` read as a program called `\\`.
+        assert!(!line.contains(r#"\""#));
+    }
+
     use super::*;
 
     #[test]
