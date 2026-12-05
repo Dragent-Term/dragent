@@ -774,7 +774,23 @@ pub(crate) fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), S
         .and_then(|_| file.sync_all())
         .map_err(|e| e.to_string())?;
     drop(file);
-    fs::rename(&tmp, dir.join(name)).map_err(|e| e.to_string())?;
+    // Windows refuses to replace a file another process has open at that
+    // moment (Dragent reads these often): try again briefly before failing.
+    let mut attempt = 0;
+    loop {
+        match fs::rename(&tmp, dir.join(name)) {
+            Ok(()) => break,
+            Err(error) if cfg!(windows) && attempt < 20 => {
+                let _ = error;
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(error.to_string());
+            }
+        }
+    }
     #[cfg(unix)]
     File::open(dir)
         .and_then(|f| f.sync_all())
@@ -1284,6 +1300,24 @@ fn read_hook_event() -> Result<HookEvent, String> {
         .read_to_string(&mut data)
         .map_err(|e| e.to_string())?;
     HookEvent::parse(&data)
+}
+
+/// Keep a hook's failure for diagnosis, in the organisation's logs (never
+/// shown to the agent). Best effort, kept small.
+fn note_hook_failure(pane: &Uuid, error: &str) {
+    let dir = dragent_paths::organisation_dir().join("logs");
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join("agent-hooks.log");
+    if fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024) {
+        let _ = fs::remove_file(&path);
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(file, "{at} pane={pane} {error}");
+    }
 }
 
 fn hook(pane: Uuid, generation: Uuid) -> Result<(), String> {
@@ -2287,9 +2321,19 @@ pub fn run_if_requested() -> Option<i32> {
         let pane =
             Uuid::parse_str(&args.next().ok_or("missing pane uuid")?).map_err(|e| e.to_string())?;
         if mode == HOOK_ARG {
-            let generation = Uuid::parse_str(&args.next().ok_or("missing generation")?)
-                .map_err(|e| e.to_string())?;
-            hook(pane, generation)?;
+            // The agent runs this on every prompt, tool use and stop, and
+            // shows a failing hook as an error each time ("hook failed"). A
+            // missed report only delays Dragent's status (the next one
+            // catches up), so it never fails toward the agent: the reason
+            // goes to Dragent's own log.
+            let generation = args.next().and_then(|g| Uuid::parse_str(&g).ok());
+            let outcome = match generation {
+                Some(generation) => hook(pane, generation),
+                None => Err("missing generation".into()),
+            };
+            if let Err(error) = outcome {
+                note_hook_failure(&pane, &error);
+            }
             Ok(0)
         } else {
             let separator = args.next();
