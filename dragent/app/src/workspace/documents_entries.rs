@@ -330,9 +330,63 @@ pub fn delete_entry(root: &Path, relative_path: &Path) -> Result<(), String> {
     let root = canonical_project_root(root)?;
     let path = resolve_existing_entry(&root, relative_path)?;
     if path.is_dir() {
+        // Erasing a big folder file by file takes seconds (dependencies,
+        // build output). Moving it out of the project is instant, so the
+        // tree updates at once; it's erased in the background.
+        if let Some(moved) = move_out_for_deletion(&root, &path) {
+            erase_in_background(moved);
+            return Ok(());
+        }
         fs::remove_dir_all(path).map_err(|error| format!("Delete folder: {error}"))
     } else {
         fs::remove_file(path).map_err(|error| format!("Delete file: {error}"))
+    }
+}
+
+/// Where deleted folders wait to be erased: inside the project's own `.git`
+/// folder (same disk, hidden from the tree and from git), else the system
+/// temporary folder. Each sits in a folder of its own, so a leftover from an
+/// erase cut short by quitting is cleared by the next delete.
+fn deletion_bins(root: &Path) -> Vec<PathBuf> {
+    let mut bins = Vec::new();
+    let git = root.join(".git");
+    if git.is_dir() {
+        bins.push(git.join("dragent-deleting"));
+    }
+    bins.push(std::env::temp_dir().join("dragent-deleting"));
+    bins
+}
+
+/// Move `path` into a deletion bin with one rename. None when no bin is on
+/// the same disk (a rename can't cross disks): the caller erases in place.
+fn move_out_for_deletion(root: &Path, path: &Path) -> Option<PathBuf> {
+    deletion_bins(root).into_iter().find_map(|bin| {
+        fs::create_dir_all(&bin).ok()?;
+        let target = bin.join(uuid::Uuid::new_v4().to_string());
+        fs::rename(path, &target).ok().map(|()| target)
+    })
+}
+
+/// Erase a moved folder, and anything an earlier erase left in its bin.
+fn erase_in_background(moved: PathBuf) {
+    let erase = |moved: &Path| {
+        if let Err(error) = fs::remove_dir_all(moved) {
+            log::warn!("[explorer] erasing deleted folder {}: {error}", moved.display());
+        }
+        if let Some(bin) = moved.parent() {
+            for leftover in fs::read_dir(bin).into_iter().flatten().flatten() {
+                let _ = fs::remove_dir_all(leftover.path());
+            }
+            let _ = fs::remove_dir(bin);
+        }
+    };
+    let background = moved.clone();
+    if let Err(error) = std::thread::Builder::new()
+        .name("delete-folder".into())
+        .spawn(move || erase(&background))
+    {
+        log::warn!("[explorer] erase thread: {error}");
+        erase(&moved);
     }
 }
 
@@ -469,4 +523,48 @@ pub(crate) fn copy_entry_recursive(source: &Path, destination: &Path) -> Result<
         copy_entry_recursive(&entry.path(), &destination.join(entry.file_name()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::*;
+
+    fn project() -> PathBuf {
+        let root = std::env::temp_dir().join(format!("dragent-delete-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("big/inner")).unwrap();
+        for i in 0..50 {
+            fs::write(root.join(format!("big/inner/{i}.txt")), "x").unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn a_deleted_folder_leaves_the_project_at_once_and_is_erased() {
+        let root = project();
+        delete_entry(&root, Path::new("big")).unwrap();
+        // Gone from the project as soon as the call returns.
+        assert!(!root.join("big").exists());
+        // Erased in the background: the bin empties and goes away.
+        let bin = root.join(".git/dragent-deleting");
+        for _ in 0..200 {
+            if !bin.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!bin.exists(), "the deleted folder was never erased");
+        assert!(root.join(".git").is_dir(), "git's own folder is untouched");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn files_are_still_deleted_in_place() {
+        let root = project();
+        fs::write(root.join("a.txt"), "x").unwrap();
+        delete_entry(&root, Path::new("a.txt")).unwrap();
+        assert!(!root.join("a.txt").exists());
+        assert!(!root.join(".git/dragent-deleting").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
 }

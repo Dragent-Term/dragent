@@ -832,6 +832,8 @@ impl TerminalView {
                 Container::new(
                     Text::new("What should we work on?".to_string(), ui, crate::theme::text_size(20.0))
                         .with_color(theme.main_text())
+                        .soft_wrap(true)
+                        .with_alignment(warpui_core::text_layout::TextAlignment::Center)
                         .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Semibold))
                         .finish(),
                 )
@@ -841,20 +843,21 @@ impl TerminalView {
             .with_child(
                 Text::new(format!("{name} works in this workspace. Ask anything, or start with one of these."), ui, crate::theme::text_size(13.0))
                     .with_color(theme.sub_text())
+                    .soft_wrap(true)
+                    .with_alignment(warpui_core::text_layout::TextAlignment::Center)
                     .finish(),
             )
             .with_child(Container::new(cards.finish()).with_padding_top(14.0).finish())
             .finish();
-        Container::new(
-            Flex::row()
-                .with_main_axis_alignment(MainAxisAlignment::Center)
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_child(ConstrainedBox::new(column).with_max_width(640.0).finish())
-                .finish(),
-        )
-        .with_padding_top(72.0)
-        .with_padding_bottom(32.0)
-        .finish()
+        // Align (not a row) so the content learns the pane's real width:
+        // the cards wrap onto more lines and the text wraps in a narrow
+        // pane instead of running off its edge.
+        Container::new(Align::new(ConstrainedBox::new(column).with_max_width(640.0).finish()).top_center().finish())
+            .with_padding_top(72.0)
+            .with_padding_bottom(32.0)
+            .with_padding_left(16.0)
+            .with_padding_right(16.0)
+            .finish()
     }
 
     /// The composer's mic: plain while idle, a spinner while connecting,
