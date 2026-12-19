@@ -32,7 +32,9 @@ jobs:
         with:
           fail-on-severity: high
           warn-only: false
-          allow-licenses: Apache-2.0, MIT, ISC, BSD-2-Clause, BSD-3-Clause, CC0-1.0, Unlicense
+          # BlueOak-1.0.0: permissive, OSI-approved (glob, minimatch, lru-cache and
+          # their author's other packages moved to it).
+          allow-licenses: Apache-2.0, MIT, ISC, BSD-2-Clause, BSD-3-Clause, CC0-1.0, Unlicense, BlueOak-1.0.0
 
   codeql:
     name: codeql (${{ matrix.language }})
