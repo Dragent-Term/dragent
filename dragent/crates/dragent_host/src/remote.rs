@@ -1,5 +1,6 @@
 //! OpenSSH control plane and encrypted forwarding for the host wire protocol.
-//! Runtime work always goes through HostClient, never desktop SSH shell commands.
+//! Runtime work always goes through HostClient, never desktop SSH shell commands;
+//! the one exception only reads (`follow`).
 use crate::protocol::{PROTOCOL_VERSION, ServiceEndpoint};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -20,6 +21,13 @@ pub enum Authentication {
 }
 
 mod askpass;
+mod decommission;
+mod follow;
+pub(crate) use follow::Followed;
+mod input_pool;
+mod install;
+mod plain_ssh;
+mod upload;
 
 /// Runs the private credential helper before app/service startup.
 pub fn run_askpass() -> bool {
@@ -73,15 +81,21 @@ pub struct SshHost {
     pub forward_agent: bool,
     #[serde(default)]
     pub authentication: Authentication,
+    /// Manual-mode `ProxyCommand` (missing in configurations saved before
+    /// this field existed; OpenSSH applies config-file proxy commands on
+    /// its own in SSH-config mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_command: Option<String>,
+    /// Manual-mode `IdentityAgent` socket override, same back-compat rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_agent: Option<String>,
 }
 impl SshHost {
     pub fn remember_credential(&self, secret: &str) -> Result<(), String> {
         if secret.is_empty() {
             return Ok(());
         }
-        keyring::Entry::new(dragent_paths::remote_keychain_service(), &self.credential_account()?)
-            .map_err(|e| e.to_string())?
-            .set_password(secret)
+        crate::secrets::set(dragent_paths::remote_keychain_service(), &self.credential_account()?, secret)
             .map_err(|e| e.to_string())
     }
     pub fn validate(&self) -> Result<(), String> {
@@ -111,6 +125,18 @@ impl SshHost {
                     .any(|c| !c.is_ascii_alphanumeric() && !"._-:@[],".contains(c))
         }) {
             return Err("Invalid jump host".into());
+        }
+        // Passed as single `-o Key=value` arguments, so spaces and `%h`/`%p`
+        // tokens are fine; newlines would let one field forge extra options.
+        if self.proxy_command.as_ref().is_some_and(|command| {
+            command.trim().is_empty() || command.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
+        }) {
+            return Err("Invalid proxy command".into());
+        }
+        if self.identity_agent.as_ref().is_some_and(|agent| {
+            agent.trim().is_empty() || agent.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
+        }) {
+            return Err("Invalid identity agent".into());
         }
         Ok(())
     }
@@ -178,6 +204,12 @@ impl SshHost {
         command.arg(if self.forward_agent { "-A" } else { "-a" });
         if let Some(jump) = &self.proxy_jump {
             command.arg("-J").arg(jump);
+        }
+        if let Some(command_line) = &self.proxy_command {
+            command.args(["-o", &format!("ProxyCommand={command_line}")]);
+        }
+        if let Some(agent) = &self.identity_agent {
+            command.args(["-o", &format!("IdentityAgent={agent}")]);
         }
         if let Some(broker) = &askpass {
             command
@@ -263,6 +295,7 @@ impl SshHost {
                 || l.starts_with("identityfile ")
                 || l.starts_with("proxyjump ")
                 || l.starts_with("proxycommand ")
+                || l.starts_with("identityagent ")
         }) {
             binding.push_str(line);
             binding.push('\n');
@@ -305,28 +338,22 @@ impl SshHost {
             port: value("port").and_then(|p| p.parse().ok()).unwrap_or(22),
             proxy_jump: value("proxyjump"),
             proxy_command: value("proxycommand"),
+            identity_agent: value("identityagent"),
             forward_agent: value("forwardagent").is_some_and(|v| v == "yes"),
             identity_file: value("identityfile"),
         })
     }
     pub fn forget_credentials(&self) -> Result<(), String> {
-        let entry = keyring::Entry::new(dragent_paths::remote_keychain_service(), &self.credential_account()?)
-            .map_err(|e| e.to_string())?;
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(e.to_string()),
-        }
+        crate::secrets::delete(dragent_paths::remote_keychain_service(), &self.credential_account()?)
+            .map_err(|e| e.to_string())
     }
     pub fn test(&self, secret: Option<String>) -> Result<String, String> {
         let secret = secret
             .filter(|s| !s.is_empty())
             .or_else(|| {
-                self.credential_account().ok().and_then(|a| {
-                    keyring::Entry::new(dragent_paths::remote_keychain_service(), &a)
-                        .ok()?
-                        .get_password()
-                        .ok()
-                })
+                self.credential_account()
+                    .ok()
+                    .and_then(|a| crate::secrets::get(dragent_paths::remote_keychain_service(), &a).ok().flatten())
             })
             .map(Secret);
         let out = self.exec(
@@ -547,6 +574,7 @@ pub struct ResolvedSsh {
     pub port: u16,
     pub proxy_jump: Option<String>,
     pub proxy_command: Option<String>,
+    pub identity_agent: Option<String>,
     pub forward_agent: bool,
     pub identity_file: Option<String>,
 }
@@ -645,7 +673,21 @@ fn provision(
         quote(&binary)
     };
     let script = provision_script_scoped(&cdn, &binary, managed, update, scope);
-    let bytes = host.exec(&script, secret)?;
+    // A machine that cannot download the runtime itself (no outbound
+    // internet, no curl/wget) still provisions: the checksum-verified
+    // release is streamed over this SSH connection, then the same script
+    // runs again with the binary in place. Managed installs only — a
+    // development override binary is the developer's to place.
+    let bytes = match host.exec(&script, secret) {
+        Ok(bytes) => bytes,
+        Err(error) if managed => {
+            upload::install_via_upload(host, secret, &cdn, scope).map_err(|upload_error| {
+                format!("{error}\nUploading the workspace runtime also failed: {upload_error}")
+            })?;
+            host.exec(&script, secret)?
+        }
+        Err(error) => return Err(error),
+    };
     let endpoint_line = bytes
         .split(|b| *b == b'\n')
         .rev()
@@ -671,7 +713,10 @@ fn provision(
 fn provision_script(cdn: &str, binary: &str, managed: bool, update: bool) -> String {
     provision_script_scoped(cdn, binary, managed, update, "")
 }
-fn runtime_scope() -> String {
+/// The runtime folder suffix this desktop's organisation uses on the
+/// machine (`/<organisation key>`, empty for the local organisation).
+/// The desktop mirrors remote agent state out of that folder.
+pub fn runtime_scope() -> String {
     let org = dragent_paths::organisation_id();
     if org == "local" { String::new() } else { format!("/{}", dragent_paths::organisation_key(&org)) }
 }
@@ -691,16 +736,7 @@ fi
 if [ {managed} = 1 ] && {{ [ ! -x "$binary" ] || [ {update} = 1 ]; }}; then
   case "$(uname -s)" in Linux) os=linux;; Darwin) os=macos;; *) echo 'Remote hosts require Linux or macOS' >&2; exit 1;; esac
   case "$(uname -m)" in x86_64|amd64) arch=x86_64;; aarch64|arm64) arch=arm64;; *) echo 'Unsupported remote architecture' >&2; exit 1;; esac
-  if [ "$os" = linux ]; then
-    glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{{print $2}}')
-    if [ -z "$glibc" ]; then
-      echo 'Dragent needs a glibc-based Linux on this machine; musl distributions such as Alpine are not supported yet' >&2; exit 1
-    fi
-    if ! awk -v have="$glibc" -v need={min_glibc} 'BEGIN {{ split(have, h, "."); split(need, n, "."); exit !(h[1] > n[1] || (h[1] == n[1] && h[2] >= n[2])) }}'; then
-      echo "Dragent needs glibc {min_glibc} or newer on this machine, which has $glibc (for example Ubuntu 20.04, Debian 11 or RHEL 9 and later)" >&2; exit 1
-    fi
-  fi
-  url={cdn}/v{release}/dragent-host-$os-$arch
+{preflight}{glibc}{lock}  url={cdn}/v{release}/dragent-host-$os-$arch
   if command -v curl >/dev/null 2>&1; then
     fetch() {{ curl --fail --silent --show-error --location --proto '=https' --max-time "$3" "$1" -o "$2"; }}
   elif command -v wget >/dev/null 2>&1; then
@@ -709,7 +745,7 @@ if [ {managed} = 1 ] && {{ [ ! -x "$binary" ] || [ {update} = 1 ]; }}; then
     echo 'Dragent needs curl or wget on this machine to install its workspace runtime' >&2; exit 1
   fi
   staging=$(mktemp -d "$HOME/.dragent/remote/bin/install.XXXXXX")
-  trap 'rm -rf "$staging"' EXIT
+  trap 'rm -rf "$staging" "$lockdir"' EXIT
   if ! fetch "$url" "$staging/dragent-host" 120 || ! fetch "$url.sha256" "$staging/dragent-host.sha256" 30; then
     echo "Couldn't download Dragent's workspace runtime {release} for $os-$arch. Check the machine's internet access; if it has access, this version's runtime isn't published yet." >&2; exit 1
   fi
@@ -719,6 +755,7 @@ if [ {managed} = 1 ] && {{ [ ! -x "$binary" ] || [ {update} = 1 ]; }}; then
 fi
 export DRAGENT_HOST_LOG_FILE="$DRAGENT_HOME/host.log"
 export DRAGENT_REMOTE_HOST_BINARY="$binary"
+{autostart}
 # Only the runtime's own folders above are private. Terminals, agents and
 # installs it starts get the account's usual permissions.
 umask "$login_umask"
@@ -734,7 +771,14 @@ fi
         managed = if managed { 1 } else { 0 },
         cdn = quote(cdn.trim_end_matches('/')),
         binary = binary,
-        min_glibc = MIN_GLIBC,
+        preflight = install::preflight_snippet(),
+        glibc = install::glibc_snippet(MIN_GLIBC),
+        lock = install::install_lock_snippet(),
+        autostart = if managed {
+            install::autostart_snippet(PROTOCOL_VERSION, scope)
+        } else {
+            String::new()
+        },
         scope = scope,
     )
 }
@@ -775,6 +819,9 @@ pub struct RemoteConnection {
     directory: PathBuf,
     tunnel: Mutex<Option<Tunnel>>,
     suspended: std::sync::atomic::AtomicBool,
+    /// Forwarded connections kept open ahead of terminal input and fast
+    /// RPCs, so a keystroke doesn't pay a fresh channel opening.
+    input_pool: Arc<input_pool::Pool>,
 }
 impl RemoteConnection {
     pub fn connect(host: SshHost) -> Result<Self, String> {
@@ -787,11 +834,9 @@ impl RemoteConnection {
     ) -> Result<Self, String> {
         host.validate()?;
         let account = host.credential_account()?;
-        let entry =
-            keyring::Entry::new(dragent_paths::remote_keychain_service(), &account).map_err(|e| e.to_string())?;
         let secret = supplied
             .filter(|s| !s.is_empty())
-            .or_else(|| entry.get_password().ok())
+            .or_else(|| crate::secrets::get(dragent_paths::remote_keychain_service(), &account).ok().flatten())
             .map(Secret);
         let directory = private_directory("drssh")?;
         let connection = Self {
@@ -803,19 +848,21 @@ impl RemoteConnection {
             directory,
             tunnel: Mutex::new(None),
             suspended: std::sync::atomic::AtomicBool::new(false),
+            input_pool: Arc::new(input_pool::Pool::new()),
         };
         connection.endpoint()?;
         if remember {
             if let Some(secret) = &connection.secret {
-                entry
-                    .set_password(&secret.0)
+                crate::secrets::set(dragent_paths::remote_keychain_service(), &connection.credential_binding, &secret.0)
                     .map_err(|e| format!("Connected, but OS credential storage failed: {e}"))?;
             }
         }
         Ok(connection)
     }
     /// Single recovery owner. Called before RPC/stream connect; never retries
-    /// a mutation after an ambiguous response, and never restarts the daemon.
+    /// a mutation after an ambiguous response, and never restarts a live
+    /// daemon. The one exception: a tunnel that comes up while the daemon
+    /// never answers (machine rebooted, runtime killed) reprovisions once.
     pub fn endpoint(&self) -> Result<ServiceEndpoint, String> {
         if self.suspended.load(std::sync::atomic::Ordering::Acquire) {
             return Err("Machine disconnected. Connect it from Settings → Machines.".into());
@@ -844,9 +891,12 @@ impl RemoteConnection {
                     .into(),
             );
         }
-        let remote = if self.directory.join("connected").exists() {
+        let had_marker = self.directory.join("connected").exists();
+        let mut remote = if had_marker {
             // Reconnect probes the existing endpoint only; it cannot start a
             // daemon and turn an outage into a replacement terminal session.
+            // (The tunnel loop below reprovisions once, only after the
+            // tunnel is up and that daemon demonstrably never answers.)
             let script = format!(
                 "cat \"$HOME/.dragent/remote/runtime-v{}{}/host-v1.json\"",
                 PROTOCOL_VERSION, self.runtime_scope
@@ -861,6 +911,8 @@ impl RemoteConnection {
         if remote.version != PROTOCOL_VERSION {
             return Err("Remote protocol changed; upgrade or reconnect explicitly".into());
         }
+        let mut recovered = false;
+        'attempt: loop {
         let local_socket = self.directory.join("wire.sock");
         #[cfg(not(unix))]
         let local_port = {
@@ -909,7 +961,7 @@ impl RemoteConnection {
             ));
         let mut child = command.spawn().map_err(|e| e.to_string())?;
         let deadline = Instant::now() + Duration::from_secs(20);
-        let mut endpoint = remote;
+        let mut endpoint = remote.clone();
         #[cfg(unix)]
         {
             endpoint.socket = Some(local_socket.to_string_lossy().into_owned());
@@ -920,20 +972,37 @@ impl RemoteConnection {
             endpoint.socket = None;
             endpoint.port = local_port;
         }
+        let mut failure: Option<String> = None;
         loop {
             if crate::discovery::ping(&endpoint, "remote-probe") {
                 break;
             }
             if child.try_wait().map_err(|e| e.to_string())?.is_some() || Instant::now() >= deadline
             {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!(
-                    "SSH forwarding failed: {}",
-                    fs::read_to_string(self.directory.join("ssh.log")).unwrap_or_default()
-                ));
+                failure = Some(
+                    fs::read_to_string(self.directory.join("ssh.log")).unwrap_or_default(),
+                );
+                break;
             }
             std::thread::sleep(Duration::from_millis(50));
+        }
+        if let Some(log) = failure {
+            let _ = child.kill();
+            let _ = child.wait();
+            // Tunnel up (or ssh itself fine) but the daemon never answered:
+            // the machine rebooted or the runtime was killed under a stale
+            // endpoint file. Provision replaces nothing live — a live
+            // daemon answers the ping above — and runs at most once here.
+            if had_marker && !recovered {
+                recovered = true;
+                let _ = fs::remove_file(self.directory.join("connected"));
+                remote = provision(&self.host, self.secret.as_ref(), false, &self.runtime_scope)?;
+                if remote.version != PROTOCOL_VERSION {
+                    return Err("Remote protocol changed; upgrade or reconnect explicitly".into());
+                }
+                continue 'attempt;
+            }
+            return Err(format!("SSH forwarding failed: {log}"));
         }
         fs::write(self.directory.join("connected"), b"ready").map_err(|e| e.to_string())?;
         *guard = Some(Tunnel {
@@ -941,7 +1010,8 @@ impl RemoteConnection {
             child,
             endpoint: endpoint.clone(),
         });
-        Ok(endpoint)
+        return Ok(endpoint);
+        }
     }
     pub fn disconnect(&self) {
         if let Ok(mut tunnel) = self.tunnel.lock() {
@@ -965,6 +1035,10 @@ impl RemoteConnection {
     pub fn is_suspended(&self) -> bool {
         self.suspended.load(std::sync::atomic::Ordering::Acquire)
     }
+    /// Forwarded connections kept open ahead of use (see `input_pool`).
+    pub(crate) fn input_pool(&self) -> &Arc<input_pool::Pool> {
+        &self.input_pool
+    }
     /// Explicit lifecycle action only. Existing sessions are stopped by the
     /// caller before replacing a host binary; transport recovery never calls it.
     pub fn start_or_update(&self, update: bool) -> Result<(), String> {
@@ -987,11 +1061,9 @@ impl RemoteConnection {
             Mutex<std::collections::HashMap<String, Weak<RemoteConnection>>>,
         > = OnceLock::new();
         let binding = host.credential_account()?;
-        let entry =
-            keyring::Entry::new(dragent_paths::remote_keychain_service(), &binding).map_err(|e| e.to_string())?;
         let secret = supplied
             .filter(|s| !s.is_empty())
-            .or_else(|| entry.get_password().ok());
+            .or_else(|| crate::secrets::get(dragent_paths::remote_keychain_service(), &binding).ok().flatten());
         let key = format!(
             "{}:{}:{}:{:x}",
             runtime_scope(),
@@ -1007,7 +1079,8 @@ impl RemoteConnection {
         if let Some(connection) = registry.get(&key).and_then(Weak::upgrade) {
             if remember {
                 if let Some(secret) = &secret {
-                    entry.set_password(secret).map_err(|e| e.to_string())?;
+                    crate::secrets::set(dragent_paths::remote_keychain_service(), &binding, secret)
+                        .map_err(|e| e.to_string())?;
                 }
             }
             return Ok(connection);
@@ -1310,6 +1383,8 @@ mod provision_tests {
             config_file: None,
             forward_agent: false,
             authentication: Authentication::Agent,
+            proxy_command: None,
+            identity_agent: None,
         };
         let command = host.command().unwrap();
         let args: Vec<String> = command

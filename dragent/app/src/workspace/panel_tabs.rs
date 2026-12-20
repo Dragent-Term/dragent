@@ -38,6 +38,7 @@ use super::left_panel::{
 use super::panel_nav::{menu_item, menu_separator, render_color_strip};
 use super::sidebar::{tab_color_options, SidebarFocus, SidebarViewMode};
 use super::WorkspaceAction;
+pub(crate) use super::panel_tabs_preview::{hover_card_preview, project_menus_preview};
 
 /// Compute a tab's accent bar / highlight color, mirroring PaneTab::accent_color.
 pub(crate) fn tab_accent_color(tab: &TabData, is_active: bool, theme_accent: ColorU) -> ColorU {
@@ -54,6 +55,21 @@ pub struct LeftPanelProps<'a> {
     pub workspace_view_id: EntityId,
     pub tabs: &'a [TabData],
     pub projects: &'a [ProjectData],
+    /// The active workspace's setup-script card, when it has one.
+    pub setup_card: Option<&'a super::workspace_setup::SetupCardState>,
+    /// The active workspace's launch profiles (Scripts section).
+    pub launch_profiles: &'a [super::workspace_setup::LaunchProfileRow],
+    /// The active workspace's named actions (Scripts section).
+    pub project_actions: &'a [super::workspace_setup::ProjectActionRow],
+    /// Spinner frame for a running Scripts-section action row.
+    pub script_spin_frame: usize,
+    /// The active workspace's root (the Scripts section's root).
+    pub scripts_root: Option<&'a std::path::Path>,
+    /// The Scripts section is folded.
+    pub scripts_collapsed: bool,
+    /// The package.json dev/start script offered when the active
+    /// workspace has no saved profiles or actions (Scripts section).
+    pub dev_script_fallback: Option<&'a super::package_scripts::DevScriptSuggestion>,
     pub hidden_projects: &'a [ProjectData],
     pub active_tab_id: Option<usize>,
     pub search: &'a str,
@@ -62,27 +78,47 @@ pub struct LeftPanelProps<'a> {
     pub sidebar_focus: SidebarFocus,
     pub search_editor: &'a ViewHandle<crate::workspace::InputEditor>,
     pub rename_editor: &'a ViewHandle<crate::workspace::InputEditor>,
+    /// The subgroup currently being renamed inline, if any.
+    pub renaming_group: Option<&'a (String, String)>,
     pub tab_mouse_states: &'a RefCell<HashMap<usize, MouseStateHandle>>,
     pub tab_drag_states: &'a RefCell<HashMap<usize, DraggableState>>,
     pub sidebar_mouse_states: &'a RefCell<HashMap<String, MouseStateHandle>>,
-    /// Automation failures the user hasn't seen (the nav badge).
-    pub automation_failures: usize,
-    /// Messages teams' leads left for the person (the Teams badge).
-    pub teams_needing_you: usize,
-    /// Which nav screen owns the center, if any — its row stays highlighted.
-    pub nav_active: super::panel_nav::SidebarNavActive,
     pub collapsed_project_groups: &'a HashSet<String>,
     pub collapsed_workspace_groups: &'a HashSet<(String, String)>,
     pub coordination: &'a [super::panel_coordination::SidebarCoordination],
     pub collapsed_coordination: &'a HashSet<String>,
+    /// Coordination groups pinned to the front of their project (pin order).
+    pub pinned_coordination: &'a [String],
+    /// Coordination groups in the order the person dragged them into.
+    pub coordination_order: &'a [String],
+    /// Per-team member order the person dragged members into.
+    pub coordination_member_order: &'a HashMap<String, Vec<usize>>,
+    /// Per-team drag state for reordering coordination headings.
+    pub coordination_drag_states: &'a RefCell<HashMap<String, DraggableState>>,
+    /// Per-project block order (coordination groups, the ungrouped
+    /// workspaces and named folders) as dragged into place.
+    pub project_child_order: &'a HashMap<String, Vec<String>>,
+    /// Per-folder drag state for reordering folder headings.
+    pub workspace_group_drag_states: &'a RefCell<HashMap<String, DraggableState>>,
     pub drag_preview: Option<&'a super::left_panel::SidebarDragPreview>,
     pub drag_target_state: &'a Arc<Mutex<Option<SidebarDragPreview>>>,
     pub project_drag_states: &'a RefCell<HashMap<String, DraggableState>>,
     pub project_drag_preview: Option<&'a super::left_panel::ProjectDragPreview>,
+    /// Workspace roots pinned into the Pinned section (pin order).
+    pub pinned_workspace_roots: &'a [String],
     pub projects_collapsed: bool,
     pub hidden_projects_collapsed: bool,
     pub projects_search_expanded: bool,
     pub sort_mode: SidebarSortMode,
+    pub working_on_top: bool,
+    /// Which machine's projects show (the Projects header's machine filter).
+    pub machine_filter: &'a super::machine_sidebar::MachineFilter,
+    /// The sort button lights up: its menu is open or a sort is chosen.
+    pub sort_active: bool,
+    pub sidebar_times: &'a super::sidebar_order::SidebarTimes,
+    /// Status lanes inside each project, when Settings turns them on.
+    pub status_lanes: Option<super::sidebar_order::LaneOptions>,
+    pub toggled_lanes: &'a HashSet<(String, super::sidebar_order::StatusLane)>,
     pub scroll_state: ClippedScrollStateHandle,
     /// Fallback panel width (from the resizable state) used until the first
     /// real measurement lands in the position cache.
@@ -90,8 +126,6 @@ pub struct LeftPanelProps<'a> {
     /// Host window id — lets render read last-frame element bounds so rows
     /// size against the REAL rendered width, not a stale resizable value.
     pub window_id: warpui_core::WindowId,
-    /// Bottom-left organisation area, pinned under the list.
-    pub footer: Box<dyn Element>,
 }
 
 /// Truncate `s` with an ellipsis so it fits roughly `avail_px` at `font_px`.
@@ -115,21 +149,44 @@ pub(crate) fn tab_matches_search(tab: &TabData, search: &str) -> bool {
     if search.is_empty() {
         return true;
     }
-    tab.label.to_lowercase().contains(search)
-        || tab.purpose_label.to_lowercase().contains(search)
-        || tab.title.to_lowercase().contains(search)
-        || tab.cwd.to_lowercase().contains(search)
+    contains_lowercased(&tab.label, search)
+        || contains_lowercased(&tab.purpose_label, search)
+        || contains_lowercased(&tab.title, search)
+        || contains_lowercased(&tab.cwd, search)
 }
 
-pub(crate) fn sort_group_tabs(tabs: &mut Vec<&TabData>, sort_mode: SidebarSortMode) {
-    if sort_mode == SidebarSortMode::Name {
-        tabs.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
+/// `haystack.to_lowercase().contains(needle)` for an already-lowercased
+/// needle, without allocating when the haystack is ASCII (the sidebar filter
+/// runs this for every row on every sidebar render).
+pub(crate) fn contains_lowercased(haystack: &str, needle: &str) -> bool {
+    if !haystack.is_ascii() {
+        return haystack.to_lowercase().contains(needle);
     }
+    let (hay, pat) = (haystack.as_bytes(), needle.as_bytes());
+    if pat.is_empty() {
+        return true;
+    }
+    if pat.len() > hay.len() {
+        return false;
+    }
+    hay.windows(pat.len()).any(|window| {
+        window
+            .iter()
+            .zip(pat)
+            .all(|(h, p)| h.to_ascii_lowercase() == *p)
+    })
+}
+
+pub(crate) fn sort_group_tabs(
+    tabs: &mut Vec<&TabData>,
+    sort_mode: SidebarSortMode,
+    working_on_top: bool,
+    times: &super::sidebar_order::SidebarTimes,
+) {
     // Workspaces whose agents are at work rise to the top of their project
-    // (and folder); the rest keep their order. The sort is stable, so the
-    // working ones keep theirs too, and a workspace goes back to its place
-    // when its agents stop.
-    tabs.sort_by_key(|tab| !is_at_work(tab));
+    // (and folder) when asked; the sorts are stable, so a workspace goes
+    // back to its place when its agents stop.
+    super::sidebar_order::sort_workspaces(tabs, sort_mode, working_on_top, times);
 }
 
 /// An agent in the workspace is working, or stopped mid-task for the
@@ -137,7 +194,10 @@ pub(crate) fn sort_group_tabs(tabs: &mut Vec<&TabData>, sort_mode: SidebarSortMo
 pub(crate) fn is_at_work(tab: &TabData) -> bool {
     use super::worktree_status::WorktreeAgentStatus::{Permission, Working};
     matches!(tab.agent_status, Working { .. } | Permission)
-        || tab.agents.iter().any(|agent| matches!(agent.status, Working { .. } | Permission))
+        || tab
+            .agents
+            .iter()
+            .any(|agent| matches!(agent.status, Working { .. } | Permission))
 }
 
 pub(crate) fn project_group_is_collapsed(
@@ -190,18 +250,23 @@ pub(crate) fn worktree_hover_card(
             .finish()
     };
     let dot = |color: ColorU| -> Box<dyn Element> {
-        Container::new(ConstrainedBox::new(Empty::new().finish()).with_width(6.0).with_height(6.0).finish())
-            .with_background_color(color)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
-            .finish()
+        Container::new(
+            ConstrainedBox::new(Empty::new().finish())
+                .with_width(6.0)
+                .with_height(6.0)
+                .finish(),
+        )
+        .with_background_color(color)
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
+        .finish()
     };
     let (status, status_color) = match &tab.agent_status {
-        WorktreeAgentStatus::Idle => (
-            "Idle",
-            theme.sub_text(),
-        ),
+        WorktreeAgentStatus::Idle => ("Idle", theme.sub_text()),
         WorktreeAgentStatus::Working { .. } => ("Working", super::worktree_status::WORKING_AMBER),
-        WorktreeAgentStatus::Permission => ("Needs input", super::worktree_status::needs_input_color(theme)),
+        WorktreeAgentStatus::Permission => (
+            "Needs input",
+            super::worktree_status::needs_input_color(theme),
+        ),
         WorktreeAgentStatus::Failed => ("Failed", theme.ui_red()),
         WorktreeAgentStatus::Review => ("Review", theme.ui_green()),
     };
@@ -227,7 +292,9 @@ pub(crate) fn worktree_hover_card(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(8.0)
-                .with_child(Expanded::new(1.0, wrap(tab.label.clone(), 12.5, theme.main_text())).finish())
+                .with_child(
+                    Expanded::new(1.0, wrap(tab.label.clone(), 12.5, theme.main_text())).finish(),
+                )
                 .with_child(status_pill)
                 .finish(),
         );
@@ -250,8 +317,14 @@ pub(crate) fn worktree_hover_card(
         let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(5.0)
-            .with_child(Container::new(render_icon(AppIcon::GitBranch, theme.disabled_text(), 11.0)).with_padding_top(2.0).finish())
-            .with_child(Expanded::new(1.0, wrap(branch_label.clone(), 11.0, theme.sub_text())).finish());
+            .with_child(
+                Container::new(render_icon(AppIcon::GitBranch, theme.disabled_text(), 11.0))
+                    .with_padding_top(2.0)
+                    .finish(),
+            )
+            .with_child(
+                Expanded::new(1.0, wrap(branch_label.clone(), 11.0, theme.sub_text())).finish(),
+            );
         if has_branch && state.is_hovered() {
             row = row.with_child(render_icon(AppIcon::Edit, theme.sub_text(), 11.0));
         }
@@ -270,7 +343,10 @@ pub(crate) fn worktree_hover_card(
             if let Some(root) = root.as_ref().filter(|_| !branch.is_empty()) {
                 ctx.dispatch_typed_action_for(
                     workspace_id,
-                    WorkspaceAction::RenameWorktreeBranch { root: root.clone(), branch: branch.clone() },
+                    WorkspaceAction::RenameWorktreeBranch {
+                        root: root.clone(),
+                        branch: branch.clone(),
+                    },
                 );
             }
         }
@@ -310,18 +386,26 @@ pub(crate) fn worktree_hover_card(
             use warpui_core::image_cache::CacheOption;
             let source = match &agent.image {
                 Some(super::AgentImage::Bundled(path)) => Some(AssetSource::Bundled { path }),
-                Some(super::AgentImage::File(path)) => Some(AssetSource::LocalFile { path: path.clone() }),
+                Some(super::AgentImage::File(path)) => {
+                    Some(AssetSource::LocalFile { path: path.clone() })
+                }
                 None => None,
             };
             let artwork = match source {
                 Some(source) => ConstrainedBox::new(
-                    warpui::elements::Image::new(source, CacheOption::BySize).contain().finish(),
+                    warpui::elements::Image::new(source, CacheOption::BySize)
+                        .contain()
+                        .finish(),
                 )
                 .with_width(11.0)
                 .with_height(11.0)
                 .finish(),
                 None => match agent.tool {
-                    Some(tool) => render_icon(crate::console::ai_toolbar::brand_icon(tool), theme.main_text(), 10.0),
+                    Some(tool) => render_icon(
+                        crate::console::ai_toolbar::brand_icon(tool),
+                        theme.main_text(),
+                        10.0,
+                    ),
                     None => render_icon(AppIcon::Agent, theme.sub_text(), 10.0),
                 },
             };
@@ -380,11 +464,19 @@ pub(crate) fn worktree_hover_card(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(5.0)
-                .with_child(Container::new(render_icon(AppIcon::PullRequest, theme.sub_text(), 11.0)).with_padding_top(2.0).finish())
+                .with_child(
+                    Container::new(render_icon(AppIcon::PullRequest, theme.sub_text(), 11.0))
+                        .with_padding_top(2.0)
+                        .finish(),
+                )
                 .with_child(
                     Expanded::new(
                         1.0,
-                        wrap(format!("#{} {}{draft}", pr.number, pr.title), 11.0, theme.main_text()),
+                        wrap(
+                            format!("#{} {}{draft}", pr.number, pr.title),
+                            11.0,
+                            theme.main_text(),
+                        ),
                     )
                     .finish(),
                 )
@@ -452,9 +544,6 @@ pub(crate) fn render_tab_row(
         7.0
     };
     let text_color = theme.main_text();
-    // Only this workspace row receives its custom selection color.
-    let mut selection_theme = *theme;
-    selection_theme.accent = accent;
 
     // Resolve the card's content once; the Hoverable closure below rebuilds
     // the subtree on hover so the row actions can reveal themselves.
@@ -493,7 +582,12 @@ pub(crate) fn render_tab_row(
     let card_agents = super::panel_coordination::one_per_kind(&tab.agents);
     let card_agent_mice: Vec<MouseStateHandle> = card_agents
         .iter()
-        .map(|agent| sidebar_mouse(sidebar_mouse_states, &format!("coordination_agent:{}", agent.pane_id)))
+        .map(|agent| {
+            sidebar_mouse(
+                sidebar_mouse_states,
+                &format!("coordination_agent:{}", agent.pane_id),
+            )
+        })
         .collect();
     let card_menu_mouse = sidebar_mouse(sidebar_mouse_states, &menu_key);
     let card_close_mouse = sidebar_mouse(sidebar_mouse_states, &close_key);
@@ -534,7 +628,13 @@ pub(crate) fn render_tab_row(
                 Stack::new()
                     .with_child(card)
                     .with_positioned_overlay_child(
-                        worktree_hover_card(tab, theme, ui_font, workspace_id, sidebar_mouse(sidebar_mouse_states, &format!("hover_branch_{tab_id}"))),
+                        worktree_hover_card(
+                            tab,
+                            theme,
+                            ui_font,
+                            workspace_id,
+                            sidebar_mouse(sidebar_mouse_states, &format!("hover_branch_{tab_id}")),
+                        ),
                         OffsetPositioning::offset_from_parent(
                             vec2f(0.0, 0.0),
                             ParentOffsetBounds::WindowByPosition,
@@ -547,9 +647,7 @@ pub(crate) fn render_tab_row(
                 card
             };
         }
-        let bg = if is_active {
-            selection_theme.accent_overlay()
-        } else if hovered {
+        let bg = if is_active || hovered {
             theme.sidebar_row_hover()
         } else {
             ColorU::transparent_black()
@@ -562,23 +660,15 @@ pub(crate) fn render_tab_row(
                 .with_height(24.0)
                 .finish(),
         )
-        .with_background_color(if is_active {
-            accent
-        } else {
-            ColorU::transparent_black()
-        })
+        .with_background_color(ColorU::transparent_black())
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(2.0)))
         // The icon tile starts under its project's or folder's icon.
         .with_margin_right(super::panel_nav::tree_lead(depth) - 3.0)
         .finish();
 
         // Icon tile gives the card its visual anchor.
-        let tile_bg = if is_active {
-            selection_theme.accent_bg()
-        } else {
-            theme.surface_2()
-        };
-        let tile_icon_tint = tile_icon_color.unwrap_or(if is_active { accent } else { text_color });
+        let tile_bg = theme.surface_2();
+        let tile_icon_tint = tile_icon_color.unwrap_or(text_color);
         let icon_tile = if navigation_workspace_id.is_some() {
             super::workspace_activity::workspace_icon_tile(
                 tile_icon,
@@ -591,7 +681,12 @@ pub(crate) fn render_tab_row(
         } else {
             Container::new(
                 ConstrainedBox::new(
-                    Align::new(render_icon(tile_icon, tile_icon_tint, super::workspace_activity::TILE_ICON)).finish(),
+                    Align::new(render_icon(
+                        tile_icon,
+                        tile_icon_tint,
+                        super::workspace_activity::TILE_ICON,
+                    ))
+                    .finish(),
                 )
                 .with_width(super::workspace_activity::TILE_SIDE)
                 .with_height(super::workspace_activity::TILE_SIDE)
@@ -607,7 +702,7 @@ pub(crate) fn render_tab_row(
         // this row, while trailing status icons retain their fixed width.
         let title_text_el = Expanded::new(
             1.0,
-            Text::new(title_text.clone(), ui_font, crate::theme::text_size(12.5))
+            Text::new(title_text.clone(), ui_font, crate::theme::type_scale::body())
                 .soft_wrap(false)
                 .with_clip(ClipConfig::ellipsis())
                 .with_color(text_color)
@@ -654,7 +749,7 @@ pub(crate) fn render_tab_row(
             .with_child(title_row.finish());
         if let Some(branch) = &branch_subtitle {
             text_col = text_col.with_child(
-                Text::new(branch.clone(), ui_font, crate::theme::text_size(10.5))
+                Text::new(branch.clone(), ui_font, crate::theme::type_scale::caption())
                     .with_color(theme.sub_text())
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
@@ -754,13 +849,10 @@ pub(crate) fn render_tab_row(
                 worktree_activity_indicator(&tab.agent_status, theme)
             };
             Container::new(
-                ConstrainedBox::new(
-                    Align::new(indicator)
+                ConstrainedBox::new(Align::new(indicator).finish())
+                    .with_width(20.0)
+                    .with_height(22.0)
                     .finish(),
-                )
-                .with_width(20.0)
-                .with_height(22.0)
-                .finish(),
             )
             .with_padding_left(20.0)
             .with_padding_right(8.0)
@@ -815,7 +907,13 @@ pub(crate) fn render_tab_row(
             Stack::new()
                 .with_child(row)
                 .with_positioned_overlay_child(
-                    worktree_hover_card(tab, theme, ui_font, workspace_id, sidebar_mouse(sidebar_mouse_states, &format!("hover_branch_{tab_id}"))),
+                    worktree_hover_card(
+                        tab,
+                        theme,
+                        ui_font,
+                        workspace_id,
+                        sidebar_mouse(sidebar_mouse_states, &format!("hover_branch_{tab_id}")),
+                    ),
                     OffsetPositioning::offset_from_parent(
                         vec2f(0.0, 0.0),
                         ParentOffsetBounds::WindowByPosition,
@@ -834,7 +932,10 @@ pub(crate) fn render_tab_row(
         move |hovered, ctx, _, _| {
             if hovered {
                 if let Some(root) = &root {
-                    ctx.dispatch_typed_action_for(workspace_id, WorkspaceAction::RefreshWorktreeDetails { root: root.clone() });
+                    ctx.dispatch_typed_action_for(
+                        workspace_id,
+                        WorkspaceAction::RefreshWorktreeDetails { root: root.clone() },
+                    );
                 }
             }
         }
@@ -944,6 +1045,7 @@ pub(crate) fn render_tab_menu(
     workspace_id: EntityId,
     tab: &TabData,
     groups: &[String],
+    pinned: bool,
     sidebar_mouse_states: &RefCell<HashMap<String, MouseStateHandle>>,
 ) -> Box<dyn Element> {
     let tab_id = tab.id;
@@ -975,9 +1077,25 @@ pub(crate) fn render_tab_menu(
             WorkspaceAction::ShareSession { tab_id },
         )]
     };
-    let rest: Vec<(&str, AppIcon, bool, WorkspaceAction)> =
+    let is_workspace = tab.workspace_id.is_some();
+    let mut rest: Vec<(&str, AppIcon, bool, WorkspaceAction)> =
         if let Some(workspace_id) = tab.workspace_id {
-            vec![
+            let root = std::path::PathBuf::from(&tab.cwd);
+            let mut items: Vec<(&str, AppIcon, bool, WorkspaceAction)> = vec![
+                (
+                    if pinned {
+                        "Unpin workspace"
+                    } else {
+                        "Pin workspace"
+                    },
+                    if pinned {
+                        AppIcon::PinFilled
+                    } else {
+                        AppIcon::Pin
+                    },
+                    false,
+                    WorkspaceAction::TogglePinWorkspace { root: root.clone() },
+                ),
                 (
                     "Rename workspace",
                     AppIcon::Edit,
@@ -991,12 +1109,38 @@ pub(crate) fn render_tab_menu(
                     WorkspaceAction::SleepProjectWorkspace { workspace_id },
                 ),
                 (
-                    "Close workspace",
-                    AppIcon::XClose,
-                    true,
-                    WorkspaceAction::CloseProjectWorkspace { workspace_id },
+                    "Move to…",
+                    AppIcon::ArrowRight,
+                    false,
+                    WorkspaceAction::WorkspaceMove(
+                        super::workspace_move::WorkspaceMoveAction::Open {
+                            workspace_id,
+                            root: root.clone(),
+                        },
+                    ),
                 ),
-            ]
+                (
+                    "Copy path",
+                    AppIcon::Copy,
+                    false,
+                    WorkspaceAction::CopyProjectPath { root: root.clone() },
+                ),
+            ];
+            if tab.branch.is_some() {
+                items.push((
+                    "Copy Branch Name",
+                    AppIcon::GitBranch,
+                    false,
+                    WorkspaceAction::CopyWorkspaceBranch { root: root.clone() },
+                ));
+            }
+            items.push((
+                super::project_context::finder_label(),
+                AppIcon::FileManager,
+                false,
+                WorkspaceAction::OpenProjectInFinder { root },
+            ));
+            items
         } else {
             vec![
                 (
@@ -1048,12 +1192,24 @@ pub(crate) fn render_tab_menu(
     let mut items: Vec<(&str, AppIcon, bool, WorkspaceAction)> = share_items;
     items.extend(rest);
 
-    // Separators after share block, after rename, and before close actions.
-    let rename_idx = sep_after_share + 2; // copy title, copy cwd, then rename
-    let close_idx = items.len() - 2;
+    // Separators after share block, mid-list, and before close actions.
+    // Workspace rows: pin/rename/sleep/move, then copy+Finder; Close
+    // comes after the colour strip, so there is no in-list close separator.
+    let rename_idx = if is_workspace {
+        sep_after_share + 4
+    } else {
+        sep_after_share + 2 // copy title, copy cwd, then rename
+    };
+    let close_idx = if is_workspace {
+        items.len()
+    } else {
+        items.len() - 2
+    };
 
     for (i, (label, icon, danger, action)) in items.iter().enumerate() {
-        if i == sep_after_share || i == rename_idx || i == close_idx {
+        // No separator above the first item (the share block is empty for
+        // workspace rows, which would put one at the very top).
+        if i > 0 && (i == sep_after_share || i == rename_idx || i == close_idx) {
             menu = menu.with_child(menu_separator(theme));
         }
         let item_key = format!("mi_{tab_id}_{i}");
@@ -1074,9 +1230,13 @@ pub(crate) fn render_tab_menu(
         menu = menu.with_child(menu_separator(theme));
         menu = menu.with_child(
             Container::new(
-                Text::new("MOVE TO GROUP".to_string(), ui_font, crate::theme::text_size(FONT_MENU_SECTION))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    "MOVE TO GROUP".to_string(),
+                    ui_font,
+                    crate::theme::text_size(FONT_MENU_SECTION),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_left(9.0)
             .with_padding_top(5.0)
@@ -1117,7 +1277,12 @@ pub(crate) fn render_tab_menu(
     menu = menu.with_child(menu_separator(theme));
     menu = menu.with_child(
         Container::new(Box::new(
-            Text::new("COLOR".to_string(), ui_font, crate::theme::text_size(FONT_MENU_SECTION)).with_color(theme.sub_text()),
+            Text::new(
+                "COLOR".to_string(),
+                ui_font,
+                crate::theme::text_size(FONT_MENU_SECTION),
+            )
+            .with_color(theme.sub_text()),
         ))
         .with_padding_left(9.0)
         .with_padding_top(5.0)
@@ -1130,6 +1295,23 @@ pub(crate) fn render_tab_menu(
         tab,
         sidebar_mouse_states,
     ));
+
+    // Danger last: closing a workspace sits below everything else.
+    if let Some(navigation_workspace_id) = tab.workspace_id {
+        menu = menu.with_child(menu_separator(theme));
+        menu = menu.with_child(menu_item(
+            ui_font,
+            theme,
+            workspace_id,
+            "Close workspace",
+            AppIcon::XClose,
+            true,
+            WorkspaceAction::CloseProjectWorkspace {
+                workspace_id: navigation_workspace_id,
+            },
+            sidebar_mouse(sidebar_mouse_states, format!("mi_{tab_id}_close_workspace")),
+        ));
+    }
 
     Container::new(
         Container::new(menu.finish())
@@ -1148,54 +1330,27 @@ pub(crate) fn render_tab_menu(
     .finish()
 }
 
-/// The hover card with sample data, for the screen previews.
-pub(crate) fn hover_card_preview(font: FamilyId, theme: &Theme, workspace_id: EntityId) -> Box<dyn Element> {
-    use crate::console::ai_toolbar::AiTool;
-    use super::worktree_status::{SidebarAgent, SidebarPrBadge, SidebarPrChecks, WorktreeAgentStatus};
-    let agent = |tool: AiTool, status: WorktreeAgentStatus| SidebarAgent {
-        image: None,
-        pane_id: uuid::Uuid::new_v4(),
-        tool: Some(tool),
-        status: status.clone(),
-        base_status: status,
-        cli: true,
-        activity_known: true,
-    };
-    let working = WorktreeAgentStatus::Working { label: String::new() };
-    let tab = TabData {
-        id: 1,
-        workspace_id: Some(1),
-        label: "Sign-in screen and session restore, with the GitHub OAuth callback and token refresh".into(),
-        branch_subtitle: None,
-        group: None,
-        color: None,
-        is_running: false,
-        title: String::new(),
-        cwd: "/work/wt/login".into(),
-        project_key: Some("/work/dragent".into()),
-        project_label: Some("Dragent".into()),
-        purpose_label: String::new(),
-        is_work_item: true,
-        ai_tool: None,
-        last_command: None,
-        agent_status: working.clone(),
-        agents: vec![agent(AiTool::OpenCode, working), agent(AiTool::Claude, WorktreeAgentStatus::Review)],
-        diff_files: 7,
-        diff_added: 189,
-        diff_deleted: 687,
-        pr: Some(SidebarPrBadge {
-            number: 214,
-            title: "Sign in with GitHub".into(),
-            state: "open".into(),
-            is_draft: false,
-            checks: SidebarPrChecks::Passing,
-        }),
-        git_root: Some("/work/wt/login".into()),
-        branch: Some("sign-in-screen-and-session-restore-t2-3f2a".into()),
-        is_shared: false,
-    };
-    Container::new(worktree_hover_card(&tab, theme, font, workspace_id, MouseStateHandle::default()))
-        .with_padding_left(16.0)
-        .with_padding_top(16.0)
-        .finish()
+#[cfg(test)]
+mod contains_lowercased_tests {
+    use super::contains_lowercased;
+
+    #[test]
+    fn matches_like_lowercase_contains() {
+        for (hay, needle) in [
+            ("Fix Login Bug", "login"),
+            ("Fix Login Bug", "bug"),
+            ("Fix Login Bug", "fix login bug"),
+            ("Fix Login Bug", "logout"),
+            ("short", "much longer needle"),
+            ("Ünïcode Tab", "ünï"),
+            ("Ünïcode Tab", "tab"),
+            ("anything", ""),
+        ] {
+            assert_eq!(
+                contains_lowercased(hay, needle),
+                hay.to_lowercase().contains(needle),
+                "{hay:?} / {needle:?}"
+            );
+        }
+    }
 }

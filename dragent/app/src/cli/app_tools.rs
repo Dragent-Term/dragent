@@ -21,19 +21,26 @@ const TOOLS: &[Tool] = &[
     // Every browser tool also takes `pane`: a browser's id from browser_list.
     Tool {
         name: "browser_list",
-        description: "Dragent's browser panes: id, address, title, whether each is on screen, and which one the other browser tools use by default. Pass an id as `pane` to work in another.",
+        description: "Dragent's browser tabs (in the right sidebar): id, address, title, whether each is on screen, whether it is yours (you opened it), and which one the other browser tools use by default. Pass an id as `pane` to work in another.",
         arguments: &[],
         writes: false,
         destructive: false,
     },
     Tool {
         name: "browser_open",
-        description: "Open an address in Dragent's browser beside your terminal, opening a browser pane if there isn't one (localhost:3000 works); `new` opens a fresh pane even if one exists. The person sees the page.",
+        description: "Open an address in your own browser tab in Dragent's sidebar (localhost:3000 works). The tab you opened earlier is reused, so call this again to go to another page rather than opening more tabs; `new` opens a fresh tab anyway. Close your tab with browser_close when you are done. The person sees the page.",
         arguments: &[
             ("url", "string", "Address or search text", true),
-            ("new", "boolean", "Open a fresh browser pane instead of reusing one", false),
+            ("new", "boolean", "Open a fresh browser tab instead of reusing your own", false),
             ("pane", "integer", "A browser's id from browser_list", false),
         ],
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "browser_close",
+        description: "Close the browser tab(s) you opened, or the one named by `pane`. Call it when you no longer need the page: every tab you opened should be closed before you finish (they also close when your terminal or agent exits, unless the person took one over).",
+        arguments: &[("pane", "integer", "A browser's id from browser_list (default: all the tabs you opened)", false)],
         writes: true,
         destructive: false,
     },
@@ -507,6 +514,11 @@ mod tests {
             .find(|tool| tool["name"] == "browser_open")
             .unwrap();
         assert_eq!(open["inputSchema"]["required"], json!(["url"]));
+        let close_browser = catalog
+            .iter()
+            .find(|tool| tool["name"] == "browser_close")
+            .unwrap();
+        assert!(close_browser["inputSchema"]["required"].as_array().is_none_or(Vec::is_empty));
         let close = catalog.iter().find(|tool| tool["name"] == "pane_close").unwrap();
         assert_eq!(close["annotations"]["destructiveHint"], json!(true));
         let list = catalog.iter().find(|tool| tool["name"] == "panes_list").unwrap();

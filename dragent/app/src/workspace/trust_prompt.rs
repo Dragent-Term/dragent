@@ -41,7 +41,7 @@ pub fn render(
                     .finish(),
             )
             .with_child(
-                Text::new(format!("Do you trust ‘{name}’?"), ui, crate::theme::text_size(18.0))
+                Text::new(format!("Do you trust ‘{name}’?"), ui, crate::theme::type_scale::headline())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -49,7 +49,7 @@ pub fn render(
                 Text::new(
                     "Trust allows Dragent to read project files, start language servers, and run project tooling. Only continue when you know the source of this folder.",
                     ui,
-                    crate::theme::text_size(11.5),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.sub_text())
                 .soft_wrap(true)
@@ -57,7 +57,7 @@ pub fn render(
             )
             .with_child(
                 Container::new(
-                    Text::new(root.display().to_string(), ui, crate::theme::text_size(10.0))
+                    Text::new(root.display().to_string(), ui, crate::theme::type_scale::caption())
                         .with_color(theme.disabled_text())
                         .soft_wrap(true)
                         .finish(),
@@ -108,7 +108,7 @@ fn button(
         Hoverable::new(state, move |state| {
             Container::new(
                 Align::new(
-                    Text::new(label.clone(), ui, crate::theme::text_size(11.0))
+                    Text::new(label.clone(), ui, crate::theme::type_scale::small())
                         .with_color(if primary {
                             theme.accent_text()
                         } else {

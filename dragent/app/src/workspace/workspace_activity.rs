@@ -362,7 +362,7 @@ pub(crate) fn preview(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(label.to_string(), font, 13.0)
+                            Text::new(label.to_string(), font, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
                                 .finish(),
                         )

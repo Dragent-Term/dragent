@@ -117,6 +117,25 @@ impl AwakeMode {
 
 // ── Shortcut settings ────────────────────────────────────────────────────────
 
+// Cmd+[ / Cmd+] on the Mac; Ctrl+[ is Escape in a terminal, so elsewhere the
+// browser-style Alt+arrows. Ctrl+B and Ctrl+K are tmux / readline keys.
+#[cfg(target_os = "macos")]
+pub const NAV_BACK_CHORD: &str = "cmd-[";
+#[cfg(target_os = "macos")]
+pub const NAV_FORWARD_CHORD: &str = "cmd-]";
+#[cfg(target_os = "macos")]
+pub const TOGGLE_LEFT_PANEL_CHORD: &str = "cmd-b";
+#[cfg(target_os = "macos")]
+pub const OPEN_SEARCH_CHORD: &str = "cmd-k";
+#[cfg(not(target_os = "macos"))]
+pub const NAV_BACK_CHORD: &str = "alt-left";
+#[cfg(not(target_os = "macos"))]
+pub const NAV_FORWARD_CHORD: &str = "alt-right";
+#[cfg(not(target_os = "macos"))]
+pub const TOGGLE_LEFT_PANEL_CHORD: &str = "ctrl-shift-B";
+#[cfg(not(target_os = "macos"))]
+pub const OPEN_SEARCH_CHORD: &str = "ctrl-shift-K";
+
 /// Default keymap. `(action_id, default_chord, label, section)`.
 ///
 /// Action ids are stable: they are the keys of `custom_bindings`, the names
@@ -164,6 +183,15 @@ pub const DEFAULT_BINDINGS: &[(&str, &str, &str, &str)] = &[
         "Toggle agents panel",
         "Tabs & windows",
     ),
+    ("nav-back", NAV_BACK_CHORD, "Back", "Tabs & windows"),
+    ("nav-forward", NAV_FORWARD_CHORD, "Forward", "Tabs & windows"),
+    (
+        "toggle-left-panel",
+        TOGGLE_LEFT_PANEL_CHORD,
+        "Show / hide sidebar",
+        "Tabs & windows",
+    ),
+    ("open-search", OPEN_SEARCH_CHORD, "Search", "Search & palettes"),
     // Terminal clipboard (keymap-registered on TerminalView).
     ("terminal-copy", "cmd-c", "Copy output", "Terminal"),
     ("terminal-paste", "cmdorctrl-v", "Paste", "Terminal"),
@@ -643,8 +671,12 @@ pub fn release_wake_lock() {
     let taken = holder().lock().ok().and_then(|mut h| h.take());
     match taken {
         Some(Holder::Child(mut child)) => {
-            let _ = child.kill();
-            let _ = child.wait();
+            // Killing and reaping the helper can wait on the OS; the lock
+            // is already let go of, so finish it off the UI thread.
+            crate::bg::detach(move || {
+                let _ = child.kill();
+                let _ = child.wait();
+            });
             log::info!("[wake] released");
         }
         Some(Holder::Thread(stop)) => {

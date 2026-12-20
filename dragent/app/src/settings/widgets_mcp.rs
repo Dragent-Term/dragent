@@ -45,7 +45,7 @@ pub fn mcp_status_dot(theme: &Theme, enabled: bool, has_token: bool) -> Box<dyn 
 /// Small transport-type badge ("stdio" or "SSE").
 fn mcp_transport_badge(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_string(), ui_font, crate::theme::text_size(10.0))
+        Text::new(label.to_string(), ui_font, crate::theme::type_scale::caption())
             .with_color(theme.sub_text())
             .finish(),
     )
@@ -81,7 +81,7 @@ pub fn mcp_server_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(mcp_status_dot(theme, enabled, has_oauth_token))
         .with_child(
-            Text::new(name_owned.clone(), ui_font, crate::theme::text_size(14.0))
+            Text::new(name_owned.clone(), ui_font, crate::theme::type_scale::large())
                 .with_color(if enabled {
                     theme.main_text()
                 } else {
@@ -93,9 +93,13 @@ pub fn mcp_server_row(
         .finish();
 
     let cmd_text = Container::new(
-        Text::new(display_cmd.to_string(), ui_font, crate::theme::text_size(12.0))
-            .with_color(theme.sub_text())
-            .finish(),
+        Text::new(
+            display_cmd.to_string(),
+            ui_font,
+            crate::theme::type_scale::body(),
+        )
+        .with_color(theme.sub_text())
+        .finish(),
     )
     .with_padding_top(3.0)
     .finish();
@@ -158,6 +162,7 @@ pub fn mcp_server_row(
     let card_content = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(left)
         .with_child(actions.finish())
@@ -172,8 +177,8 @@ pub fn mcp_server_row(
         .with_background_color(theme.surface_1())
         .with_border(Border::all(1.0).with_border_color(border_color))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-        .with_padding_left(14.0)
-        .with_padding_right(14.0)
+        .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+        .with_padding_right(crate::settings::widgets::ROW_INSET_X)
         .with_padding_top(12.0)
         .with_padding_bottom(12.0)
         .finish()
@@ -199,13 +204,13 @@ pub fn mcp_gallery_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(name_owned.clone(), ui_font, crate::theme::text_size(14.0))
+            Text::new(name_owned.clone(), ui_font, crate::theme::type_scale::large())
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(desc_owned, ui_font, crate::theme::text_size(12.0))
+                Text::new(desc_owned, ui_font, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -216,7 +221,7 @@ pub fn mcp_gallery_row(
     if let Some(url) = url_hint_owned {
         details = details.with_child(
             Container::new(
-                Text::new(url, ui_font, crate::theme::text_size(11.0))
+                Text::new(url, ui_font, crate::theme::type_scale::small())
                     .with_color(theme.disabled_text())
                     .finish(),
             )
@@ -228,6 +233,7 @@ pub fn mcp_gallery_row(
     let card_content = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(
             Flex::row()
@@ -251,8 +257,8 @@ pub fn mcp_gallery_row(
         .with_background_color(theme.surface_1())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-        .with_padding_left(14.0)
-        .with_padding_right(14.0)
+        .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+        .with_padding_right(crate::settings::widgets::ROW_INSET_X)
         .with_padding_top(12.0)
         .with_padding_bottom(12.0)
         .finish()
@@ -274,13 +280,13 @@ pub fn mcp_preset_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(name_owned.clone(), ui_font, crate::theme::text_size(14.0))
+            Text::new(name_owned.clone(), ui_font, crate::theme::type_scale::large())
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(desc_owned, ui_font, crate::theme::text_size(12.0))
+                Text::new(desc_owned, ui_font, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -292,6 +298,7 @@ pub fn mcp_preset_row(
     let card_content = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(
             Flex::row()
@@ -310,11 +317,18 @@ pub fn mcp_preset_row(
         .with_background_color(theme.surface_1())
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-        .with_padding_left(14.0)
-        .with_padding_right(14.0)
+        .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+        .with_padding_right(crate::settings::widgets::ROW_INSET_X)
         .with_padding_top(12.0)
         .with_padding_bottom(12.0)
         .finish()
+}
+
+/// One tool in an expanded server row, with its own switch.
+pub struct McpToolToggle {
+    pub name: String,
+    pub enabled: bool,
+    pub hover: MouseStateHandle,
 }
 
 /// One installed MCP server as a compact row: name and status, address, and
@@ -332,6 +346,8 @@ pub fn mcp_installed_row(
     connect_action: Option<super::action::SettingsAction>,
     disconnect_hover: Option<MouseStateHandle>,
     capabilities_hover: MouseStateHandle,
+    refresh_hover: MouseStateHandle,
+    state: Option<crate::agent::mcp::McpServerState>,
     name: &str,
     description: &str,
     synced_to: Vec<&'static str>,
@@ -340,7 +356,7 @@ pub fn mcp_installed_row(
     has_oauth_token: bool,
     expanded: bool,
     tool_count: usize,
-    tools: Vec<String>,
+    tools: Vec<McpToolToggle>,
     prompt_count: usize,
     prompts: Vec<String>,
     resource_count: usize,
@@ -348,24 +364,26 @@ pub fn mcp_installed_row(
 ) -> Box<dyn Element> {
     let name_s = name.to_string();
     let capability_total = tool_count + prompt_count + resource_count;
-    let is_working = capability_total > 0 || has_oauth_token;
-    let status_text = if !enabled {
-        "Disabled"
+    let (status_text, status_color) = if !enabled {
+        ("Disabled".to_string(), theme.disabled_text())
+    } else if let Some(state) = state.as_ref() {
+        let color = match state {
+            crate::agent::mcp::McpServerState::Connected => theme.ui_green(),
+            crate::agent::mcp::McpServerState::Connecting => theme.sub_text(),
+            crate::agent::mcp::McpServerState::NeedsSignIn => theme.ui_yellow(),
+            crate::agent::mcp::McpServerState::CommandNotFound
+            | crate::agent::mcp::McpServerState::Unreachable
+            | crate::agent::mcp::McpServerState::Failed(_) => theme.ui_red(),
+        };
+        (state.label(), color)
     } else if tool_count > 0 {
-        "Connected"
+        ("Connected".to_string(), theme.ui_green())
     } else if has_oauth_token {
-        "Authorized"
+        ("Authorized".to_string(), theme.ui_green())
     } else if connect_hover.is_some() {
-        "Needs setup"
+        ("Needs setup".to_string(), theme.ui_yellow())
     } else {
-        "Connecting…"
-    };
-    let status_color = if enabled && is_working {
-        theme.ui_green()
-    } else if enabled && connect_hover.is_some() {
-        theme.ui_yellow()
-    } else {
-        theme.disabled_text()
+        ("Connecting…".to_string(), theme.disabled_text())
     };
 
     let status = Flex::row()
@@ -383,9 +401,13 @@ pub fn mcp_installed_row(
             .finish(),
         )
         .with_child(
-            Text::new(status_text.to_string(), ui_font, crate::theme::text_size(11.0))
-                .with_color(status_color)
-                .finish(),
+            Text::new(
+                status_text.to_string(),
+                ui_font,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(status_color)
+            .finish(),
         )
         .finish();
     let title = Flex::row()
@@ -393,7 +415,7 @@ pub fn mcp_installed_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(Box::new(Shrinkable::new(
             1.0,
-            Text::new(name_s.clone(), ui_font, crate::theme::text_size(14.0))
+            Text::new(name_s.clone(), ui_font, crate::theme::type_scale::large())
                 .with_color(theme.main_text())
                 .soft_wrap(false)
                 .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
@@ -408,18 +430,22 @@ pub fn mcp_installed_row(
         .with_spacing(3.0)
         .with_child(title)
         .with_child(
-            Text::new(description.to_string(), ui_font, crate::theme::text_size(12.0))
-                .with_color(theme.sub_text())
-                .soft_wrap(false)
-                .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
-                .finish(),
+            Text::new(
+                description.to_string(),
+                ui_font,
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.sub_text())
+            .soft_wrap(false)
+            .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
+            .finish(),
         );
     if !synced_to.is_empty() {
         details = details.with_child(
             Text::new(
                 format!("Also in {}", synced_to.join(", ")),
                 ui_font,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.disabled_text())
             .finish(),
@@ -449,7 +475,7 @@ pub fn mcp_installed_row(
                             10.0,
                         ))
                         .with_child(
-                            Text::new(summary.clone(), ui_font, crate::theme::text_size(12.0))
+                            Text::new(summary.clone(), ui_font, crate::theme::type_scale::body())
                                 .with_color(color)
                                 .finish(),
                         )
@@ -481,8 +507,8 @@ pub fn mcp_installed_row(
             Switch::new(
                 switch_state,
                 warpui_core::ui_components::components::UiComponentStyles {
-                    background: Some(Fill::Solid(theme.surface_3())),
-                    foreground: Some(Fill::Solid(theme.foreground)),
+                    background: Some(Fill::Solid(theme.switch_track_off())),
+                    foreground: Some(Fill::Solid(theme.control_knob())),
                     ..Default::default()
                 },
                 None,
@@ -532,6 +558,17 @@ pub fn mcp_installed_row(
             SettingsAction::ShowMcpForm(Some(index)),
         ));
 
+    if enabled {
+        right = right.with_child(secondary_button(
+            theme,
+            ui_font,
+            view_id,
+            refresh_hover,
+            "Refresh",
+            SettingsAction::RefreshMcpServer(index),
+        ));
+    }
+
     // Auth buttons. A server that already serves tools needs no Connect.
     if has_oauth_token {
         if let Some(dh) = disconnect_hover {
@@ -554,7 +591,7 @@ pub fn mcp_installed_row(
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_spacing(16.0)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_child(Box::new(Shrinkable::new(
             1.0,
             Flex::row()
@@ -576,7 +613,12 @@ pub fn mcp_installed_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
             .with_spacing(10.0);
-        for (label, items) in [("Tools", &tools), ("Prompts", &prompts), ("Resources", &resources)] {
+        if !tools.is_empty() {
+            groups = groups.with_child(capability_tool_group(
+                theme, ui_font, view_id, index, &tools,
+            ));
+        }
+        for (label, items) in [("Prompts", &prompts), ("Resources", &resources)] {
             if !items.is_empty() {
                 groups = groups.with_child(capability_group(theme, ui_font, label, items));
             }
@@ -616,6 +658,96 @@ fn capability_summary(tools: usize, prompts: usize, resources: usize) -> String 
     .join(" · ")
 }
 
+/// The expanded server's tools, each with a switch that hides or shows it for
+/// the agent. Same switch as the server's own on/off control above.
+fn capability_tool_group(
+    theme: &Theme,
+    ui_font: FamilyId,
+    view_id: EntityId,
+    server_index: usize,
+    items: &[McpToolToggle],
+) -> Box<dyn Element> {
+    let mut rows = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_spacing(4.0);
+    for item in items {
+        let enabled = item.enabled;
+        let tool_name = item.name.clone();
+        let switch = Box::new(
+            Hoverable::new(item.hover.clone(), move |_state| {
+                let switch_state = SwitchStateHandle::default();
+                Switch::new(
+                    switch_state,
+                    warpui_core::ui_components::components::UiComponentStyles {
+                        background: Some(Fill::Solid(theme.switch_track_off())),
+                        foreground: Some(Fill::Solid(theme.control_knob())),
+                        ..Default::default()
+                    },
+                    None,
+                    Some(warpui_core::ui_components::components::UiComponentStyles {
+                        background: Some(Fill::Solid(theme.accent)),
+                        ..Default::default()
+                    }),
+                    None,
+                )
+                .check(enabled)
+                .build()
+                .finish()
+            })
+            .on_click(move |ctx, _, _| {
+                ctx.dispatch_typed_action_for(
+                    view_id,
+                    SettingsAction::ToggleMcpTool {
+                        server_index,
+                        tool: tool_name.clone(),
+                    },
+                );
+            }),
+        );
+        rows = rows.with_child(
+            Flex::row()
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(8.0)
+                .with_child(Box::new(Shrinkable::new(
+                    1.0,
+                    Text::new(
+                        item.name.clone(),
+                        ui_font,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(if enabled {
+                        theme.sub_text()
+                    } else {
+                        theme.disabled_text()
+                    })
+                    .soft_wrap(false)
+                    .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
+                    .finish(),
+                )))
+                .with_child(switch)
+                .finish(),
+        );
+    }
+    Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_spacing(5.0)
+        .with_child(
+            Text::new(
+                format!("Tools ({})", items.len()),
+                ui_font,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(theme.disabled_text())
+            .finish(),
+        )
+        .with_child(rows.finish())
+        .finish()
+}
+
 /// A small heading over the names of one kind of capability, as compact chips.
 fn capability_group(
     theme: &Theme,
@@ -627,7 +759,7 @@ fn capability_group(
     for item in items {
         chips = chips.with_child(
             Container::new(
-                Text::new(item.clone(), ui_font, crate::theme::text_size(10.0))
+                Text::new(item.clone(), ui_font, crate::theme::type_scale::caption())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -645,9 +777,13 @@ fn capability_group(
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(5.0)
         .with_child(
-            Text::new(format!("{label} ({})", items.len()), ui_font, crate::theme::text_size(11.0))
-                .with_color(theme.disabled_text())
-                .finish(),
+            Text::new(
+                format!("{label} ({})", items.len()),
+                ui_font,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(theme.disabled_text())
+            .finish(),
         )
         .with_child(chips.finish())
         .finish()

@@ -5,8 +5,8 @@ use warpui::geometry::vector::Vector2F;
 use warpui_core::event::ModifiersState;
 
 use crate::terminal::model::SizeInfo;
-use crate::terminal::render::grid_renderer::ALT_GRID_PADDING_TOP;
-use crate::theme::TERMINAL_PADDING_LEFT;
+use crate::terminal::render::grid_renderer::alt_grid_top;
+use crate::theme::ALT_SCREEN_PADDING_X;
 
 pub fn modifiers_from_ui(mods: ModifiersState) -> MouseModifiers {
     MouseModifiers {
@@ -16,6 +16,12 @@ pub fn modifiers_from_ui(mods: ModifiersState) -> MouseModifiers {
     }
 }
 
+/// The first grid row's offset in the alt-screen viewport, matching where
+/// the grid is drawn (see [`alt_grid_top`]).
+fn grid_top(size: SizeInfo) -> f32 {
+    alt_grid_top(size.viewport_height_px, size.rows as usize, size.cell_height)
+}
+
 /// Map a pointer position inside the alt-screen viewport to a zero-based grid cell.
 pub fn map_pointer_to_cell(
     position: Vector2F,
@@ -23,8 +29,8 @@ pub fn map_pointer_to_cell(
     size: SizeInfo,
     scroll_top_px: f32,
 ) -> Option<(usize, usize)> {
-    let x = position.x() - viewport_origin.x() - TERMINAL_PADDING_LEFT;
-    let y = position.y() - viewport_origin.y() - ALT_GRID_PADDING_TOP + scroll_top_px;
+    let x = position.x() - viewport_origin.x() - ALT_SCREEN_PADDING_X;
+    let y = position.y() - viewport_origin.y() - grid_top(size) + scroll_top_px;
 
     let col_idx = (x / size.cell_width).floor() as i32;
     let row_idx = (y / size.cell_height).floor() as i32;
@@ -49,8 +55,8 @@ pub fn map_pointer_to_cell_in_bounds(
     size: SizeInfo,
     scroll_top_px: f32,
 ) -> Option<(usize, usize)> {
-    let x = position.x() - viewport_origin.x() - TERMINAL_PADDING_LEFT;
-    let y = position.y() - viewport_origin.y() - ALT_GRID_PADDING_TOP + scroll_top_px;
+    let x = position.x() - viewport_origin.x() - ALT_SCREEN_PADDING_X;
+    let y = position.y() - viewport_origin.y() - grid_top(size) + scroll_top_px;
     if x < 0.0 || y < 0.0 {
         return None;
     }
@@ -89,13 +95,14 @@ pub fn wheel_button(delta_y: f32) -> MouseButton {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::render::grid_renderer::ALT_GRID_PADDING_TOP;
 
     #[test]
     fn maps_click_inside_viewport() {
         let size = SizeInfo::from_pane(800.0, 480.0, 8.0, 16.0, 16.0, 6.0);
         let origin = Vector2F::zero();
         let pos = Vector2F::new(
-            TERMINAL_PADDING_LEFT + size.cell_width * 2.5,
+            ALT_SCREEN_PADDING_X + size.cell_width * 2.5,
             ALT_GRID_PADDING_TOP + size.cell_height * 3.5,
         );
         let (row, col) = map_pointer_to_cell(pos, origin, size, 0.0).unwrap();

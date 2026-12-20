@@ -9,7 +9,7 @@ use warpui::fonts::FamilyId;
 use warpui::EntityId;
 use warpui_core::elements::{Hoverable, MouseStateHandle};
 use warpui_core::platform::Cursor;
-use warpui_core::scene::{Border, CornerRadius, Radius};
+use warpui_core::scene::{CornerRadius, Radius};
 use warpui_core::text_layout::ClipConfig;
 
 use crate::icons::{render_icon, AppIcon, ICON_SIZE_MD};
@@ -26,8 +26,6 @@ pub fn render_split_tab_header(
     ui_font: FamilyId,
     theme: &Theme,
     icon: Box<dyn Element>,
-    runtime_status: Option<&str>,
-    agent_status: &super::worktree_status::WorktreeAgentStatus,
     title: &str,
     workspace_view_id: EntityId,
     tab_id: usize,
@@ -43,17 +41,9 @@ pub fn render_split_tab_header(
     } else {
         theme.sub_text()
     };
-    let status_idle = matches!(
-        agent_status,
-        super::worktree_status::WorktreeAgentStatus::Idle
-    );
-    let is_working = matches!(
-        agent_status,
-        super::worktree_status::WorktreeAgentStatus::Working { .. }
-    );
-    let status_color = agent_status.color(theme);
-
-    let mut title_row = Flex::row()
+    // The pane header shows the agent and title only; its live state is
+    // shown in the sidebar, not here.
+    let title_row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_size(MainAxisSize::Max)
         .with_spacing(8.0)
@@ -73,59 +63,6 @@ pub fn render_split_tab_header(
             )
             .finish(),
         );
-    // Live agent dot: glowing ring while working, solid dot for
-    // needs-input / failed / review. Always visible (not hover-gated) so
-    // the right-hand split/share/close cluster sits beside a live status.
-    if !status_idle {
-        let dot: Box<dyn Element> = if is_working {
-            Container::new(
-                Container::new(
-                    ConstrainedBox::new(Empty::new().finish())
-                        .with_width(5.0)
-                        .with_height(5.0)
-                        .finish(),
-                )
-                .with_background_color(status_color)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
-                .finish(),
-            )
-            .with_background_color(ColorU::new(
-                status_color.r,
-                status_color.g,
-                status_color.b,
-                40,
-            ))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-            .with_padding_left(2.5)
-            .with_padding_right(2.5)
-            .with_padding_top(2.5)
-            .with_padding_bottom(2.5)
-            .finish()
-        } else {
-            Container::new(
-                ConstrainedBox::new(Empty::new().finish())
-                    .with_width(6.0)
-                    .with_height(6.0)
-                    .finish(),
-            )
-            .with_background_color(status_color)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
-            .finish()
-        };
-        title_row = title_row.with_child(dot);
-    }
-    if let Some(status) = runtime_status {
-        let text_color = if status_idle {
-            theme.sub_text()
-        } else {
-            status_color
-        };
-        title_row = title_row.with_child(
-            Text::new(status.to_string(), ui_font, crate::theme::text_size(11.0))
-                .with_color(text_color)
-                .finish(),
-        );
-    }
     let title_row = title_row.finish();
 
     let close_btn = Hoverable::new(close_mouse_state, move |state| {
@@ -256,13 +193,14 @@ pub fn render_split_tab_header(
             .with_padding_bottom(6.0)
             .finish(),
     )
-    .with_background_color(theme.surface_1())
-    .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
+    // No rule under the pane's navbar: the header runs straight into the
+    // pane's content.
+    .with_background_color(theme.content_background())
     .finish();
 
     if !is_active {
         header = Container::new(header)
-            .with_background_color(ColorU::new(0, 0, 0, 30))
+            .with_background_color(theme.scrim(30))
             .finish();
     }
 

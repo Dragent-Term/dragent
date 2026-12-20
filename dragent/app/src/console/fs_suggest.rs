@@ -1,4 +1,125 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+/// How long a directory listing is reused before a background rescan.
+const LISTING_TTL: Duration = Duration::from_secs(3);
+/// Most directories remembered at once; a full cache starts over.
+const MAX_LISTINGS: usize = 256;
+
+/// One directory entry as read from disk (or a remote host), before
+/// matching against the typed prefix.
+#[derive(Debug, Clone)]
+pub struct ListedEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub display_path: String,
+}
+
+struct Listing {
+    at: Instant,
+    entries: Arc<Vec<ListedEntry>>,
+}
+
+/// Listings already read, so typing in one directory does not list it
+/// again on every keystroke. A miss (or an expired entry) is queued in
+/// `wanted` for the caller to scan in the background; the last-known
+/// entries keep being served meanwhile.
+#[derive(Default)]
+struct ListingCache {
+    listings: HashMap<PathBuf, Listing>,
+    wanted: HashSet<PathBuf>,
+}
+
+impl ListingCache {
+    fn lookup(&mut self, directory: &Path, now: Instant) -> Option<Arc<Vec<ListedEntry>>> {
+        let Some(listing) = self.listings.get(directory) else {
+            self.wanted.insert(directory.to_path_buf());
+            return None;
+        };
+        let entries = listing.entries.clone();
+        if now.saturating_duration_since(listing.at) >= LISTING_TTL {
+            self.wanted.insert(directory.to_path_buf());
+        }
+        Some(entries)
+    }
+
+    fn store(&mut self, directory: &Path, entries: Vec<ListedEntry>, at: Instant) {
+        if !self.listings.contains_key(directory) && self.listings.len() >= MAX_LISTINGS {
+            self.listings.clear();
+        }
+        self.listings.insert(
+            directory.to_path_buf(),
+            Listing {
+                at,
+                entries: Arc::new(entries),
+            },
+        );
+        self.wanted.remove(directory);
+    }
+}
+
+fn cache() -> &'static Mutex<ListingCache> {
+    static CACHE: OnceLock<Mutex<ListingCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(ListingCache::default()))
+}
+
+/// The last-known listing of `directory`, if any; a missing or stale one is
+/// queued for [`take_wanted`].
+fn cached_listing(directory: &Path) -> Option<Arc<Vec<ListedEntry>>> {
+    cache().lock().ok()?.lookup(directory, Instant::now())
+}
+
+/// Directories whose listing should be read again in the background.
+pub fn take_wanted() -> Vec<PathBuf> {
+    let Ok(mut cache) = cache().lock() else {
+        return Vec::new();
+    };
+    cache.wanted.drain().collect()
+}
+
+/// Read one directory for the cache. Runs on a background thread: it may
+/// touch the disk, or a remote machine's host.
+pub fn scan_listing(directory: &Path) -> Vec<ListedEntry> {
+    let _guard = dragent_host::ui_thread::blocking("directory listing");
+    if crate::remote_fs::is_remote(directory) {
+        return crate::remote_fs::list(directory)
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .map(|entry| ListedEntry {
+                        display_path: directory.join(&entry.path).display().to_string(),
+                        name: entry.path,
+                        is_dir: entry.directory,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| {
+            let file_type = entry.file_type().ok();
+            ListedEntry {
+                display_path: entry.path().display().to_string(),
+                name: entry.file_name().to_string_lossy().into_owned(),
+                is_dir: file_type.map(|t| t.is_dir()).unwrap_or(false),
+            }
+        })
+        .collect()
+}
+
+/// Remember a finished scan (an empty one too: a missing directory is not
+/// retried on every keystroke).
+pub fn store_listing(directory: &Path, entries: Vec<ListedEntry>) {
+    if let Ok(mut cache) = cache().lock() {
+        cache.store(directory, entries, Instant::now());
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct FsEntry {
@@ -72,6 +193,9 @@ pub fn build_fs_suggest(buffer: &str, cwd: &Path) -> Option<FsSuggestRequest> {
 
     let mut entries = Vec::new();
     let mut browse_root_label = String::new();
+    // A directory with no listing yet: keep the picker open (empty) so the
+    // background scan's result can land in it instead of closing and reopening.
+    let mut waiting = false;
 
     if let Some(path_token) = cd_path_token(buffer) {
         // CDPATH logic
@@ -82,25 +206,29 @@ pub fn build_fs_suggest(buffer: &str, cwd: &Path) -> Option<FsSuggestRequest> {
             if browse_root_label.is_empty() {
                 browse_root_label = dir.display().to_string();
             }
-            if let Some(mut matched) = list_matching_entries(&dir, &prefix) {
-                for entry in matched.drain(..) {
-                    if entry.is_dir && seen.insert(entry.name.clone()) {
-                        entries.push(entry);
+            match list_matching_entries(&dir, &prefix) {
+                Some(mut matched) => {
+                    for entry in matched.drain(..) {
+                        if entry.is_dir && seen.insert(entry.name.clone()) {
+                            entries.push(entry);
+                        }
                     }
                 }
+                None => waiting = true,
             }
         }
     } else {
         // Normal path completion logic
         if let Some((directory, prefix)) = resolve_directory_and_prefix(last_word, cwd) {
             browse_root_label = directory.display().to_string();
-            if let Some(matched) = list_matching_entries(&directory, &prefix) {
-                entries = matched;
+            match list_matching_entries(&directory, &prefix) {
+                Some(matched) => entries = matched,
+                None => waiting = true,
             }
         }
     }
 
-    if entries.is_empty() {
+    if entries.is_empty() && (!waiting || browse_root_label.is_empty()) {
         return None;
     }
 
@@ -220,34 +348,33 @@ fn expand_tilde(token: &str) -> String {
     token.to_string()
 }
 
+/// Match the typed prefix against a cached listing. `None` means the
+/// directory has not been read yet (or is being re-read): the caller keeps
+/// showing nothing until the background scan lands.
 fn list_matching_entries(directory: &Path, prefix: &str) -> Option<Vec<FsEntry>> {
-    let entries: Vec<FsEntry> = std::fs::read_dir(directory)
-        .ok()?
-        .filter_map(|entry| entry.ok())
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().to_string();
-            // Skip hidden files unless prefix starts with '.'
-            if name.starts_with('.') && !prefix.starts_with('.') {
-                return None;
-            }
+    let listing = cached_listing(directory)?;
+    Some(
+        listing
+            .iter()
+            .filter_map(|entry| {
+                // Skip hidden files unless prefix starts with '.'
+                if entry.name.starts_with('.') && !prefix.starts_with('.') {
+                    return None;
+                }
 
-            let (match_type, fuzzy_score) = get_match_type_and_score(prefix, &name)?;
+                let (match_type, fuzzy_score) = get_match_type_and_score(prefix, &entry.name)?;
 
-            let file_type = entry.file_type().ok();
-            let is_dir = file_type.map(|t| t.is_dir()).unwrap_or(false);
-            let display_path = entry.path().display().to_string();
-            Some(FsEntry {
-                name,
-                is_dir,
-                display_path,
-                description: None,
-                match_type,
-                fuzzy_score,
+                Some(FsEntry {
+                    name: entry.name.clone(),
+                    is_dir: entry.is_dir,
+                    display_path: entry.display_path.clone(),
+                    description: None,
+                    match_type,
+                    fuzzy_score,
+                })
             })
-        })
-        .collect();
-
-    Some(entries)
+            .collect(),
+    )
 }
 
 pub(crate) fn get_match_type_and_score(prefix: &str, name: &str) -> Option<(MatchType, f32)> {
@@ -390,6 +517,11 @@ pub fn apply_fs_insert(buffer: &str, request: &FsSuggestRequest, entry: &FsEntry
 mod tests {
     use super::*;
 
+    /// Fill the cache the way the picker does before suggesting.
+    fn prime(directory: &Path) {
+        store_listing(directory, scan_listing(directory));
+    }
+
     #[test]
     fn detects_absolute_path() {
         assert!(should_suggest_paths("cd /usr/l"));
@@ -410,6 +542,7 @@ mod tests {
     #[test]
     fn cd_completion_lists_cwd() {
         let cwd = std::env::current_dir().unwrap();
+        prime(&cwd);
         let request = build_fs_suggest("cd", &cwd).expect("cwd entries");
         assert_eq!(request.replace_start, 2);
         assert!(!request.entries.is_empty());
@@ -418,6 +551,7 @@ mod tests {
     #[test]
     fn cd_insert_adds_space_after_bare_cd() {
         let cwd = std::env::current_dir().unwrap();
+        prime(&cwd);
         let request = build_fs_suggest("cd", &cwd).expect("cwd entries");
         let entry = &request.entries[0];
         let inserted = apply_fs_insert("cd", &request, entry);
@@ -428,6 +562,7 @@ mod tests {
     #[test]
     fn cd_insert_adds_space_when_buffer_has_trailing_space() {
         let cwd = std::env::current_dir().unwrap();
+        prime(&cwd);
         let request = build_fs_suggest("cd ", &cwd).expect("cwd entries");
         let entry = &request.entries[0];
         let inserted = apply_fs_insert("cd ", &request, entry);
@@ -442,6 +577,7 @@ mod tests {
     #[test]
     fn cd_prefix_completion_filters_entries() {
         let cwd = std::env::current_dir().unwrap();
+        prime(&cwd);
         let request = build_fs_suggest("cd b", &cwd);
         if let Some(request) = request {
             assert!(request
@@ -462,5 +598,60 @@ mod tests {
     fn escapes_spaces_in_filepaths() {
         assert_eq!(shell_escape("my folder"), "my\\ folder");
         assert_eq!(shell_escape("test!file"), "test\\!file");
+    }
+
+    #[test]
+    fn a_missing_listing_is_wanted_once_and_never_scanned_inline() {
+        let mut cache = ListingCache::default();
+        let dir = PathBuf::from("/nonexistent/dir");
+        let now = Instant::now();
+        assert!(cache.lookup(&dir, now).is_none());
+        assert!(cache.wanted.contains(&dir));
+        cache.wanted.clear();
+        assert!(cache.lookup(&dir, now).is_none());
+        assert!(cache.wanted.contains(&dir), "a miss is queued again");
+    }
+
+    #[test]
+    fn a_recent_listing_is_served_and_a_stale_one_is_refreshed() {
+        let mut cache = ListingCache::default();
+        let dir = PathBuf::from("/some/dir");
+        let now = Instant::now();
+        cache.store(&dir, Vec::new(), now);
+        assert!(cache.wanted.is_empty());
+        assert!(cache.lookup(&dir, now + Duration::from_millis(1)).is_some());
+        assert!(cache.wanted.is_empty(), "fresh entries are not rescanned");
+        assert!(cache
+            .lookup(&dir, now + LISTING_TTL + Duration::from_millis(1))
+            .is_some());
+        assert!(
+            cache.wanted.contains(&dir),
+            "an expired listing is served while it refreshes"
+        );
+    }
+
+    #[test]
+    fn a_stored_listing_is_matched_without_touching_the_disk() {
+        let root = std::env::temp_dir().join(format!("dragent-fs-suggest-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("project");
+        std::fs::create_dir_all(dir.join("folder")).unwrap();
+        std::fs::write(dir.join("file.txt"), b"x").unwrap();
+        prime(&dir);
+        // The directory is gone: only the cache can answer now.
+        std::fs::remove_dir_all(&root).unwrap();
+        let request = build_fs_suggest("project/", &root).expect("cached entries");
+        let names: Vec<&str> = request.entries.iter().map(|entry| entry.name.as_str()).collect();
+        assert!(names.contains(&"folder"));
+        assert!(names.contains(&"file.txt"));
+        assert!(request.entries.iter().any(|entry| entry.is_dir && entry.name == "folder"));
+    }
+
+    #[test]
+    fn an_unread_directory_keeps_the_picker_open_with_no_entries() {
+        let root = std::env::temp_dir().join(format!("dragent-fs-cold-{}", uuid::Uuid::new_v4()));
+        let request = build_fs_suggest("cd untold/", &root).expect("pending request");
+        assert!(request.entries.is_empty());
+        assert!(!request.browse_root_label.is_empty());
+        assert!(take_wanted().iter().any(|dir| dir.ends_with("untold")));
     }
 }

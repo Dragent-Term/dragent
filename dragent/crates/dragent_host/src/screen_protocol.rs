@@ -35,6 +35,34 @@ pub struct ScreenSpan {
     pub background: ScreenColor,
     pub flags: u16,
     pub underline_color: Option<ScreenColor>,
+    /// OSC 8 hyperlink `id=` value. Absent on older daemons and unlinked
+    /// spans; `#[serde(default)]` keeps old snapshots parsing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyperlink_id: Option<String>,
+    /// OSC 8 hyperlink URI. See `hyperlink_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyperlink_uri: Option<String>,
+}
+
+impl ScreenSpan {
+    /// An unlinked span (the common case for literals and synthetic spans).
+    pub fn plain(
+        text: String,
+        foreground: ScreenColor,
+        background: ScreenColor,
+        flags: u16,
+        underline_color: Option<ScreenColor>,
+    ) -> Self {
+        Self {
+            text,
+            foreground,
+            background,
+            flags,
+            underline_color,
+            hyperlink_id: None,
+            hyperlink_uri: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,7 +267,23 @@ mod operation_bytes {
 /// The daemon snapshots its grid and output_offset atomically; callers must
 /// resume raw output at that offset rather than replaying pre-snapshot bytes.
 pub fn terminal_seed(screen: &TerminalScreen) -> Result<Vec<u8>, String> {
-    if screen.parser_ground != screen.parser_prefix.is_empty() {
+    terminal_seed_inner(screen, true)
+}
+
+/// Like [`terminal_seed`], but treats a missing parser boundary as ground.
+///
+/// Older daemons omit `parser_ground`/`parser_prefix`, so the strict seed
+/// always refuses them. This lenient form is only for the foreign-checkpoint
+/// fallback, where the snapshot grid is far better than a blank screen: any
+/// unfinished sequence at the snapshot offset is dropped rather than restored,
+/// so the first live bytes after it may briefly misparse until the program
+/// redraws. A present `parser_prefix` is still appended.
+pub fn terminal_seed_lenient(screen: &TerminalScreen) -> Result<Vec<u8>, String> {
+    terminal_seed_inner(screen, false)
+}
+
+fn terminal_seed_inner(screen: &TerminalScreen, strict_parser: bool) -> Result<Vec<u8>, String> {
+    if strict_parser && screen.parser_ground != screen.parser_prefix.is_empty() {
         return Err("terminal parser continuation is unavailable".into());
     }
     if !screen.complete
@@ -279,7 +323,21 @@ pub fn terminal_seed(screen: &TerminalScreen) -> Result<Vec<u8>, String> {
         }
         for span in &line.spans {
             append_sgr(&mut out, span);
+            let linked = span.hyperlink_uri.as_deref().filter(|u| !u.is_empty());
+            if let Some(uri) = linked {
+                let clean = |s: &str| -> String {
+                    s.chars().filter(|c| !c.is_control()).collect()
+                };
+                out.extend_from_slice(b"\x1b]8;id=");
+                out.extend_from_slice(clean(span.hyperlink_id.as_deref().unwrap_or_default()).as_bytes());
+                out.extend_from_slice(b";");
+                out.extend_from_slice(clean(uri).as_bytes());
+                out.extend_from_slice(b"\x07");
+            }
             out.extend_from_slice(span.text.as_bytes());
+            if linked.is_some() {
+                out.extend_from_slice(b"\x1b]8;;\x07");
+            }
         }
     }
     out.extend_from_slice(b"\x1b[0m");
@@ -398,13 +456,13 @@ pub fn terminal_seed(screen: &TerminalScreen) -> Result<Vec<u8>, String> {
     }
     append_sgr(
         &mut out,
-        &ScreenSpan {
-            text: String::new(),
-            foreground: screen.pen.foreground.clone(),
-            background: screen.pen.background.clone(),
-            flags: screen.pen.flags,
-            underline_color: screen.pen.underline_color.clone(),
-        },
+        &ScreenSpan::plain(
+            String::new(),
+            screen.pen.foreground.clone(),
+            screen.pen.background.clone(),
+            screen.pen.flags,
+            screen.pen.underline_color.clone(),
+        ),
     );
     out.extend_from_slice(&screen.parser_prefix);
     if out.len() > 256 * 1024 {
@@ -426,7 +484,8 @@ fn append_sgr(out: &mut Vec<u8>, pen: &ScreenSpan) {
     if flags.contains(Flags::ITALIC) {
         sgr.push(3);
     }
-    if flags.contains(Flags::UNDERLINE) {
+    let ustyle = flags.underline_style();
+    if ustyle == dragent_terminal::UnderlineStyle::Single {
         sgr.push(4);
     }
     if flags.contains(Flags::BLINKING) {
@@ -473,10 +532,16 @@ fn append_sgr(out: &mut Vec<u8>, pen: &ScreenSpan) {
         }
         out.push(b'm');
     }
-    if flags.contains(Flags::DOUBLE_UNDERLINE) {
-        out.extend_from_slice(b"\x1b[4:2m");
-    }
-    if flags.contains(Flags::UNDERCURL) {
-        out.extend_from_slice(b"\x1b[4:3m");
+    // Non-single flavours travel as colon subparameters (SGR 4:n) so a
+    // dotted/dashed span reseeds as dotted/dashed, not single.
+    let sub = match ustyle {
+        dragent_terminal::UnderlineStyle::Double => Some(2),
+        dragent_terminal::UnderlineStyle::Curly => Some(3),
+        dragent_terminal::UnderlineStyle::Dotted => Some(4),
+        dragent_terminal::UnderlineStyle::Dashed => Some(5),
+        dragent_terminal::UnderlineStyle::None | dragent_terminal::UnderlineStyle::Single => None,
+    };
+    if let Some(sub) = sub {
+        out.extend_from_slice(format!("\x1b[4:{sub}m").as_bytes());
     }
 }

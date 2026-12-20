@@ -24,13 +24,6 @@ use super::action::WorkspaceAction;
 type States = RefCell<HashMap<String, MouseStateHandle>>;
 
 const PANEL_W: f32 = 430.0;
-const WHITE: ColorU = ColorU {
-    r: 255,
-    g: 255,
-    b: 255,
-    a: 255,
-};
-
 const TERMS_URL: &str = "https://dragent.dev/terms";
 const PRIVACY_URL: &str = "https://dragent.dev/privacy";
 
@@ -87,7 +80,7 @@ pub fn render_login_prompt(
                 Text::new(
                     "Welcome to Dragent!".to_string(),
                     ui,
-                    crate::theme::text_size(22.0),
+                    crate::theme::type_scale::display(),
                 )
                 .with_color(theme.main_text())
                 .finish(),
@@ -213,7 +206,7 @@ fn render_waiting_for_browser(
                 Text::new(
                     "Finish in your browser".to_string(),
                     ui,
-                    crate::theme::text_size(22.0),
+                    crate::theme::type_scale::display(),
                 )
                 .with_color(theme.main_text())
                 .finish(),
@@ -224,7 +217,7 @@ fn render_waiting_for_browser(
                      then approve. This closes once you're signed in."
                         .to_string(),
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -304,13 +297,14 @@ fn primary_button(
         .clone();
     let base = theme.accent;
     let hovered = tint(theme.accent, 220);
+    let on_accent = theme.accent_text();
     Box::new(
         Hoverable::new(hover, move |st| {
             let bg = if st.is_hovered() { hovered } else { base };
             Container::new(
                 Align::new(
-                    Text::new(label.to_string(), ui, crate::theme::text_size(14.0))
-                        .with_color(WHITE)
+                    Text::new(label.to_string(), ui, crate::theme::type_scale::large())
+                        .with_color(on_accent)
                         .finish(),
                 )
                 .finish(),
@@ -342,7 +336,7 @@ fn link_line(
     let mut row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center);
     if !prefix.is_empty() {
         row = row.with_child(
-            Text::new(prefix.to_string(), ui, crate::theme::text_size(13.0))
+            Text::new(prefix.to_string(), ui, crate::theme::type_scale::body())
                 .with_color(theme.sub_text())
                 .finish(),
         );
@@ -371,7 +365,7 @@ fn link_text(
     Box::new(
         Hoverable::new(hover, move |st| {
             let color = if st.is_hovered() { hovered } else { base };
-            Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+            Text::new(label.clone(), ui, crate::theme::type_scale::body())
                 .with_color(color)
                 .finish()
         })

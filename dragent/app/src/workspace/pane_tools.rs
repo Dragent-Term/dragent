@@ -356,6 +356,25 @@ impl WorkspaceView {
             }
             (None, None, None) => None,
         };
+        // Browsers open as a tab in the right sidebar, never as a main tab
+        // or a split, in the project of the pane they're opened beside.
+        if kind == "browser" {
+            let (_, project) = self.place_of(beside, ctx);
+            let new_id = self.open_dock_browser(url, project, take_focus, ctx);
+            if let Some(tab) = self.dock_browsers.iter_mut().find(|tab| tab.id == new_id) {
+                tab.custom_label = label.clone();
+            }
+            self.changed(ctx);
+            let focus = self.settle(before, None, take_focus, ctx);
+            return Ok(self.report(
+                "open",
+                json!({ "pane": new_id, "kind": kind, "place": "sidebar", "beside": beside, "label": label }),
+                focus,
+                self.active_workspace_tab_id,
+                caller,
+                ctx,
+            ));
+        }
         if let Some(target) = beside {
             self.bring_forward(target, ctx)?;
         }

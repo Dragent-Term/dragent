@@ -87,11 +87,30 @@ impl SettingsView {
                 ));
             }
             SettingsAction::CheckForUpdates => {
-                self.status_message = Some(format!(
-                    "{} {} — manual update checks are not wired yet.",
-                    dragent_paths::app_name(),
-                    env!("CARGO_PKG_VERSION")
-                ));
+                use crate::autoupdate::{CheckOutcome, UpdateState};
+                match crate::autoupdate::update_state() {
+                    UpdateState::Error(_) => {
+                        crate::autoupdate::request_check();
+                        self.status_message = Some("Checking for updates…".to_string());
+                    }
+                    UpdateState::Downloading { version, .. } => {
+                        self.status_message = Some(format!("Downloading version {version}…"));
+                    }
+                    _ => {
+                        self.status_message = Some("Checking for updates…".to_string());
+                        #[cfg(not(target_family = "wasm"))]
+                        ctx.spawn(crate::autoupdate::check_interactive(), |view, outcome, ctx| {
+                            view.status_message = outcome.ok().map(|outcome| match outcome {
+                                CheckOutcome::Found(version) => format!("Downloading version {version}…"),
+                                other => other
+                                    .words()
+                                    .map(|(title, detail)| format!("{title} {detail}").trim().to_string())
+                                    .unwrap_or_default(),
+                            });
+                            ctx.notify();
+                        });
+                    }
+                }
             }
             SettingsAction::CopyVersion => {
                 ctx.clipboard().write(ClipboardContent::plain_text(

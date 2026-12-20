@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --color-brand-cyan: #19aad8;
+  --color-brand-accent: #f2612d;
+  --color-brand-accent-secondary: #f5b44a;
   --color-brand-emerald: #10b981;
   --color-brand-rose: #f43f5e;
   
@@ -11,12 +12,12 @@
 
   @keyframes glow {
     0%, 100% { 
-      box-shadow: 0 0 15px rgba(25, 170, 216, 0.15), inset 0 0 15px rgba(25, 170, 216, 0.05); 
-      border-color: rgba(25, 170, 216, 0.2);
+      box-shadow: 0 0 15px rgba(242, 97, 45, 0.15), inset 0 0 15px rgba(242, 97, 45, 0.05); 
+      border-color: rgba(242, 97, 45, 0.2);
     }
     50% { 
-      box-shadow: 0 0 30px rgba(25, 170, 216, 0.3), inset 0 0 20px rgba(25, 170, 216, 0.1); 
-      border-color: rgba(25, 170, 216, 0.4);
+      box-shadow: 0 0 30px rgba(242, 97, 45, 0.3), inset 0 0 20px rgba(242, 97, 45, 0.1);
+      border-color: rgba(242, 97, 45, 0.4);
     }
   }
   @keyframes pulse-glow {
@@ -30,8 +31,8 @@
 }
 
 :root {
-  --background: #030303;
-  --foreground: #f5f5f7;
+  --background: #111111;
+  --foreground: #fcfcfc;
   --font-sans: var(--font-outfit), var(--font-inter), system-ui, sans-serif;
 }
 
@@ -58,29 +59,29 @@ body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(25, 170, 216, 0.3);
+  background: rgba(242, 97, 45, 0.3);
 }
 
 /* Custom glow utility */
 .glow-card {
-  background: rgba(10, 10, 10, 0.7);
+  background: rgba(17, 17, 17, 0.7);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-/* Brand gradient, from the icon's folded ribbon — used for headings/accents so
+/* Brand gradient, from the icon's ember fold — used for headings/accents so
    the portal matches the marketing site. */
 .ribbon-text {
-  background: linear-gradient(100deg, #9df5ff 0%, #2fd4c8 28%, #19aad8 55%, #6b5bd6 100%);
+  background: linear-gradient(100deg, var(--color-brand-accent), var(--color-brand-accent-secondary));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .ribbon-border {
   background:
-    linear-gradient(180deg, rgba(14, 16, 22, 0.9), rgba(9, 9, 11, 0.92)) padding-box,
-    linear-gradient(135deg, #2fd4c8, #19aad8 42%, #3a3f9e 74%, #6b5bd6) border-box;
+    linear-gradient(180deg, rgba(23, 23, 23, 0.9), rgba(17, 17, 17, 0.92)) padding-box,
+    linear-gradient(135deg, var(--color-brand-accent), var(--color-brand-accent-secondary) 55%, #d4471a) border-box;
   border: 1px solid transparent;
 }
 

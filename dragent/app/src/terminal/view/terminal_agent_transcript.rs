@@ -87,11 +87,19 @@ impl TerminalView {
             .with_padding_bottom(24.0)
             .finish();
         let selected = self.block_selected_text.clone();
+        let pane_view_id = self.pane_view_id;
         let selectable = SelectableArea::new(
             self.block_selectable_handle.clone(),
             move |args: warpui::elements::SelectionUpdateArgs,
-                  _: &mut warpui::EventContext,
+                  event_ctx: &mut warpui::EventContext,
                   _: &AppContext| {
+                // Highlight to copy, like the terminal output.
+                if let Some(text) = args.selection.clone().filter(|t| !t.is_empty()) {
+                    event_ctx.dispatch_typed_action_for(
+                        pane_view_id,
+                        crate::terminal::view::actions::TerminalAction::CopyHighlighted { text },
+                    );
+                }
                 *selected.write() = args.selection;
             },
             document,
@@ -135,7 +143,7 @@ fn you_extras(
     for attachment in attachments {
         row = row.with_child(
             Container::new(
-                Text::new(attachment.name.clone(), ui, crate::theme::text_size(11.5)).with_color(theme.sub_text()).finish(),
+                Text::new(attachment.name.clone(), ui, crate::theme::type_scale::small()).with_color(theme.sub_text()).finish(),
             )
             .with_padding_left(6.0)
             .with_padding_right(6.0)

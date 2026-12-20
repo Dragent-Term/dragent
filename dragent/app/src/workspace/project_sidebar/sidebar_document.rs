@@ -168,7 +168,7 @@ impl ProjectSidebarView {
         self.ui_font = ui_font;
         self.mono_font = mono_font;
         for editor in [&self.diff_comment_editor, &self.diff_comment_search] {
-            ctx.update_view(editor, |input, ec| { input.set_font(ui_font, crate::theme::text_size(13.0), ec); input.set_menu_font(ui_font, ec); });
+            ctx.update_view(editor, |input, ec| { input.set_font(ui_font, crate::theme::type_scale::body(), ec); input.set_menu_font(ui_font, ec); });
         }
         let size = crate::theme::scaled(crate::workspace::SOURCE_EDITOR_FONT_SIZE);
         ctx.update_view(&self.document_editor, |editor, editor_ctx| {
@@ -568,7 +568,7 @@ impl ProjectSidebarView {
         self.model.read(app, |model, _| {
             let Some(preview) = &model.preview else {
                 return Align::new(
-                    Text::new("Loading document…", ui, crate::theme::text_size(14.0))
+                    Text::new("Loading document…", ui, crate::theme::type_scale::large())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -667,7 +667,7 @@ impl ProjectSidebarView {
                                 .finish(),
                             )
                             .with_child(if is_dirty {
-                                Text::new("●", ui, crate::theme::text_size(10.0))
+                                Text::new("●", ui, crate::theme::type_scale::caption())
                                     .with_color(theme.ui_yellow())
                                     .finish()
                             } else {
@@ -677,7 +677,7 @@ impl ProjectSidebarView {
                                 Text::new(
                                     "Updating diff…".to_string(),
                                     ui,
-                                    crate::theme::text_size(11.0),
+                                    crate::theme::type_scale::small(),
                                 )
                                 .with_color(theme.sub_text())
                                 .finish()
@@ -716,7 +716,7 @@ impl ProjectSidebarView {
                     Text::new(
                         "Loading changes…".to_string(),
                         ui,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -737,7 +737,7 @@ impl ProjectSidebarView {
                         .with_padding_top(12.0)
                         .with_padding_bottom(0.0)
                         .with_padding_right(0.0)
-                        .with_background_color(theme.background)
+                        .with_background_color(theme.content_background())
                         .finish()
                 } else {
                     let git_panel = self.git_panel.borrow();
@@ -801,7 +801,7 @@ impl ProjectSidebarView {
                 )
             } else if let Some(error) = &preview.error {
                 Align::new(
-                    Text::new(error.clone(), ui, crate::theme::text_size(14.0))
+                    Text::new(error.clone(), ui, crate::theme::type_scale::large())
                         .with_color(theme.ui_red())
                         .finish(),
                 )
@@ -859,7 +859,7 @@ impl ProjectSidebarView {
                         warpui::elements::Text::new(
                             markdown_text,
                             ui,
-                            crate::theme::text_size(14.0),
+                            crate::theme::type_scale::large(),
                         )
                         .with_color(theme.main_text())
                         .finish()
@@ -897,7 +897,7 @@ impl ProjectSidebarView {
                         ScrollbarWidth::Auto,
                         theme.disabled_text().into(),
                         theme.sub_text().into(),
-                        theme.panel_background().into(),
+                        theme.content_background().into(),
                     )
                     .finish();
                     rendered
@@ -913,7 +913,7 @@ impl ProjectSidebarView {
                         .with_padding_top(12.0)
                         .with_padding_bottom(0.0)
                         .with_padding_right(0.0)
-                        .with_background_color(theme.background)
+                        .with_background_color(theme.content_background())
                         .finish();
                     if minimap {
                         Flex::row()
@@ -977,7 +977,7 @@ impl ProjectSidebarView {
             // allocated height and made the document visibly jump upward.
             // Diff/review will be opened explicitly in its own surface.
             let document_surface: Box<dyn Element> = Container::new(column.finish())
-                .with_background_color(theme.background)
+                .with_background_color(theme.content_background())
                 .finish();
             let mut document_surface = document_surface;
             // Source-action affordances.
@@ -1000,7 +1000,7 @@ impl ProjectSidebarView {
                     rows = rows.with_child(
                         Hoverable::new(mouse, move |state| {
                             Container::new(
-                                Text::new(label.clone(), mono, crate::theme::text_size(11.5))
+                                Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
                                     .with_color(if enabled {
                                         theme.main_text()
                                     } else {
@@ -1044,7 +1044,7 @@ impl ProjectSidebarView {
                             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                             .with_spacing(6.0)
                             .with_child(
-                                Text::new("Source actions", ui, crate::theme::text_size(11.0))
+                                Text::new("Source actions", ui, crate::theme::type_scale::small())
                                     .with_color(theme.sub_text())
                                     .finish(),
                             )
@@ -1176,13 +1176,13 @@ impl ProjectSidebarView {
                                 .clone()
                                 .unwrap_or_else(|| "References".to_string()),
                             ui,
-                            crate::theme::text_size(11.5),
+                            crate::theme::type_scale::small(),
                         )
                         .with_color(theme.accent)
                         .finish(),
                     )
                     .with_child(
-                        Text::new(summary, ui, crate::theme::text_size(10.5))
+                        Text::new(summary, ui, crate::theme::type_scale::caption())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -1242,7 +1242,7 @@ impl ProjectSidebarView {
             let nav_root = navigation_root.clone();
             let group_header = Hoverable::new(group_mouse, move |state| {
                 let count_pill = Container::new(
-                    Text::new(count.to_string(), ui, crate::theme::text_size(10.0))
+                    Text::new(count.to_string(), ui, crate::theme::type_scale::caption())
                         .with_color(theme.accent)
                         .finish(),
                 )
@@ -1259,7 +1259,7 @@ impl ProjectSidebarView {
                     .with_spacing(6.0)
                     .with_child(render_language_icon(&path, theme))
                     .with_child(
-                        Text::new(file_name.clone(), ui, crate::theme::text_size(11.5))
+                        Text::new(file_name.clone(), ui, crate::theme::type_scale::small())
                             .with_color(if state.is_hovered() {
                                 theme.accent
                             } else {
@@ -1269,7 +1269,7 @@ impl ProjectSidebarView {
                             .finish(),
                     )
                     .with_child(
-                        Text::new(dir_text.clone(), ui, crate::theme::text_size(9.5))
+                        Text::new(dir_text.clone(), ui, crate::theme::type_scale::tiny())
                             .with_color(theme.disabled_text())
                             .soft_wrap(false)
                             .finish(),
@@ -1358,7 +1358,7 @@ impl ProjectSidebarView {
                 )
                 .finish();
                 let tinted = Container::new(bordered_panel)
-                    .with_background_color(theme.background)
+                    .with_background_color(theme.content_background())
                     .finish();
                 Container::new(Box::new(Stack::new().with_child(image).with_child(tinted)))
                     .with_background_color(theme.solid_background())
@@ -1417,14 +1417,14 @@ impl ProjectSidebarView {
             if has_preview {
                 preview = preview
                     .with_child(
-                        Text::new(before.clone(), mono, crate::theme::text_size(11.0))
+                        Text::new(before.clone(), mono, crate::theme::type_scale::small())
                             .with_color(theme.sub_text())
                             .soft_wrap(false)
                             .finish(),
                     )
                     .with_child(
                         Container::new(
-                            Text::new(matched.clone(), mono, crate::theme::text_size(11.0))
+                            Text::new(matched.clone(), mono, crate::theme::type_scale::small())
                                 .with_color(theme.main_text())
                                 .soft_wrap(false)
                                 .finish(),
@@ -1433,14 +1433,14 @@ impl ProjectSidebarView {
                         .finish(),
                     )
                     .with_child(
-                        Text::new(after.clone(), mono, crate::theme::text_size(11.0))
+                        Text::new(after.clone(), mono, crate::theme::type_scale::small())
                             .with_color(theme.main_text())
                             .soft_wrap(false)
                             .finish(),
                     );
             } else {
                 preview = preview.with_child(
-                    Text::new(after.clone(), mono, crate::theme::text_size(11.0))
+                    Text::new(after.clone(), mono, crate::theme::type_scale::small())
                         .with_color(theme.sub_text())
                         .soft_wrap(false)
                         .finish(),
@@ -1461,7 +1461,7 @@ impl ProjectSidebarView {
                 )
                 .with_child(
                     Container::new(
-                        Text::new(position_label.clone(), ui, crate::theme::text_size(9.5))
+                        Text::new(position_label.clone(), ui, crate::theme::type_scale::tiny())
                             .with_color(theme.disabled_text())
                             .finish(),
                     )

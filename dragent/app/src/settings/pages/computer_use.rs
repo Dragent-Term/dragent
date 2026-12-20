@@ -58,13 +58,13 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                     "All apps are allowed, except protected apps. Add app names to limit where agents can work."
                         .to_string(),
                     ui_font,
-                    text_size(12.5),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
             )
-            .with_padding_left(16.0)
-            .with_padding_right(16.0)
+            .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+            .with_padding_right(crate::settings::widgets::ROW_INSET_X)
             .with_padding_top(12.0)
             .with_padding_bottom(12.0)
             .finish(),
@@ -81,7 +81,7 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                     .with_child(
                         Shrinkable::new(
                             1.0,
-                            Text::new(app_name, ui_font, text_size(13.0))
+                            Text::new(app_name, ui_font, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
                                 .finish(),
                         )
@@ -97,8 +97,8 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                     ))
                     .finish(),
             )
-            .with_padding_left(16.0)
-            .with_padding_right(16.0)
+            .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+            .with_padding_right(crate::settings::widgets::ROW_INSET_X)
             .with_padding_top(10.0)
             .with_padding_bottom(10.0)
             .finish(),
@@ -141,8 +141,8 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
             ))
             .finish(),
     )
-    .with_padding_left(16.0)
-    .with_padding_right(16.0)
+    .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+    .with_padding_right(crate::settings::widgets::ROW_INSET_X)
     .with_padding_top(10.0)
     .with_padding_bottom(12.0)
     .finish();
@@ -154,7 +154,7 @@ pub fn render_computer_use(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
             "Computer use follows these controls for the Dragent agent, CLI and MCP tools. Password managers remain blocked."
                 .to_string(),
             ui_font,
-            text_size(12.0),
+            crate::theme::type_scale::body(),
         )
         .with_color(theme.sub_text())
         .finish(),
@@ -323,7 +323,7 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     if let Some(report) = report {
         if !report.notes.is_empty() {
             body = body.with_child(
-                Text::new(report.notes.join(" "), ui, text_size(12.0))
+                Text::new(report.notes.join(" "), ui, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             );
@@ -331,7 +331,7 @@ fn permission_controls(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     }
     if let Some(note) = &view.computer_permission_note {
         body = body.with_child(
-            Text::new(note.clone(), ui, text_size(12.0))
+            Text::new(note.clone(), ui, crate::theme::type_scale::body())
                 .with_color(theme.sub_text())
                 .finish(),
         );

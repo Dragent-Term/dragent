@@ -779,6 +779,15 @@ impl EventLoop {
             Event::UserEvent(CustomEvent::FocusWindow { window_id }) => {
                 self.focus_window(window_id);
             }
+            Event::UserEvent(CustomEvent::NotificationClicked { window_id, data }) => {
+                self.focus_window(window_id);
+                self.callbacks.notification_clicked(
+                    crate::notification::NotificationResponse::new(
+                        chrono::Utc::now().naive_utc(),
+                        data,
+                    ),
+                );
+            }
             Event::UserEvent(CustomEvent::RequestNotificationPermissions(callback)) => {
                 self.request_notification_permissions(callback);
             }
@@ -1399,6 +1408,17 @@ impl EventLoop {
 
     #[allow(unused_variables)]
     fn send_notification(&mut self, notification_info: NotificationInfo, window_id: WindowId) {
+        // Foreground suppression: the person is looking at this window
+        // already; its in-app surfaces carry the state.
+        if notification_info.notification_content.suppress_when_foreground() {
+            let focused = self.ui_app.update(|ctx| {
+                ctx.windows().app_is_active()
+                    && ctx.windows().active_window() == Some(window_id)
+            });
+            if focused {
+                return;
+            }
+        }
         let proxy = self.proxy.clone();
         self.ui_app.update(|ctx| {
             ctx.background_executor()

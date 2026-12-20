@@ -91,6 +91,9 @@ pub fn conditional_default_export(
         ShellKind::Fish => format!("if not set -q {key}; set -gx {key} {quoted}; end; "),
         ShellKind::PowerShell => format!("if (-not $env:{key}) {{ $env:{key} = {quoted} }}; "),
         ShellKind::Nu => format!("if ($env.{key}? | is-empty) {{ $env.{key} = {quoted} }}; "),
+        // cmd.exe has no hooks and this fragment is only delivered
+        // through shell integration, so it contributes nothing there.
+        ShellKind::Cmd => String::new(),
         ShellKind::Zsh | ShellKind::Bash | ShellKind::Other => {
             format!("if [ -z \"${{{key}:-}}\" ]; then export {key}={quoted}; fi; ")
         }

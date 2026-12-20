@@ -234,6 +234,15 @@ pub struct WireSpan {
     pub bg: Option<WireColor>,
     #[serde(default, skip_serializing_if = "is_zero_flags")]
     pub flags: WireFlags,
+    /// SGR 58 underline colour, resolved like `fg`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline_color: Option<WireColor>,
+    /// OSC 8 hyperlink (`id=` value + URI). Absent on older peers and
+    /// unlinked spans; defaults keep old frames parsing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyperlink_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyperlink_uri: Option<String>,
 }
 
 fn is_zero_flags(flags: &WireFlags) -> bool {
@@ -1001,6 +1010,9 @@ mod tests {
                             fg: Some([80, 200, 120, 255]),
                             bg: None,
                             flags: 1,
+                            underline_color: Some([1, 2, 3, 255]),
+                            hyperlink_id: None,
+                            hyperlink_uri: None,
                         },
                         WireSpan {
                             text: "  src/".into(),
@@ -1033,6 +1045,9 @@ mod tests {
                         fg: Some([80, 200, 120, 255]),
                         bg: None,
                         flags: 0,
+                        underline_color: None,
+                        hyperlink_id: None,
+                        hyperlink_uri: None,
                     }],
                 }],
             },

@@ -16,6 +16,17 @@ use crate::theme::Theme;
 
 /// Top padding inside the alt-screen grid (must match mouse hit testing).
 pub const ALT_GRID_PADDING_TOP: f32 = 8.0;
+/// Bottom padding under the alt-screen grid's last row.
+pub const ALT_GRID_PADDING_BOTTOM: f32 = 4.0;
+
+/// Where the first grid row starts inside an alt-screen canvas `pane_h` tall.
+/// A pane's own grid sits on the bottom edge — right on the input below it —
+/// so the fraction of a row the canvas can't fit goes above the first row,
+/// not between the TUI's last line and the input. A grid the canvas can't fit
+/// whole (a mirror letterboxing the host's grid) keeps the top padding.
+pub fn alt_grid_top(pane_h: f32, rows: usize, cell_h: f32) -> f32 {
+    (pane_h - rows as f32 * cell_h - ALT_GRID_PADDING_BOTTOM).max(ALT_GRID_PADDING_TOP)
+}
 
 
 /// Parameters for building an alt-screen column.
@@ -102,13 +113,13 @@ pub fn build_alt_screen_column_colored(
                     .with_padding_left(padding_left)
                     .with_padding_right(padding_left)
                     .with_padding_top(ALT_GRID_PADDING_TOP)
-                    .with_padding_bottom(4.0)
-                    .with_background_color(theme.background)
+                    .with_padding_bottom(ALT_GRID_PADDING_BOTTOM)
+                    .with_background_color(theme.content_background())
                     .finish(),
             )
             .finish(),
     )
-    .with_background_color(theme.background)
+    .with_background_color(theme.content_background())
     .finish()
 }
 
@@ -122,7 +133,7 @@ fn build_row_element(
     font_size: f32,
 ) -> Box<dyn Element> {
     let default_fg = theme.main_text();
-    let term_bg = theme.background;
+    let term_bg = theme.content_background();
     let selection_bg = ColorU::new(25, 90, 120, 180);
     let cursor_col = cursor_col.unwrap_or(usize::MAX);
 
@@ -237,7 +248,11 @@ fn build_row_element(
             continue;
         }
         let text_el = Box::new(
+            // Rows must stand exactly one terminal cell tall: the PTY's row
+            // count is measured with the terminal line height, so drawing at
+            // the interface line height left blank rows under the TUI.
             Text::new(seg.text.clone(), mono, font_size)
+                .with_line_height_ratio(crate::theme::terminal_line_height_ratio())
                 .with_color(seg.fg)
                 .with_style(Properties::default().weight(Weight::Normal)),
         );
@@ -293,5 +308,21 @@ fn char_display_width(c: char) -> usize {
         | 0x20000..=0x2fffd
         | 0x30000..=0x3fffd => 2,
         _ => 1,
+    }
+}
+
+#[cfg(test)]
+mod alt_grid_top_tests {
+    use super::*;
+
+    #[test]
+    fn grid_sits_on_the_bottom_edge() {
+        // 794 pt canvas, 42 rows of 18.2 pt: the last row ends 4 pt above
+        // the bottom and the spare space goes on top.
+        let top = alt_grid_top(794.0, 42, 18.2);
+        assert!((top + 42.0 * 18.2 + ALT_GRID_PADDING_BOTTOM - 794.0).abs() < 0.01);
+        assert!(top >= ALT_GRID_PADDING_TOP);
+        // A grid taller than its canvas keeps the top padding.
+        assert_eq!(alt_grid_top(300.0, 42, 18.2), ALT_GRID_PADDING_TOP);
     }
 }

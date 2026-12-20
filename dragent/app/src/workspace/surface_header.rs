@@ -373,7 +373,7 @@ pub(crate) fn work_header(
     .with_padding_right(16.0)
     .with_padding_top(11.0)
     .with_padding_bottom(8.0)
-    .with_background_color(theme.panel_background())
+    .with_background_color(theme.content_background())
     .with_border(Border::bottom(1.0).with_border_color(theme.border()))
     .finish()
 }

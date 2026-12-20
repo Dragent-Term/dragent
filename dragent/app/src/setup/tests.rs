@@ -91,6 +91,17 @@ fn theme_selection_persists() {
     assert!(restored.onboarding_completed);
 }
 
+/// A fresh install opens onboarding on Dragent Dark.
+#[test]
+fn onboarding_preselects_dragent_dark() {
+    let fresh = UiSettings::default();
+    assert_eq!(fresh.theme_id, Theme::default().id);
+    assert!(Theme::from_id(&fresh.theme_id).is_dark);
+    let first = Theme::presets().first().expect("onboarding presets");
+    assert_eq!(first.id, "dark");
+    assert_eq!(first.name, "Dragent Dark");
+}
+
 /// Theme presets are available and `from_id` resolves each one.
 #[test]
 fn theme_from_id_round_trips() {

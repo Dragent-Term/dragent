@@ -191,6 +191,13 @@ impl TerminalView {
     }
 
     pub(crate) fn output_viewport_height(&self, ctx: &ViewContext<Self>) -> f32 {
+        // Start-at-top's output rect is the content height, not the
+        // available height; the available height is pane minus input.
+        if self.input_position_is_start_at_top()
+            && !self.model.read(ctx, |m, _| m.alt_screen_active())
+        {
+            return self.waterfall_available_height(ctx);
+        }
         let id = format!("terminal_output_viewport_{}", self.pane_uuid);
         ctx.element_position_by_id(&id)
             .map(|rect| rect.height())
@@ -205,14 +212,24 @@ impl TerminalView {
             move |view, _, mut ctx| {
                 if let Some(rect) = ctx.element_position_by_id(&id) {
                     view.sync_output_viewport_width(rect.width(), &mut ctx);
-                    if rect.height() > 1.0
-                        && (rect.height() - view.output_viewport_height_px).abs() > 1.0
-                    {
-                        view.output_viewport_height_px = rect.height();
-                        if view.auto_scroll {
-                            view.scroll_to_bottom();
+                    // Keep pane/input-group measurements fresh in every
+                    // mode so a switch to start-at-top starts from current
+                    // values. In start-at-top the available height comes
+                    // from those rects, never the shrunken output rect.
+                    let measured_available = view.measure_pane_and_input_group(&ctx);
+                    let new_height = if view.input_position_is_start_at_top() {
+                        measured_available
+                    } else {
+                        Some(rect.height()).filter(|height| *height > 1.0)
+                    };
+                    if let Some(new_height) = new_height {
+                        if (new_height - view.output_viewport_height_px).abs() > 1.0 {
+                            view.output_viewport_height_px = new_height;
+                            if view.auto_scroll {
+                                view.scroll_to_bottom();
+                            }
+                            ctx.notify();
                         }
-                        ctx.notify();
                     }
                 }
             },
@@ -255,6 +272,14 @@ impl TerminalView {
         match event {
             TerminalEvent::OutputAppended => {
                 self.on_output_appended(ctx);
+                if crate::terminal::launch_timing::timing(self.pane_uuid) {
+                    if self.model.read(ctx, |m, _| m.is_command_running()) {
+                        crate::terminal::launch_timing::mark(self.pane_uuid, "command_running");
+                    }
+                    if self.active_ai_tool(ctx).is_some() {
+                        crate::terminal::launch_timing::mark(self.pane_uuid, "agent_screen");
+                    }
+                }
             }
             TerminalEvent::OutputChunk { block_id, bytes } => {
                 // Broadcast this pane's output to shared-session viewers — but
@@ -295,6 +320,27 @@ impl TerminalView {
                 log::debug!("[resize-debug] HostStateRestored handled");
                 self.set_host_notice(None, ctx);
                 self.sync_shell_starting_notice(ctx);
+                // The checkpoint is authoritative for the core, but the
+                // view's own command bookkeeping only clears on
+                // BlockCompleted/AltExited edges — which an idle resume
+                // after a command that ended while detached may never
+                // emit. Reconcile it here so an idle prompt gets its input
+                // back exactly like a local one.
+                let idle_at_prompt = self.model.read(ctx, |m, _| {
+                    !m.is_command_running() && !m.alt_screen_active()
+                });
+                if idle_at_prompt {
+                    self.current_running_command = None;
+                    self.command_input_passthrough
+                        .store(false, std::sync::atomic::Ordering::Relaxed);
+                    if !self.showing_cli_chat(ctx) {
+                        self.rich_input_active = false;
+                        self.set_rich_input_proxy_chars(0, ctx);
+                    }
+                    if owns_focus {
+                        self.ensure_command_input_focused(ctx);
+                    }
+                }
                 // The restored alt screen is not a transition the TUI caused,
                 // so it must not force a redraw resize at an unchanged size.
                 self.model.read(ctx, |m, _| m.acknowledge_host_restore());
@@ -613,18 +659,15 @@ impl TerminalView {
     }
 
     pub(crate) fn sync_sticky_header(&mut self, ctx: &ViewContext<Self>) {
-        if self.block_height_index.is_empty() {
+        if self.block_height_index.is_empty() || self.input_position_is_pinned_to_top() {
             self.sticky_header = None;
             self.sticky_push_offset = 0.0;
             return;
         }
 
         let total_h = self.block_height_index.total_height_px();
-        let scroll_top = self
-            .block_scroll_pos
-            .lock()
-            .unwrap()
-            .scroll_top_px(total_h, self.output_viewport_height_px);
+        let scroll_top =
+            self.effective_chron_scroll_top(total_h, self.output_viewport_height_px);
 
         let entries = self.model.read(ctx, |m, _| {
             m.with_core(|core| {
@@ -662,9 +705,10 @@ impl TerminalView {
         //   - A Block whose header is entering the viewport (0 <= partial < BLOCK_HEADER_HEIGHT)
         //     immediately takes over as the sticky candidate once any previous block was
         //     confirmed — instant content switch, no push animation.
-        //   - Non-Block spacing entries (BlockSpacing, …) are transparent: they
-        //     leave the candidate unchanged so the previous block's header stays
-        //     pinned across any inter-block gap.
+        //   - Non-Block entries (Bootstrap, LivePrompt, …) are transparent: they
+        //     leave the candidate unchanged. There is no inter-block gap any
+        //     more (padding lives inside each block), so the previous block
+        //     stays pinned until the next block's top reaches this point.
         //   - A ViewportClearGap is NOT transparent: `clear` is a hard reset —
         //     the whole point is a blank slate, so a header pinned from before
         //     the clear must not keep hanging around once scrolled to/past it.
@@ -776,7 +820,7 @@ impl TerminalView {
     /// Coalesces rapid OutputAppended events into one repaint per ~16 ms frame.
     /// With the model-level dedup (apply_effects emits at most 1 OutputAppended per drain
     /// cycle), this is called at most once per PTY wakeup. The pending guard ensures that
-    /// during a sustained burst we do exactly one rebuild+notify per frame, not one per chunk.
+    /// during a sustained burst we do exactly one sync+notify per frame, not one per chunk.
     pub(crate) fn on_output_appended(&mut self, ctx: &mut ViewContext<Self>) {
         if self.output_rebuild_pending {
             return;
@@ -790,7 +834,10 @@ impl TerminalView {
         let delay = ResourceBudget::for_state(activity, MemoryPressure::Normal).repaint_interval;
         ctx.spawn(Timer::after(delay), |view, _, ctx| {
             view.output_rebuild_pending = false;
-            view.rebuild_height_index(ctx);
+            // Per-output-tick path: splice only the entries output can
+            // change (running block, live prompt, clear gap). Falls
+            // back to the structural rebuild when the document changed.
+            view.sync_height_index(ctx);
             view.last_height_rebuild_at = Some(Instant::now());
             // A pane can receive its final PTY output while workspace focus is
             // transitioning.  Always publish the completed layout rebuild; the
@@ -837,23 +884,33 @@ impl TerminalView {
         ctx.notify();
     }
 
-    /// Called on model events that change the block list structure or live block content.
-    /// Also drains the measured_block_heights sink written by BlockListElement::after_layout.
+    /// Structural rebuild of the block height index: re-derives every
+    /// entry from current model state (completed-block estimates come
+    /// from the cache in `height_sync`), then reinstalls the
+    /// incremental-sync guard. Called on model events that change the
+    /// block list structure or live block content. The per-output-tick
+    /// path goes through `sync_height_index` instead (see
+    /// `height_sync.rs`).
     pub(crate) fn rebuild_height_index(&mut self, ctx: &mut ViewContext<Self>) {
-        use crate::terminal::model::block_height_tree::{
-            estimate_block_height, estimate_dir_listing_height,
+        use super::height_sync::{
+            view_block_estimate, GapIdentity, HeightSyncInstall,
         };
+        use crate::terminal::model::block_height_cache::HeightCacheEpoch;
         let cell_h = self.cell_metrics.height;
         let theme = self.theme;
         let dir_view = self.dir_view;
         let viewport_width = self.output_viewport_width_px;
+        let epoch = HeightCacheEpoch::new(cell_h, viewport_width, dir_view, &theme);
+        // Taken out so the model-read closure can fill it without
+        // borrowing `self` disjointly; restored right after the read.
+        let mut height_cache = std::mem::take(&mut self.height_sync.cache);
 
         // Collect only primitive data to avoid cloning non-Clone Block.
         // The shared prompt_line_count() helper is used here (index path) and in
         // build_block_list_child (paint path) to keep the two in sync.
         // Running block (has a live emulator) captured for the height diagnostic log.
         let mut running_dbg: Option<(usize, f32, usize)> = None;
-        let (block_data, bootstrap_line_count, prompt_lines) = self.model.read(ctx, |m, _| {
+        let (block_data, bootstrap_line_count, prompt_lines, shell_count, shell_first_id, shell_last_id) = self.model.read(ctx, |m, _| {
             m.with_core(|core| {
                 // The `clear`/`cls` command's own block: the active gap already
                 // stands in for it visually, so it must not ALSO get a block
@@ -865,17 +922,12 @@ impl TerminalView {
                     .iter()
                     .filter(|b| Some(b.id) != hidden_block_id)
                     .map(|b| {
-                        let h = if !b.expanded {
-                            crate::terminal::model::block_height_tree::BLOCK_HEADER_HEIGHT_PX
-                        } else if let Some(listing) = b
-                            .listing(&theme)
-                            .filter(|_| b.status.exit_code().unwrap_or(0) == 0)
-                        {
-                            let content_width = dir_grid_content_width(viewport_width);
-                            estimate_dir_listing_height(&listing, dir_view, content_width)
-                        } else {
-                            estimate_block_height(b, cell_h)
-                        };
+                        // Completed blocks serve their estimate from the
+                        // cache (no `listing()` re-parse per rebuild);
+                        // running blocks always re-derive.
+                        let h = height_cache.estimate(b, epoch, |b| {
+                            view_block_estimate(b, cell_h, &theme, dir_view, viewport_width)
+                        });
                         if let Some(emu) = &b.emulator {
                             running_dbg = Some((
                                 b.id,
@@ -890,9 +942,13 @@ impl TerminalView {
                     data,
                     core.blocks().bootstrap_lines.len(),
                     prompt_line_count(core),
+                    blocks.len(),
+                    blocks.first().map(|b| b.id),
+                    blocks.last().map(|b| b.id),
                 )
             })
         });
+        self.height_sync.cache = height_cache;
         // Update cached prompt height; single source of truth for index + paint.
         self.live_prompt_height_px = (prompt_lines as f32) * cell_h;
         let bootstrap_height = (bootstrap_line_count as f32) * cell_h;
@@ -977,14 +1033,15 @@ impl TerminalView {
         let gap = self.model.read(ctx, |m, _| {
             m.with_core(|core| core.active_clear_gap().cloned())
         });
-        let (gap_h, gap_before, gap_after, gap_trigger) = match gap {
+        let (gap_h, gap_before, gap_after, gap_trigger, gap_identity) = match gap {
             Some(g) => (
                 g.current_height_px,
                 g.before_block_id,
                 g.after_all,
                 g.trigger_block_id,
+                Some(GapIdentity::from_gap(&g)),
             ),
-            None => (0.0, None, false, None),
+            None => (0.0, None, false, None, None),
         };
 
         let mut chronological_data: Vec<(
@@ -1041,7 +1098,54 @@ impl TerminalView {
             live_prompt_h,
             clear_gap_before_order_ms,
             &final_chronological_data,
+            self.editor_settings.terminal.block_bottom_padding_px(),
         );
+
+        // Reinstall the incremental-sync guard for the document just
+        // built, with the clear-gap after-anchor totals the per-tick
+        // sync maintains by delta from here on. The estimate cache
+        // itself survives (its epoch decides reuse); only entries for
+        // blocks that left the list are pruned.
+        let (gap_after_sum, gap_after_count) = self
+            .model
+            .read(ctx, |m, _| {
+                m.with_core(|core| {
+                    core.active_clear_gap_after_totals(
+                        &heights_map,
+                        &agent_heights_map,
+                        &shell_blocks_created,
+                        &agent_blocks_created,
+                    )
+                })
+            })
+            .unwrap_or((0.0, 0));
+        let gap_anchor_time = gap_trigger
+            .or(gap_before)
+            .and_then(|id| shell_blocks_created.get(&id).copied());
+        let mut cache_ids: std::collections::HashSet<usize> =
+            heights_map.keys().copied().collect();
+        if let Some(trigger_id) = gap_trigger {
+            cache_ids.insert(trigger_id);
+        }
+        self.height_sync.cache.retain_blocks(&cache_ids);
+        self.install_height_sync(HeightSyncInstall {
+            epoch,
+            shell_count,
+            shell_first_id,
+            shell_last_id,
+            agent_count: final_agent_block_data.len(),
+            agent_last_id: final_agent_block_data.last().map(|&(id, _, _)| id),
+            hidden_block_id: gap_trigger,
+            gap_identity,
+            bootstrap_len: bootstrap_line_count,
+            shell_created: shell_blocks_created,
+            agent_created: agent_blocks_created,
+            gap_after_sum,
+            gap_after_count,
+            gap_anchor_time,
+            gap_before_block_id: gap_before,
+            gap_active: gap_identity.is_some(),
+        });
 
         if std::env::var_os("DRAGENT_LOG_HEIGHT").is_some() {
             let total = self.block_height_index.total_height_px();
@@ -1092,11 +1196,7 @@ impl TerminalView {
     pub(crate) fn freeze_block_scroll_position(&mut self) {
         let total = self.block_height_index.total_height_px();
         let viewport = self.output_viewport_height_px.max(1.0);
-        let current_top = self
-            .block_scroll_pos
-            .lock()
-            .unwrap()
-            .scroll_top_px(total, viewport);
+        let current_top = self.effective_chron_scroll_top(total, viewport);
         self.auto_scroll = false;
         *self.block_scroll_pos.lock().unwrap() = ScrollPosition::fixed(current_top.max(0.0));
     }

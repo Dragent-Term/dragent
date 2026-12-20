@@ -16,7 +16,9 @@ pub(super) enum DemoScene {
     SoloBusy,
     Coordinate,
     Machines,
+    MachinesLight,
     MachineSystem,
+    MachineSystemLight,
     MachineAgents,
     Editor,
     EditorFind {
@@ -46,12 +48,59 @@ pub(super) enum DemoScene {
     SettingsAfter(SettingsSection, &'static str),
 }
 
+/// Real folders for the preview's projects, so the project settings page has
+/// a repository to read: `acme-app` has a remote and a commands file,
+/// `design-system` has neither.
+fn preview_project_root(name: &str) -> PathBuf {
+    std::env::temp_dir()
+        .join("dragent-preview-projects")
+        .join(name)
+}
+
+fn prepare_preview_projects() {
+    let acme = preview_project_root("acme-app");
+    let _ = std::fs::create_dir_all(acme.join(".git"));
+    let _ = std::fs::create_dir_all(acme.join(".dragent"));
+    let _ = std::fs::write(
+        acme.join(".git/config"),
+        "[remote \"origin\"]\n\turl = git@github.com:acme/acme-app.git\n",
+    );
+    let _ = std::fs::write(
+        acme.join(".dragent/workspace.json"),
+        r#"{
+  "version": 1,
+  "init": [{"shell": "pnpm install"}, {"shell": "pnpm db:migrate"}],
+  "launch": {"dev": {"steps": [{"shell": "docker compose up -d db"}, {"shell": "pnpm dev"}], "ready": {"port": 3000}}},
+  "cleanup": [{"shell": "docker compose down"}],
+  "env_required": ["DATABASE_URL", "STRIPE_KEY"],
+  "copy": [{"from_example": ".env.example", "to": ".env"}, {"from": ".env.local", "to": ".env.local"}]
+}
+"#,
+    );
+    let _ = std::fs::create_dir_all(preview_project_root("design-system"));
+    crate::settings::RepoSettingsStore::set(
+        &acme,
+        crate::settings::RepoSettings {
+            display_name: Some("Acme app".into()),
+            color: Some("#3780e9".into()),
+            base_ref: Some("main".into()),
+            identity: Some("Ada Lovelace <ada@acme.dev>".into()),
+            symlink_paths: vec!["node_modules".into(), ".next/cache".into()],
+            default_agent: Some("claude".into()),
+            dev_command: Some("pnpm dev".into()),
+            ..Default::default()
+        },
+    );
+}
+
 fn sample_projects() -> Vec<crate::settings::ProjectSettingsEntry> {
-    let project = |name: &str, path: &str, machine: &str, workspaces, hidden| {
+    prepare_preview_projects();
+    let project = |name: &str, path: PathBuf, machine: &str, workspaces, hidden| {
         crate::settings::ProjectSettingsEntry {
-            root: PathBuf::from(path),
+            origin: crate::settings::project_config::origin_url(&path),
+            root: path.clone(),
             name: name.into(),
-            path: path.into(),
+            path: path.display().to_string(),
             machine: machine.into(),
             remote: machine != "This computer",
             workspaces,
@@ -61,24 +110,30 @@ fn sample_projects() -> Vec<crate::settings::ProjectSettingsEntry> {
         }
     };
     vec![
-        project("acme-app", "/demo/code/acme-app", "This computer", 3, false),
+        project(
+            "Acme app",
+            preview_project_root("acme-app"),
+            "This computer",
+            3,
+            false,
+        ),
         project(
             "design-system",
-            "/demo/code/design-system",
+            preview_project_root("design-system"),
             "This computer",
             1,
             false,
         ),
         project(
             "marketing-site",
-            "/demo/code/marketing-site",
+            PathBuf::from("/demo/code/marketing-site"),
             "This computer",
             0,
             true,
         ),
         project(
             "payments-api",
-            "/srv/payments-api",
+            PathBuf::from("/srv/payments-api"),
             "Development server",
             2,
             false,
@@ -91,16 +146,69 @@ fn settings_state(state: &str) -> Vec<crate::settings::SettingsAction> {
     use crate::settings::agent_accounts::AccountAction;
     use crate::settings::integrations::{IntegrationAction, IntegrationsTab};
     use crate::settings::SettingsAction as A;
+    match state.trim_end_matches("_light") {
+        "theme_editor" => return vec![A::OpenThemeEditor { family: None, duplicate: false }],
+        "theme_editor_advanced" => {
+            return vec![
+                A::OpenThemeEditor { family: None, duplicate: false },
+                A::ThemeEditorToggleAdvanced,
+            ]
+        }
+        "theme_import" => return vec![A::ImportTheme],
+        _ => {}
+    }
+    if let Some(rest) = state.strip_prefix("project_") {
+        use crate::settings::{ProjectPageAction as P, ProjectSection as S};
+        let rest = rest.trim_end_matches("_light").trim_end_matches("_dark");
+        let (name, section) = match rest {
+            "general" | "general_saved" => ("acme-app", S::General),
+            "workspaces" => ("acme-app", S::Workspaces),
+            "commands" | "commands_unsaved" | "commands_error" => ("acme-app", S::Commands),
+            "commands_empty" => ("design-system", S::Commands),
+            "files" => ("acme-app", S::Files),
+            "defaults" | "defaults_menu" => ("acme-app", S::Defaults),
+            "danger" => ("acme-app", S::Danger),
+            _ => ("acme-app", S::General),
+        };
+        let mut actions = vec![
+            A::SelectRepoProject(preview_project_root(name)),
+            A::ProjectPage(P::Section(section)),
+        ];
+        if rest == "defaults_menu" {
+            actions.push(A::TogglePicker("project_agent".into()));
+        }
+        return actions;
+    }
     match state {
-        // The Add account dialog, as the person sees it: subscription…
-        "accounts_add" => vec![A::AgentAccount(AccountAction::StartAdd("claude".into()))],
-        // …and with API-key billing picked.
-        "accounts_add_apikey" => vec![
-            A::AgentAccount(AccountAction::StartAdd("claude".into())),
-            A::AgentAccount(AccountAction::SetKind(
-                dragent_host::agent_accounts::CredentialKind::ApiKey,
-            )),
-        ],
+        _ if state.starts_with("accounts") => {
+            use crate::settings::agent_accounts::AccountRef;
+            let work = AccountRef::Profile(uuid::Uuid::from_u128(2));
+            match state.trim_end_matches("_light").trim_end_matches("_dark") {
+                // The Add account dialog, as it opens…
+                "accounts_add" => vec![A::AgentAccount(AccountAction::StartAdd("claude".into()))],
+                // …and after Add with no name or ID.
+                "accounts_add_error" => vec![
+                    A::AgentAccount(AccountAction::StartAdd("codex".into())),
+                    A::AgentAccount(AccountAction::ConfirmAdd),
+                ],
+                "accounts_new_chat" => vec![A::TogglePicker("new_chat_account".into())],
+                "accounts_detail" => vec![
+                    A::AgentAccount(AccountAction::Open(work)),
+                    A::AgentAccount(AccountAction::ToggleAdvanced),
+                ],
+                "accounts_detail_default" => {
+                    vec![A::AgentAccount(AccountAction::Open(AccountRef::System(
+                        "claude".into(),
+                    )))]
+                }
+                "accounts_detail_signed_out" => {
+                    vec![A::AgentAccount(AccountAction::Open(AccountRef::Profile(
+                        uuid::Uuid::from_u128(6),
+                    )))]
+                }
+                _ => Vec::new(),
+            }
+        }
         "rebind" => vec![A::StartRebind("new-tab".into())],
         "custom_prefix" => vec![A::SelectBranchPrefix(crate::settings::BranchPrefix::Custom)],
         "integrations_services" => vec![A::Integration(IntegrationAction::Tab(
@@ -200,6 +308,8 @@ pub(super) fn register(ctx: &mut AppContext) {
                 config_file: None,
                 forward_agent: false,
                 authentication: Authentication::Key,
+                proxy_command: None,
+                identity_agent: None,
             },
         }];
         let mut conn = MachineConnection::default();
@@ -236,7 +346,30 @@ pub(super) struct DemoViews {
     editor: ViewHandle<InputEditor>,
     prompt: ViewHandle<InputEditor>,
     review: ViewHandle<ProjectSidebarView>,
+    browser: ViewHandle<crate::browser::BrowserView>,
     mono: FamilyId,
+}
+
+/// The screens of a themed whole-window preview.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ThemedScreen {
+    /// Home with a terminal pane, an editor pane and the right sidebar.
+    Home,
+    /// Home with a browser pane.
+    Browser,
+    Settings,
+    Automations,
+}
+
+impl ThemedScreen {
+    pub(super) fn window(self) -> crate::workspace::WindowPreviewScreen {
+        use crate::workspace::WindowPreviewScreen;
+        match self {
+            Self::Home | Self::Browser => WindowPreviewScreen::Home,
+            Self::Settings => WindowPreviewScreen::Settings,
+            Self::Automations => WindowPreviewScreen::Automations,
+        }
+    }
 }
 
 const CODE: &str = "import { randomBytes, createHash } from 'node:crypto';\nimport { db } from './database';\nimport { sendEmail } from './mail';\n\n/** Invite a teammate without storing a reusable plaintext token. */\nexport async function inviteTeammate(email: string, organizationId: string) {\n  const normalizedEmail = email.trim().toLowerCase();\n  const token = randomBytes(32).toString('hex');\n  const tokenHash = createHash('sha256').update(token).digest('hex');\n\n  const invitation = await db.invitation.create({\n    data: {\n      email: normalizedEmail,\n      organizationId,\n      tokenHash,\n      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),\n    },\n  });\n\n  await sendEmail({\n    to: normalizedEmail,\n    subject: 'You are invited to Acme',\n    template: 'team-invitation',\n    variables: { invitationUrl: `/accept-invite?token=${token}` },\n  });\n\n  return { id: invitation.id, email: normalizedEmail };\n}\n";
@@ -263,112 +396,12 @@ impl DemoViews {
                 view.integrations.agents_present =
                     vec![SyncAgent::ClaudeCode, SyncAgent::Codex, SyncAgent::Gemini];
             }
-            // One local machine with a subscription + an API-key account, and
-            // one remote machine with its own account.
-            let work = uuid::Uuid::from_u128(2);
-            let keys = uuid::Uuid::from_u128(4);
+            // This computer: Claude's default login signed out, a signed-in
+            // Work account with usage, a turned-off Personal account, Codex
+            // signed in and Cursor still being checked; one remote machine.
             view.agent_accounts.selected = None;
-            view.agent_accounts.snapshots.insert(
-                String::new(),
-                crate::settings::agent_accounts::MachineSnapshot {
-                    profiles: vec![
-                        dragent_host::development::AccountProfileView {
-                            id: work,
-                            provider: "claude".into(),
-                            label: "Work".into(),
-                            kind: dragent_host::agent_accounts::CredentialKind::Subscription,
-                        },
-                        dragent_host::development::AccountProfileView {
-                            id: keys,
-                            provider: "claude".into(),
-                            label: "Keys".into(),
-                            kind: dragent_host::agent_accounts::CredentialKind::ApiKey,
-                        },
-                    ],
-                    defaults: [(
-                        "claude".to_string(),
-                        dragent_host::agent_accounts::Selection::Profile(work),
-                    )]
-                    .into_iter()
-                    .collect(),
-                    identities: vec![
-                        dragent_host::development::AccountIdentityView {
-                            target: Some(work),
-                            provider: "claude".into(),
-                            signed_in: true,
-                            email: Some("me@example.com".into()),
-                            plan: Some("max".into()),
-                            kind: Some(dragent_host::agent_accounts::CredentialKind::Subscription),
-                            error: None,
-                            credentials_changed_at: Some(1_700_000_000),
-                        },
-                        dragent_host::development::AccountIdentityView {
-                            target: Some(keys),
-                            provider: "claude".into(),
-                            signed_in: true,
-                            email: None,
-                            plan: None,
-                            kind: Some(dragent_host::agent_accounts::CredentialKind::ApiKey),
-                            error: None,
-                            credentials_changed_at: Some(1_700_000_000),
-                        },
-                        dragent_host::development::AccountIdentityView {
-                            target: None,
-                            provider: "claude".into(),
-                            signed_in: false,
-                            email: None,
-                            plan: None,
-                            kind: None,
-                            error: None,
-                            credentials_changed_at: None,
-                        },
-                        dragent_host::development::AccountIdentityView {
-                            target: None,
-                            provider: "codex".into(),
-                            signed_in: true,
-                            email: Some("coder@example.com".into()),
-                            plan: Some("plus".into()),
-                            kind: None,
-                            error: None,
-                            credentials_changed_at: None,
-                        },
-                    ],
-                    loading: false,
-                    error: None,
-                    not_connected: false,
-                },
-            );
-            let remote_work = uuid::Uuid::from_u128(5);
-            view.agent_accounts.snapshots.insert(
-                "demo-server".to_string(),
-                crate::settings::agent_accounts::MachineSnapshot {
-                    profiles: vec![dragent_host::development::AccountProfileView {
-                        id: remote_work,
-                        provider: "claude".into(),
-                        label: "Server".into(),
-                        kind: dragent_host::agent_accounts::CredentialKind::Subscription,
-                    }],
-                    defaults: [(
-                        "claude".to_string(),
-                        dragent_host::agent_accounts::Selection::System,
-                    )]
-                    .into_iter()
-                    .collect(),
-                    identities: vec![dragent_host::development::AccountIdentityView {
-                        target: Some(remote_work),
-                        provider: "claude".into(),
-                        signed_in: false,
-                        email: None,
-                        plan: None,
-                        kind: Some(dragent_host::agent_accounts::CredentialKind::Subscription),
-                        error: None,
-                        credentials_changed_at: None,
-                    }],
-                    loading: false,
-                    error: None,
-                    not_connected: false,
-                },
-            );
+            view.agent_accounts.snapshots = preview_accounts();
+            view.agent_accounts.usage = preview_account_usage();
             c.notify();
         });
         let automations = ctx.add_typed_action_view(|c| {
@@ -382,7 +415,7 @@ impl DemoViews {
             InputEditor::new(
                 "",
                 mono,
-                crate::theme::text_size(14.0),
+                crate::theme::type_scale::large(),
                 theme.main_text(),
                 theme.sub_text(),
                 theme.accent,
@@ -405,6 +438,7 @@ impl DemoViews {
         });
         ctx.update_view(&review, |view,c| {
             view.sidebar_tab = SidebarTab::Review;
+            view.open_sidebar_tabs = SidebarTab::ALL.to_vec();
             view.review_pr = ReviewPrState { pr: Some(ReviewPullRequest { number: 128, title: "Add secure team invitations".into(), url:"https://github.com/example/acme/pull/128".into(), state:"open".into(), review_decision:"approved".into(), base_branch:"main".into(), head_branch:"feat/team-invites".into(), checks: vec![
                 ReviewCheck {name:"Tests".into(),status:ReviewCheckStatus::Success,url:None,duration_text:Some("42s".into())},
                 ReviewCheck {name:"Build".into(),status:ReviewCheckStatus::Success,url:None,duration_text:Some("18s".into())},
@@ -412,12 +446,29 @@ impl DemoViews {
             ] }), comments:vec![ReviewComment { id:"demo-thread".into(),author:"Reviewer".into(),body:"Please cover expired invitations and make the acceptance action idempotent.".into(),path:Some("src/invitations.ts".into()),line:Some(16),kind:"review".into(),..Default::default()}], error:None,non_git_folder:false,loading_pr:false,loading_comments:false };
             c.notify();
         });
+        let browser = ctx.add_typed_action_view(|c| {
+            let owner = dragent_workspace_model::BrowserOwner {
+                organisation: "preview".into(),
+                project_id: dragent_workspace_model::ProjectId::new(),
+                workspace_id: uuid::Uuid::new_v4(),
+            };
+            let url = dragent_workspace_model::BrowserUrl::parse("https://example.com/")
+                .expect("valid url");
+            crate::browser::BrowserView::new(
+                dragent_workspace_model::BrowserPaneSession::new(owner, url),
+                None,
+                theme,
+                ui,
+                c,
+            )
+        });
         Self {
             settings,
             automations,
             editor,
             prompt,
             review,
+            browser,
             mono,
         }
     }
@@ -446,6 +497,28 @@ impl DemoViews {
                     view.preview_mobile_state(state, c);
                 }
                 view.open_picker = None;
+                view.theme_editor = None;
+                view.theme_import = None;
+                view.theme_removal = None;
+                crate::theme::Theme::set_preview(None);
+                // Editors take their colours when made: rebuild them per scene.
+                view.repo_editors.clear();
+                view.project_page.root = None;
+                view.project_page.just_saved = None;
+                view.theme_id = if matches!(scene, DemoScene::SettingsAfter(_, state) if state.ends_with("_light")) {
+                    "light"
+                } else {
+                    "dark"
+                }
+                .into();
+                // The search inputs cache their colours: re-theme them too.
+                let themed = view.theme();
+                for editor in view.agent_accounts.editors.all().map(|e| e.clone()) {
+                    c.update_view(&editor, |e, ectx| e.set_theme(themed, ectx));
+                }
+                for editor in [view.search_editor.clone(), view.projects_search_editor.clone()] {
+                    c.update_view(&editor, |e, ectx| e.set_theme(themed, ectx));
+                }
                 // A dialog from an earlier scene would cover this one.
                 view.mcp_form = None;
                 view.skill_draft = None;
@@ -454,6 +527,11 @@ impl DemoViews {
                 view.skill_groups_expanded.clear();
                 view.integrations.open = None;
                 view.machines.page = crate::settings::machines::MachinePage::List;
+                view.agent_accounts.open = None;
+                view.agent_accounts.add = None;
+                view.agent_accounts.notice = None;
+                view.agent_accounts.advanced_open = false;
+                view.agent_accounts.snapshots = preview_accounts();
                 match section {
                     SettingsSection::General | SettingsSection::VersionControl => {
                         view.ensure_git_editors(c)
@@ -470,6 +548,30 @@ impl DemoViews {
                 for action in &actions {
                     view.handle_action(action, c);
                 }
+                if let DemoScene::SettingsAfter(SettingsSection::Projects, state) = scene {
+                    use crate::settings::ProjectPageAction as P;
+                    let state = state.trim_end_matches("_light").trim_end_matches("_dark");
+                    let root = view.selected_repo_project.clone().expect("a project is picked");
+                    view.project_page.just_saved = None;
+                    match state {
+                        "project_general_saved" => view.note_project_saved(&root, "display_name"),
+                        "project_commands_unsaved" => {
+                            view.project_page.draft.setup.push_str("\npnpm build");
+                            view.project_page.draft.env.push("SENTRY_DSN".into());
+                        }
+                        "project_commands_error" => {
+                            view.project_page.draft.setup.push_str("\npnpm build");
+                            view.project_page.draft.copy.push(crate::settings::project_config::CopyRow {
+                                from: ".env.production".into(),
+                                to: "../outside/.env".into(),
+                                example: false,
+                            });
+                            view.handle_action(&crate::settings::SettingsAction::ProjectPage(P::Save), c);
+                            assert!(!view.project_page.errors.is_empty(), "an escaping path must be refused");
+                        }
+                        _ => {}
+                    }
+                }
                 match scene {
                     DemoScene::SettingsAfter(SettingsSection::AgentSkills, "skills_search") => assert_eq!(view.skill_search_query, "computer", "Search action must reach the skill inventory"),
                     DemoScene::SettingsAfter(SettingsSection::AgentSkills, "skills_empty") => assert_eq!(view.skill_search_query, "no-results-for-this-query"),
@@ -484,16 +586,21 @@ impl DemoViews {
                 }
                 // Behavior's agent sections sit below the fold.
                 use warpui_core::units::IntoPixels as _;
-                let behavior = matches!(scene, DemoScene::SettingsAfter(_, state) if state.starts_with("behavior"));
-                view.content_scroll.scroll_to(if behavior { 880.0 } else { 0.0 }.into_pixels());
+                let behavior = matches!(scene, DemoScene::SettingsAfter(_, state) if state.starts_with("behavior") || state.starts_with("accounts_new_chat"));
+                // Appearance's Typography group sits under the theme grid.
+                let typography = matches!(scene, DemoScene::SettingsAfter(_, state) if state.starts_with("typography"));
+                let offset = if behavior { 880.0 } else if typography { 1900.0 } else { 0.0 };
+                view.content_scroll.scroll_to(offset.into_pixels());
                 c.notify();
             });
             return;
         }
         let section = match scene {
-            DemoScene::Machines | DemoScene::MachineSystem | DemoScene::MachineAgents => {
-                Some(SettingsSection::Machines)
-            }
+            DemoScene::Machines
+            | DemoScene::MachinesLight
+            | DemoScene::MachineSystem
+            | DemoScene::MachineSystemLight
+            | DemoScene::MachineAgents => Some(SettingsSection::Machines),
             DemoScene::Accounts => Some(SettingsSection::AgentAccounts),
             DemoScene::Models => Some(SettingsSection::AgentModels),
             DemoScene::Mcp => Some(SettingsSection::AgentMcp),
@@ -506,7 +613,29 @@ impl DemoViews {
         if let Some(section) = section {
             ctx.update_view(&self.settings, |view, c| {
                 view.section = section;
-                view.machines.page = if scene == DemoScene::Machines {
+                // The settings view reads its theme from `theme_id` (and its
+                // editors cache colours at construction): switch both, as
+                // `prepare_window_screen` does for `window_home_light`.
+                crate::theme::Theme::set_preview(None);
+                let theme_id = if matches!(
+                    scene,
+                    DemoScene::MachinesLight | DemoScene::MachineSystemLight
+                ) {
+                    "light"
+                } else {
+                    "dark"
+                };
+                view.follow_theme(theme_id, c);
+                view.sync_machine_inputs(c);
+                // The machines page's limit/routing fields are task-host
+                // editors, which `follow_theme` does not re-theme.
+                let themed = view.theme();
+                let ui_font = view.ui_font;
+                view.task_hosts.sync_inputs(themed, ui_font, c);
+                view.machines.page = if matches!(
+                    scene,
+                    DemoScene::Machines | DemoScene::MachinesLight
+                ) {
                     crate::settings::machines::MachinePage::List
                 } else {
                     crate::settings::machines::MachinePage::Detail("demo-server".into())
@@ -532,6 +661,7 @@ impl DemoViews {
             ctx.update_view(&self.review, |view, c| {
                 if scene == DemoScene::SidebarSearch {
                     view.sidebar_tab = SidebarTab::Search;
+                    view.open_sidebar_tabs = SidebarTab::ALL.to_vec();
                     view.global_search_replace_open = true;
                     view.global_search_details_open = true;
                     for (editor, text) in [
@@ -544,6 +674,7 @@ impl DemoViews {
                     }
                 } else {
                     view.sidebar_tab = SidebarTab::SourceControl;
+                    view.open_sidebar_tabs = SidebarTab::ALL.to_vec();
                     let editor = view.git_filter_editor.clone();
                     c.update_view(&editor, |e, ec| e.set_text("invitations", ec));
                 }
@@ -590,6 +721,212 @@ impl DemoViews {
             });
         }
     }
+    /// Ready the screen a whole-window preview shows, in the given theme.
+    pub fn prepare_window_screen(
+        &mut self,
+        screen: crate::workspace::WindowPreviewScreen,
+        dark: bool,
+        ctx: &mut ViewContext<Preview>,
+    ) {
+        use crate::workspace::WindowPreviewScreen;
+        let theme = if dark { Theme::dark() } else { Theme::light() };
+        match screen {
+            WindowPreviewScreen::Home => {}
+            WindowPreviewScreen::Automations => {
+                ctx.update_view(&self.automations, |view, c| {
+                    view.set_preview_theme(theme, c)
+                });
+            }
+            WindowPreviewScreen::Settings => {
+                self.prepare(DemoScene::Settings(SettingsSection::General), ctx);
+                ctx.update_view(&self.settings, |view, c| {
+                    view.follow_theme(if dark { "dark" } else { "light" }, c);
+                });
+            }
+        }
+    }
+
+    /// Ready a themed whole-window preview: every real view on `theme_id`.
+    pub(super) fn prepare_themed_window(
+        &mut self,
+        screen: ThemedScreen,
+        theme_id: &'static str,
+        ctx: &mut ViewContext<Preview>,
+    ) {
+        let theme = Theme::from_id(theme_id);
+        match screen {
+            ThemedScreen::Home => {
+                ctx.update_view(&self.editor, |view, c| view.set_theme(theme, c));
+                ctx.update_view(&self.review, |view, c| view.set_theme(theme, c));
+            }
+            ThemedScreen::Browser => {
+                ctx.update_view(&self.browser, |view, c| view.set_theme(theme, c));
+            }
+            ThemedScreen::Automations => {
+                ctx.update_view(&self.automations, |view, c| {
+                    view.set_preview_theme(theme, c)
+                });
+            }
+            ThemedScreen::Settings => {
+                self.prepare(DemoScene::Settings(SettingsSection::General), ctx);
+                ctx.update_view(&self.settings, |view, c| {
+                    view.theme_id = theme_id.into();
+                    c.notify();
+                });
+            }
+        }
+    }
+
+    /// The content of a themed whole-window preview: real panes laid on the
+    /// content surface the way the workspace lays them.
+    pub(super) fn themed_window_content(
+        &self,
+        screen: ThemedScreen,
+        ui: FamilyId,
+        theme: &Theme,
+    ) -> Box<dyn Element> {
+        match screen {
+            ThemedScreen::Home => {
+                let divider = || {
+                    ConstrainedBox::new(
+                        warpui::elements::Container::new(warpui::elements::Empty::new().finish())
+                            .with_background_color(theme.outline())
+                            .finish(),
+                    )
+                    .with_width(1.0)
+                    .finish()
+                };
+                let editor_tab = crate::workspace::ide_chrome::nav_header_bar(
+                    Text::new(
+                        "invitations.ts".to_string(),
+                        ui,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
+                    theme,
+                    12.0,
+                    12.0,
+                    crate::theme::PANEL_HEADER_HEIGHT,
+                );
+                let editor = Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_child(editor_tab)
+                    .with_child(Expanded::new(1.0, ChildView::new(&self.editor).finish()).finish())
+                    .finish();
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_child(Expanded::new(1.0, terminal_grid(self.mono, theme)).finish())
+                    .with_child(divider())
+                    .with_child(Expanded::new(1.2, editor).finish())
+                    .with_child(
+                        ConstrainedBox::new(ChildView::new(&self.review).finish())
+                            .with_width(300.0)
+                            .finish(),
+                    )
+                    .finish()
+            }
+            ThemedScreen::Browser => ChildView::new(&self.browser).finish(),
+            ThemedScreen::Settings => ChildView::new(&self.settings).finish(),
+            ThemedScreen::Automations => ChildView::new(&self.automations).finish(),
+        }
+    }
+
+    /// A start screen on its glow: Start with a project, or (with
+    /// `prompt`) the New Workspace prompt for a sample project.
+    pub(super) fn ambient_screen(
+        &self,
+        prompt: bool,
+        preview: &Preview,
+        theme: &Theme,
+    ) -> Box<dyn Element> {
+        let ui = preview.ui;
+        let screen = if prompt {
+            crate::workspace::render_demo_project_prompt(crate::workspace::ProjectPromptProps {
+                workspace_view_id: preview.view_id,
+                theme,
+                ui_font: ui,
+                mono_font: self.mono,
+                editor: &self.prompt,
+                project_root: &PathBuf::from("/demo/acme-app"),
+                project_name: "Acme app".into(),
+                agent: PromptAgent::Claude,
+                team_on: false,
+                team_agents: Vec::new(),
+                lead_model: Some("Sonnet".into()),
+                prompt_effort: None,
+                access: None,
+                prompt_empty: true,
+                busy: false,
+                attachment_names: Vec::new(),
+                attachment_images: Vec::new(),
+                linked_items: Vec::new(),
+                task: None,
+                attachment_scroll: &preview.scroll,
+                servers_scroll: &preview.servers_scroll,
+                servers_collapsed: false,
+                voice_ui: crate::voice::VoiceUiState::Idle,
+                voice_spin: 0,
+                notice: None,
+                current_branch: Some("main".into()),
+                worktree_name: "Worktree".into(),
+                environment_open: false,
+                local_servers: Vec::new(),
+                repository_label: None,
+                repository_url: None,
+                commit_editor: &self.prompt,
+                expanded_repository: None,
+                pinned_repositories: &[],
+                repo_status: &Default::default(),
+                repo_busy: None,
+                repos_show_all: false,
+                member_bases: &Default::default(),
+                changes: None,
+                changes_base: None,
+                ahead_behind: None,
+                device_label: "This Mac".into(),
+                machine: None,
+                error: None,
+                available_width: 880.0,
+                mouse_states: &preview.hovers,
+            })
+        } else {
+            crate::workspace::render_project_start(crate::workspace::ProjectStartProps {
+                workspace_view_id: preview.view_id,
+                theme,
+                ui_font: ui,
+                editor: &self.editor,
+                mode: None,
+                has_input: false,
+                busy: false,
+                error: None,
+                active_project: None,
+                recent_projects: &[],
+                recent_ssh_hosts: &[],
+                ssh_config_hosts: &[],
+                machines: &[],
+                available_width: 880.0,
+                mouse_states: &preview.hovers,
+            })
+        };
+        crate::workspace::ambient_background::AmbientBackground::new(screen, theme).finish()
+    }
+
+    /// The content of a whole-window preview's screen.
+    pub fn window_screen_content(
+        &self,
+        screen: crate::workspace::WindowPreviewScreen,
+        ui: FamilyId,
+        theme: &Theme,
+    ) -> Box<dyn Element> {
+        use crate::workspace::WindowPreviewScreen;
+        match screen {
+            WindowPreviewScreen::Home => crate::workspace::home_terminal_preview(ui, theme),
+            WindowPreviewScreen::Automations => ChildView::new(&self.automations).finish(),
+            WindowPreviewScreen::Settings => ChildView::new(&self.settings).finish(),
+        }
+    }
+
     pub fn render(
         &self,
         scene: DemoScene,
@@ -599,7 +936,9 @@ impl DemoViews {
         if matches!(
             scene,
             DemoScene::Machines
+                | DemoScene::MachinesLight
                 | DemoScene::MachineSystem
+                | DemoScene::MachineSystemLight
                 | DemoScene::MachineAgents
                 | DemoScene::Accounts
                 | DemoScene::Models
@@ -643,6 +982,8 @@ impl DemoViews {
                 team_on: scene == DemoScene::Coordinate,
                 team_agents: vec![PromptAgent::Codex, PromptAgent::OpenCode],
                 lead_model: Some("Sonnet".into()),
+                prompt_effort: None,
+                access: None,
                 prompt_empty: false,
                 busy: scene == DemoScene::SoloBusy,
                 attachment_names: Vec::new(),
@@ -650,11 +991,27 @@ impl DemoViews {
                 linked_items: Vec::new(),
                 task: None,
                 attachment_scroll: &preview.scroll,
+                servers_scroll: &preview.servers_scroll,
+                servers_collapsed: false,
                 voice_ui: crate::voice::VoiceUiState::Idle,
                 voice_spin: 0,
                 notice: None,
                 current_branch: Some("main".into()),
                 worktree_name: "New worktree".into(),
+                environment_open: false,
+                local_servers: Vec::new(),
+                repository_label: None,
+                repository_url: None,
+                commit_editor: &self.prompt,
+                expanded_repository: None,
+                pinned_repositories: &[],
+                repo_status: &Default::default(),
+                repo_busy: None,
+                repos_show_all: false,
+                member_bases: &Default::default(),
+                changes: None,
+                changes_base: None,
+                ahead_behind: None,
                 device_label: "This Mac".into(),
                 machine: None,
                 error: None,
@@ -753,12 +1110,7 @@ fn terminal(ui: FamilyId, mono: FamilyId, t: &Theme) -> Box<dyn Element> {
             12.0,
             t.sub_text(),
         ))
-        .with_child(text(
-            mono,
-            "›  Run a command",
-            15.0,
-            t.disabled_text(),
-        ));
+        .with_child(text(mono, "›  Run a command", 15.0, t.disabled_text()));
     Container::new(col.finish())
         .with_padding_left(24.0)
         .with_padding_right(24.0)
@@ -832,6 +1184,206 @@ fn shell(
             .with_child(Expanded::new(1.0, center).finish())
             .finish(),
     )
-    .with_background_color(t.background)
+    .with_background_color(t.content_background())
     .finish()
+}
+
+/// A terminal pane drawn by the real grid renderer: default-background cells
+/// (which must match the pane) and one row a program painted itself.
+fn terminal_grid(mono: FamilyId, theme: &Theme) -> Box<dyn Element> {
+    use dragent_viewer::console::escape_parse::{ColoredLine, TextSpan};
+    let span = |text: &str,
+                color: Option<warpui::color::ColorU>,
+                bg: Option<warpui::color::ColorU>| TextSpan {
+                hyperlink: None,
+        text: text.into(),
+        color,
+        bg,
+        flags: 0,
+        underline_color: None,
+    };
+    let line = |spans: Vec<TextSpan>| ColoredLine {
+        wrapped: false,
+        spans,
+    };
+    let lines = vec![
+        line(vec![span(
+            "~/acme-app  feat/team-invites",
+            Some(theme.ansi_blue()),
+            None,
+        )]),
+        line(vec![span("$ cargo test", None, None)]),
+        line(vec![span(
+            "   Compiling acme-app v0.4.1",
+            Some(theme.ansi_green()),
+            None,
+        )]),
+        line(vec![span("    Finished test profile in 6.2s", None, None)]),
+        line(vec![span(
+            " PROGRAM BG ",
+            Some(theme.ansi(0)),
+            Some(theme.ansi(3)),
+        )]),
+        line(vec![span(
+            "test result: ok. 128 passed; 0 failed",
+            Some(theme.ansi_green()),
+            None,
+        )]),
+    ];
+    let column = dragent_viewer::terminal::render::grid_renderer::build_alt_screen_column_colored(
+        &lines,
+        1,
+        12,
+        true,
+        None,
+        dragent_viewer::terminal::render::grid_renderer::GridLineParams {
+            theme: *theme,
+            mono_family: mono,
+            padding_left: 12.0,
+            font_size: crate::theme::type_scale::body(),
+        },
+    );
+    warpui::elements::Container::new(column)
+        .with_background_color(theme.pane_surface())
+        .finish()
+}
+
+/// The accounts the Provider accounts previews show.
+fn preview_accounts(
+) -> std::collections::HashMap<String, crate::settings::agent_accounts::MachineSnapshot> {
+    use dragent_host::development::{AccountIdentityView, AccountProfileView};
+    let work = uuid::Uuid::from_u128(2);
+    let personal = uuid::Uuid::from_u128(4);
+    let research = uuid::Uuid::from_u128(6);
+    let profile = |id, provider: &str, label: &str, instance_id: &str| AccountProfileView {
+        id,
+        provider: provider.into(),
+        label: label.into(),
+        instance_id: instance_id.into(),
+        ..AccountProfileView::default()
+    };
+    let mut local = crate::settings::agent_accounts::MachineSnapshot {
+        profiles: vec![
+            AccountProfileView {
+                accent: Some("purple".into()),
+                ..profile(work, "claude", "Work", "claude_work")
+            },
+            AccountProfileView {
+                enabled: false,
+                ..profile(personal, "claude", "Personal", "claude_personal")
+            },
+            AccountProfileView {
+                accent: Some("green".into()),
+                ..profile(research, "codex", "Research", "codex_research")
+            },
+        ],
+        defaults: [(
+            "claude".to_string(),
+            dragent_host::agent_accounts::Selection::Profile(work),
+        )]
+        .into_iter()
+        .collect(),
+        identities: vec![
+            AccountIdentityView {
+                target: Some(work),
+                provider: "claude".into(),
+                signed_in: true,
+                email: Some("me@example.com".into()),
+                plan: Some("Max".into()),
+                credentials_changed_at: Some(1_700_000_000),
+                ..AccountIdentityView::default()
+            },
+            AccountIdentityView {
+                target: None,
+                provider: "claude".into(),
+                ..AccountIdentityView::default()
+            },
+            AccountIdentityView {
+                target: Some(personal),
+                provider: "claude".into(),
+                signed_in: true,
+                email: Some("home@example.com".into()),
+                ..AccountIdentityView::default()
+            },
+            // Codex's default login is still being checked.
+            AccountIdentityView {
+                target: Some(research),
+                provider: "codex".into(),
+                ..AccountIdentityView::default()
+            },
+        ],
+        installed: vec!["claude".into(), "codex".into()],
+        ..Default::default()
+    };
+    local.system.insert(
+        "codex".into(),
+        dragent_host::agent_accounts::SystemAccount {
+            accent: Some("blue".into()),
+            ..Default::default()
+        },
+    );
+    let remote_work = uuid::Uuid::from_u128(5);
+    let remote = crate::settings::agent_accounts::MachineSnapshot {
+        profiles: vec![profile(remote_work, "claude", "Server", "claude_server")],
+        identities: vec![AccountIdentityView {
+            target: Some(remote_work),
+            provider: "claude".into(),
+            ..AccountIdentityView::default()
+        }],
+        installed: vec!["claude".into()],
+        ..Default::default()
+    };
+    [(String::new(), local), ("demo-server".to_string(), remote)]
+        .into_iter()
+        .collect()
+}
+
+/// Usage readings for the previews: the Work account's limits, and the
+/// default login's "sign in" note.
+fn preview_account_usage() -> Vec<dragent_host::agent_usage::AccountUsage> {
+    use dragent_host::agent_usage::{AccountUsage, Usage, Window};
+    let now = crate::settings::agent_accounts::now_secs();
+    vec![
+        AccountUsage {
+            provider: "claude".into(),
+            account: uuid::Uuid::from_u128(2).to_string(),
+            label: "Work".into(),
+            default: true,
+            usage: Some(Usage {
+                provider: "claude".into(),
+                account: uuid::Uuid::from_u128(2).to_string(),
+                windows: vec![
+                    Window {
+                        label: "5h".into(),
+                        used_percent: 42.0,
+                        resets_at: Some(now + 2 * 3600),
+                    },
+                    Window {
+                        label: "Weekly".into(),
+                        used_percent: 61.0,
+                        resets_at: Some(now + 3 * 86400),
+                    },
+                ],
+                plan: Some("Max".into()),
+                updated_at: now,
+                note: None,
+                lines: Vec::new(),
+            }),
+        },
+        AccountUsage {
+            provider: "claude".into(),
+            account: "system".into(),
+            label: "Claude".into(),
+            default: false,
+            usage: Some(Usage {
+                provider: "claude".into(),
+                account: "system".into(),
+                windows: Vec::new(),
+                plan: None,
+                updated_at: now,
+                note: Some("Sign in with `claude` to see usage.".into()),
+                lines: Vec::new(),
+            }),
+        },
+    ]
 }

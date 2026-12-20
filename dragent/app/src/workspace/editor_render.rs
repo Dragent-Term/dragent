@@ -587,7 +587,7 @@ pub fn git_diff_gutter(
             "",
             theme.disabled_text(),
             ColorU::transparent_black(),
-            theme.background,
+            theme.editor_background(),
         ),
     };
     let number = |line: Option<usize>| {

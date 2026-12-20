@@ -12,9 +12,9 @@ pub(crate) struct SessionScreen {
     emulator: Emulator,
     offset: u64,
     complete: bool,
+    repaint_needed: bool,
     title: String,
     cwd: String,
-    cursor_shape: ScreenCursorShape,
     replay: std::collections::VecDeque<crate::screen_protocol::OperationFrame>,
     replay_bytes: usize,
     shell_ready: bool,
@@ -24,11 +24,33 @@ pub(crate) struct SessionScreen {
     colors: TerminalColors,
     /// What the running program was last told, for a UI attaching later.
     answered_colors: Option<TerminalColors>,
+    /// A synchronized-output frame being coalesced: raw bytes and decoded
+    /// operations accumulate here until the emulator releases the frame,
+    /// then publish as one operation frame instead of one per chunk.
+    sync_pending: Option<PendingFrame>,
+}
+
+/// Largest operation-frame payload a checkpoint may carry. Ordinary feeds
+/// arrive in 4 KiB chunks; a coalesced synchronized frame can hold up to
+/// the emulator's 2 MiB buffer plus one chunk.
+const MAX_FRAME_DATA: usize = 2 * 1024 * 1024 + 4096;
+/// Total checkpoint memory bound: the replay budget plus one coalesced frame.
+const MAX_CHECKPOINT_MEMORY: usize = 512 * 1024 + MAX_FRAME_DATA;
+
+struct PendingFrame {
+    base: u64,
+    data: Vec<u8>,
+    operations: Vec<dragent_terminal::operations::Operation>,
 }
 
 impl SessionScreen {
     pub(crate) fn mark_incomplete(&mut self) {
         self.complete = false;
+    }
+    /// True once after adopting a session whose screen couldn't be read:
+    /// the program should be asked to repaint (a size change does that).
+    pub(crate) fn take_repaint_needed(&mut self) -> bool {
+        std::mem::take(&mut self.repaint_needed)
     }
     pub(crate) fn new(rows: u16, cols: u16, cwd: String, offset: u64) -> Self {
         // Zero means unlimited; retain a bounded history for normal-screen reflow.
@@ -38,9 +60,9 @@ impl SessionScreen {
             emulator,
             offset,
             complete: offset == 0,
+            repaint_needed: false,
             title: String::new(),
             cwd,
-            cursor_shape: ScreenCursorShape::Default,
             replay: Default::default(),
             replay_bytes: 0,
             shell_ready: false,
@@ -49,6 +71,7 @@ impl SessionScreen {
             command: None,
             colors: TerminalColors::default(),
             answered_colors: None,
+            sync_pending: None,
         }
     }
 
@@ -59,21 +82,36 @@ impl SessionScreen {
         }
     }
 
+    /// Feed output and return the frame to publish. While synchronized
+    /// output (DEC 2026) is coalescing, this returns an empty frame at the
+    /// current offset; callers that publish live frames should use
+    /// [`Self::feed_maybe`] and skip publishing `None`.
     pub(crate) fn feed(&mut self, bytes: &[u8]) -> crate::screen_protocol::OperationFrame {
-        let operations = self.emulator.feed_recorded(bytes);
-        let frame = crate::screen_protocol::OperationFrame {
+        self.feed_maybe(bytes).unwrap_or(crate::screen_protocol::OperationFrame {
             base: self.offset,
             resume: None,
-            data: bytes.to_vec(),
-            operations: std::sync::Arc::new(operations),
-        };
-        self.replay_bytes += frame.memory_size();
-        self.replay.push_back(frame.clone());
-        // Bound decoded memory too: a few raw bytes can finish a large OSC.
-        while self.replay_bytes > 512 * 1024 && self.replay.len() > 1 {
-            let old = self.replay.pop_front().unwrap();
-            self.replay_bytes -= old.memory_size();
-        }
+            data: Vec::new(),
+            operations: Default::default(),
+        })
+    }
+
+    /// Feed output, returning the publishable frame if one completed.
+    /// Bytes arriving while synchronized output is active are coalesced
+    /// with the frame that opened it (their operations are already held
+    /// by the emulator and release atomically), so mirrors apply the
+    /// whole frame at once instead of tearing mid-frame. An empty
+    /// `bytes` is the PTY loop's deadline tick.
+    pub(crate) fn feed_maybe(&mut self, bytes: &[u8]) -> Option<crate::screen_protocol::OperationFrame> {
+        self.feed_maybe_at(bytes, std::time::Instant::now())
+    }
+
+    pub(crate) fn feed_maybe_at(
+        &mut self,
+        bytes: &[u8],
+        now: std::time::Instant,
+    ) -> Option<crate::screen_protocol::OperationFrame> {
+        let base = self.offset;
+        let mut operations = self.emulator.feed_recorded_at(bytes, now);
         self.offset += bytes.len() as u64;
         // Device/cursor queries are answered even with no renderer attached.
         for event in self.emulator.take_events() {
@@ -104,21 +142,69 @@ impl SessionScreen {
                     self.command = Some(command);
                     self.answered_colors = None;
                 }
-                TermEvent::CursorShape(shape) => {
-                    self.cursor_shape = match shape {
-                        CursorShape::Default => ScreenCursorShape::Default,
-                        CursorShape::BlinkingBlock => ScreenCursorShape::BlinkingBlock,
-                        CursorShape::SteadyBlock => ScreenCursorShape::SteadyBlock,
-                        CursorShape::BlinkingUnderline => ScreenCursorShape::BlinkingUnderline,
-                        CursorShape::SteadyUnderline => ScreenCursorShape::SteadyUnderline,
-                        CursorShape::BlinkingBar => ScreenCursorShape::BlinkingBar,
-                        CursorShape::SteadyBar => ScreenCursorShape::SteadyBar,
-                    }
-                }
+                // Cursor shape is derived from the emulator at snapshot time
+                // (per-screen DECSCUSR), so alt-screen enter/exit and
+                // command-boundary resets land correctly without tracking
+                // events here.
+                TermEvent::CursorShape(_) => {}
                 _ => {}
             }
         }
-        frame
+
+        if self.emulator.synchronized_output_active() {
+            // Still inside a synchronized frame: accumulate raw bytes and
+            // operations, publish nothing yet.
+            let pending = self.sync_pending.get_or_insert(PendingFrame {
+                base,
+                data: Vec::new(),
+                operations: Vec::new(),
+            });
+            pending.data.extend_from_slice(bytes);
+            pending.operations.append(&mut operations);
+            return None;
+        }
+        let frame = match self.sync_pending.take() {
+            Some(mut pending) => {
+                pending.data.extend_from_slice(bytes);
+                pending.operations.append(&mut operations);
+                crate::screen_protocol::OperationFrame {
+                    base: pending.base,
+                    resume: None,
+                    data: pending.data,
+                    operations: std::sync::Arc::new(pending.operations),
+                }
+            }
+            None => {
+                if operations.is_empty() && bytes.is_empty() {
+                    // Idle deadline tick with nothing due.
+                    return None;
+                }
+                crate::screen_protocol::OperationFrame {
+                    base,
+                    resume: None,
+                    data: bytes.to_vec(),
+                    operations: std::sync::Arc::new(operations),
+                }
+            }
+        };
+        self.record_replay(frame.clone());
+        Some(frame)
+    }
+
+    fn record_replay(&mut self, frame: crate::screen_protocol::OperationFrame) {
+        self.replay_bytes += frame.memory_size();
+        self.replay.push_back(frame);
+        // Bound decoded memory too: a few raw bytes can finish a large OSC.
+        // A single coalesced frame is kept whole even past the budget.
+        while self.replay_bytes > 512 * 1024 && self.replay.len() > 1 {
+            let old = self.replay.pop_front().unwrap();
+            self.replay_bytes -= old.memory_size();
+        }
+    }
+
+    /// Bytes held by the emulator's synchronized-output buffer, when active.
+    pub(crate) fn sync_buffered_len(&self) -> Option<usize> {
+        self.emulator.sync_buffered_len()
     }
 
     pub(crate) fn shell_ready(&self) -> bool {
@@ -141,9 +227,20 @@ impl SessionScreen {
     }
 
     pub(crate) fn operation_checkpoint(&self) -> crate::screen_protocol::OperationCheckpoint {
+        // A frame still being coalesced travels as the last checkpoint
+        // frame, so a successor daemon replays it whole on release.
+        let mut frames: Vec<_> = self.replay.iter().cloned().collect();
+        if let Some(pending) = &self.sync_pending {
+            frames.push(crate::screen_protocol::OperationFrame {
+                base: pending.base,
+                resume: None,
+                data: pending.data.clone(),
+                operations: std::sync::Arc::new(pending.operations.clone()),
+            });
+        }
         crate::screen_protocol::OperationCheckpoint {
             parser: self.emulator.parser_checkpoint(),
-            frames: self.replay.iter().cloned().collect(),
+            frames,
             resume: self.resume().ok(),
         }
     }
@@ -156,7 +253,7 @@ impl SessionScreen {
         let mut memory = 0usize;
         for frame in &checkpoint.frames {
             if frame.data.is_empty()
-                || frame.data.len() > 4096
+                || frame.data.len() > MAX_FRAME_DATA
                 || previous.is_some_and(|end| end != frame.base)
             {
                 return Err("invalid terminal operation replay checkpoint".into());
@@ -164,12 +261,21 @@ impl SessionScreen {
             previous = Some(frame.end());
             memory = memory.saturating_add(frame.memory_size());
         }
-        if previous.is_some_and(|end| end != self.offset) || memory > 512 * 1024 {
+        if previous.is_some_and(|end| end != self.offset) || memory > MAX_CHECKPOINT_MEMORY {
             return Err("terminal operation checkpoint exceeds replay bounds".into());
         }
         self.emulator.restore_parser_checkpoint(checkpoint.parser)?;
         if let Some(resume) = checkpoint.resume {
-            self.emulator.restore_display_checkpoint(&resume.display)?;
+            if let Err(error) = self.emulator.restore_display_checkpoint(&resume.display) {
+                if !dragent_terminal::checkpoint_format::is_foreign(&error) {
+                    return Err(error);
+                }
+                // A predecessor from another build: its screen layout can't
+                // be read here, but its process is fine. Keep the session on
+                // a blank screen; the adopter asks the program to repaint.
+                log::warn!("adopting a terminal with a blank screen: {error}");
+                self.repaint_needed = true;
+            }
             self.shell_ready = resume.shell_ready || resume.command.is_some();
             // An adopted shell is treated as started: no startup queue
             // survives a daemon handoff, so input must reach it directly.
@@ -258,12 +364,19 @@ impl SessionScreen {
                 spans: line
                     .spans
                     .into_iter()
-                    .map(|span| ScreenSpan {
-                        text: span.text,
-                        foreground: color(span.style.fg),
-                        background: color(span.style.bg),
-                        flags: span.style.flags.bits(),
-                        underline_color: span.style.underline_color.map(color),
+                    .map(|span| {
+                        let hyperlink = (span.hyperlink_id != 0)
+                            .then(|| self.emulator.hyperlink(span.hyperlink_id))
+                            .flatten();
+                        ScreenSpan {
+                            text: span.text,
+                            foreground: color(span.style.fg),
+                            background: color(span.style.bg),
+                            flags: span.style.flags.bits(),
+                            underline_color: span.style.underline_color.map(color),
+                            hyperlink_id: hyperlink.map(|(id, _)| id.to_string()),
+                            hyperlink_uri: hyperlink.map(|(_, uri)| uri.to_string()),
+                        }
                     })
                     .collect(),
             })
@@ -279,7 +392,7 @@ impl SessionScreen {
             cursor_row: cursor_row as u16,
             cursor_col: cursor_col as u16,
             cursor_visible: self.emulator.cursor_visible(),
-            cursor_shape: self.cursor_shape,
+            cursor_shape: screen_cursor_shape(self.emulator.cursor_shape()),
             alternate_screen,
             // Why separate booleans: the phone reads modes without decoding
             // the raw mode word, and old daemons omit them (serde default).
@@ -317,6 +430,11 @@ impl SessionScreen {
                         col -= 1;
                     }
                     let cell = row.cells.get(col)?;
+                    let hyperlink = if cell.hyperlink_id() == 0 {
+                        None
+                    } else {
+                        self.emulator.hyperlink(cell.hyperlink_id())
+                    };
                     Some((
                         col as u16,
                         ScreenSpan {
@@ -329,6 +447,8 @@ impl SessionScreen {
                                 .extra()
                                 .and_then(|e| e.underline_color)
                                 .map(color),
+                            hyperlink_id: hyperlink.map(|(id, _)| id.to_string()),
+                            hyperlink_uri: hyperlink.map(|(_, uri)| uri.to_string()),
                         },
                     ))
                 })
@@ -338,6 +458,18 @@ impl SessionScreen {
             cwd: self.cwd.clone(),
             lines,
         })
+    }
+}
+
+fn screen_cursor_shape(shape: CursorShape) -> ScreenCursorShape {
+    match shape {
+        CursorShape::Default => ScreenCursorShape::Default,
+        CursorShape::BlinkingBlock => ScreenCursorShape::BlinkingBlock,
+        CursorShape::SteadyBlock => ScreenCursorShape::SteadyBlock,
+        CursorShape::BlinkingUnderline => ScreenCursorShape::BlinkingUnderline,
+        CursorShape::SteadyUnderline => ScreenCursorShape::SteadyUnderline,
+        CursorShape::BlinkingBar => ScreenCursorShape::BlinkingBar,
+        CursorShape::SteadyBar => ScreenCursorShape::SteadyBar,
     }
 }
 
@@ -456,6 +588,23 @@ mod tests {
         assert!(adopted.command.is_none());
     }
 
+    #[test]
+    fn predecessor_from_another_build_is_adopted_on_a_blank_screen() {
+        let mut screen = SessionScreen::new(4, 40, "/repo".into(), 0);
+        screen.feed(b"\x1b]7979;preexec;claude\x07\x1b[?1049hagent");
+        let mut checkpoint = screen.operation_checkpoint();
+        let resume = checkpoint.resume.as_mut().unwrap();
+        // An older build wrote its interpreter without a format header.
+        resume.display.drain(..6);
+        let mut adopted = SessionScreen::new(4, 40, String::new(), screen.offset);
+        adopted.restore_operations(checkpoint).unwrap();
+        assert!(adopted.complete);
+        assert_eq!(adopted.command.as_deref(), Some("claude"));
+        assert!(adopted.take_repaint_needed(), "the program must be asked to redraw");
+        assert!(!adopted.take_repaint_needed());
+        assert!(adopted.resume().is_ok(), "clients can attach to it");
+    }
+
     fn text(screen: &TerminalScreen) -> String {
         screen
             .lines
@@ -517,6 +666,69 @@ mod tests {
         assert!(!screen.snapshot().unwrap().alternate_screen);
     }
 
+    /// While DEC 2026 holds a frame, no operation frame publishes and the
+    /// snapshot stays at the pre-frame state; the releasing chunk publishes
+    /// exactly one coalesced frame covering every held byte.
+    #[test]
+    fn synchronized_frames_publish_as_one_coalesced_frame() {
+        let mut screen = SessionScreen::new(4, 40, "/tmp".into(), 0);
+        screen.feed(b"start");
+        let frames_before = screen.replay.len();
+
+        let open = b"\x1b[?1049h\x1b[2J\x1b[H\x1b[?2026hFRAME";
+        assert!(screen.feed_maybe(open).is_none(), "activation coalesces");
+        // The pre-toggle alt-enter in the same chunk legitimately revises;
+        // from here the held frame must not move the revision at all.
+        let revision_at_open = screen.snapshot().unwrap().revision;
+        assert!(screen.feed_maybe(b" \x1b[31mMID").is_none());
+        let mid = screen.snapshot().unwrap();
+        assert_eq!(mid.revision, revision_at_open, "no revision mid-frame");
+        assert!(!text(&mid).contains("FRAME"), "snapshot must not tear: {mid:?}");
+        assert_eq!(screen.replay.len(), frames_before);
+        assert_eq!(screen.sync_buffered_len(), Some("FRAME \x1b[31mMID".len()));
+
+        let frame = screen
+            .feed_maybe(b" END\x1b[0m\x1b[?2026l")
+            .expect("release publishes one frame");
+        assert_eq!(screen.replay.len(), frames_before + 1);
+        assert_eq!(frame.data.len() as u64, screen.offset - frame.base);
+        assert_eq!(frame.end(), screen.offset);
+        assert_eq!(screen.sync_buffered_len(), None);
+
+        // A mirror applying just this frame lands on the final frame.
+        let mut mirror = Emulator::new(4, 40);
+        mirror.feed(b"start");
+        mirror.apply_operations(&frame.operations);
+        assert!(mirror.alt_screen_active());
+        let lines = mirror.alt_screen_lines();
+        assert_eq!(lines[0].plain_text(), "FRAME MID END");
+        // Replay from the frame boundary yields the same single frame.
+        let replay = screen.replay_since(frame.base).unwrap();
+        assert_eq!(replay.len(), 1);
+    }
+
+    /// The coalesced frame also releases on the emulator's deadline when
+    /// the writer goes idle mid-frame (empty tick past 150 ms).
+    #[test]
+    fn synchronized_frame_releases_on_deadline_tick() {
+        use std::time::Duration;
+        let mut screen = SessionScreen::new(4, 40, "/tmp".into(), 0);
+        let t0 = std::time::Instant::now();
+        assert!(screen
+            .feed_maybe_at(b"\x1b[?2026hstuck", t0)
+            .is_none());
+        assert!(screen
+            .feed_maybe_at(b"", t0 + Duration::from_millis(100))
+            .is_none());
+        let frame = screen
+            .feed_maybe_at(b"", t0 + Duration::from_millis(200))
+            .expect("deadline flush publishes");
+        assert_eq!(frame.data, b"\x1b[?2026hstuck");
+        assert_eq!(screen.sync_buffered_len(), None);
+        let snapshot = screen.snapshot().unwrap();
+        assert!(text(&snapshot).contains("stuck"));
+    }
+
     #[test]
     fn resize_and_cwd_are_reflected_without_more_output() {
         let mut screen = SessionScreen::new(4, 40, "/tmp".into(), 0);
@@ -557,6 +769,38 @@ mod tests {
         assert!(!off.mouse_reporting);
         assert!(!off.sgr_mouse);
         assert!(!off.bracketed_paste);
+    }
+
+    #[test]
+    fn snapshot_carries_osc8_hyperlinks() {
+        let mut screen = SessionScreen::new(4, 60, "/tmp".into(), 0);
+        screen.feed(b"see \x1b]8;id=docs;https://example.com/docs\x07here\x1b]8;;\x07!");
+        let snapshot = screen.snapshot().unwrap();
+        let spans = &snapshot.lines[0].spans;
+        assert_eq!(spans[0].hyperlink_uri, None);
+        assert_eq!(spans[1].text, "here");
+        assert_eq!(spans[1].hyperlink_id.as_deref(), Some("docs"));
+        assert_eq!(
+            spans[1].hyperlink_uri.as_deref(),
+            Some("https://example.com/docs")
+        );
+        assert_eq!(spans[2].hyperlink_uri, None);
+    }
+
+    #[test]
+    fn old_span_without_hyperlink_fields_still_parses() {
+        // A daemon predating OSC 8 transport omits the fields entirely.
+        let json = serde_json::json!({
+            "text": "hi",
+            "foreground": "Default",
+            "background": "Default",
+            "flags": 0,
+            "underline_color": null
+        });
+        let span: ScreenSpan = serde_json::from_value(json).unwrap();
+        assert_eq!(span.text, "hi");
+        assert_eq!(span.hyperlink_id, None);
+        assert_eq!(span.hyperlink_uri, None);
     }
 
     #[test]
@@ -742,6 +986,35 @@ mod seed_tests {
     }
 
     #[test]
+    fn vt_seed_lenient_accepts_old_daemon_snapshot_without_parser_boundary() {
+        use crate::screen_protocol::terminal_seed_lenient;
+
+        let mut original = SessionScreen::new(2, 20, String::new(), 0);
+        original.feed(b"\x1b[?1049h\x1b[2J\x1b[Hagent screen");
+        let expected = original.snapshot().unwrap();
+        // Reshape the snapshot exactly as an older daemon sends it: the
+        // parser-boundary fields are absent from the wire object entirely.
+        let mut wire = serde_json::to_value(&expected).unwrap();
+        wire.as_object_mut().unwrap().remove("parser_ground");
+        wire.as_object_mut().unwrap().remove("parser_prefix");
+        let old_daemon: TerminalScreen = serde_json::from_value(wire).unwrap();
+        assert!(!old_daemon.parser_ground && old_daemon.parser_prefix.is_empty());
+        assert!(old_daemon.alternate_screen);
+
+        // Strict seeding still refuses; the lenient fallback seeds the grid.
+        assert_eq!(
+            terminal_seed(&old_daemon).unwrap_err(),
+            "terminal parser continuation is unavailable"
+        );
+        let seed = terminal_seed_lenient(&old_daemon).unwrap();
+        let mut restored = SessionScreen::new(2, 20, String::new(), 0);
+        restored.feed(&seed);
+        let actual = restored.snapshot().unwrap();
+        assert!(actual.alternate_screen);
+        assert_eq!(actual.lines, expected.lines);
+    }
+
+    #[test]
     fn vt_seed_restores_styled_alt_screen_and_input_modes() {
         round_trip(
             concat!(
@@ -756,6 +1029,25 @@ mod seed_tests {
             .as_bytes(),
             6,
             20,
+        );
+    }
+
+    #[test]
+    fn vt_seed_restores_osc8_hyperlinks() {
+        round_trip(
+            b"see \x1b]8;id=docs;https://example.com/docs\x07here\x1b]8;;\x07 plain \
+              \x1b]8;;https://second.example\x07two\x1b]8;;\x07",
+            4,
+            60,
+        );
+    }
+
+    #[test]
+    fn vt_seed_restores_dotted_dashed_and_underline_color() {
+        round_trip(
+            b"\x1b[?1049h\x1b[4:4m\x1b[58;2;9;8;7mdotted\x1b[4:5mdashed\x1b[4:3mcurly\x1b[21mdouble\x1b[4msingle",
+            4,
+            40,
         );
     }
 

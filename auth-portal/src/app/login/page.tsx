@@ -240,14 +240,14 @@ function LoginDesktopContent() {
   };
 
   return (
-    <main className="flex min-h-[100svh] flex-col bg-[#030303] px-5 py-7 sm:px-10 sm:py-10">
+    <main className="flex min-h-[100svh] flex-col bg-[#111111] px-5 py-7 sm:px-10 sm:py-10">
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
           <div className="mb-10 flex items-center justify-between lg:mb-12">
             <div className="flex items-center gap-2.5 text-sm font-semibold"><img src="/dragent-icon.png" alt="Dragent" className="h-8 w-8 rounded-[24%]" /> Dragent</div>
-            <span className="inline-flex items-center gap-1.5 text-xs text-white/45"><ShieldCheck className="h-3.5 w-3.5 text-[#4fd4f6]" /> Secure sign-in</span>
+            <span className="inline-flex items-center gap-1.5 text-xs text-white/45"><ShieldCheck className="h-3.5 w-3.5 text-[#ffb08a]" /> Secure sign-in</span>
           </div>
 
-          <div className="my-auto w-full rounded-2xl border border-white/10 bg-[#09090b] p-6 sm:p-8">
+          <div className="my-auto w-full rounded-2xl border border-white/10 bg-[#1d1d1d] p-6 sm:p-8">
             <div className="mb-7">
               <h1 className="font-[family-name:var(--font-outfit)] text-3xl font-semibold tracking-tight text-white">{mode === "signup" ? "Create your account" : "Welcome back"}</h1>
               <p className="mt-2 text-sm leading-6 text-white/50">{isDesktopFlow ? "Sign in to securely connect your Dragent desktop app." : mode === "signup" ? "Start managing your work in one secure workspace." : "Sign in to continue to your Dragent workspace."}</p>
@@ -302,7 +302,7 @@ function LoginDesktopContent() {
                       setError(null);
                       window.location.reload();
                     }}
-                    className="w-full py-3 bg-brand-cyan hover:bg-brand-cyan/90 active:bg-brand-cyan/85 text-white font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 text-sm"
+                    className="w-full py-3 bg-brand-accent hover:bg-brand-accent/90 active:bg-brand-accent/85 text-white font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 text-sm"
                   >
                     <span>Restart Sign-In</span>
                   </button>
@@ -331,7 +331,7 @@ function LoginDesktopContent() {
                             placeholder="Enter your email address"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            className="w-full rounded-xl border border-white/5 bg-[#141414] py-2.5 pl-11 pr-4 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-cyan/50 focus:ring-1 focus:ring-brand-cyan/30 font-inter sm:py-3"
+                            className="w-full rounded-xl border border-white/5 bg-[#262626] py-2.5 pl-11 pr-4 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-accent/50 focus:ring-1 focus:ring-brand-accent/30 font-inter sm:py-3"
                           />
                           <Mail className="absolute left-4 top-3.5 w-4.5 h-4.5 text-gray-500" />
                         </div>
@@ -377,7 +377,7 @@ function LoginDesktopContent() {
                             placeholder="First"
                             value={firstName}
                             onChange={(e) => setFirstName(e.target.value)}
-                            className="w-full rounded-xl border border-white/5 bg-[#141414] px-4 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-cyan/50 focus:ring-1 focus:ring-brand-cyan/30 font-inter sm:py-3"
+                            className="w-full rounded-xl border border-white/5 bg-[#262626] px-4 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-accent/50 focus:ring-1 focus:ring-brand-accent/30 font-inter sm:py-3"
                           />
                         </div>
                         <div className="flex-1">
@@ -391,7 +391,7 @@ function LoginDesktopContent() {
                             placeholder="Last"
                             value={lastName}
                             onChange={(e) => setLastName(e.target.value)}
-                            className="w-full bg-[#141414] border border-white/5 rounded-xl py-3 px-4 text-sm text-white placeholder-gray-500 outline-none focus:border-brand-cyan/50 focus:ring-1 focus:ring-brand-cyan/30 transition-all font-inter"
+                            className="w-full bg-[#262626] border border-white/5 rounded-xl py-3 px-4 text-sm text-white placeholder-gray-500 outline-none focus:border-brand-accent/50 focus:ring-1 focus:ring-brand-accent/30 transition-all font-inter"
                           />
                         </div>
                       </div>
@@ -408,7 +408,7 @@ function LoginDesktopContent() {
                             placeholder="Enter your email address"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
-                            className="w-full rounded-xl border border-white/5 bg-[#141414] py-2.5 pl-11 pr-4 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-cyan/50 focus:ring-1 focus:ring-brand-cyan/30 font-inter sm:py-3"
+                            className="w-full rounded-xl border border-white/5 bg-[#262626] py-2.5 pl-11 pr-4 text-sm text-white placeholder-gray-500 outline-none transition-all focus:border-brand-accent/50 focus:ring-1 focus:ring-brand-accent/30 font-inter sm:py-3"
                           />
                           <Mail className="absolute left-4 top-3.5 w-4.5 h-4.5 text-gray-500" />
                         </div>
@@ -481,14 +481,14 @@ function LoginDesktopContent() {
                   transition={{ duration: 0.3 }}
                   className="text-center py-6 space-y-6"
                 >
-                  <div className="w-16 h-16 rounded-full bg-brand-cyan/10 border border-brand-cyan/20 flex items-center justify-center mx-auto animate-pulse">
-                    <Mail className="w-8 h-8 text-brand-cyan" />
+                  <div className="w-16 h-16 rounded-full bg-brand-accent/10 border border-brand-accent/20 flex items-center justify-center mx-auto animate-pulse">
+                    <Mail className="w-8 h-8 text-brand-accent" />
                   </div>
 
                   <div className="space-y-2">
                     <h2 className="text-xl font-bold text-white font-outfit">Check your inbox</h2>
                     <p className="text-sm text-gray-400 max-w-xs mx-auto leading-relaxed font-inter">
-                      We sent a magic sign-in link to <span className="text-brand-cyan/85 font-semibold">{email}</span>.{" "}
+                      We sent a magic sign-in link to <span className="text-brand-accent/85 font-semibold">{email}</span>.{" "}
                       {mode === "signup"
                         ? "We'll create your account when you click the link."
                         : "Click the link to log in."}
@@ -497,7 +497,7 @@ function LoginDesktopContent() {
 
                   {/* Loader indicator while polling */}
                   <div className="flex items-center justify-center gap-2 p-3 bg-white/5 rounded-xl max-w-xs mx-auto text-xs text-gray-300 border border-white/5">
-                    <Loader2 className="w-4 h-4 text-brand-cyan animate-spin" />
+                    <Loader2 className="w-4 h-4 text-brand-accent animate-spin" />
                     <span>Waiting for authorization link click...</span>
                   </div>
 
@@ -533,8 +533,8 @@ function safeNext(next: string | null): string {
 export default function LoginDesktopPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-[#030303]">
-        <Loader2 className="w-8 h-8 text-brand-cyan animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-[#111111]">
+        <Loader2 className="w-8 h-8 text-brand-accent animate-spin" />
       </div>
     }>
       <LoginDesktopContent />

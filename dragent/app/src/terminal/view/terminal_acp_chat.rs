@@ -500,7 +500,7 @@ impl TerminalView {
             let allow = option.kind.starts_with("allow");
             let color = if allow { theme.accent } else { theme.sub_text() };
             let id = option.id.clone();
-            let button = Container::new(Text::new(option.name.clone(), mono, crate::theme::text_size(11.5)).with_color(color).finish())
+            let button = Container::new(Text::new(option.name.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small()).with_color(color).finish())
                 .with_padding_left(9.0)
                 .with_padding_right(9.0)
                 .with_padding_top(4.0)
@@ -523,7 +523,7 @@ impl TerminalView {
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(8.0)
                     .with_child(
-                        Text::new(format!("Allow the agent to {title}?"), mono, crate::theme::text_size(12.5))
+                        Text::new(format!("Allow the agent to {title}?"), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .finish(),
                     )

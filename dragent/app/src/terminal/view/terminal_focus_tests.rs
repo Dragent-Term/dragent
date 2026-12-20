@@ -369,7 +369,7 @@ fn a_paste_in_another_panes_field_is_not_taken_by_a_terminal() {
     });
 }
 
-/// The pop-up terminal over a page (Settings → Agent accounts → sign in),
+/// The pop-up terminal over a page (Settings → Provider accounts → sign in),
 /// inside the workspace's "click on nothing" handler, which takes the
 /// keyboard back (`WorkspaceAction::BlurAll`).
 struct Popup {

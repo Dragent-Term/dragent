@@ -669,13 +669,13 @@ impl ProjectSidebarView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
                 .with_child(
-                    Text::new(label.clone(), ui, crate::theme::text_size(12.0))
+                    Text::new(label.clone(), ui, crate::theme::type_scale::body())
                         .with_color(foreground)
                         .finish(),
                 );
             if primary {
                 row = row.with_child(
-                    Text::new(shortcut.to_string(), ui, crate::theme::text_size(10.0))
+                    Text::new(shortcut.to_string(), ui, crate::theme::type_scale::caption())
                         .with_color(crate::workspace::panel_nav::with_alpha(foreground, 0.7))
                         .finish(),
                 );
@@ -771,7 +771,7 @@ impl ProjectSidebarView {
                 .with_border(Border::all(1.0).with_border_color(self.theme.outline()))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
                 .with_drop_shadow(DropShadow::new_with_standard_offset_and_spread(
-                    warpui::color::ColorU::new(0, 0, 0, 90),
+                    self.theme.shadow(90),
                 ))
                 .finish(),
         )
@@ -1008,7 +1008,7 @@ impl ProjectSidebarView {
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
             .with_drop_shadow(DropShadow::new_with_standard_offset_and_spread(
-                warpui::color::ColorU::new(0, 0, 0, 70),
+                theme.shadow(70),
             ))
             .finish();
         let card = ConstrainedBox::new(

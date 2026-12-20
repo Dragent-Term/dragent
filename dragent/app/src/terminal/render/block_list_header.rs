@@ -71,6 +71,8 @@ pub struct LivePromptSection {
     pub cursor_row: usize,
     pub cursor_col: usize,
     pub cursor_visible: bool,
+    /// Primary screen's app-requested DECSCUSR shape, if any.
+    pub cursor_shape: Option<dragent_terminal::CursorShape>,
 }
 
 /// Keep only the last few session lines for the typing prompt.
@@ -79,6 +81,7 @@ pub fn extract_prompt_tail(
     cursor_row: usize,
     cursor_col: usize,
     cursor_visible: bool,
+    cursor_shape: Option<dragent_terminal::CursorShape>,
 ) -> LivePromptSection {
     let cursor_row = cursor_row.min(lines.len().saturating_sub(1));
     let end = cursor_row.saturating_add(1).min(lines.len());
@@ -89,6 +92,7 @@ pub fn extract_prompt_tail(
         cursor_row: cursor_row.saturating_sub(start),
         cursor_col,
         cursor_visible,
+        cursor_shape,
     }
 }
 
@@ -255,7 +259,7 @@ pub fn build_block_filter_bar(
             (ColorU::new(0, 0, 0, 0), theme.sub_text())
         };
         Container::new(Box::new(
-            Text::new(".*".to_string(), mono, crate::theme::text_size(11.0)).with_color(fg),
+            Text::new(".*".to_string(), mono, crate::theme::type_scale::small()).with_color(fg),
         ))
         .with_padding_left(5.0)
         .with_padding_right(5.0)
@@ -393,7 +397,7 @@ pub fn build_block_filter_bar(
         .with_spacing(7.0)
         .with_child(Box::new(Expanded::new(1.0, search_field)))
         .with_child(Box::new(
-            Text::new(count_text, mono, crate::theme::text_size(10.5)).with_color(count_color),
+            Text::new(count_text, crate::fonts::ui_role(mono), crate::theme::type_scale::caption()).with_color(count_color),
         ))
         .with_child(previous_match)
         .with_child(next_match)
@@ -472,7 +476,7 @@ fn block_menu_item(
             .with_spacing(9.0)
             .with_child(render_icon(icon, fg, 12.0))
             .with_child(Box::new(
-                Text::new(label.clone(), mono, crate::theme::text_size(12.0)).with_color(fg),
+                Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body()).with_color(fg),
             ))
             .finish();
         Container::new(row)
@@ -693,7 +697,7 @@ pub fn render_fix_button(
         };
 
         Container::new(
-            Text::new(label.to_string(), mono, crate::theme::text_size(12.5))
+            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                 .with_color(label_color)
                 .with_style(warpui::fonts::Properties {
                     weight: warpui::fonts::Weight::Medium,
@@ -828,7 +832,7 @@ pub fn build_block_header_widget(
                 Text::new(
                     header_command_line(&block_command),
                     mono,
-                    crate::theme::text_size(14.0),
+                    crate::theme::type_scale::large(),
                 )
                 .with_color(theme.main_text())
                 .soft_wrap(false)
@@ -857,7 +861,7 @@ pub fn build_block_header_widget(
     };
     if let Some(ms) = live_duration_ms {
         right_side = right_side.with_child(Box::new(
-            Text::new(format_duration(ms), mono, crate::theme::text_size(11.5))
+            Text::new(format_duration(ms), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
                 .with_color(theme.disabled_text()),
         ));
     }
@@ -892,17 +896,13 @@ pub fn build_block_header_widget(
         let badge_bg = ColorU::new(stripe.r, stripe.g, stripe.b, 31);
         let badge_border = ColorU::new(stripe.r, stripe.g, stripe.b, 56);
         let badge_el = Container::new(
-            Text::new(
-                badge_text.to_string(),
-                mono,
-                crate::theme::text_size(11.0),
-            )
-            .with_color(stripe)
-            .with_style(Properties {
-                weight: Weight::Semibold,
-                ..Default::default()
-            })
-            .finish(),
+            Text::new(badge_text.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
+                .with_color(stripe)
+                .with_style(Properties {
+                    weight: Weight::Semibold,
+                    ..Default::default()
+                })
+                .finish(),
         )
         .with_padding_left(7.0)
         .with_padding_right(7.0)
@@ -952,7 +952,7 @@ pub fn build_block_header_widget(
     if !cwd_label.is_empty() {
         header_stack = header_stack.with_child(
             Container::new(
-                Text::new(cwd_label, mono, crate::theme::text_size(11.5))
+                Text::new(cwd_label, mono, crate::theme::type_scale::small())
                     .with_color(theme.sub_text())
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
@@ -965,6 +965,9 @@ pub fn build_block_header_widget(
     }
     header_stack = header_stack.with_child(header_row);
 
+    // The left edge keeps its width (layout counts it) but no status
+    // colour: the dot beside the command carries the status, the frame
+    // stays as quiet as every other line.
     // Pinned to BLOCK_HEADER_HEIGHT: the block height index estimates every
     // header at that constant, so the extra folder line must fit inside it
     // rather than grow the header and desync scrolling/hit-testing.
@@ -973,7 +976,8 @@ pub fn build_block_header_widget(
             .with_padding_left(10.0)
             .with_padding_right(13.0)
             .with_border(
-                warpui_core::scene::Border::left(BLOCK_ACCENT_WIDTH).with_border_color(stripe),
+                warpui_core::scene::Border::left(BLOCK_ACCENT_WIDTH)
+                    .with_border_color(ColorU::new(0, 0, 0, 0)),
             )
             .finish(),
     )
@@ -1000,7 +1004,8 @@ pub fn build_block_header_widget(
                 .with_padding_right(13.0)
                 .with_padding_bottom(8.0)
                 .with_border(
-                    warpui_core::scene::Border::left(BLOCK_ACCENT_WIDTH).with_border_color(stripe),
+                    warpui_core::scene::Border::left(BLOCK_ACCENT_WIDTH)
+                        .with_border_color(ColorU::new(0, 0, 0, 0)),
                 )
                 .finish();
             Flex::column()
@@ -1012,7 +1017,11 @@ pub fn build_block_header_widget(
         _ => header_body,
     };
 
+    // The seam above each header (the line under the block before it) keeps
+    // its point, which the height index counts, but draws nothing.
     Container::new(header_content)
-        .with_border(warpui_core::scene::Border::top(1.0).with_border_color(theme.outline()))
+        .with_border(
+            warpui_core::scene::Border::top(1.0).with_border_color(ColorU::new(0, 0, 0, 0)),
+        )
         .finish()
 }

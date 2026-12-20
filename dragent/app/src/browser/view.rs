@@ -17,7 +17,9 @@ use warpui::elements::{
     EventHandler, Expanded, Flex, MainAxisAlignment, MainAxisSize, ParentElement, SavePosition, Shrinkable,
     Stack, Text,
 };
-use warpui::fonts::FamilyId;
+use warpui::elements::{ClippedScrollable, ScrollbarWidth};
+use warpui::fonts::{FamilyId, Properties, Weight};
+use warpui_core::text_layout::ClipConfig;
 use warpui::r#async::Timer;
 use warpui::{AppContext, Entity, EntityId, TypedActionView, UpdateView, View, ViewContext, ViewHandle};
 use warpui_core::clipboard::ClipboardContent;
@@ -66,8 +68,24 @@ const COVER_RECAPTURE: Duration = Duration::from_millis(120);
 /// Page zoom steps, as in desktop browsers.
 const ZOOM_STEPS: &[f64] = &[0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
+/// One of the right sidebar's browser tabs, as its strip under the address
+/// bar shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DockTab {
+    pub id: usize,
+    pub title: String,
+    pub favicon: Option<PathBuf>,
+    pub active: bool,
+}
+
 #[derive(Clone, Debug)]
 pub enum BrowserAction {
+    /// The sidebar's tab strip: show, close or add a browser tab.
+    DockSelect(usize),
+    DockClose(usize),
+    DockNew,
+    /// A sidebar tab dropped on another.
+    DockMove { source: usize, target: usize },
     Go,
     Back,
     Forward,
@@ -84,6 +102,8 @@ pub enum BrowserAction {
     Retry,
     DismissNotice,
     FocusAddressBar,
+    /// The start page's refresh: look for local servers again now.
+    RefreshServers,
     ToggleMenu,
     CloseMenu,
     Escape,
@@ -173,10 +193,19 @@ struct MobileDrag {
 }
 
 pub enum BrowserEvent {
+    /// The sidebar's tab strip, carried out by the workspace.
+    DockSelect(usize),
+    DockClose(usize),
+    DockNew,
+    /// A tab was dragged onto another: `source` moves to `target`'s place.
+    DockMove { source: usize, target: usize },
     /// Title, address, or loading state changed.
     Changed,
     /// The pane took keyboard focus (the page was clicked or focused).
     Focused,
+    /// The person clicked in the page or navigated it themselves (not an
+    /// agent's command): an agent's tab they use is theirs from here on.
+    PersonActed,
     /// The page asked for a new window; open it as another browser tab.
     OpenInNewTab(BrowserUrl),
     /// The bar's pane actions, which the workspace carries out.
@@ -229,6 +258,10 @@ pub struct BrowserView {
     idle_timer: Option<u64>,
     idle_sequence: u64,
     suggestions: Vec<BrowserUrl>,
+    /// The development servers on this computer, for the start page.
+    servers: Vec<super::local_servers::LocalServer>,
+    /// The first look for servers has finished.
+    servers_scanned: bool,
     menu_open: bool,
     /// The agent picker beside Send while design mode is on, with its search.
     design_menu_open: bool,
@@ -240,6 +273,8 @@ pub struct BrowserView {
     can_go_forward: bool,
     /// `dragent browser` commands waiting for the page.
     agent_queue: Vec<(AgentCommand, AgentReply)>,
+    /// When an agent last ran a command here (a focus right after is its own).
+    last_agent_command: Option<std::time::Instant>,
     /// The phone using this tab now: its name and when it last acted.
     phone_hold: Option<(String, web_time::Instant)>,
     /// The phone asked for its mobile view: the page is laid out at this
@@ -282,6 +317,13 @@ pub struct BrowserView {
     favicon: Option<String>,
     /// The site's icon on disk, for the tab.
     favicon_path: Option<PathBuf>,
+    /// Set while this browser lives in the right sidebar: every sidebar
+    /// browser, for the tab strip under the address bar.
+    dock_tabs: Option<Vec<DockTab>>,
+    dock_strip_scroll: warpui::elements::ClippedScrollStateHandle,
+    /// Each sidebar tab's drag, for reordering the strip.
+    dock_drag_states: RefCell<HashMap<usize, warpui::elements::DraggableState>>,
+    servers_scroll: warpui::elements::ClippedScrollStateHandle,
     /// Browser profiles offered on the menu's Import page.
     #[cfg(not(target_family = "wasm"))]
     import_sources: Vec<dragent_host::browser_cookies::Source>,
@@ -318,7 +360,7 @@ impl BrowserView {
             InputEditor::new(
                 "Search or enter an address",
                 font,
-                text_size(12.5),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.sub_text(),
                 theme.accent,
@@ -344,7 +386,7 @@ impl BrowserView {
             InputEditor::new(
                 "Find an agent or session",
                 font,
-                text_size(12.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -365,7 +407,7 @@ impl BrowserView {
             InputEditor::new(
                 "Find in page",
                 font,
-                text_size(12.5),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -417,6 +459,8 @@ impl BrowserView {
             idle_timer: None,
             idle_sequence: 0,
             suggestions: Vec::new(),
+            servers: Vec::new(),
+            servers_scanned: false,
             menu_open: false,
             design_menu_open: false,
             design_search,
@@ -426,6 +470,7 @@ impl BrowserView {
             can_go_back: false,
             can_go_forward: false,
             agent_queue: Vec::new(),
+            last_agent_command: None,
             phone_hold: None,
             phone_viewport: None,
             phone_taken_back: false,
@@ -453,6 +498,10 @@ impl BrowserView {
             window_id: ctx.window_id(),
             favicon: None,
             favicon_path: None,
+            dock_tabs: None,
+            dock_strip_scroll: Default::default(),
+            dock_drag_states: Default::default(),
+            servers_scroll: Default::default(),
             #[cfg(not(target_family = "wasm"))]
             import_sources: Vec::new(),
             #[cfg(not(target_family = "wasm"))]
@@ -482,6 +531,19 @@ impl BrowserView {
 
     pub fn project_root(&self) -> Option<PathBuf> {
         self.project_root.clone()
+    }
+
+    /// The sidebar's browser tabs to show under the address bar; `None`
+    /// for a browser outside the sidebar.
+    pub fn set_dock_tabs(&mut self, tabs: Option<Vec<DockTab>>, ctx: &mut ViewContext<Self>) {
+        if self.dock_tabs != tabs {
+            self.dock_tabs = tabs;
+            ctx.notify();
+        }
+    }
+
+    pub(super) fn docked(&self) -> bool {
+        self.dock_tabs.is_some()
     }
 
     pub fn title(&self) -> String {
@@ -539,6 +601,16 @@ impl BrowserView {
 
     pub fn set_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
         self.theme = theme;
+        // The address bar, find bar and design search keep the colours
+        // they were made with unless told: old light text on a new light
+        // page reads as nothing.
+        for editor in [self.address.clone(), self.design_search.clone(), self.find.clone()] {
+            ctx.update_view(&editor, |editor, editor_ctx| editor.set_theme(theme, editor_ctx));
+        }
+        // The page itself switches light/dark with the app.
+        if let Some(engine) = self.surface.borrow().engine.as_ref() {
+            engine.set_dark(theme.is_dark);
+        }
         self.sync_design();
         ctx.notify();
     }
@@ -692,13 +764,19 @@ impl BrowserView {
     fn poll_suggestions(&mut self, ctx: &mut ViewContext<Self>) {
         let generation = self.generation;
         ctx.spawn(
-            async move { ports::running_local_servers() },
+            async move { super::local_servers::scan() },
             move |view, servers, ctx| {
                 if view.generation != generation || view.phase != Phase::Start {
                     return;
                 }
-                if view.suggestions != servers {
-                    view.suggestions = servers;
+                let urls: Vec<BrowserUrl> = servers.iter().map(|server| server.url.clone()).collect();
+                if view.suggestions != urls {
+                    view.suggestions = urls;
+                    ctx.notify();
+                }
+                if view.servers != servers || !view.servers_scanned {
+                    view.servers = servers;
+                    view.servers_scanned = true;
                     ctx.notify();
                 }
                 if view.active {
@@ -868,6 +946,11 @@ impl BrowserView {
             // Keyboard shortcuts must act on this pane now (on_focus also
             // tells the workspace to select it).
             ctx.focus_self();
+            // The page took the focus on its own: it was clicked, by the
+            // person unless an agent's command has just run there.
+            if super::agent::focus_is_person(self.last_agent_command.map(|at| at.elapsed())) {
+                ctx.emit(BrowserEvent::PersonActed);
+            }
         }
 
         let (placement, has_engine) = {
@@ -888,6 +971,7 @@ impl BrowserView {
                 let wake = self.surface.borrow().wake.clone();
                 match Engine::create(parent, &self.session, bounds, self.page.clone(), wake, self.mobile) {
                     Ok(mut engine) => {
+                        engine.set_dark(self.theme.is_dark);
                         engine.place(Some(bounds), true);
                         if self.focused {
                             engine.focus();
@@ -1050,6 +1134,7 @@ impl BrowserView {
     /// the agent acts on the answer.) Going to another page answers at once;
     /// with no page on screen the answer says so.
     pub fn agent_now(&mut self, command: AgentCommand, reply: AgentReply, ctx: &mut ViewContext<Self>) {
+        self.last_agent_command = Some(std::time::Instant::now());
         if let AgentCommand::Open(url) = &command {
             self.navigate(url.clone(), ctx);
             return reply(Ok("opening".into()));
@@ -1090,6 +1175,7 @@ impl BrowserView {
 
     /// Run a `dragent browser` command in this pane once the page is ready.
     pub fn agent(&mut self, command: AgentCommand, reply: AgentReply, ctx: &mut ViewContext<Self>) {
+        self.last_agent_command = Some(std::time::Instant::now());
         match &command {
             AgentCommand::Open(url) => {
                 self.navigate(url.clone(), ctx);
@@ -1524,8 +1610,10 @@ impl BrowserView {
         let label = source.label();
         self.notice = Some(format!("Reading sign-ins from {label}… Your Mac may ask to allow access in the Keychain."));
         let replies = self.replies.clone();
+        // The person clicked import: the browser's cookie key may need the Keychain.
+        let consent = dragent_host::secrets::Consent::person_clicked();
         ctx.spawn(
-            async move { dragent_host::browser_cookies::read(&source) },
+            async move { dragent_host::browser_cookies::read(&source, consent) },
             move |_, read, _| {
                 let _ = replies.try_send(EngineReply::Cookies { label, read });
             },
@@ -1731,7 +1819,7 @@ impl BrowserView {
                 (false, true) => (theme.surface_2(), theme.main_text()),
             };
             Container::new(
-                Text::new(label.clone(), font, text_size(12.5))
+                Text::new(label.clone(), font, crate::theme::type_scale::body())
                     .with_color(color)
                     .soft_wrap(false)
                     .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
@@ -1769,7 +1857,7 @@ impl BrowserView {
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(super::app_links::prompt(&scheme), self.font, text_size(12.0))
+                        Text::new(super::app_links::prompt(&scheme), self.font, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .finish(),
                     )
@@ -1782,7 +1870,7 @@ impl BrowserView {
         .with_padding_left(12.0)
         .with_padding_right(6.0)
         .with_vertical_padding(4.0)
-        .with_background_color(theme.surface_1())
+        .with_background_color(theme.content_background())
         .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
         .finish()
     }
@@ -1797,7 +1885,7 @@ impl BrowserView {
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(notice.to_string(), self.font, text_size(12.0))
+                        Text::new(notice.to_string(), self.font, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .finish(),
                     )
@@ -1814,7 +1902,7 @@ impl BrowserView {
         .with_padding_left(12.0)
         .with_padding_right(6.0)
         .with_vertical_padding(2.0)
-        .with_background_color(theme.surface_1())
+        .with_background_color(theme.content_background())
         .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
         .finish()
     }
@@ -1849,13 +1937,13 @@ impl BrowserView {
                 .finish(),
             )
             .with_child(
-                Text::new(title.to_string(), self.font, text_size(15.0))
+                Text::new(title.to_string(), self.font, crate::theme::type_scale::heading())
                     .with_color(theme.main_text())
                     .finish(),
             )
             .with_child(
                 ConstrainedBox::new(
-                    Text::new(detail.to_string(), self.font, text_size(12.5))
+                    Text::new(detail.to_string(), self.font, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -1876,90 +1964,270 @@ impl BrowserView {
         }
         Container::new(Align::new(column.finish()).finish())
             .with_uniform_padding(24.0)
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish()
     }
 
+    /// A blank tab's start page: the development servers running on this
+    /// computer as cards (a small page preview, the page's title or tool,
+    /// its address and folder, a green live dot) under a "Local" heading
+    /// with a refresh button. Picked up on their own as they start.
     fn render_start(&self) -> Box<dyn Element> {
         let theme = self.theme;
-        let servers: Box<dyn Element> = if self.suggestions.is_empty() {
-            Text::new(
-                "No local servers found yet. Start one in a terminal and it appears here."
-                    .to_string(),
-                self.font,
-                text_size(12.0),
+        let font = self.font;
+        let heading = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    Text::new("Local".to_string(), font, crate::theme::type_scale::heading())
+                        .with_color(theme.disabled_text())
+                        .with_style(Properties::default().weight(Weight::Medium))
+                        .finish(),
+                )
+                .finish(),
             )
-            .with_color(theme.disabled_text())
+            .with_child(self.icon_button(
+                "servers-refresh",
+                AppIcon::RefreshCw,
+                true,
+                BrowserAction::RefreshServers,
+            ))
+            .finish();
+        let body: Box<dyn Element> = if self.servers.is_empty() {
+            let (icon, title, detail) = if self.servers_scanned {
+                (AppIcon::Globe, "No local servers", "Try another browser URL")
+            } else {
+                (AppIcon::RefreshCw, "Scanning local servers", "Checking localhost ports")
+            };
+            Align::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_main_axis_size(MainAxisSize::Min)
+                    .with_child(
+                        Container::new(render_icon(icon, theme.disabled_text(), 56.0))
+                            .with_margin_bottom(16.0)
+                            .finish(),
+                    )
+                    .with_child(
+                        Text::new(title.to_string(), font, crate::theme::type_scale::heading())
+                            .with_color(theme.main_text())
+                            .with_style(Properties::default().weight(Weight::Semibold))
+                            .finish(),
+                    )
+                    .with_child(
+                        Container::new(
+                            Text::new(detail.to_string(), font, crate::theme::type_scale::body())
+                                .with_color(theme.disabled_text())
+                                .finish(),
+                        )
+                        .with_margin_top(8.0)
+                        .finish(),
+                    )
+                    .finish(),
+            )
             .finish()
         } else {
             let mut list = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_spacing(2.0);
-            for url in &self.suggestions {
-                let label = url.host_label();
-                let font = self.font;
-                let view_id = self.view_id;
-                let open = url.clone();
-                list = list.with_child(
-                    Hoverable::new(self.mouse(&format!("server-{label}")), move |state| {
-                        Container::new(
+                .with_spacing(8.0);
+            for server in &self.servers {
+                list = list.with_child(self.render_server_card(server));
+            }
+            ClippedScrollable::vertical(
+                self.servers_scroll.clone(),
+                Container::new(list.finish()).with_padding_bottom(24.0).finish(),
+                ScrollbarWidth::Auto,
+                theme.disabled_text().into(),
+                theme.sub_text().into(),
+                ColorU::transparent_black().into(),
+            )
+            .with_overlayed_scrollbar()
+            .finish()
+        };
+        let column = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(heading)
+            .with_child(
+                Expanded::new(1.0, Container::new(body).with_margin_top(16.0).finish()).finish(),
+            )
+            .finish();
+        Container::new(
+            Align::new(ConstrainedBox::new(column).with_max_width(832.0).finish())
+                .top_center()
+                .finish(),
+        )
+        .with_padding_left(32.0)
+        .with_padding_right(32.0)
+        .with_padding_top(36.0)
+        .with_background_color(theme.content_background())
+        .finish()
+    }
+
+    /// One server on the start page; a click opens it in this tab.
+    fn render_server_card(&self, server: &super::local_servers::LocalServer) -> Box<dyn Element> {
+        let theme = self.theme;
+        let font = self.font;
+        let view_id = self.view_id;
+        let open = server.url.clone();
+        let label = server.label().to_string();
+        let address = server.address_label();
+        let folder = server.folder.clone();
+        let port = server.ports.first().copied();
+        let live = theme.ui_green();
+        Hoverable::new(self.mouse(&format!("server-{}", server.url.as_str())), move |state| {
+            let hovered = state.is_hovered();
+            // A tiny browser window with the page's name and address in it.
+            let thumbnail = Container::new(
+                ConstrainedBox::new(
+                    Flex::column()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                        .with_main_axis_size(MainAxisSize::Max)
+                        .with_child(
                             Flex::row()
-                                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                                .with_spacing(10.0)
-                                .with_child(render_icon(AppIcon::Globe, theme.accent, 14.0))
-                                .with_child(
-                                    Expanded::new(
-                                        1.0,
-                                        Text::new(label.clone(), font, text_size(12.5))
-                                            .with_color(theme.main_text())
-                                            .finish(),
-                                    )
-                                    .finish(),
-                                )
-                                .with_child(render_icon(
-                                    AppIcon::ArrowRight,
-                                    if state.is_hovered() {
-                                        theme.main_text()
-                                    } else {
-                                        theme.sub_text()
-                                    },
-                                    13.0,
-                                ))
+                                .with_spacing(3.0)
+                                .with_child(window_dot(theme.ui_red()))
+                                .with_child(window_dot(theme.ui_yellow()))
+                                .with_child(window_dot(theme.ui_green()))
                                 .finish(),
                         )
-                        .with_horizontal_padding(12.0)
-                        .with_vertical_padding(8.0)
-                        .with_background_color(if state.is_hovered() {
-                            theme.surface_2()
-                        } else {
-                            theme.surface_1()
-                        })
-                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-                        .finish()
-                    })
-                    .with_cursor(Cursor::PointingHand)
-                    .on_click(move |ctx, _, _| {
-                        ctx.dispatch_typed_action_for(view_id, BrowserAction::Open(open.clone()))
-                    })
-                    .finish(),
+                        .with_child(
+                            Expanded::new(
+                                1.0,
+                                Flex::column()
+                                    .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                                    .with_main_axis_size(MainAxisSize::Max)
+                                    .with_main_axis_alignment(MainAxisAlignment::Center)
+                                    .with_spacing(2.0)
+                                    .with_child(
+                                        Clipped::new(
+                                            Text::new(label.clone(), font, 7.0)
+                                                .with_color(theme.main_text())
+                                                .with_style(
+                                                    Properties::default().weight(Weight::Bold),
+                                                )
+                                                .soft_wrap(false)
+                                                .finish(),
+                                        )
+                                        .finish(),
+                                    )
+                                    .with_children(port.map(|port| {
+                                        Text::new(format!("localhost:{port}"), font, 6.0)
+                                            .with_color(theme.sub_text())
+                                            .soft_wrap(false)
+                                            .finish()
+                                    }))
+                                    .finish(),
+                            )
+                            .finish(),
+                        )
+                        .finish(),
+                )
+                .with_width(72.0 - 12.0)
+                .with_height(48.0 - 12.0)
+                .finish(),
+            )
+            .with_uniform_padding(6.0)
+            .with_background_color(theme.editor_background())
+            .with_border(Border::all(1.0).with_border_color(theme.border()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+            .finish();
+            let mut meta = Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(6.0)
+                .with_child(
+                    Text::new(address.clone(), font, crate::theme::type_scale::body())
+                        .with_color(theme.disabled_text())
+                        .soft_wrap(false)
+                        .finish(),
                 );
+            if let Some(folder) = &folder {
+                meta = meta
+                    .with_child(
+                        Text::new("·".to_string(), font, crate::theme::type_scale::body())
+                            .with_color(theme.disabled_text())
+                            .finish(),
+                    )
+                    .with_child(
+                        Shrinkable::new(
+                            1.0,
+                            Clipped::new(
+                                Text::new(folder.clone(), font, crate::theme::type_scale::body())
+                                    .with_color(theme.disabled_text())
+                                    .soft_wrap(false)
+                                    .with_clip(ClipConfig::ellipsis())
+                                    .finish(),
+                            )
+                            .finish(),
+                        )
+                        .finish(),
+                    );
             }
-            ConstrainedBox::new(list.finish())
-                .with_width(300.0)
-                .finish()
-        };
-        self.status_page(
-            AppIcon::Globe,
-            "Open a page",
-            "Search or enter an address above, or open a server running on this computer.",
-            Some(servers),
-            vec![self.text_button(
-                "start-address",
-                "Enter an address",
-                false,
-                BrowserAction::FocusAddressBar,
-            )],
-        )
+            let identity = Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                .with_spacing(3.0)
+                .with_child(
+                    Clipped::new(
+                        Text::new(label.clone(), font, crate::theme::type_scale::large())
+                            .with_color(theme.main_text())
+                            .with_style(Properties::default().weight(Weight::Semibold))
+                            .soft_wrap(false)
+                            .with_clip(ClipConfig::ellipsis())
+                            .finish(),
+                    )
+                    .finish(),
+                )
+                .with_child(meta.finish())
+                .finish();
+            // The green "running" dot with its soft halo.
+            let dot = Container::new(
+                Container::new(
+                    ConstrainedBox::new(Empty::new().finish())
+                        .with_width(8.0)
+                        .with_height(8.0)
+                        .finish(),
+                )
+                .with_background_color(live)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+                .finish(),
+            )
+            .with_uniform_padding(2.5)
+            .with_background_color(ColorU::new(live.r, live.g, live.b, 41))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.5)))
+            .with_margin_right(4.0)
+            .finish();
+            Container::new(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_spacing(14.0)
+                    .with_child(thumbnail)
+                    .with_child(Expanded::new(1.0, identity).finish())
+                    .with_child(dot)
+                    .finish(),
+            )
+            .with_horizontal_padding(12.0)
+            .with_vertical_padding(10.0)
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+            .with_border(Border::all(1.0).with_border_color(if hovered {
+                theme.outline()
+            } else {
+                theme.border()
+            }))
+            .with_background_color(if hovered {
+                theme.surface_1()
+            } else {
+                ColorU::transparent_black()
+            })
+            .finish()
+        })
+        .with_cursor(Cursor::PointingHand)
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(view_id, BrowserAction::Open(open.clone()))
+        })
+        .finish()
     }
 
     fn render_body(&self) -> Box<dyn Element> {
@@ -1968,10 +2236,10 @@ impl BrowserView {
             Phase::Start => self.render_start(),
             // Keep the current page up while a local server is re-checked.
             Phase::Probing if self.surface.borrow().engine.is_some() => {
-                BrowserSurface::new(self.surface.clone(), self.theme.background).finish()
+                BrowserSurface::new(self.surface.clone(), self.theme.content_background()).finish()
             }
             Phase::Probing => Container::new(Flex::column().finish())
-                .with_background_color(self.theme.background)
+                .with_background_color(self.theme.content_background())
                 .finish(),
             Phase::WaitingForServer => self.status_page(
                 AppIcon::Clock,
@@ -2005,7 +2273,7 @@ impl BrowserView {
                 vec![self.text_button("crashed-reload", "Reload page", true, BrowserAction::Retry)],
             ),
             Phase::Page if self.mobile => self.render_mobile_page(),
-            Phase::Page => BrowserSurface::new(self.surface.clone(), self.theme.background).finish(),
+            Phase::Page => BrowserSurface::new(self.surface.clone(), self.theme.content_background()).finish(),
         }
     }
 
@@ -2060,7 +2328,7 @@ impl BrowserView {
         };
         let page = ConstrainedBox::new(
             Container::new(
-                BrowserSurface::new(self.surface.clone(), theme.background).finish(),
+                BrowserSurface::new(self.surface.clone(), theme.content_background()).finish(),
             )
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .finish(),
@@ -2072,7 +2340,7 @@ impl BrowserView {
             .finish();
         let size = Container::new(
             Align::new(
-                Text::new(format!("{width:.0} px"), self.font, text_size(11.0))
+                Text::new(format!("{width:.0} px"), self.font, crate::theme::type_scale::small())
                     .with_color(if dragging { theme.main_text() } else { theme.disabled_text() })
                     .finish(),
             )
@@ -2099,7 +2367,7 @@ impl BrowserView {
                 .with_child(Expanded::new(1.0, Clipped::new(row).finish()).finish())
                 .finish(),
         )
-        .with_background_color(theme.surface_1())
+        .with_background_color(theme.content_background())
         .finish();
         // The drag is followed over the whole area, so the pointer may leave
         // the grip; releasing anywhere ends it.
@@ -2192,9 +2460,12 @@ impl View for BrowserView {
             .with_main_axis_alignment(MainAxisAlignment::Start)
             .with_child(
                 Container::new(self.render_bar())
-                    .with_background_color(theme.surface_1())
+                    .with_background_color(theme.content_background())
                     .finish(),
             );
+        if let Some(tabs) = &self.dock_tabs {
+            column = column.with_child(self.render_dock_strip(tabs));
+        }
         if self.find_open {
             column = column.with_child(self.render_find_bar());
         }
@@ -2209,7 +2480,7 @@ impl View for BrowserView {
                 .with_child(Expanded::new(1.0, self.render_body()).finish())
                 .finish(),
         )
-        .with_background_color(theme.background)
+        .with_background_color(theme.content_background())
         .finish();
         // A phone is using this tab: the same cover a phone-held terminal
         // gets, with the one button that takes it back.
@@ -2245,7 +2516,34 @@ impl TypedActionView for BrowserView {
     type Action = BrowserAction;
 
     fn handle_action(&mut self, action: &BrowserAction, ctx: &mut ViewContext<Self>) {
+        // Actions come from the person (the bar, shortcuts), never an agent:
+        // going somewhere makes the page theirs.
+        if matches!(
+            action,
+            BrowserAction::Go
+                | BrowserAction::Open(_)
+                | BrowserAction::Back
+                | BrowserAction::Forward
+                | BrowserAction::Reload
+                | BrowserAction::ReloadOrStop
+                | BrowserAction::HardReload
+                | BrowserAction::Retry
+        ) {
+            ctx.emit(BrowserEvent::PersonActed);
+        }
         match action {
+            BrowserAction::DockSelect(id) => ctx.emit(BrowserEvent::DockSelect(*id)),
+            BrowserAction::DockClose(id) => ctx.emit(BrowserEvent::DockClose(*id)),
+            BrowserAction::DockNew => ctx.emit(BrowserEvent::DockNew),
+            BrowserAction::DockMove { source, target } => {
+                ctx.emit(BrowserEvent::DockMove { source: *source, target: *target })
+            }
+            BrowserAction::RefreshServers => {
+                self.servers_scanned = false;
+                self.servers.clear();
+                ctx.notify();
+                self.poll_suggestions(ctx);
+            }
             BrowserAction::ToggleDesign => self.toggle_design(ctx),
             BrowserAction::SendDesign => self.send_design(ctx),
             BrowserAction::DesignDraw => self.design_draw(ctx),
@@ -2657,4 +2955,17 @@ impl PollState {
             }
         }
     }
+}
+
+/// One of a window's three coloured dots, for a server card's preview.
+fn window_dot(color: ColorU) -> Box<dyn Element> {
+    Container::new(
+        ConstrainedBox::new(Empty::new().finish())
+            .with_width(3.0)
+            .with_height(3.0)
+            .finish(),
+    )
+    .with_background_color(color)
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(1.5)))
+    .finish()
 }

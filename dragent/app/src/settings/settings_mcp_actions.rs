@@ -71,6 +71,59 @@ impl SettingsView {
                 }
                 ctx.notify();
             }
+            SettingsAction::ToggleMcpTool { server_index, tool } => {
+                if let Some(server) = self.app_settings.mcp_servers.get_mut(*server_index) {
+                    if let Some(at) = server.disabled_tools.iter().position(|t| t == tool) {
+                        server.disabled_tools.remove(at);
+                    } else {
+                        server.disabled_tools.push(tool.clone());
+                    }
+                    self.persist_mcp_servers(ctx);
+                    ctx.emit(SettingsEvent::AppSettingsChanged);
+                    ctx.notify();
+                }
+            }
+            SettingsAction::RefreshMcpServer(index) => {
+                if let Some(server) = self.app_settings.mcp_servers.get(*index) {
+                    if server.enabled {
+                        let name = server.name.clone();
+                        self.mcp_status_message = Some(format!("Reconnecting '{name}'…"));
+                        let tx = self.mcp_reconnect_tx.clone();
+                        let name_for_cb = name.clone();
+                        crate::agent::mcp::reinit_server(
+                            &name,
+                            Some(Box::new(move || {
+                                let _ = tx.send_blocking(name_for_cb);
+                            })),
+                        );
+                    }
+                }
+            }
+            SettingsAction::RefreshAllMcpServers => {
+                let names: Vec<String> = self
+                    .app_settings
+                    .mcp_servers
+                    .iter()
+                    .filter(|server| server.enabled)
+                    .map(|server| server.name.clone())
+                    .collect();
+                if names.is_empty() {
+                    return;
+                }
+                self.mcp_status_message =
+                    Some(format!("Reconnecting {} server(s)…", names.len()));
+                let tx = self.mcp_reconnect_tx.clone();
+                for name in names {
+                    let tx = tx.clone();
+                    let name_for_cb = name.clone();
+                    crate::agent::mcp::reinit_server(
+                        &name,
+                        Some(Box::new(move || {
+                            let _ = tx.send_blocking(name_for_cb);
+                        })),
+                    );
+                }
+            }
             SettingsAction::ToggleMcpEnabled(index) => {
                 if let Some(server) = self.app_settings.mcp_servers.get_mut(*index) {
                     server.enabled = !server.enabled;
@@ -168,6 +221,50 @@ impl SettingsView {
                 ctx.emit(SettingsEvent::AppSettingsChanged);
                 ctx.notify();
             }
+            SettingsAction::ToggleMcpGatewaySignIn => {
+                let on = !dragent_host::mcp_gateway::sign_in_once();
+                match dragent_host::mcp_gateway::set_sign_in_once(on) {
+                    Ok(()) => {
+                        self.mcp_status_message = Some(if on {
+                            "Agents now sign in to MCP servers through Dragent.".into()
+                        } else {
+                            "Agents now get each MCP server's own settings.".into()
+                        });
+                        self.sync_mcp_agents(ctx);
+                    }
+                    Err(error) => {
+                        self.mcp_status_message =
+                            Some(format!("Couldn't save the MCP sign-in setting: {error}"));
+                    }
+                }
+                ctx.notify();
+            }
+            SettingsAction::RotateMcpGatewayKey => {
+                match dragent_host::mcp_gateway::rotate_token() {
+                    Ok(()) => {
+                        self.mcp_status_message = Some(
+                            "Rotated the gateway key. Agents pick it up on the next sync.".into(),
+                        );
+                    }
+                    Err(error) => {
+                        self.mcp_status_message =
+                            Some(format!("Couldn't rotate the MCP gateway key: {error}"));
+                    }
+                }
+                ctx.notify();
+            }
+            SettingsAction::ToggleMcpOnDemandTools => {
+                let on = !self.app_settings.load_mcp_tools_on_demand;
+                self.app_settings.load_mcp_tools_on_demand = on;
+                self.app_settings.save();
+                self.mcp_status_message = Some(if on {
+                    "MCP tools load on demand once there are more than 20.".into()
+                } else {
+                    "Every MCP tool is sent with each turn.".into()
+                });
+                ctx.emit(SettingsEvent::AppSettingsChanged);
+                ctx.notify();
+            }
             _ => {}
         }
     }
@@ -178,6 +275,12 @@ impl SettingsView {
     /// off the main thread. What the sync did is added to the status line.
     pub(crate) fn persist_mcp_servers(&mut self, ctx: &mut ViewContext<Self>) {
         super::mcp_config::save_entries(&self.app_settings.mcp_servers);
+        self.sync_mcp_agents(ctx);
+    }
+
+    /// Rewrite the other agents' MCP settings from the saved server list,
+    /// off the main thread, and report what changed on the status line.
+    pub(crate) fn sync_mcp_agents(&mut self, ctx: &mut ViewContext<Self>) {
         #[cfg(not(target_family = "wasm"))]
         {
             let entries = self.app_settings.mcp_servers.clone();
@@ -196,5 +299,7 @@ impl SettingsView {
                 ctx.notify();
             });
         }
+        #[cfg(target_family = "wasm")]
+        let _ = ctx;
     }
 }

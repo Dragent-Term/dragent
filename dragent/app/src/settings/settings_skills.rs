@@ -47,8 +47,8 @@ impl SettingsView {
     pub(crate) fn render_skill_delete_confirm(&self, theme: &Theme) -> Box<dyn Element> {
         let path = self.pending_skill_delete.as_ref().unwrap();
         let dialog = Container::new(Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(12.0)
-            .with_child(Text::new("Delete this skill?", self.ui_font, crate::theme::text_size(17.0)).with_color(theme.main_text()).finish())
-            .with_child(Text::new(format!("{} will be removed. This shared Agent Skills location may also be used by other tools.", path.parent().unwrap_or(path).display()), self.ui_font, crate::theme::text_size(12.0)).with_color(theme.sub_text()).finish())
+            .with_child(Text::new("Delete this skill?", self.ui_font, crate::theme::type_scale::title()).with_color(theme.main_text()).finish())
+            .with_child(Text::new(format!("{} will be removed. This shared Agent Skills location may also be used by other tools.", path.parent().unwrap_or(path).display()), self.ui_font, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish())
             .with_child(Flex::row().with_main_axis_alignment(MainAxisAlignment::End).with_spacing(8.0)
                 .with_child(secondary_button(theme, self.ui_font, self.view_id, self.hover("skill-delete-cancel"), "Cancel", SettingsAction::CancelDeleteSkill))
                 .with_child(super::widgets::danger_button(theme, self.ui_font, self.view_id, self.hover("skill-delete-confirm"), "Delete", SettingsAction::ConfirmDeleteSkill)).finish()).finish())
@@ -56,7 +56,7 @@ impl SettingsView {
         Container::new(
             Align::new(ConstrainedBox::new(dialog).with_max_width(520.0).finish()).finish(),
         )
-        .with_background_color(ColorU::new(0, 0, 0, 160))
+        .with_background_color(theme.scrim(160))
         .finish()
     }
     /// The preview before Dragent writes into another agent's own setup:
@@ -105,12 +105,12 @@ impl SettingsView {
             }
         };
         let small = |text: String, color| {
-            Text::new(text, self.ui_font, crate::theme::text_size(12.0)).with_color(color).finish()
+            Text::new(text, self.ui_font, crate::theme::type_scale::body()).with_color(color).finish()
         };
         let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(3.0);
         for path in paths {
             list = list.with_child(
-                Text::new(path, self.ui_font, crate::theme::text_size(11.5))
+                Text::new(path, self.ui_font, crate::theme::type_scale::small())
                     .with_color(theme.main_text())
                     .finish(),
             );
@@ -125,7 +125,7 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new(title, self.ui_font, crate::theme::text_size(17.0))
+                    Text::new(title, self.ui_font, crate::theme::type_scale::title())
                         .with_color(theme.main_text())
                         .finish(),
                 )
@@ -148,7 +148,7 @@ impl SettingsView {
         .with_uniform_padding(22.0)
         .finish();
         Container::new(Align::new(ConstrainedBox::new(dialog).with_max_width(560.0).finish()).finish())
-            .with_background_color(ColorU::new(0, 0, 0, 160))
+            .with_background_color(theme.scrim(160))
             .finish()
     }
     pub(crate) fn render_skill_modal(&self, theme: &Theme, draft: &SkillDraft) -> Box<dyn Element> {
@@ -159,7 +159,7 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(5.0)
                 .with_child(
-                    Text::new(label.to_string(), ui, crate::theme::text_size(12.0))
+                    Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -191,12 +191,12 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new("Create a skill", ui, crate::theme::text_size(17.0))
+                    Text::new("Create a skill", ui, crate::theme::type_scale::title())
                         .with_color(theme.main_text())
                         .finish(),
                 )
                 .with_child(if let Some(message) = &self.status_message {
-                    Text::new(message.clone(), ui, crate::theme::text_size(12.0))
+                    Text::new(message.clone(), ui, crate::theme::type_scale::body())
                         .with_color(theme.ui_red())
                         .finish()
                 } else {
@@ -258,7 +258,7 @@ impl SettingsView {
         Container::new(
             Align::new(ConstrainedBox::new(dialog).with_max_width(620.0).finish()).finish(),
         )
-        .with_background_color(ColorU::new(0, 0, 0, 160))
+        .with_background_color(theme.scrim(160))
         .finish()
     }
     /// The "Log out?" confirmation, warning about any live shared session.
@@ -297,7 +297,7 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(4.0)
                 .with_child(
-                    Text::new(label.to_string(), ui, crate::theme::text_size(12.0))
+                    Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -334,7 +334,7 @@ impl SettingsView {
                         }
                         .to_string(),
                         ui,
-                        crate::theme::text_size(16.0),
+                        crate::theme::type_scale::title(),
                     )
                         .with_color(theme.main_text())
                         .finish(),
@@ -343,7 +343,7 @@ impl SettingsView {
                     Text::new(
                         "Configure a custom endpoint. Note: The endpoint must support the OpenAI-compatible Chat Completions API format (e.g. Ollama, LM Studio, or custom proxies).".to_string(),
                         ui,
-                        crate::theme::text_size(12.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -378,7 +378,7 @@ impl SettingsView {
         let centered_dialog = ConstrainedBox::new(dialog).with_max_width(480.0).finish();
 
         Container::new(Align::new(centered_dialog).finish())
-            .with_background_color(warpui::color::ColorU::new(0, 0, 0, 160))
+            .with_background_color(theme.shadow(160))
             .finish()
     }
 }
@@ -415,7 +415,7 @@ impl SettingsView {
                 InputEditor::new_secure(
                     placeholder,
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                     theme.main_text(),
                     theme.disabled_text(),
                     theme.accent,
@@ -493,7 +493,7 @@ impl SettingsView {
                 InputEditor::new_secure(
                     "e.g. GitHub",
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                     theme.main_text(),
                     theme.disabled_text(),
                     theme.accent,
@@ -511,7 +511,7 @@ impl SettingsView {
                 InputEditor::new_secure(
                     "command or https://...",
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                     theme.main_text(),
                     theme.disabled_text(),
                     theme.accent,
@@ -529,7 +529,7 @@ impl SettingsView {
                 InputEditor::new_secure(
                     "one argument per line",
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                     theme.main_text(),
                     theme.disabled_text(),
                     theme.accent,
@@ -547,7 +547,7 @@ impl SettingsView {
                 InputEditor::new_secure(
                     "KEY=value (one per line)",
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                     theme.main_text(),
                     theme.disabled_text(),
                     theme.accent,
@@ -565,7 +565,7 @@ impl SettingsView {
                 InputEditor::new_secure(
                     "Bearer token (optional)",
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                     theme.main_text(),
                     theme.disabled_text(),
                     theme.accent,
@@ -662,6 +662,7 @@ impl SettingsView {
             token_url: None,
             oauth_scope: None,
             sync_agents: draft.sync_agents.clone(),
+            disabled_tools: Vec::new(),
         };
 
         let is_sse = draft.transport == McpTransport::Sse;
@@ -732,7 +733,7 @@ impl SettingsView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(4.0)
                 .with_child(
-                    Text::new(label.to_string(), ui, crate::theme::text_size(12.0))
+                    Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -758,7 +759,7 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(4.0)
             .with_child(
-                Text::new("Transport".to_string(), ui, crate::theme::text_size(12.0))
+                Text::new("Transport".to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -855,7 +856,7 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(14.0)
             .with_child(
-                Text::new(title.to_string(), ui, crate::theme::text_size(16.0))
+                Text::new(title.to_string(), ui, crate::theme::type_scale::title())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -890,7 +891,7 @@ impl SettingsView {
         let centered = ConstrainedBox::new(dialog).with_max_width(520.0).finish();
 
         Container::new(Align::new(centered).finish())
-            .with_background_color(warpui::color::ColorU::new(0, 0, 0, 160))
+            .with_background_color(theme.shadow(160))
             .finish()
     }
 }
@@ -919,7 +920,7 @@ fn agent_choice(
                 1.0,
             ))
             .with_child(
-                Text::new(agent.label().to_string(), ui, crate::theme::text_size(12.5))
+                Text::new(agent.label().to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             );
@@ -973,7 +974,7 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(6.0)
             .with_child(
-                Text::new("Also use in".to_string(), ui, crate::theme::text_size(12.0))
+                Text::new("Also use in".to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             );
@@ -983,7 +984,7 @@ impl SettingsView {
                     Text::new(
                         "No other coding agents found on this Mac.".to_string(),
                         ui,
-                        crate::theme::text_size(12.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.disabled_text())
                     .finish(),
@@ -1011,7 +1012,7 @@ impl SettingsView {
             Text::new(
                 "Dragent adds this server to each chosen agent's own MCP settings and removes it again if you untick the agent or delete the server. Servers you sign into in the browser ask each agent to sign in once.".to_string(),
                 ui,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.disabled_text())
             .finish(),

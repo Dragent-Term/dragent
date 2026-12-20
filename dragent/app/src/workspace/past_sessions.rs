@@ -196,6 +196,11 @@ impl WorkspaceView {
         if let Err(error) = dragent_host::agent_sessions::stage_account(new_tab.pane.pane_uuid(ctx), &binding) {
             return Err(error);
         }
+        crate::remote_agent_sync::push_state_file(
+            new_tab.pane.pane_uuid(ctx),
+            "account.json",
+            Some(&session.cwd),
+        );
         if let Some(definition) = &definition {
             new_tab.pane.set_agent_id(ctx, Some(definition.id.clone()));
         }
@@ -347,7 +352,7 @@ impl WorkspaceView {
 }
 
 /// The agent behind a listed conversation, for its artwork and name.
-fn agent_of(provider: &str) -> Option<PromptAgent> {
+pub(crate) fn agent_of(provider: &str) -> Option<PromptAgent> {
     PromptAgent::ALL.into_iter().find(|agent| agent.cli() == Some(provider))
 }
 
@@ -410,14 +415,14 @@ fn session_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(1.0)
             .with_child(
-                Text::new(title.clone(), ui, text_size(12.5))
+                Text::new(title.clone(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
                     .finish(),
             )
             .with_child(
-                Text::new(detail.clone(), ui, text_size(11.0))
+                Text::new(detail.clone(), ui, crate::theme::type_scale::small())
                     .with_color(theme.sub_text())
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
@@ -456,7 +461,7 @@ fn session_row(
                 .with_spacing(8.0)
                 .with_child(Expanded::new(1.0, open).finish())
                 .with_child(
-                    Text::new(size.clone(), ui, text_size(11.0))
+                    Text::new(size.clone(), ui, crate::theme::type_scale::small())
                         .with_color(theme.disabled_text())
                         .finish(),
                 )
@@ -486,11 +491,11 @@ fn small_button(
     let theme = *theme;
     Hoverable::new(state, move |hover| {
         let (background, color) = if strong {
-            (if hover.is_hovered() { theme.ui_red() } else { faded(theme.ui_red(), 220) }, ColorU::white())
+            (if hover.is_hovered() { theme.ui_red() } else { faded(theme.ui_red(), 220) }, theme.on_ui_red())
         } else {
             (if hover.is_hovered() { theme.surface_3() } else { theme.surface_2() }, theme.main_text())
         };
-        Container::new(Text::new(label.to_string(), ui, text_size(12.0)).with_color(color).finish())
+        Container::new(Text::new(label.to_string(), ui, crate::theme::type_scale::body()).with_color(color).finish())
             .with_horizontal_padding(10.0)
             .with_vertical_padding(4.0)
             .with_background_color(background)
@@ -519,14 +524,14 @@ fn confirm_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(1.0)
         .with_child(
-            Text::new(format!("Delete “{}”?", session.title), ui, text_size(12.5))
+            Text::new(format!("Delete “{}”?", session.title), ui, crate::theme::type_scale::body())
                 .with_color(theme.main_text())
                 .soft_wrap(false)
                 .with_clip(ClipConfig::ellipsis())
                 .finish(),
         )
         .with_child(
-            Text::new(format!("{what}It can't be undone or continued again."), ui, text_size(11.0))
+            Text::new(format!("{what}It can't be undone or continued again."), ui, crate::theme::type_scale::small())
                 .with_color(theme.sub_text())
                 .soft_wrap(false)
                 .with_clip(ClipConfig::ellipsis())
@@ -620,7 +625,7 @@ pub(crate) fn past_sessions_overlay(props: PastSessionsProps<'_>) -> Box<dyn Ele
         };
         col = col.with_child(
             Container::new(
-                Text::new(note.to_string(), ui, text_size(12.0))
+                Text::new(note.to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.disabled_text())
                     .finish(),
             )
@@ -644,7 +649,7 @@ pub(crate) fn past_sessions_overlay(props: PastSessionsProps<'_>) -> Box<dyn Ele
     if let Some(text) = busy.or(note) {
         has_footer = true;
         footer = footer.with_child(
-            Text::new(text.to_string(), ui, text_size(11.5))
+            Text::new(text.to_string(), ui, crate::theme::type_scale::small())
                 .with_color(if busy.is_some() { theme.sub_text() } else { theme.main_text() })
                 .finish(),
         );
@@ -662,7 +667,7 @@ pub(crate) fn past_sessions_overlay(props: PastSessionsProps<'_>) -> Box<dyn Ele
                     Text::new(
                         format!("{} free inside {name}'s database", agent_history::bytes_label(*free)),
                         ui,
-                        text_size(11.5),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -698,7 +703,7 @@ pub(crate) fn past_sessions_overlay(props: PastSessionsProps<'_>) -> Box<dyn Ele
         .finish();
     EventHandler::new(
         Container::new(Align::new(panel).finish())
-            .with_background_color(ColorU::new(0, 0, 0, 60))
+            .with_background_color(theme.scrim(60))
             .finish(),
     )
     .on_left_mouse_down(move |ctx, _, _| {

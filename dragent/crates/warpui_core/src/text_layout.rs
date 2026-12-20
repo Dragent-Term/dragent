@@ -1,5 +1,6 @@
 use std::borrow::Borrow;
-use std::collections::HashMap;
+
+use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,15 +62,15 @@ pub enum TextAlignment {
 }
 
 struct TextCache<T> {
-    prev_frame: Mutex<HashMap<CacheKeyValue, Arc<T>>>,
-    curr_frame: RwLock<HashMap<CacheKeyValue, Arc<T>>>,
+    prev_frame: Mutex<FxHashMap<CacheKeyValue, Arc<T>>>,
+    curr_frame: RwLock<FxHashMap<CacheKeyValue, Arc<T>>>,
 }
 
 impl<T> TextCache<T> {
     pub fn new() -> Self {
         Self {
-            prev_frame: Mutex::new(HashMap::new()),
-            curr_frame: RwLock::new(HashMap::new()),
+            prev_frame: Mutex::new(FxHashMap::default()),
+            curr_frame: RwLock::new(FxHashMap::default()),
         }
     }
 

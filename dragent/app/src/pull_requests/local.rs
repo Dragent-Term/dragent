@@ -22,20 +22,44 @@ struct Saved {
     drafts: HashMap<String, Draft>,
 }
 impl PullRequestsView {
-    pub(super) fn load_local(&mut self) {
+    /// Read the saved drafts off the UI thread: the file may hold up to
+    /// 8 MB of review state, and opening the page must not parse it inline.
+    pub(super) fn load_local(&mut self, ctx: &mut ViewContext<Self>) {
         if self.preview {
             return;
         }
         let path = dragent_paths::organisation_dir().join("pull-request-reviews.json");
-        let data = std::fs::metadata(&path)
-            .ok()
-            .filter(|m| m.len() <= 8 * 1024 * 1024)
-            .and_then(|_| std::fs::read(path).ok())
-            .and_then(|d| serde_json::from_slice::<Saved>(&d).ok());
-        if let Some(saved) = data.filter(|s| s.organisation == self.scope) {
-            self.viewed = saved.viewed;
-            self.review_drafts = saved.drafts;
-        }
+        let scope = self.scope.clone();
+        ctx.spawn(
+            async move {
+                tokio::task::spawn_blocking(move || read_saved(&path))
+                    .await
+                    .ok()
+                    .flatten()
+            },
+            move |v, saved, ctx| {
+                if v.preview || v.scope != scope {
+                    return;
+                }
+                let Some(saved) = saved.filter(|s| s.organisation == v.scope) else {
+                    return;
+                };
+                v.viewed = saved.viewed;
+                v.review_drafts = saved.drafts;
+                // A review picked while the file loaded never saw its draft;
+                // bring it in unless the person already typed something.
+                if let Some(key) = v.selected.clone() {
+                    let untouched = v.body.is_empty()
+                        && v.pending.is_empty()
+                        && v.line.is_none()
+                        && v.reply.is_none();
+                    if untouched && v.review_drafts.contains_key(&key) {
+                        v.restore_draft(&key);
+                    }
+                }
+                ctx.notify();
+            },
+        );
     }
     pub(super) fn remember_draft(&mut self) {
         if let Some(key) = self.selected.clone() {
@@ -108,6 +132,14 @@ impl PullRequestsView {
         );
     }
 }
+/// The saved state, if the file is readable and not too large to hold.
+fn read_saved(path: &std::path::Path) -> Option<Saved> {
+    let size = std::fs::metadata(path).ok()?.len();
+    if size > 8 * 1024 * 1024 {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
 fn write_saved(path: PathBuf, state: Saved) -> Result<(), String> {
     static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = WRITER.lock().map_err(|e| e.to_string())?;
@@ -139,6 +171,29 @@ fn write_saved(path: PathBuf, state: Saved) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_reviews_load_from_disk_and_oversized_files_are_skipped() {
+        let root = std::env::temp_dir().join(format!("dragent-pr-load-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("reviews.json");
+        assert!(read_saved(&path).is_none());
+        let saved = Saved {
+            updated_at: 5,
+            organisation: "org-b".into(),
+            viewed: HashSet::from(["repo#2".into()]),
+            drafts: HashMap::new(),
+        };
+        std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let loaded = read_saved(&path).expect("saved state");
+        assert_eq!(loaded.organisation, "org-b");
+        assert!(loaded.viewed.contains("repo#2"));
+        let big = root.join("big.json");
+        let file = std::fs::File::create(&big).unwrap();
+        file.set_len(8 * 1024 * 1024 + 1).unwrap();
+        drop(file);
+        assert!(read_saved(&big).is_none());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn older_background_writes_do_not_replace_newer_drafts() {
         let root = std::env::temp_dir().join(format!("dragent-pr-state-{}", uuid::Uuid::new_v4()));

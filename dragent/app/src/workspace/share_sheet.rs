@@ -181,7 +181,7 @@ pub fn render_share_sheet(
                         crate::icons::ICON_SIZE_SM,
                     ))
                     .with_child(
-                        Text::new(notice.to_string(), ui, crate::theme::text_size(12.0))
+                        Text::new(notice.to_string(), ui, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .finish(),
                     )
@@ -280,7 +280,7 @@ fn title(
         .with_main_axis_size(MainAxisSize::Max)
         .with_child(Box::new(Expanded::new(
             1.0,
-            Text::new(text, ui, crate::theme::text_size(18.0))
+            Text::new(text, ui, crate::theme::type_scale::headline())
                 .with_color(theme.main_text())
                 .finish(),
         )))
@@ -317,7 +317,7 @@ fn stop_footer(theme: &Theme, ui: FamilyId, id: EntityId, states: &States) -> Bo
                     .with_spacing(7.0)
                     .with_child(render_icon(AppIcon::XClose, red, 14.0))
                     .with_child(
-                        Text::new("Stop sharing".to_string(), ui, crate::theme::text_size(13.0))
+                        Text::new("Stop sharing".to_string(), ui, crate::theme::type_scale::body())
                             .with_color(red)
                             .finish(),
                     )
@@ -357,7 +357,7 @@ fn error_banner(err: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
             .with_child(render_icon(AppIcon::Info, red, 15.0))
             .with_child(Box::new(Expanded::new(
                 1.0,
-                Text::new(format!("Couldn't start sharing — {err}"), ui, crate::theme::text_size(12.5))
+                Text::new(format!("Couldn't start sharing — {err}"), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )))
@@ -434,7 +434,7 @@ fn access_section(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(14.0)
         .with_child(
-            Text::new("Who has access".to_string(), ui, crate::theme::text_size(12.5))
+            Text::new("Who has access".to_string(), ui, crate::theme::type_scale::body())
                 .with_color(theme.disabled_text())
                 .finish(),
         )
@@ -460,7 +460,7 @@ fn anyone_row(
         .with_child(icon_slot(AppIcon::Eye, theme.sub_text()))
         .with_child(Box::new(Expanded::new(
             1.0,
-            Text::new("Anyone with the link".to_string(), ui, crate::theme::text_size(14.0))
+            Text::new("Anyone with the link".to_string(), ui, crate::theme::type_scale::large())
                 .with_color(theme.main_text())
                 .finish(),
         )))
@@ -579,7 +579,7 @@ fn initials_circle(initial: &str, theme: &Theme, ui: FamilyId, size: f32) -> Box
     ConstrainedBox::new(
         Container::new(
             Align::new(
-                Text::new(initial.to_string(), ui, crate::theme::text_size(12.0))
+                Text::new(initial.to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.accent_text())
                     .finish(),
             )
@@ -612,13 +612,13 @@ fn participant_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(1.0)
         .with_child(
-            Text::new(name, ui, crate::theme::text_size(14.0))
+            Text::new(name, ui, crate::theme::type_scale::large())
                 .with_color(theme.main_text())
                 .finish(),
         );
     if !p.email.is_empty() {
         identity = identity.with_child(
-            Text::new(p.email.clone(), ui, crate::theme::text_size(11.5))
+            Text::new(p.email.clone(), ui, crate::theme::type_scale::small())
                 .with_color(theme.sub_text())
                 .finish(),
         );
@@ -626,7 +626,7 @@ fn participant_row(
 
     let access: Box<dyn Element> = if p.is_host {
         Container::new(
-            Text::new("Full access".to_string(), ui, crate::theme::text_size(12.5))
+            Text::new("Full access".to_string(), ui, crate::theme::type_scale::body())
                 .with_color(theme.disabled_text())
                 .finish(),
         )
@@ -672,7 +672,7 @@ fn url_row(
         .clone()
         .unwrap_or_else(|| "Hidden until shared publicly".to_string());
     let url_box = Container::new(
-        Text::new(truncate(&url, 44), mono, crate::theme::text_size(12.0))
+        Text::new(truncate(&url, 44), mono, crate::theme::type_scale::body())
             .with_color(theme.sub_text())
             .finish(),
     )
@@ -914,7 +914,7 @@ fn menu_row(
                     .with_spacing(9.0)
                     .with_child(render_icon(icon, fg, 14.0))
                     .with_child(
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(fg)
                             .finish(),
                     )
@@ -934,7 +934,7 @@ fn menu_row(
 
 fn menu_header(label: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_string(), ui, crate::theme::text_size(11.0))
+        Text::new(label.to_string(), ui, crate::theme::type_scale::small())
             .with_color(theme.disabled_text())
             .finish(),
     )
@@ -985,7 +985,7 @@ fn dropdown_trigger(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(4.0)
                 .with_child(
-                    Text::new(label.clone(), ui, crate::theme::text_size(12.5))
+                    Text::new(label.clone(), ui, crate::theme::type_scale::body())
                         .with_color(color)
                         .finish(),
                 )
@@ -1015,7 +1015,7 @@ fn dropdown_trigger(
 /// feedback for a round trip was the result arriving some time later.
 fn solid_button_busy(label: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_string(), ui, crate::theme::text_size(12.5))
+        Text::new(label.to_string(), ui, crate::theme::type_scale::body())
             .with_color(theme.sub_text())
             .finish(),
     )
@@ -1049,7 +1049,7 @@ fn solid_button(
         Hoverable::new(hover, move |st| {
             let bg = if st.is_hovered() { hovered } else { base };
             Container::new(
-                Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                Text::new(label.clone(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -1094,7 +1094,7 @@ fn labeled_button(
                     .with_spacing(7.0)
                     .with_child(render_icon(icon, fg, 14.0))
                     .with_child(
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(fg)
                             .finish(),
                     )
@@ -1186,14 +1186,14 @@ pub fn render_qr_sheet(
         .with_child(Box::new(Expanded::new(
             1.0,
             Align::new(
-                Text::new("Share session QR code".to_string(), ui, crate::theme::text_size(15.0))
+                Text::new("Share session QR code".to_string(), ui, crate::theme::type_scale::heading())
                     .with_color(theme.main_text())
                     .finish(),
             )
             .finish(),
         )))
         .with_child(
-            Text::new("ESC".to_string(), ui, crate::theme::text_size(11.0))
+            Text::new("ESC".to_string(), ui, crate::theme::type_scale::small())
                 .with_color(theme.disabled_text())
                 .finish(),
         )
@@ -1231,7 +1231,7 @@ pub fn render_qr_sheet(
                         truncate(&url, 30)
                     },
                     ui,
-                    crate::theme::text_size(11.0),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(ColorU {
                     r: 40,

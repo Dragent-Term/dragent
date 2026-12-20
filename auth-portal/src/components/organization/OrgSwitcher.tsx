@@ -113,7 +113,7 @@ export default function OrgSwitcher({
         onClick={() => setOpen((v) => !v)}
         className="group flex w-full items-center gap-2.5 rounded-lg border border-white/8 bg-white/[0.02] px-2.5 py-2 text-left transition-colors hover:border-white/15 hover:bg-white/[0.04]"
       >
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#2fd4c8]/30 to-[#6b5bd6]/30 text-[10px] font-semibold text-[#9be7ff]">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#ff8a4d]/30 to-[#d4471a]/30 text-[10px] font-semibold text-[#ffb08a]">
           {active ? initials(active.name) : <Building2 className="h-3.5 w-3.5" />}
         </span>
         <span className="min-w-0 flex-1">
@@ -124,7 +124,7 @@ export default function OrgSwitcher({
       </button>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-xl border border-white/10 bg-[#0b0b0e] shadow-2xl">
+        <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-xl border border-white/10 bg-[#1d1d1d] shadow-2xl">
           {error && <div className="border-b border-white/8 px-3 py-2 text-[11px] text-[#fca5b4]">{error}</div>}
           <div className="max-h-64 overflow-y-auto py-1">
             {orgs === null && (
@@ -144,7 +144,7 @@ export default function OrgSwitcher({
                   {initials(org.name)}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{org.name}</span>
-                {org.id === active?.id && <Check className="h-3.5 w-3.5 shrink-0 text-[#4fd4f6]" />}
+                {org.id === active?.id && <Check className="h-3.5 w-3.5 shrink-0 text-[#ffb08a]" />}
               </button>
             ))}
           </div>
@@ -157,13 +157,13 @@ export default function OrgSwitcher({
                   onChange={(e) => setNewName(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void create()}
                   placeholder="Organization name"
-                  className="min-w-0 flex-1 rounded-md border border-white/10 bg-white/5 px-2 py-1.5 text-[12px] text-white placeholder:text-white/30 focus:border-[#19aad8]/40 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-md border border-white/10 bg-white/5 px-2 py-1.5 text-[12px] text-white placeholder:text-white/30 focus:border-[#f2612d]/40 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => void create()}
                   disabled={busy || !newName.trim()}
-                  className="rounded-md bg-[#19aad8]/20 px-2.5 py-1.5 text-[12px] font-medium text-[#9be7ff] disabled:opacity-40"
+                  className="rounded-md bg-[#f2612d]/20 px-2.5 py-1.5 text-[12px] font-medium text-[#ffb08a] disabled:opacity-40"
                 >
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Create"}
                 </button>

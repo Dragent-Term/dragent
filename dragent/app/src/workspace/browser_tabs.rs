@@ -95,24 +95,20 @@ impl WorkspaceView {
         }
     }
 
-    /// Header `+` → Browser: a new workspace tab holding one browser.
+    /// Header `+` → Browser: a new browser tab in the right sidebar.
     pub(crate) fn open_browser_workspace_tab(&mut self, ctx: &mut ViewContext<Self>) {
-        self.open_browser_in_new_surface(None, ctx);
+        self.open_dock_browser(None, None, true, ctx);
     }
 
     /// A new workspace tab holding one browser at `url`. The current one
     /// keeps its panes and layout, ready to switch back to.
-    fn open_browser_in_new_surface(&mut self, url: Option<BrowserUrl>, ctx: &mut ViewContext<Self>) {
-        self.new_tab_picker_open = false;
-        if self.closing_worktree_tab.is_some() {
-            return;
-        }
-        let project_root = self.active_project_root();
-        if self.begin_fresh_surface(ctx).is_none() {
-            return;
-        }
-        let new_tab = self.create_browser_tab(url, project_root, ctx);
-        self.show_new_browser_tab(new_tab, ctx);
+    fn open_browser_in_new_surface(
+        &mut self,
+        url: Option<BrowserUrl>,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        // Browsers live in the right sidebar now, never as main tabs.
+        self.open_dock_browser(url, None, true, ctx);
     }
 
     /// Open a link the way the app opens every link: a web page in
@@ -123,10 +119,16 @@ impl WorkspaceView {
     /// embedded browsers go to the system browser too.
     pub(crate) fn open_link(&mut self, url: &str, ctx: &mut ViewContext<Self>) {
         let web = url.starts_with("http://") || url.starts_with("https://");
-        let in_app = (web && !refuses_embedded_browsers(url)
+        // A link clicked outside a workspace (Settings, Automations, Tasks,
+        // code reviews …) opens in the system browser, never in the in-app
+        // one: there is no workspace beside which to show it.
+        let in_workspace = !self.full_window_screen();
+        let in_app = (in_workspace
+            && web
+            && !refuses_embedded_browsers(url)
             && crate::settings::git_consumers::open_links_in_app())
-            .then(|| BrowserUrl::parse(url).ok())
-            .flatten();
+        .then(|| BrowserUrl::parse(url).ok())
+        .flatten();
         match in_app {
             Some(url) => self.open_link_beside(url, ctx),
             None => ctx.open_url(url),
@@ -148,11 +150,13 @@ impl WorkspaceView {
             self.close_tasks(ctx);
             self.close_pull_requests(ctx);
         }
-        if self.document_center_open {
-            self.open_browser_in_new_surface(Some(url), ctx);
-            return;
-        }
-        self.split_browser_beside(self.active_tab_id, SplitSide::Right, Some(url), false, ctx);
+        // A new tab in the right sidebar's browser; the keyboard stays put.
+        let project_root = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == self.active_tab_id)
+            .and_then(|tab| tab.project_root.clone());
+        self.open_dock_browser(Some(url), project_root, false, ctx);
     }
 
     /// Sidebar new-tab menu → Browser, or a page asking for a new window:
@@ -162,13 +166,7 @@ impl WorkspaceView {
         url: Option<BrowserUrl>,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.new_tab_picker_open = false;
-        self.document_center_open = false;
-        self.document_terminal_visible = false;
-        let project_root = self.active_project_root();
-        let new_tab = self.create_browser_tab(url, project_root, ctx);
-        self.split_tree = None;
-        self.show_new_browser_tab(new_tab, ctx);
+        self.open_dock_browser(url, None, true, ctx);
     }
 
     fn show_new_browser_tab(&mut self, new_tab: PaneTab, ctx: &mut ViewContext<Self>) {
@@ -187,8 +185,8 @@ impl WorkspaceView {
         ctx.notify();
     }
 
-    /// Header `+` → Browser to the side: split the current pane and open a
-    /// browser on the right, so an agent and its preview sit side by side.
+    /// Split-with-browser requests (shortcuts, agents): a new tab in the
+    /// right sidebar's browser, which sits beside the panes.
     pub(crate) fn split_with_browser(&mut self, ctx: &mut ViewContext<Self>) {
         self.split_with_browser_on(SplitSide::Right, ctx);
     }
@@ -219,63 +217,35 @@ impl WorkspaceView {
     fn split_browser_beside(
         &mut self,
         target: usize,
-        side: SplitSide,
+        _side: SplitSide,
         url: Option<BrowserUrl>,
         focus: bool,
         ctx: &mut ViewContext<Self>,
     ) -> Option<usize> {
-        self.new_tab_picker_open = false;
-        let Some(project_root) = self
+        // Browsers are never split beside a pane any more: they open as a
+        // tab in the right sidebar, in the target pane's project.
+        let project_root = self
             .tabs
             .iter()
+            .chain(&self.dock_browsers)
             .find(|tab| tab.id == target)
-            .map(|tab| tab.project_root.clone())
-        else {
-            self.open_browser_in_new_surface(url, ctx);
-            return None;
-        };
-        let project_root = project_root.or_else(|| self.active_project_root());
-        let mut new_tab = self.create_browser_tab(url, project_root, ctx);
-        new_tab.hidden_from_sidebar = true;
-        let new_tab_id = new_tab.id;
-        self.tabs.push(new_tab);
-        match &mut self.split_tree {
-            Some(layout) if layout.contains(target) => {
-                layout.split_pane(target, new_tab_id, side);
-                if focus {
-                    layout.focus(new_tab_id);
-                }
-            }
-            _ => {
-                let mut layout = PaneLayout::new(target);
-                layout.split_pane(target, new_tab_id, side);
-                if focus {
-                    layout.focus(new_tab_id);
-                }
-                self.split_tree = Some(layout);
-            }
-        }
-        self.prune_split_handles();
-        if focus {
-            self.active_tab_id = new_tab_id;
-            self.update_active_pane(ctx);
-        }
-        self.refresh_all_tab_titles(ctx);
-        self.sync_left_panel(ctx);
-        self.save_session(ctx);
-        ctx.notify();
-        Some(new_tab_id)
+            .and_then(|tab| tab.project_root.clone());
+        Some(self.open_dock_browser(url, project_root, focus, ctx))
     }
 }
 
 impl WorkspaceView {
     pub(crate) fn navigate_active_browser(&mut self, url: BrowserUrl, ctx: &mut ViewContext<Self>) {
-        let browser = self.tabs.iter().find_map(|tab| match &tab.pane {
-            WorkspacePane::Browser(browser) if tab.id == self.active_tab_id => {
-                Some(browser.clone())
-            }
-            _ => None,
-        });
+        let browser = self
+            .tabs
+            .iter()
+            .find_map(|tab| match &tab.pane {
+                WorkspacePane::Browser(browser) if tab.id == self.active_tab_id => {
+                    Some(browser.clone())
+                }
+                _ => None,
+            })
+            .or_else(|| self.active_dock_browser().map(|(_, browser)| browser));
         if let Some(browser) = browser {
             browser.update(ctx, |browser, browser_ctx| {
                 browser.navigate(url, browser_ctx)
@@ -298,7 +268,8 @@ impl WorkspaceView {
             .find_map(|tab| match &tab.pane {
                 WorkspacePane::Browser(browser) => Some(browser.clone()),
                 _ => None,
-            });
+            })
+            .or_else(|| self.active_dock_browser().map(|(_, browser)| browser));
         if let Some(browser) = browser {
             browser.update(ctx, |browser, browser_ctx| {
                 browser.handle_action(&action, browser_ctx)
@@ -312,12 +283,18 @@ impl WorkspaceView {
             .parked_workspace_tabs
             .iter()
             .flat_map(|surface| surface.panes.iter().map(|tab| (tab, false)));
-        let live = self.tabs.iter().map(|tab| (tab, true));
+        let live = self
+            .tabs
+            .iter()
+            .chain(&self.dock_browsers)
+            .map(|tab| (tab, true));
         serde_json::Value::Array(
             live.chain(parked)
                 .filter_map(|(tab, live)| match &tab.pane {
                     WorkspacePane::Browser(browser) => {
-                        let mut state = browser.read(ctx, |browser, _| browser.automation_state(ctx, ctx.window_id()));
+                        let mut state = browser.read(ctx, |browser, _| {
+                            browser.automation_state(ctx, ctx.window_id())
+                        });
                         state["tab_id"] = tab.id.into();
                         state["active"] = (live && tab.id == self.active_tab_id).into();
                         state["beside"] = (live
@@ -438,8 +415,17 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) {
         let caller = self.cli_caller_tab(pane, terminal, ctx);
+        let caller_tab = caller.map(|(_, tab)| tab);
         if tool == "list" {
             return reply(Ok(self.browser_list(caller, ctx).to_string()));
+        }
+        if let Some(tab) = caller_tab {
+            self.note_agent_activity(tab, ctx);
+        }
+        // `close`: the named tab, or every tab this caller opened.
+        if tool == "close" {
+            let named = arguments["pane"].as_u64().map(|id| id as usize);
+            return self.close_browser_for_agent(caller, named, reply, ctx);
         }
         let command = match AgentCommand::parse(tool, arguments) {
             Ok(command) => command,
@@ -464,12 +450,42 @@ impl WorkspaceView {
         let fresh = matches!(command, AgentCommand::Open(_))
             && named.is_none()
             && arguments["new"].as_bool() == Some(true);
-        let nearest = if fresh { None } else { named.or_else(|| self.browser_near(caller, ctx)) };
+        // The tab this caller opened earlier: every command without a `--pane`
+        // works in it, and `open` navigates it instead of making another.
+        let own = match (fresh || named.is_some(), caller_tab) {
+            (false, Some(tab)) => self
+                .agent_browsers
+                .reusable(tab, |id| self.is_dock_browser(id))
+                .and_then(|id| {
+                    self.dock_browser(id)
+                        .map(|browser| (super::dock_browsers::DOCK_SURFACE_ID, id, browser))
+                }),
+            _ => None,
+        };
+        // An agent that has no tab of its own opens one for `open` rather
+        // than navigating a page that is someone else's (the person's, or
+        // another agent's); without a known caller the nearest one is used.
+        let opens_own = matches!(command, AgentCommand::Open(_)) && caller_tab.is_some();
+        let nearest = if fresh {
+            None
+        } else if let Some(own) = own {
+            Some(own)
+        } else if named.is_some() {
+            named
+        } else if opens_own {
+            None
+        } else {
+            self.browser_near(caller, ctx)
+        };
+        let mut opened = false;
         let (surface, tab_id, browser) = match nearest {
             Some(found) => found,
             None if matches!(command, AgentCommand::Open(_)) => {
                 match self.open_browser_for_agent(caller, ctx) {
-                    Some(found) => found,
+                    Some(found) => {
+                        opened = true;
+                        found
+                    }
                     None => return reply(Err("Dragent couldn't open a browser here.".into())),
                 }
             }
@@ -479,6 +495,11 @@ impl WorkspaceView {
                     .into()))
             }
         };
+        // The tab belongs to the agent that opened it, until the person
+        // takes it over.
+        if let (true, Some(owner)) = (opened, caller_tab) {
+            self.claim_agent_browser(tab_id, owner, ctx);
+        }
         // The person watches what the agent does: bring the page into view
         // (its engine only runs while it is shown).
         self.reveal_browser(surface, tab_id, ctx);
@@ -536,10 +557,31 @@ impl WorkspaceView {
                         .as_ref()
                         .is_some_and(|layout| layout.contains(tab)))
         };
-        let nearest = self.browser_near(caller, ctx).map(|(_, id, _)| id);
+        let caller_tab = caller.map(|(_, tab)| tab);
+        // What this caller's commands use when they name no browser: its own
+        // tab, else the nearest one.
+        let nearest = caller_tab
+            .and_then(|tab| self.agent_browsers.reusable(tab, |id| self.is_dock_browser(id)))
+            .or_else(|| self.browser_near(caller, ctx).map(|(_, id, _)| id));
+        let dock_shown = self.right_panel_visible
+            && self.environment_page == super::environment_panel::EnvironmentPage::Browser;
+        let dock_active = self.active_dock_browser().map(|(id, _)| id);
+        let shown = |surface: usize, tab: usize| {
+            if surface == super::dock_browsers::DOCK_SURFACE_ID {
+                dock_shown && dock_active == Some(tab)
+            } else {
+                shown(surface, tab)
+            }
+        };
+        let dock = self
+            .dock_browsers
+            .iter()
+            .map(|tab| (super::dock_browsers::DOCK_SURFACE_ID, tab));
         serde_json::Value::Array(
-            self.surfaces()
-                .flat_map(|(surface, panes)| panes.iter().map(move |tab| (surface, tab)))
+            dock.chain(
+                self.surfaces()
+                    .flat_map(|(surface, panes)| panes.iter().map(move |tab| (surface, tab))),
+            )
                 .filter_map(|(surface, tab)| match &tab.pane {
                     WorkspacePane::Browser(browser) => {
                         let (url, title, loading) = browser.read(ctx, |browser, _| {
@@ -552,8 +594,11 @@ impl WorkspaceView {
                             "loading": loading,
                             "shown": shown(surface, tab.id),
                             "workspace_tab": surface,
-                            "beside_you": caller.is_some_and(|(caller_surface, _)| caller_surface == surface),
+                            "beside_you": surface == super::dock_browsers::DOCK_SURFACE_ID
+                                || caller.is_some_and(|(caller_surface, _)| caller_surface == surface),
                             "default": nearest == Some(tab.id),
+                            "yours": caller_tab.is_some()
+                                && self.agent_browsers.owner_of(tab.id) == caller_tab,
                         }))
                     }
                     _ => None,
@@ -564,6 +609,9 @@ impl WorkspaceView {
 
     /// The browser pane with id `id`, wherever it is.
     fn browser_by_id(&self, id: usize) -> Option<(usize, usize, ViewHandle<BrowserView>)> {
+        if let Some(browser) = self.dock_browser(id) {
+            return Some((super::dock_browsers::DOCK_SURFACE_ID, id, browser));
+        }
         self.surfaces().find_map(|(surface, panes)| {
             panes.iter().find_map(|tab| match &tab.pane {
                 WorkspacePane::Browser(browser) if tab.id == id => {
@@ -592,6 +640,31 @@ impl WorkspaceView {
             })
         };
         let _ = ctx;
+        // The right sidebar's browsers: the one on show when it's in the
+        // caller's project (or there's no caller), else one in that project.
+        let caller_project = caller.and_then(|(_, tab_id)| {
+            self.surfaces()
+                .find_map(|(_, panes)| panes.iter().find(|tab| tab.id == tab_id))
+                .and_then(|tab| tab.project_root.clone())
+        });
+        let in_project = |tab: &PaneTab| {
+            caller_project.is_none() || tab.project_root == caller_project
+        };
+        let dock = self
+            .active_dock_browser()
+            .filter(|(id, _)| {
+                self.dock_browsers
+                    .iter()
+                    .any(|tab| tab.id == *id && in_project(tab))
+            })
+            .or_else(|| {
+                self.dock_browsers.iter().rev().find(|tab| in_project(tab)).and_then(|tab| {
+                    self.dock_browser(tab.id).map(|browser| (tab.id, browser))
+                })
+            });
+        if let Some((id, browser)) = dock {
+            return Some((super::dock_browsers::DOCK_SURFACE_ID, id, browser));
+        }
         match caller {
             Some((surface, tab_id)) => {
                 let project = self
@@ -620,36 +693,29 @@ impl WorkspaceView {
         caller: Option<(usize, usize)>,
         ctx: &mut ViewContext<Self>,
     ) -> Option<(usize, usize, ViewHandle<BrowserView>)> {
-        if let Some((surface, tab_id)) = caller {
-            if surface != self.active_workspace_tab_id {
-                self.handle_action(
-                    &WorkspaceAction::SelectWorkspaceTab {
-                        workspace_tab_id: surface,
-                    },
-                    ctx,
-                );
-            }
-            if self.tabs.iter().any(|tab| tab.id == tab_id) {
-                self.active_tab_id = tab_id;
-            }
-        }
-        let new_tab = if self.tabs.is_empty() {
-            self.open_browser_workspace_tab(ctx);
-            self.active_tab_id
-        } else {
-            // With a caller, the keyboard stays with it.
-            let split = self.split_browser(SplitSide::Right, None, caller.is_none(), ctx);
-            split.unwrap_or(self.active_tab_id)
-        };
-        let browser = self.tabs.iter().find_map(|tab| match &tab.pane {
-            WorkspacePane::Browser(browser) if tab.id == new_tab => Some(browser.clone()),
-            _ => None,
-        })?;
-        Some((self.active_workspace_tab_id, new_tab, browser))
+        // A new tab in the right sidebar's browser, in the caller's project;
+        // the keyboard stays with the caller.
+        let project_root = caller.and_then(|(_, tab_id)| {
+            self.surfaces()
+                .find_map(|(_, panes)| panes.iter().find(|tab| tab.id == tab_id))
+                .and_then(|tab| tab.project_root.clone())
+        });
+        let id = self.open_dock_browser(None, project_root, caller.is_none(), ctx);
+        let browser = self.dock_browser(id)?;
+        Some((super::dock_browsers::DOCK_SURFACE_ID, id, browser))
     }
 
     /// Show a browser pane-tab without disturbing a split it is part of.
-    pub(super) fn reveal_browser(&mut self, surface: usize, tab_id: usize, ctx: &mut ViewContext<Self>) {
+    pub(super) fn reveal_browser(
+        &mut self,
+        surface: usize,
+        tab_id: usize,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        if surface == super::dock_browsers::DOCK_SURFACE_ID {
+            self.show_dock_browser(tab_id, false, ctx);
+            return;
+        }
         if surface != self.active_workspace_tab_id {
             self.handle_action(
                 &WorkspaceAction::SelectWorkspaceTab {
@@ -675,8 +741,48 @@ pub(crate) fn subscribe_browser_pane(
     ctx: &mut ViewContext<WorkspaceView>,
 ) {
     ctx.subscribe_to_view(browser, move |view, browser, event, ctx| match event {
+        // The person clicked in or navigated the page: it is theirs, not an
+        // agent's to reuse or close.
+        BrowserEvent::PersonActed => view.browser_taken_over(tab_id),
+        // The right sidebar's tab strip under the address bar.
+        BrowserEvent::DockSelect(id) => view.show_dock_browser(*id, true, ctx),
+        BrowserEvent::DockClose(id) => view.close_dock_browser(*id, ctx),
+        BrowserEvent::DockMove { source, target } => view.move_dock_browser(*source, *target, ctx),
+        BrowserEvent::DockNew => {
+            let project_root = view
+                .dock_browsers
+                .iter()
+                .find(|tab| tab.id == tab_id)
+                .and_then(|tab| tab.project_root.clone());
+            view.open_dock_browser(None, project_root, true, ctx);
+        }
+        // In the sidebar a page's new window is another sidebar tab, and
+        // the page's own close closes its tab; it is never split.
+        BrowserEvent::OpenInNewTab(url) if view.is_dock_browser(tab_id) => {
+            let project_root = view
+                .dock_browsers
+                .iter()
+                .find(|tab| tab.id == tab_id)
+                .and_then(|tab| tab.project_root.clone());
+            view.open_dock_browser(Some(url.clone()), project_root, false, ctx);
+        }
+        BrowserEvent::ClosePane if view.is_dock_browser(tab_id) => {
+            view.close_dock_browser(tab_id, ctx);
+        }
+        BrowserEvent::SplitPane if view.is_dock_browser(tab_id) => {}
+        // Focus inside a sidebar page leaves the main panes' selection be.
+        BrowserEvent::Focused if view.is_dock_browser(tab_id) => {}
+        BrowserEvent::Changed if view.is_dock_browser(tab_id) => {
+            view.sync_dock_browsers(ctx);
+            view.schedule_session_save(ctx);
+            ctx.notify();
+        }
         BrowserEvent::DesignTargetsRequested => view.request_browser_design_targets(tab_id, ctx),
-        BrowserEvent::SendDesign { target, prompt, files } => view.send_browser_design(tab_id, target, prompt, files, ctx),
+        BrowserEvent::SendDesign {
+            target,
+            prompt,
+            files,
+        } => view.send_browser_design(tab_id, target, prompt, files, ctx),
         BrowserEvent::Changed => {
             view.refresh_all_tab_titles(ctx);
             view.schedule_left_panel_sync(ctx);
@@ -758,8 +864,12 @@ mod tests {
         assert!(refuses_embedded_browsers(
             "https://accounts.google.com/o/oauth2/auth?client_id=x"
         ));
-        assert!(refuses_embedded_browsers("https://Login.MicrosoftOnline.com/common"));
-        assert!(!refuses_embedded_browsers("https://github.com/login/device"));
+        assert!(refuses_embedded_browsers(
+            "https://Login.MicrosoftOnline.com/common"
+        ));
+        assert!(!refuses_embedded_browsers(
+            "https://github.com/login/device"
+        ));
         assert!(!refuses_embedded_browsers("http://localhost:3000"));
     }
 
@@ -813,4 +923,3 @@ mod tests {
         assert_eq!(pick_git_terminal(project, &[]), None);
     }
 }
-

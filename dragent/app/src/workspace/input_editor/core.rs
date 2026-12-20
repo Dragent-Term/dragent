@@ -127,7 +127,8 @@ impl InputEditor {
             ui_font,
             menu_font: ui_font,
             given_font_size: font_size,
-            font_scale_basis: crate::theme::font_scale(),
+            font_scale_basis: initial_kind(&mode).scale(),
+            text_kind: initial_kind(&mode),
             typography_seen: std::cell::Cell::new(crate::theme::typography_generation()),
             diff_comment_hover: Default::default(),
             // The font roles apply Settings → Font weight to all text, so an
@@ -140,7 +141,7 @@ impl InputEditor {
             remote_caret: None,
             focus_handle,
             mode,
-            cursor_visible: true,
+            cursor_visible: std::rc::Rc::new(std::cell::Cell::new(true)),
             ghost_suffix: None,
             theme,
             blink_handle: None,
@@ -221,11 +222,17 @@ impl InputEditor {
     /// this editor: mono family + scaled size. Caret geometry and text layout
     /// all derive from these fields, so no other invalidation is needed.
     pub fn set_font(&mut self, family: FamilyId, size: f32, ctx: &mut ViewContext<Self>) {
+        // A prompt box keeps the prompt font whatever the caller passes.
+        let family = if self.text_kind == TextKind::Prompt {
+            crate::fonts::prompt_role(family)
+        } else {
+            family
+        };
         let typography_changed =
             self.ui_font != family || (self.font_size() - size).abs() >= 0.01;
         self.ui_font = family;
         self.given_font_size = size;
-        self.font_scale_basis = crate::theme::font_scale();
+        self.font_scale_basis = self.kind_scale();
         if typography_changed {
             self.line_layout_cache.borrow_mut().clear();
             self.invalidate_visual_lines();
@@ -252,7 +259,41 @@ impl InputEditor {
                 self.typography_seen.set(generation);
             }
         }
-        self.given_font_size * crate::theme::font_scale() / self.font_scale_basis
+        self.given_font_size * self.kind_scale() / self.font_scale_basis
+    }
+
+    /// The scale of the size setting this editor's text follows: a source
+    /// file follows the code size whatever kind it was made as.
+    fn kind_scale(&self) -> f32 {
+        if self.is_source_editor() {
+            TextKind::Code.scale()
+        } else {
+            self.text_kind.scale()
+        }
+    }
+
+    /// Build this editor as a box people write prompts in: it draws in the
+    /// prompt font and follows the prompt size.
+    pub fn into_prompt(mut self) -> Self {
+        let size = self.font_size();
+        self.text_kind = TextKind::Prompt;
+        self.ui_font = crate::fonts::prompt_role(self.ui_font);
+        self.given_font_size = size;
+        self.font_scale_basis = self.kind_scale();
+        self
+    }
+
+    /// Mark this editor as a box people write prompts in: it draws in the
+    /// prompt font and follows the prompt size.
+    pub fn use_prompt_font(&mut self, ctx: &mut ViewContext<Self>) {
+        let size = self.font_size();
+        self.text_kind = TextKind::Prompt;
+        self.ui_font = crate::fonts::prompt_role(self.ui_font);
+        self.given_font_size = size;
+        self.font_scale_basis = self.kind_scale();
+        self.line_layout_cache.borrow_mut().clear();
+        self.invalidate_visual_lines();
+        ctx.notify();
     }
 
     pub fn set_menu_font(&mut self, family: FamilyId, ctx: &mut ViewContext<Self>) {
@@ -301,7 +342,7 @@ impl InputEditor {
     pub fn set_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
         self.theme = theme;
         self.text_color = theme.main_text();
-        self.placeholder_color = theme.disabled_text();
+        self.placeholder_color = theme.sub_text();
         self.cursor_color = theme.accent;
         self.invalidate_visual_lines();
         ctx.notify();
@@ -934,7 +975,7 @@ impl InputEditor {
     pub fn set_cursor_char_index(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
         self.cursor = index.min(self.buffer.chars().count());
         self.clear_selection();
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
     }
@@ -967,7 +1008,7 @@ impl InputEditor {
     /// is also used while restoring tabs), so LSP navigation calls this
     /// explicitly once the destination buffer is active.
     pub fn reveal_cursor(&mut self, ctx: &mut ViewContext<Self>) {
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         let visual_lines = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
         self.scroll_cursor_into_view_for_layout(&visual_lines, ctx);
         self.scroll_source_cursor_horizontally_into_view(ctx);
@@ -1012,7 +1053,7 @@ impl InputEditor {
     pub(crate) fn apply_edit(&mut self, ctx: &mut ViewContext<Self>) {
         self.definition_hover = None;
         self.definition_click_candidate = None;
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         self.publish_buffer_change(true, ctx);
         self.schedule_fold_refresh(ctx);
@@ -1056,6 +1097,7 @@ impl InputEditor {
                 );
             }
             InputMode::RenameTab(_)
+            | InputMode::RenameGroup { .. }
             | InputMode::RenameWorkspaceTab(_)
             | InputMode::LanguageRename { .. }
             | InputMode::TerminalCommand
@@ -1465,5 +1507,13 @@ impl InputEditor {
         self.definition_click_candidate = None;
         self.schedule_fold_refresh(ctx);
         ctx.notify();
+    }
+}
+
+/// The kind of text an editor made in `mode` holds until told otherwise.
+fn initial_kind(mode: &InputMode) -> TextKind {
+    match mode {
+        InputMode::TerminalCommand => TextKind::Terminal,
+        _ => TextKind::Interface,
     }
 }

@@ -2,7 +2,7 @@
 //! set. There is no limit of our own. Also the per-agent memory limit.
 //!
 //! The cap and the memory limit live in `<org>/resource-limits.json`
-//! (Settings → Machines); both are empty by default.
+//! (Settings → Agent → Behavior → Resources); both are empty by default.
 
 use std::path::Path;
 

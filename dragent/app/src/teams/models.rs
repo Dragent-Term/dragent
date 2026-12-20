@@ -494,7 +494,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(name.clone(), ui, crate::theme::text_size(13.0))
+                            Text::new(name.clone(), ui, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -504,7 +504,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
                     );
                 if let Some(agent) = &from_agent {
                     line = line.with_child(
-                        Text::new(agent.clone(), ui, crate::theme::text_size(11.0))
+                        Text::new(agent.clone(), ui, crate::theme::type_scale::small())
                             .with_color(theme.sub_text())
                             .finish(),
                     );
@@ -523,7 +523,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
                                     index + 1
                                 ),
                                 ui,
-                                crate::theme::text_size(10.0),
+                                crate::theme::type_scale::caption(),
                             )
                             .with_color(theme.sub_text())
                             .finish(),

@@ -509,6 +509,10 @@ pub(crate) fn create_worktree(
                     }
                 }
             }
+            // Shared paths (Project settings → Workspaces) are linked in
+            // from the main checkout.
+            let repo = crate::settings::git_consumers::effective_repo(Some(&main));
+            crate::settings::project_config::link_shared_paths(&main, &path, &repo.symlink_paths);
             return Ok((path, branch));
         }
         return Err(format!(

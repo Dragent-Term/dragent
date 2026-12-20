@@ -689,10 +689,41 @@ pub struct ChipSpan {
     pub kind: crate::console::mention_popup::MentionKind,
 }
 
+/// The kind of text an editor holds, as Settings → Appearance → Typography
+/// sizes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextKind {
+    /// Search fields, names, settings: the interface size.
+    #[default]
+    Interface,
+    /// A box people write prompts in: the prompt font and size.
+    Prompt,
+    /// A source file: the code size.
+    Code,
+    /// The shell's command line: the terminal size.
+    Terminal,
+}
+
+impl TextKind {
+    /// How far this kind's size setting has moved its text from the
+    /// default.
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Interface => crate::theme::font_scale(),
+            Self::Prompt => crate::theme::prompt_scale(),
+            Self::Code => crate::theme::code_scale(),
+            Self::Terminal => crate::theme::scaled_mono(1.0),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InputMode {
     Search,
     RenameTab(usize),
+    /// Inline rename of a subgroup (folder) heading; commits via
+    /// `CommitWorkspaceGroupRename`.
+    RenameGroup { root: String, group: String },
     /// Inline rename of a top-level workspace tab (header strip). Carries
     /// the surface id; commits via `CommitRenameWorkspaceTab`.
     RenameWorkspaceTab(usize),

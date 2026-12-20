@@ -61,11 +61,19 @@ pub enum TermEvent {
     ColorSchemeQuery,
     /// OSC 52 — the running app copied this text to the clipboard.
     ClipboardWrite(String),
+    /// OSC 52 — the running app asked to read the clipboard selection named
+    /// by the targets string (`p`/`c`/`s`/`q`, default `c`). The emulator
+    /// never answers this itself: whether a read query is honoured is the
+    /// host's clipboard-access policy.
+    ClipboardReadRequest(String),
 }
 
 /// Terminal cursor shape (DECSCUSR / `CSI n SP q`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum CursorShape {
+    /// No app-requested shape (DECSCUSR 0): the user's preference applies.
+    #[default]
     Default,
     BlinkingBlock,
     SteadyBlock,
@@ -78,7 +86,10 @@ pub enum CursorShape {
 impl CursorShape {
     pub(crate) fn from_param(p: u16) -> Self {
         match p {
-            0 | 1 => Self::BlinkingBlock,
+            // DECSCUSR 0 resets to the terminal default (user preference);
+            // 1 is the blinking block it used to be conflated with.
+            0 => Self::Default,
+            1 => Self::BlinkingBlock,
             2 => Self::SteadyBlock,
             3 => Self::BlinkingUnderline,
             4 => Self::SteadyUnderline,
@@ -98,10 +109,48 @@ pub(crate) struct Screens {
     pub(crate) grid: Grid,
     pub(crate) inactive_grid: Grid,
     pub(crate) alt_active: bool,
+    /// DECSCUSR shape requested while the primary screen is (was) active.
+    /// `Default` = app never set one (or reset it); the user preference
+    /// applies. Kept per screen so alt-screen shapes never leak back into
+    /// the prompt when the alt screen exits.
+    #[serde(default)]
+    pub(crate) primary_cursor_shape: CursorShape,
+    /// DECSCUSR shape requested while the alternate screen is active.
+    #[serde(default)]
+    pub(crate) alt_cursor_shape: CursorShape,
 }
 
 impl Screens {
     pub(crate) fn active(&mut self) -> &mut Grid {
         &mut self.grid
+    }
+
+    /// Shape for whichever screen is currently displayed.
+    pub(crate) fn active_cursor_shape(&self) -> CursorShape {
+        if self.alt_active {
+            self.alt_cursor_shape
+        } else {
+            self.primary_cursor_shape
+        }
+    }
+
+    /// Record a DECSCUSR shape against the currently active screen only.
+    pub(crate) fn set_active_cursor_shape(&mut self, shape: CursorShape) {
+        if self.alt_active {
+            self.alt_cursor_shape = shape;
+        } else {
+            self.primary_cursor_shape = shape;
+        }
+    }
+
+    /// Reset the active screen's shape to the default (user preference).
+    pub(crate) fn reset_active_cursor_shape(&mut self) {
+        self.set_active_cursor_shape(CursorShape::Default);
+    }
+
+    /// Reset both screens' shapes (RIS, command-boundary resets).
+    pub(crate) fn reset_all_cursor_shapes(&mut self) {
+        self.primary_cursor_shape = CursorShape::Default;
+        self.alt_cursor_shape = CursorShape::Default;
     }
 }

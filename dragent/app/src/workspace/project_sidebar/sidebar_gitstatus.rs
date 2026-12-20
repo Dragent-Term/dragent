@@ -255,7 +255,7 @@ pub(crate) fn render_git_file_row(
     let letter_color = match status_marker.chars().next().unwrap_or(' ') {
         'A' | '?' => theme.ansi_green(),
         'D' => theme.ansi_red(),
-        'M' | 'R' => theme.ui_yellow(),
+        'M' | 'R' => theme.accent,
         _ => theme.sub_text(),
     };
     // Repository-relative identity: filename on top, parent path underneath.
@@ -312,13 +312,48 @@ pub(crate) fn render_git_file_row(
             Align::new(
                 Container::new(
                     ConstrainedBox::new(
-                        Align::new(
-                            Text::new(status_marker_c.clone(), mono, crate::theme::text_size(11.25))
-                                .with_color(letter_color)
-                                .with_style(Properties::default().weight(Weight::Semibold))
-                                .soft_wrap(false)
-                                .finish(),
-                        )
+                        Align::new({
+                            let status_char = status_marker_c.chars().next().unwrap_or(' ');
+                            if matches!(status_char, 'A' | '?') {
+                                // A drawn plus, not the "+" glyph: text at
+                                // this size was clipped out of the badge.
+                                let bar = |width: f32, height: f32| {
+                                    Align::new(
+                                        ConstrainedBox::new(
+                                            Container::new(Empty::new().finish())
+                                                .with_background_color(letter_color)
+                                                .with_corner_radius(CornerRadius::with_all(
+                                                    Radius::Pixels(crate::theme::scaled(1.0)),
+                                                ))
+                                                .finish(),
+                                        )
+                                        .with_width(crate::theme::scaled(width))
+                                        .with_height(crate::theme::scaled(height))
+                                        .finish(),
+                                    )
+                                    .finish()
+                                };
+                                Stack::new()
+                                    .with_child(bar(10.0, 1.7))
+                                    .with_child(bar(1.7, 10.0))
+                                    .finish()
+                            } else {
+                                // A drawn dot instead of the "." glyph: the
+                                // bullet sat below the badge's clip and
+                                // vanished, and a circle centers exactly.
+                                ConstrainedBox::new(
+                                    Container::new(Empty::new().finish())
+                                        .with_background_color(letter_color)
+                                        .with_corner_radius(CornerRadius::with_all(
+                                            Radius::Pixels(crate::theme::scaled(3.5)),
+                                        ))
+                                        .finish(),
+                                )
+                                .with_width(crate::theme::scaled(7.0))
+                                .with_height(crate::theme::scaled(7.0))
+                                .finish()
+                            }
+                        })
                         .finish(),
                     )
                     .with_width(status_badge_size)
@@ -329,8 +364,16 @@ pub(crate) fn render_git_file_row(
                     letter_color.r,
                     letter_color.g,
                     letter_color.b,
-                    if state.is_hovered() { 30 } else { 20 },
+                    if state.is_hovered() { 22 } else { 12 },
                 ))
+                .with_border(
+                    Border::all(1.0).with_border_color(ColorU::new(
+                        letter_color.r,
+                        letter_color.g,
+                        letter_color.b,
+                        if state.is_hovered() { 220 } else { 150 },
+                    )),
+                )
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
                     crate::theme::scaled(5.0),
                 )))
@@ -352,7 +395,7 @@ pub(crate) fn render_git_file_row(
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(crate::theme::scaled(1.5))
                 .with_child(
-                    Text::new(filename_for_file.clone(), ui, crate::theme::text_size(13.0))
+                    Text::new(filename_for_file.clone(), ui, crate::theme::type_scale::body())
                         .with_clip(ClipConfig::ellipsis())
                         .with_color(theme.main_text())
                         .with_style(Properties::default().weight(Weight::Medium))
@@ -361,7 +404,7 @@ pub(crate) fn render_git_file_row(
                 );
             if !parent_for_file.is_empty() {
                 content = content.with_child(
-                    Text::new(parent_for_file.clone(), ui, crate::theme::text_size(11.0))
+                    Text::new(parent_for_file.clone(), ui, crate::theme::type_scale::small())
                         .with_clip(ClipConfig::ellipsis())
                         .with_color(theme.sub_text())
                         .soft_wrap(false)
@@ -395,14 +438,14 @@ pub(crate) fn render_git_file_row(
             .with_main_axis_size(MainAxisSize::Max)
             .with_spacing(crate::theme::scaled(7.0))
             .with_child(
-                Text::new(added_label, mono, crate::theme::text_size(10.75))
+                Text::new(added_label, mono, crate::theme::type_scale::caption())
                     .with_color(theme.ansi_green())
                     .with_style(Properties::default().weight(Weight::Medium))
                     .soft_wrap(false)
                     .finish(),
             )
             .with_child(
-                Text::new(deleted_label, mono, crate::theme::text_size(10.75))
+                Text::new(deleted_label, mono, crate::theme::type_scale::caption())
                     .with_color(theme.ansi_red())
                     .with_style(Properties::default().weight(Weight::Medium))
                     .soft_wrap(false)
@@ -424,7 +467,7 @@ pub(crate) fn render_git_file_row(
                 theme.sub_text()
             };
             let glyph: Box<dyn Element> = if staged {
-                Text::new("−".to_string(), ui, crate::theme::text_size(14.0))
+                Text::new("−".to_string(), ui, crate::theme::type_scale::large())
                     .with_color(tint)
                     .with_style(Properties::default().weight(Weight::Medium))
                     .finish()
@@ -553,16 +596,19 @@ pub(crate) fn render_git_file_row(
         ConstrainedBox::new(
             Container::new(grid.finish())
                 .with_background_color(if state.is_hovered() {
-                    theme.accent_overlay()
+                    theme.surface_2()
                 } else {
                     ColorU::new(0, 0, 0, 0)
                 })
-                // Insets belong to the row's content, not an outer wrapper. The
-                // hover surface therefore paints wall-to-wall across the panel.
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                    crate::theme::scaled(8.0),
+                )))
+                .with_margin_left(crate::theme::scaled(6.0))
+                .with_margin_right(crate::theme::scaled(6.0))
                 .with_padding_left(crate::theme::scaled(8.0))
-                .with_padding_right(crate::theme::scaled(16.0))
-                .with_padding_top(crate::theme::scaled(5.0))
-                .with_padding_bottom(crate::theme::scaled(5.0))
+                .with_padding_right(crate::theme::scaled(10.0))
+                .with_padding_top(crate::theme::scaled(6.0))
+                .with_padding_bottom(crate::theme::scaled(6.0))
                 .finish(),
         )
         .with_min_height(crate::theme::scaled(GIT_FILE_ROW_HEIGHT))
@@ -604,7 +650,7 @@ pub(crate) fn render_git_history(
 ) -> Box<dyn Element> {
     let placeholder = |message: String, color: ColorU| {
         Container::new(
-            Text::new(message, ui, crate::theme::text_size(11.5))
+            Text::new(message, ui, crate::theme::type_scale::small())
                 .with_color(color)
                 .finish(),
         )
@@ -676,7 +722,7 @@ pub(crate) fn render_git_history(
                                     Text::new(
                                         entry.subject.clone(),
                                         ui,
-                                        crate::theme::text_size(12.0),
+                                        crate::theme::type_scale::body(),
                                     )
                                     .with_color(theme.main_text())
                                     .with_style(Properties::default().weight(Weight::Medium))
@@ -704,7 +750,7 @@ pub(crate) fn render_git_history(
                                             Text::new(
                                                 entry.author.clone(),
                                                 ui,
-                                                crate::theme::text_size(10.5),
+                                                crate::theme::type_scale::caption(),
                                             )
                                             .with_color(theme.sub_text())
                                             .with_clip(ClipConfig::ellipsis())
@@ -715,7 +761,7 @@ pub(crate) fn render_git_history(
                                             Text::new(
                                                 entry.relative_time.clone(),
                                                 ui,
-                                                crate::theme::text_size(10.5),
+                                                crate::theme::type_scale::caption(),
                                             )
                                             .with_color(theme.disabled_text())
                                             .soft_wrap(false)
@@ -725,7 +771,7 @@ pub(crate) fn render_git_history(
                                             Text::new(
                                                 "•".to_string(),
                                                 ui,
-                                                crate::theme::text_size(9.0),
+                                                crate::theme::type_scale::tiny(),
                                             )
                                             .with_color(theme.disabled_text())
                                             .finish(),
@@ -737,7 +783,7 @@ pub(crate) fn render_git_history(
                                             Text::new(
                                                 entry.short_sha.clone(),
                                                 mono,
-                                                crate::theme::text_size(10.25),
+                                                crate::theme::type_scale::caption(),
                                             )
                                             .with_color(theme.disabled_text())
                                             .soft_wrap(false)
@@ -961,10 +1007,32 @@ pub(crate) fn render_git_group_header(
                 crate::theme::scaled(10.0),
             ))
             .with_child(
-                Text::new(format!("{title}  {count}"), ui, crate::theme::text_size(12.25))
-                    .with_color(group_accent)
+                Text::new(title.clone(), ui, crate::theme::type_scale::small())
+                    .with_color(theme.main_text())
                     .with_style(Properties::default().weight(Weight::Semibold))
                     .finish(),
+            )
+            .with_child(
+                Container::new(
+                    Text::new(count.to_string(), ui, crate::theme::type_scale::caption())
+                        .with_color(group_accent)
+                        .with_style(Properties::default().weight(Weight::Medium))
+                        .finish(),
+                )
+                .with_background_color(ColorU::new(
+                    group_accent.r,
+                    group_accent.g,
+                    group_accent.b,
+                    28,
+                ))
+                .with_padding_left(crate::theme::scaled(6.0))
+                .with_padding_right(crate::theme::scaled(6.0))
+                .with_padding_top(crate::theme::scaled(1.0))
+                .with_padding_bottom(crate::theme::scaled(1.0))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                    crate::theme::scaled(5.0),
+                )))
+                .finish(),
             )
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
             .with_child(build_icon_button(
@@ -996,18 +1064,16 @@ pub(crate) fn render_git_group_header(
                 .with_background_color(if header_state.is_hovered() {
                     theme.surface_2()
                 } else {
-                    theme.surface_1()
+                    ColorU::transparent_black()
                 })
-                .with_border(
-                    Border::new(1.0)
-                        .with_sides(true, false, true, false)
-                        .with_border_color(theme.outline()),
-                )
-                .with_padding_left(12.0)
-                // The scrollbar is overlaid, so do not inset the header's
-                // background or separator from the scrollbar edge.
-                .with_padding_right(crate::theme::scaled(8.0))
-                .with_padding_top(crate::theme::scaled(7.0))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                    crate::theme::scaled(7.0),
+                )))
+                .with_margin_left(crate::theme::scaled(6.0))
+                .with_margin_right(crate::theme::scaled(6.0))
+                .with_padding_left(crate::theme::scaled(8.0))
+                .with_padding_right(crate::theme::scaled(6.0))
+                .with_padding_top(crate::theme::scaled(6.0))
                 .with_padding_bottom(crate::theme::scaled(6.0))
                 .finish(),
         )
@@ -1064,10 +1130,32 @@ pub(crate) fn render_git_sticky_group_header(
             crate::theme::scaled(10.0),
         ))
         .with_child(
-            Text::new(format!("{title}  {count}"), ui, crate::theme::text_size(12.25))
-                .with_color(group_accent)
+            Text::new(title.to_string(), ui, crate::theme::type_scale::small())
+                .with_color(theme.main_text())
                 .with_style(Properties::default().weight(Weight::Semibold))
                 .finish(),
+        )
+        .with_child(
+            Container::new(
+                Text::new(count.to_string(), ui, crate::theme::type_scale::caption())
+                    .with_color(group_accent)
+                    .with_style(Properties::default().weight(Weight::Medium))
+                    .finish(),
+            )
+            .with_background_color(ColorU::new(
+                group_accent.r,
+                group_accent.g,
+                group_accent.b,
+                28,
+            ))
+            .with_padding_left(crate::theme::scaled(6.0))
+            .with_padding_right(crate::theme::scaled(6.0))
+            .with_padding_top(crate::theme::scaled(1.0))
+            .with_padding_bottom(crate::theme::scaled(1.0))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                crate::theme::scaled(5.0),
+            )))
+            .finish(),
         )
         .with_child(Expanded::new(1.0, Empty::new().finish()).finish());
     {
@@ -1218,14 +1306,12 @@ pub(crate) fn render_git_sticky_group_header(
     let content = ConstrainedBox::new(
         Container::new(header_row.finish())
             .with_background_color(theme.surface_1())
-            .with_border(
-                Border::new(1.0)
-                    .with_sides(true, false, true, false)
-                    .with_border_color(theme.outline()),
-            )
-            .with_padding_left(12.0)
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                crate::theme::scaled(7.0),
+            )))
+            .with_padding_left(crate::theme::scaled(8.0))
             // Keep the action buttons clear of the overlaid scrollbar.
-            .with_padding_right(crate::theme::scaled(8.0))
+            .with_padding_right(crate::theme::scaled(6.0))
             .with_padding_top(crate::theme::scaled(5.0))
             .with_padding_bottom(crate::theme::scaled(5.0))
             .finish(),

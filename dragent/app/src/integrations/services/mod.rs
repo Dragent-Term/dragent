@@ -30,7 +30,7 @@ use crate::process_ext::NoWindow;
 /// Plain's workspace id).
 pub(super) fn verify(connection: &mut Connection) -> Result<Option<String>, String> {
     match connection.provider {
-        Provider::Github => Ok(None),
+        Provider::Github => github::verify(connection),
         Provider::Gitlab => gitlab::verify(connection),
         Provider::Forgejo => forgejo::verify(connection),
         Provider::Linear => linear::verify(connection),

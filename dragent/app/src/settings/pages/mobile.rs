@@ -144,7 +144,7 @@ fn quiet_button(
                 row = row.with_child(render_icon(icon, color, 13.0));
             }
             let row = row.with_child(
-                Text::new(text.clone(), ui, text_size(12.5))
+                Text::new(text.clone(), ui, crate::theme::type_scale::body())
                     .with_color(color)
                     .finish(),
             );
@@ -243,6 +243,7 @@ fn render_dismissible_banner(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_child(Expanded::new(1.0, alert_banner(theme, ui, text)).finish())
         .with_child(quiet_button(
             theme,
@@ -691,6 +692,7 @@ fn render_code_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
             .with_child(hint)
             .with_child(code)
             .finish()
@@ -802,8 +804,8 @@ fn render_devices(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn E
     let state = &view.mobile;
     let padded = |element: Box<dyn Element>| {
         Container::new(element)
-            .with_padding_left(16.0)
-            .with_padding_right(16.0)
+            .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+            .with_padding_right(crate::settings::widgets::ROW_INSET_X)
             .with_padding_top(14.0)
             .with_padding_bottom(14.0)
             .finish()
@@ -811,7 +813,7 @@ fn render_devices(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn E
 
     if state.devices.is_empty() {
         let row = if let Some(error) = state.devices_error.as_deref() {
-            Text::new(error.to_string(), ui, text_size(12.5))
+            Text::new(error.to_string(), ui, crate::theme::type_scale::body())
                 .with_color(theme.ui_red())
                 .finish()
         } else if state.devices_loading {
@@ -840,7 +842,7 @@ fn render_devices(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn E
         .with_child(card_rows(theme, rows));
     column = match state.devices_error.as_deref() {
         Some(error) => column.with_child(
-            Text::new(error.to_string(), ui, text_size(12.0))
+            Text::new(error.to_string(), ui, crate::theme::type_scale::body())
                 .with_color(theme.ui_red())
                 .finish(),
         ),
@@ -848,7 +850,7 @@ fn render_devices(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn E
             Text::new(
                 "A removed phone loses access right away.".to_string(),
                 ui,
-                text_size(12.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.disabled_text())
             .finish(),
@@ -925,11 +927,14 @@ fn render_security(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn 
         .with_spacing(12.0)
         .with_child(icon_tile(theme, AppIcon::Key, 36.0))
         .with_child(Expanded::new(1.0, details).finish())
-        .with_child(controls.finish())
+        .with_child(crate::settings::widgets::trailing_control(
+            controls.finish(),
+            12.0,
+        ))
         .finish();
     let padded = Container::new(row)
-        .with_padding_left(16.0)
-        .with_padding_right(16.0)
+        .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+        .with_padding_right(crate::settings::widgets::ROW_INSET_X)
         .with_padding_top(14.0)
         .with_padding_bottom(14.0)
         .finish();
@@ -942,7 +947,7 @@ fn render_security(view: &SettingsView, theme: &Theme, ui: FamilyId) -> Box<dyn 
         .with_child(card_rows(theme, vec![padded]));
     if state.confirm_reset || state.resetting {
         column = column.with_child(
-            Text::new(warning.to_string(), ui, text_size(12.0))
+            Text::new(warning.to_string(), ui, crate::theme::type_scale::body())
                 .with_color(theme.ui_red())
                 .finish(),
         );
@@ -1108,7 +1113,7 @@ pub fn render_mobile_overlay(view: &SettingsView, theme: &Theme) -> Option<Box<d
         .finish();
 
     let scrim = Container::new(Align::new(panel).finish())
-        .with_background_color(ColorU::new(0, 0, 0, 160))
+        .with_background_color(theme.scrim(160))
         .finish();
     Some(
         EventHandler::new(scrim)

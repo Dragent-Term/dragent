@@ -136,6 +136,22 @@ pub(crate) fn create_entry(
     Ok(relative)
 }
 
+/// The rename target path, computed without touching the machine:
+/// the UI thread's pre-check on rename confirm (the existence
+/// refusal still happens in the background rename).
+pub(crate) fn rename_destination_path(
+    source: &Path,
+    name: &str,
+) -> Result<PathBuf, String> {
+    inside(source)?;
+    let name = validate_entry_name(name)?;
+    let destination = source
+        .parent()
+        .ok_or_else(|| "Project root cannot be renamed".to_string())?
+        .join(name);
+    Ok(destination)
+}
+
 pub(crate) fn rename_entry_destination(root: &Path, source: &Path, name: &str) -> Result<PathBuf, String> {
     inside(source)?;
     let name = validate_entry_name(name)?;
@@ -228,6 +244,31 @@ pub(crate) fn delete_entry(root: &Path, relative_path: &Path) -> Result<(), Stri
         return Err("Project root cannot be deleted".into());
     }
     remote_fs::remove(&root.join(relative_path)).map_err(|e| format!("Delete entry: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rename_destination_path_joins_the_sibling_name() {
+        assert_eq!(
+            rename_destination_path(Path::new("src/old.rs"), "new.rs").unwrap(),
+            PathBuf::from("src/new.rs")
+        );
+        assert_eq!(
+            rename_destination_path(Path::new("old.txt"), "new.txt").unwrap(),
+            PathBuf::from("new.txt")
+        );
+    }
+
+    #[test]
+    fn rename_destination_path_rejects_escapes_and_root() {
+        assert!(rename_destination_path(Path::new("../old.txt"), "new.txt").is_err());
+        assert!(rename_destination_path(Path::new("old.txt"), "../new.txt").is_err());
+        assert!(rename_destination_path(Path::new(""), "new.txt").is_err());
+        assert!(rename_destination_path(Path::new("old.txt"), "").is_err());
+    }
 }
 
 /// Remote folders change without local filesystem events; poll instead.

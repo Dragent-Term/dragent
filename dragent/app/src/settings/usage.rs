@@ -18,13 +18,16 @@ use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 use warpui_core::text_layout::ClipConfig;
 
-use super::widgets::{page_header, segmented_control, setting_group, SegmentOption};
-use super::{SettingsAction, SettingsView};
+use super::widgets::{page_header, segmented_control, setting_group, toggle_row, SegmentOption};
+use super::{SettingsAction, SettingsEvent, SettingsView};
 use crate::theme::{text_size, Theme};
 use crate::workspace::PromptAgent;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum UsageAction {
+    /// Turn local-record scanning (the token history) on or off. Plan
+    /// limits are not gated by this.
+    SetTrackingEnabled(bool),
     /// Show the last N days (1 = today).
     Range(i32),
     /// Chart and rank by estimated cost instead of tokens.
@@ -44,17 +47,34 @@ pub(crate) struct UsageState {
     pub accounts: Vec<AccountUsage>,
     pub loading: bool,
     pub loaded: bool,
+    /// When the local records were last scanned (unix seconds).
+    pub last_scan_at: Option<i64>,
+    /// Source folders the last scan could not read, if any.
+    pub scan_errors: Vec<String>,
 }
 
 impl Default for UsageState {
     fn default() -> Self {
-        Self { days: 7, show_cost: false, include_temporary: true, rows: Vec::new(), accounts: Vec::new(), loading: false, loaded: false }
+        Self { days: 7, show_cost: false, include_temporary: true, rows: Vec::new(), accounts: Vec::new(), loading: false, loaded: false, last_scan_at: None, scan_errors: Vec::new() }
     }
 }
 
 impl SettingsView {
     pub(crate) fn handle_usage(&mut self, action: &UsageAction, ctx: &mut ViewContext<Self>) {
         match action {
+            UsageAction::SetTrackingEnabled(enabled) => {
+                self.app_settings.usage_tracking_enabled = *enabled;
+                self.app_settings.save();
+                ctx.emit(SettingsEvent::AppSettingsChanged);
+                if *enabled {
+                    self.refresh_usage(ctx);
+                } else {
+                    self.usage.rows.clear();
+                    self.usage.scan_errors.clear();
+                    self.usage.last_scan_at = None;
+                    self.usage.loaded = false;
+                }
+            }
             UsageAction::Range(days) => self.usage.days = *days,
             UsageAction::ShowCost(cost) => self.usage.show_cost = *cost,
             UsageAction::IncludeTemporary(include) => self.usage.include_temporary = *include,
@@ -69,16 +89,34 @@ impl SettingsView {
         ctx.notify();
     }
 
-    /// Read every agent's records and every account's limits, off the UI thread.
+    /// Read the plan limits, and — when usage tracking is on — every
+    /// agent's local records, off the UI thread. With tracking off only
+    /// the limits load: nothing scans the agents' files.
     pub(crate) fn refresh_usage(&mut self, ctx: &mut ViewContext<Self>) {
         if self.usage.loading {
             return;
         }
         self.usage.loading = true;
+        let tracking = self.app_settings.usage_tracking_enabled;
         ctx.spawn(
-            async { (token_usage::collect(), dragent_host::agent_usage::accounts()) },
-            |view, (rows, accounts), ctx| {
-                view.usage.rows = rows;
+            async move {
+                let (rows, errors) = if tracking {
+                    token_usage::collect_with_errors()
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                (rows, errors, dragent_host::agent_usage::accounts())
+            },
+            |view, (rows, errors, accounts), ctx| {
+                if view.app_settings.usage_tracking_enabled {
+                    view.usage.rows = rows;
+                    view.usage.scan_errors = errors;
+                    view.usage.last_scan_at = Some(
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |elapsed| elapsed.as_secs() as i64),
+                    );
+                }
                 view.usage.accounts = accounts;
                 view.usage.loading = false;
                 view.usage.loaded = true;
@@ -115,9 +153,9 @@ fn agent_icon(key: &str, theme: &Theme, size: f32) -> Box<dyn Element> {
 fn agent_color(theme: &Theme, index: usize) -> ColorU {
     let palette = [
         theme.accent,
-        ColorU::new(167, 139, 250, 255),
+        theme.ansi(5),
         theme.ui_green(),
-        ColorU::new(251, 146, 60, 255),
+        theme.ui_orange(),
         theme.ui_yellow(),
         theme.ansi_red(),
         theme.ansi_blue(),
@@ -410,15 +448,9 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
         .filter(|window| window.resets_at.is_none_or(|at| at > now))
         .collect();
     if windows.is_empty() {
-        card = card.with_child(label(
-            match account.provider.as_str() {
-                "claude" => "Limits show after this account's next reply in a Claude Code session started in Dragent. API-key sign-ins have no plan limits.",
-                _ => "Limits show after this account's next Codex reply.",
-            },
-            font,
-            11.0,
-            theme.disabled_text(),
-        ));
+        let note = account.usage.as_ref().and_then(|usage| usage.note.clone());
+        let pending = dragent_host::agent_usage::pending_text(&account.provider);
+        card = card.with_child(label(note.unwrap_or_else(|| pending.to_string()), font, 11.0, theme.disabled_text()));
     }
     for window in windows {
         let color = if window.used_percent >= 95.0 {
@@ -436,7 +468,7 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(10.0)
-                .with_child(ConstrainedBox::new(label(window.label.clone(), font, 11.5, theme.sub_text())).with_width(90.0).finish())
+                .with_child(ConstrainedBox::new(clipped(window.label.clone(), font, 11.5, theme.sub_text())).with_width(140.0).finish())
                 .with_child(Expanded::new(1.0, bar(theme, (window.used_percent / 100.0) as f32, color, 6.0)).finish())
                 .with_child(ConstrainedBox::new(Align::new(label(format!("{:.0}% used", window.used_percent), font, 11.5, theme.main_text())).right().finish()).with_width(70.0).finish())
                 .with_child(ConstrainedBox::new(Align::new(label(resets, font, 11.0, theme.disabled_text())).right().finish()).with_width(110.0).finish())
@@ -494,6 +526,13 @@ fn group_projects(projects: &[(String, Totals)]) -> Vec<(String, String, Totals)
 }
 
 /// "in 2h 10m", "in 3d 4h", "in 45m", "now".
+/// A scan time for the status line: "Dec 13, 06:43".
+fn scan_clock(unix_seconds: i64) -> String {
+    chrono::DateTime::from_timestamp(unix_seconds, 0)
+        .map(|time| time.format("%b %d, %H:%M").to_string())
+        .unwrap_or_default()
+}
+
 pub fn resets_in(resets_at: i64, now: i64) -> String {
     let seconds = resets_at - now;
     if seconds <= 60 {
@@ -525,6 +564,26 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             "Usage",
             "Tokens your coding agents used on this computer, what the same work would cost at API prices, and how close each account is to its plan limits. Read from each agent's own records; nothing leaves this computer.",
         ));
+
+    // The records scan is opt-in (like other apps' usage screens): until
+    // this is on, the page shows only the plan limits below and none of
+    // the agents' local files are read.
+    let tracking = view.app_settings.usage_tracking_enabled;
+    page = page.with_child(setting_group(
+        theme,
+        font,
+        "Usage tracking",
+        vec![toggle_row(
+            theme,
+            font,
+            id,
+            view.hover("usage-tracking-toggle"),
+            "Read local agent records",
+            Some("Reads your coding agents' local records on this computer to show token, model, and session stats. Nothing is scanned until this is on."),
+            tracking,
+            SettingsAction::Usage(UsageAction::SetTrackingEnabled(!tracking)),
+        )],
+    ));
 
     let ranges = [(1, "Today"), (7, "7 days"), (30, "30 days"), (90, "90 days")];
     let range_control = segmented_control(
@@ -577,19 +636,38 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         if state.loading { "Reading…" } else { "Refresh" },
         SettingsAction::Usage(UsageAction::Refresh),
     );
-    page = page.with_child(
-        Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(10.0)
-            .with_child(range_control)
-            .with_child(metric_control)
-            .with_child(temporary_control)
-            .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-            .with_child(refresh)
-            .finish(),
-    );
+    if tracking {
+        if let Some(at) = state.last_scan_at {
+            page = page.with_child(label(
+                &format!("Updated {}", scan_clock(at)),
+                font,
+                11.5,
+                theme.sub_text(),
+            ));
+        }
+        if let Some(error) = state.scan_errors.first() {
+            let extra = state.scan_errors.len() - 1;
+            let text = if extra > 0 {
+                format!("Last scan error: {error} (+{extra} more)")
+            } else {
+                format!("Last scan error: {error}")
+            };
+            page = page.with_child(label(&text, font, 11.5, theme.ui_red()));
+        }
+        page = page.with_child(
+            Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(10.0)
+                .with_child(range_control)
+                .with_child(metric_control)
+                .with_child(temporary_control)
+                .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
+                .with_child(refresh)
+                .finish(),
+        );
+    }
 
-    if !state.loaded {
+    if tracking && !state.loaded {
         return page
             .with_child(label(
                 "Reading your agents' records… The first time can take a little while; after that it's quick.",
@@ -599,6 +677,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             ))
             .finish();
     }
+    if tracking {
 
     // Hiding temporary folders leaves out tests, scratch work and
     // background jobs everywhere on the page, not only under By project.
@@ -683,6 +762,7 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             page = page.with_child(setting_group(theme, font, "By project", rows));
         }
     }
+    }
 
     let limits: Vec<_> = state.accounts.iter().map(|account| limit_card(view, theme, account)).collect();
     if !limits.is_empty() {
@@ -734,7 +814,7 @@ pub(crate) fn preview_state() -> UsageState {
         account: label.to_lowercase(),
         label: label.into(),
         default,
-        usage: Some(Usage { provider: provider.into(), account: label.to_lowercase(), windows, plan: Some(plan.into()), updated_at: now }),
+        usage: Some(Usage { provider: provider.into(), account: label.to_lowercase(), windows, plan: Some(plan.into()), updated_at: now, note: None, lines: Vec::new() }),
     };
     let window = |label: &str, used: f64, hours: i64| Window { label: label.into(), used_percent: used, resets_at: Some(now + hours * 3600) };
     UsageState {
@@ -749,6 +829,8 @@ pub(crate) fn preview_state() -> UsageState {
         ],
         loading: false,
         loaded: true,
+        last_scan_at: Some(now),
+        scan_errors: Vec::new(),
     }
 }
 

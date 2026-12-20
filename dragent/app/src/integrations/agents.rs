@@ -137,6 +137,7 @@ pub(crate) fn bridge_entries(
             token_url: None,
             oauth_scope: None,
             sync_agents: agents.iter().map(|agent| agent.key().to_string()).collect(),
+            disabled_tools: Vec::new(),
         }
     };
     let (cursor, others): (Vec<_>, Vec<_>) =
@@ -275,6 +276,7 @@ mod tests {
             token_url: None,
             oauth_scope: None,
             sync_agents: vec!["codex".into()],
+            disabled_tools: Vec::new(),
         };
         // What an earlier build did: the bridge beside the person's server.
         dragent_host::mcp_sync::sync(&[server("mine"), server(BRIDGE_NAME)], home.path(), &record);
@@ -348,6 +350,7 @@ mod tests {
             token_url: None,
             oauth_scope: None,
             sync_agents: vec!["cursor".into()],
+            disabled_tools: Vec::new(),
         };
         let cursor: std::collections::BTreeSet<_> = [SyncAgent::Cursor].into_iter().collect();
         assert!(bridge_entries(&cursor, Some(std::path::Path::new("/d")), &[mine]).is_empty());

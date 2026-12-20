@@ -137,7 +137,7 @@ pub(crate) fn render(view: &AutomationsView, app: &AppContext) -> Box<dyn Elemen
             .top_center()
             .finish(),
         )
-        .with_background_color(theme.background)
+        .with_background_color(theme.content_background())
         .finish(),
     );
 
@@ -225,7 +225,7 @@ pub(crate) fn render(view: &AutomationsView, app: &AppContext) -> Box<dyn Elemen
         let view_id = view.view_id;
         let catcher = EventHandler::new(
             Container::new(Empty::new().finish())
-                .with_background_color(ColorU::new(0, 0, 0, 90))
+                .with_background_color(theme.scrim(90))
                 .finish(),
         )
         .on_left_mouse_down(move |ectx, _, _| {
@@ -355,10 +355,22 @@ fn agent_menu(
 ) -> Box<dyn Element> {
     let view_id = view.view_id;
     let menu = render_agent_menu(AgentMenuProps {
+        view_id,
+        agent: selected.unwrap_or(crate::workspace::PromptAgent::Dragent),
+        accounts: &[],
+        selected_account: &dragent_host::agent_accounts::Selection::Inherit,
+        models: &[],
+        selected_model: None,
+        effort_stops: &[],
+        current_effort: None,
+        favorites: &[],
+        mode_chat: false,
         theme,
         ui: view.ui_font,
         states: view.mouse_states(),
         scroll: &view.picker_scroll,
+        strip_scroll: &view.picker_strip_scroll,
+        close_on_model: false,
         search_editor: &view.agent_search_editor,
         search: &view.agent_search,
         selected,
@@ -471,7 +483,7 @@ fn page_body(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime)
                         ScrollbarWidth::Auto,
                         theme.outline().into(),
                         theme.sub_text().into(),
-                        theme.background.into(),
+                        theme.content_background().into(),
                     )
                     .with_overlayed_scrollbar()
                     .finish(),

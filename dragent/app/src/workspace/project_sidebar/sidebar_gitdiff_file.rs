@@ -327,7 +327,7 @@ fn render_git_split_side(
     let background = if changed {
         ColorU { a: 24, ..color }
     } else {
-        theme.background
+        theme.content_background()
     };
     let number = line
         .and_then(|line| {
@@ -425,7 +425,7 @@ fn render_git_collapsed_region(
                     Text::new(
                         format!("Expand {line_count} unchanged lines"),
                         ui,
-                        crate::theme::text_size(11.5),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(if state.is_hovered() {
                         theme.main_text()
@@ -441,7 +441,7 @@ fn render_git_collapsed_region(
         .with_background_color(if state.is_hovered() {
             theme.surface_1()
         } else {
-            theme.panel_background()
+            theme.content_background()
         })
         .with_border(Border::top(1.0).with_border_color(theme.outline()))
         .finish()
@@ -562,7 +562,7 @@ fn render_git_expanded_context_row(
     .with_padding_right(crate::theme::scaled(12.0))
     .with_padding_top(crate::theme::scaled(1.5))
     .with_padding_bottom(crate::theme::scaled(1.5))
-    .with_background_color(theme.background)
+    .with_background_color(theme.content_background())
     .finish()
 }
 
@@ -586,8 +586,8 @@ pub(crate) fn render_git_file_diff(
 
     let (old_label, new_label) = file.target.labels();
     let language = dragent_editor::Language::from_path(&file.relative_path);
-    let text_size = crate::theme::text_size(12.5);
-    let line_number_size = crate::theme::text_size(10.5);
+    let text_size = crate::theme::type_scale::body();
+    let line_number_size = crate::theme::type_scale::caption();
     let added = file.additions();
     let deleted = file.deletions();
     let tint = |color: ColorU, alpha| ColorU { a: alpha, ..color };
@@ -605,7 +605,7 @@ pub(crate) fn render_git_file_diff(
                     file.relative_path.display()
                 ),
                 ui,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.main_text())
             .finish()
@@ -616,18 +616,18 @@ pub(crate) fn render_git_file_diff(
             Text::new(
                 format!("{old_label}  →  {new_label}"),
                 ui,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.sub_text())
             .finish(),
         )
         .with_child(
-            Text::new(format!("+{added}"), mono, crate::theme::text_size(10.5))
+            Text::new(format!("+{added}"), mono, crate::theme::type_scale::caption())
                 .with_color(theme.ui_green())
                 .finish(),
         )
         .with_child(
-            Text::new(format!("−{deleted}"), mono, crate::theme::text_size(10.5))
+            Text::new(format!("−{deleted}"), mono, crate::theme::type_scale::caption())
                 .with_color(theme.ui_red())
                 .finish(),
         )
@@ -643,7 +643,7 @@ pub(crate) fn render_git_file_diff(
                     format!("{} of {hunk_count}", active_hunk.min(hunk_count - 1) + 1)
                 },
                 mono,
-                crate::theme::text_size(10.0),
+                crate::theme::type_scale::caption(),
             )
             .with_color(theme.disabled_text())
             .finish(),
@@ -717,7 +717,7 @@ pub(crate) fn render_git_file_diff(
     .with_padding_top(crate::theme::scaled(8.0))
     .with_padding_bottom(crate::theme::scaled(8.0))
     .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
-    .with_background_color(theme.panel_background())
+    .with_background_color(theme.content_background())
     .finish();
 
     let content: Box<dyn Element> = if file.binary {
@@ -725,7 +725,7 @@ pub(crate) fn render_git_file_diff(
             Text::new(
                 "Binary files cannot be displayed as text.".to_string(),
                 ui,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -736,7 +736,7 @@ pub(crate) fn render_git_file_diff(
             Text::new(
                 "No changes in this comparison.".to_string(),
                 ui,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -1028,7 +1028,7 @@ pub(crate) fn render_git_file_diff(
                     let (marker, marker_color, background) = match line.kind {
                         DiffLineKind::Added => ("+", theme.ui_green(), tint(theme.ui_green(), 24)),
                         DiffLineKind::Removed => ("−", theme.ui_red(), tint(theme.ui_red(), 24)),
-                        DiffLineKind::Context => (" ", theme.disabled_text(), theme.background),
+                        DiffLineKind::Context => (" ", theme.disabled_text(), theme.content_background()),
                     };
                     let number = |value: Option<usize>| {
                         Text::new(
@@ -1128,7 +1128,7 @@ pub(crate) fn render_git_file_diff(
             ScrollbarWidth::Auto,
             theme.disabled_text().into(),
             theme.sub_text().into(),
-            theme.background.into(),
+            theme.content_background().into(),
         )
         .with_overlayed_scrollbar()
         .finish()

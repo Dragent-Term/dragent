@@ -13,8 +13,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -32,15 +31,13 @@ pub const HOOK_ARG: &str = "--dragent-agent-session-hook";
 pub const HOOK_TIMEOUT_SECS: u64 = 30;
 /// A resumed agent that ran this long resumed its conversation: one whose
 /// resume fails exits at once. Confirms resumes of agents without hooks.
-const RESUME_SETTLED: Duration = Duration::from_secs(30);
+pub(crate) const RESUME_SETTLED: Duration = Duration::from_secs(30);
 
 const STAGED_AGENT: &str = "custom-agent.json";
 /// The agent's last reply, kept for automation runs.
 const REPLY: &str = "reply.json";
 /// Longest reply kept, in bytes.
 const REPLY_LIMIT: usize = 32 * 1024;
-/// Upper bound for a provider command that mints a conversation id.
-const MINT_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentSession {
@@ -246,7 +243,7 @@ pub fn stage_account(pane: Uuid, binding: &crate::agent_accounts::Binding) -> Re
         &serde_json::to_vec(binding).map_err(|_| "Could not stage account")?,
     )
 }
-fn launch_account(
+pub(crate) fn launch_account(
     pane: Uuid,
     provider: &str,
     cwd: &Path,
@@ -259,13 +256,28 @@ fn launch_account(
             .account
             .unwrap_or_else(|| Binding::system(provider))
     } else {
-        match fs::read(directory(pane).join("account.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "Staged account is invalid")?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => registry.resolve(
+        let inherited = || {
+            registry.resolve(
                 provider,
                 crate::agent_accounts::project_for(cwd, &registry).as_deref(),
                 &Selection::Inherit,
-            )?,
+            )
+        };
+        match fs::read(directory(pane).join("account.json")) {
+            Ok(bytes) => {
+                let staged: Binding =
+                    serde_json::from_slice(&bytes).map_err(|_| "Staged account is invalid")?;
+                // An account staged for another agent in this pane (Claude
+                // launched with a chosen account, then `opencode` typed in
+                // the same terminal) doesn't apply: this agent inherits its
+                // own default instead of refusing to start.
+                if staged.provider == provider {
+                    staged
+                } else {
+                    inherited()?
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => inherited()?,
             Err(_) => return Err("Could not read staged account".into()),
         }
     };
@@ -276,7 +288,7 @@ fn launch_account(
     Ok(binding)
 }
 
-fn resolve(pane: Uuid, executable: &str) -> Option<(String, SessionRecovery)> {
+pub(crate) fn resolve(pane: Uuid, executable: &str) -> Option<(String, SessionRecovery)> {
     let name = agent_recovery::executable_name(executable);
     if let Some(recovery) = agent_recovery::builtin(name) {
         return Some((name.to_owned(), recovery));
@@ -286,7 +298,7 @@ fn resolve(pane: Uuid, executable: &str) -> Option<(String, SessionRecovery)> {
     (staged.executable == name).then_some((staged.provider, staged.recovery))
 }
 
-fn exit_code(status: &std::process::ExitStatus) -> i32 {
+pub(crate) fn exit_code(status: &std::process::ExitStatus) -> i32 {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
@@ -300,7 +312,7 @@ fn exit_code(status: &std::process::ExitStatus) -> i32 {
     }
 }
 
-fn directory(pane: Uuid) -> PathBuf {
+pub(crate) fn directory(pane: Uuid) -> PathBuf {
     dragent_paths::organisation_dir()
         .join("agent-sessions")
         .join(pane.to_string())
@@ -350,7 +362,7 @@ pub fn is_waiting(pane: Uuid) -> bool {
 /// its agent finds one that hasn't begun rather than none. `false`: the
 /// person called the start off.
 #[cfg(not(target_family = "wasm"))]
-fn wait_for_memory(record: &AgentSession) -> Result<bool, String> {
+pub(crate) fn wait_for_memory(record: &AgentSession) -> Result<bool, String> {
     let pane = record.pane_uuid;
     let previous = load(pane);
     let mut waited = false;
@@ -515,6 +527,17 @@ pub fn load(pane: Uuid) -> Option<AgentSession> {
     let record: AgentSession = serde_json::from_slice(&bytes).ok()?;
     (record.pane_uuid == pane && record.organisation_id == dragent_paths::organisation_id())
         .then_some(record)
+}
+
+/// [`load`] for hot UI paths (every render or sidebar sync): the parsed
+/// record is reused until `session.json` changes on disk.
+pub fn load_cached(pane: Uuid) -> Option<AgentSession> {
+    let record = crate::file_memo::parsed(&directory(pane).join("session.json"), |bytes| {
+        serde_json::from_slice::<AgentSession>(bytes).ok()
+    })
+    .ok()??;
+    (record.pane_uuid == pane && record.organisation_id == dragent_paths::organisation_id())
+        .then(|| (*record).clone())
 }
 
 /// Latest provider activity, bound to a launch generation and conversation.
@@ -747,7 +770,7 @@ pub fn is_between_turns(pane: Uuid) -> bool {
     between_turns(activity.as_ref().map(|a| a.event.as_str()), record.used)
 }
 
-fn save(record: &AgentSession) -> Result<(), String> {
+pub(crate) fn save(record: &AgentSession) -> Result<(), String> {
     write_atomic(
         &directory(record.pane_uuid),
         "session.json",
@@ -1026,7 +1049,7 @@ fn terminal_index(terminal_id: &str) -> Option<PathBuf> {
 }
 
 /// Map a host terminal to the pane whose agent runs in it.
-fn index_terminal(terminal_id: &str, pane: Uuid) -> Result<(), String> {
+pub(crate) fn index_terminal(terminal_id: &str, pane: Uuid) -> Result<(), String> {
     let path = terminal_index(terminal_id).ok_or("invalid terminal id")?;
     let dir = path.parent().ok_or("invalid terminal index")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1074,6 +1097,11 @@ pub struct RestoreTerminal<'a> {
     /// Monitors a resumed agent. A development build can lack it: terminals
     /// still restore, and an agent resumes unmonitored as [`wrap_command`] does.
     pub helper: Option<&'a Path>,
+    /// Extra variables for a recreated session's environment (the
+    /// tab's creation env, e.g. `DRAGENT_*`): applied only when
+    /// restore actually spawns a new process, never to a surviving
+    /// session being reattached.
+    pub env: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// Transport chosen for a restored pane. An empty `terminal_id` means no
@@ -1182,7 +1210,7 @@ pub fn restore_terminal(
                     command
                 }
             };
-            let session = client.create_terminal_with_shell(
+            let session = client.create_terminal_with_env(
                 request.workspace_id,
                 &home.id,
                 Some(&tracked),
@@ -1190,6 +1218,7 @@ pub fn restore_terminal(
                 80,
                 24,
                 request.shell,
+                request.env.clone(),
             )?;
             if let Err(error) = bind_transport(record, request.workspace_id, &session.id) {
                 let _ = client.close_terminal(request.workspace_id, &session.id);
@@ -1222,7 +1251,7 @@ pub fn restore_terminal(
     // it must not strand an otherwise ordinary terminal pane after reboot.
     if request.allow_new_shell && record.as_ref().is_none_or(|record| !record.active) {
         let home = client.ensure_terminal_home(request.workspace_id, request.root, request.cwd)?;
-        let session = client.create_terminal_with_shell(
+        let session = client.create_terminal_with_env(
             request.workspace_id,
             &home.id,
             None,
@@ -1230,6 +1259,7 @@ pub fn restore_terminal(
             80,
             24,
             request.shell,
+            request.env.clone(),
         )?;
         return Ok(Restored::attached(home.id, session.id));
     }
@@ -1304,7 +1334,7 @@ fn read_hook_event() -> Result<HookEvent, String> {
 
 /// Keep a hook's failure for diagnosis, in the organisation's logs (never
 /// shown to the agent). Best effort, kept small.
-fn note_hook_failure(pane: &Uuid, error: &str) {
+pub(crate) fn note_hook_failure(pane: &Uuid, error: &str) {
     let dir = dragent_paths::organisation_dir().join("logs");
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("agent-hooks.log");
@@ -1320,13 +1350,13 @@ fn note_hook_failure(pane: &Uuid, error: &str) {
     }
 }
 
-fn hook(pane: Uuid, generation: Uuid) -> Result<(), String> {
+pub(crate) fn hook(pane: Uuid, generation: Uuid) -> Result<(), String> {
     apply_hook(pane, generation, &read_hook_event()?, false)
 }
 
 /// A user-level hook: the pane is the nearest registered launch monitor
 /// above this process. Silent when there is none (agent started elsewhere).
-fn ancestry_hook() -> Result<(), String> {
+pub(crate) fn ancestry_hook() -> Result<(), String> {
     let event = read_hook_event()?;
     let Some(monitor) = agent_user_hooks::process_table()
         .and_then(|table| agent_user_hooks::owning_monitor(&table, std::process::id()))
@@ -1436,1651 +1466,15 @@ fn apply_hook(
     Ok(())
 }
 
-/// Claude Code's `--mcp-config` value adding Dragent's tools bridge.
-fn claude_dragent_tools(launcher: &std::path::Path, pane: &str) -> String {
-    serde_json::json!({"mcpServers": {"dragent": {
-        "command": launcher.to_string_lossy(),
-        "args": ["mcp"],
-        "env": {crate::agent_skills::AGENT_PANE_ENV: pane},
-    }}})
-    .to_string()
-}
-
-/// Dragent's tools and a pointer to its skills, for one Codex session: Codex
-/// can't take a skills folder at launch, so its instructions say where they
-/// are. Nothing is written into Codex's own settings. An instruction the
-/// person set in Codex's settings is left as it is.
-fn codex_dragent_config(command: &Command, pane: &str) -> Vec<String> {
-    let Some(launcher) = crate::agent_skills::dragent_launcher() else {
-        return Vec::new();
-    };
-    let home = command
-        .get_envs()
-        .find(|(key, _)| *key == "CODEX_HOME")
-        .and_then(|(_, value)| value.map(std::path::PathBuf::from))
-        .or_else(|| std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from))
-        .or_else(|| dirs::home_dir().map(|home| home.join(".codex")));
-    let own_instructions = home
-        .and_then(|home| fs::read_to_string(home.join("config.toml")).ok())
-        .is_some_and(|text| {
-            text.lines()
-                .any(|line| line.trim_start().starts_with("developer_instructions"))
-        });
-    let skills = (!own_instructions)
-        .then(|| crate::agent_skills::materialize_bundle(&crate::agent_skills::bundle_root()).ok())
-        .flatten();
-    codex_dragent_args(&launcher, pane, skills.as_deref())
-}
-
-/// [`codex_dragent_config`]'s options: the tools bridge, and where the
-/// skills are unless `skills` is `None`.
-fn codex_dragent_args(
-    launcher: &std::path::Path,
-    pane: &str,
-    skills: Option<&std::path::Path>,
-) -> Vec<String> {
-    let mut args = vec![
-        "-c".to_string(),
-        format!(
-            "mcp_servers.dragent.command={}",
-            serde_json::to_string(&launcher.to_string_lossy()).unwrap()
-        ),
-        "-c".to_string(),
-        "mcp_servers.dragent.args=[\"mcp\"]".to_string(),
-        "-c".to_string(),
-        format!(
-            "mcp_servers.dragent.env.{}={}",
-            crate::agent_skills::AGENT_PANE_ENV,
-            serde_json::to_string(pane).unwrap()
-        ),
-    ];
-    // Codex passes a tools server only the variables it's told to: the
-    // remote dispatcher needs its session's.
-    if launcher.ends_with("dragent-mcp") {
-        args.extend([
-            "-c".to_string(),
-            format!(
-                "mcp_servers.dragent.env_vars={}",
-                serde_json::to_string(&crate::remote_mcp::DISPATCH_ENV).unwrap()
-            ),
-        ]);
-    }
-    let Some(skills) = skills else {
-        return args;
-    };
-    let mut text = format!(
-        "You were started from Dragent. For anything about Dragent itself (its panes, browser, desktop control, teams, automations, connected services, pages, plugins or diagnostics), first read the matching guide below, then use the `dragent` command or the dragent tools. Guides, in {}:",
-        skills.display()
-    );
-    for skill in crate::agent_skills::BUNDLED_SKILLS {
-        text.push_str(&format!("\n- {}/SKILL.md", skill.name));
-    }
-    args.extend([
-        "-c".to_string(),
-        format!(
-            "developer_instructions={}",
-            serde_json::to_string(&text).unwrap()
-        ),
-    ]);
-    args
-}
-
-/// Codex trusts an individual normalized hook identity. Trust only the
-/// app-owned recorder in session flags, preserving all other hook policies.
-/// Matches codex-rs/{hooks/src/engine/discovery,config/src/fingerprint}.rs.
-fn codex_capture_config(command: &str) -> Vec<String> {
-    use sha2::{Digest, Sha256};
-    let matcher = "startup|resume|clear|compact|fork";
-    let mut identity = serde_json::json!({
-        "event_name":"session_start", "matcher":matcher,
-        "hooks":[{"type":"command", "command":command, "timeout":HOOK_TIMEOUT_SECS, "async":false}]
-    });
-    identity.sort_all_objects();
-    let hash = Sha256::digest(serde_json::to_vec(&identity).unwrap());
-    let hash = format!("sha256:{hash:x}");
-    #[cfg(windows)]
-    let source = r"C:\<session-flags>\config.toml:session_start:0:0";
-    #[cfg(not(windows))]
-    let source = "/<session-flags>/config.toml:session_start:0:0";
-    let mut args = vec![
-        "-c".into(),
-        format!(
-            "hooks.SessionStart=[{{matcher={},hooks=[{{type=\"command\",command={},timeout={timeout}}}]}}]",
-            serde_json::to_string(matcher).unwrap(),
-            serde_json::to_string(command).unwrap(),
-            timeout = HOOK_TIMEOUT_SECS
-        ),
-        "-c".into(),
-        format!(
-            "hooks.state={{{}={{trusted_hash={}}}}}",
-            serde_json::to_string(source).unwrap(),
-            serde_json::to_string(&hash).unwrap()
-        ),
-    ];
-    // SessionStart captures identity; turn hooks drive activity independently.
-    for (event, normalized) in [
-        ("UserPromptSubmit", "user_prompt_submit"),
-        ("PostToolUse", "post_tool_use"),
-        ("PermissionRequest", "permission_request"),
-        ("Stop", "stop"),
-        ("Interrupt", "interrupt"),
-        ("SessionEnd", "session_end"),
-    ] {
-        let mut identity = serde_json::json!({
-            "event_name":normalized, "matcher":null,
-            "hooks":[{"type":"command", "command":command, "timeout":HOOK_TIMEOUT_SECS, "async":false}]
-        });
-        identity.sort_all_objects();
-        let hash = format!(
-            "sha256:{:x}",
-            Sha256::digest(serde_json::to_vec(&identity).unwrap())
-        );
-        let source = source.replace("session_start", normalized);
-        args.extend([
-            "-c".into(),
-            format!(
-                "hooks.{event}=[{{hooks=[{{type=\"command\",command={},timeout={timeout}}}]}}]",
-                serde_json::to_string(command).unwrap(),
-                timeout = HOOK_TIMEOUT_SECS
-            ),
-            "-c".into(),
-            format!(
-                "hooks.state.{}={{trusted_hash={}}}",
-                serde_json::to_string(&source).unwrap(),
-                serde_json::to_string(&hash).unwrap()
-            ),
-        ]);
-    }
-    args
-}
-
-fn install_capture(
-    command: &mut Command,
-    record: &AgentSession,
-    hook: &HookKind,
-    args: &mut Vec<String>,
-) -> Result<(), String> {
-    let helper = std::env::current_exe().map_err(|e| e.to_string())?;
-    // Hooks name their organisation: a provider may run them with a
-    // cleared environment, and the record lives in that organisation's store.
-    let organisation = format!(
-        "{}={}",
-        dragent_paths::ORGANISATION_ARG,
-        record.organisation_id
-    );
-    let helper_args = vec![
-        helper.to_string_lossy().to_string(),
-        HOOK_ARG.into(),
-        record.pane_uuid.to_string(),
-        record.generation.to_string(),
-        organisation.clone(),
-    ];
-    // Provider command hooks use their native shell, not the pane's shell.
-    #[cfg(windows)]
-    let hook_command = format!(
-        "\"{}\" {HOOK_ARG} {} {} \"{organisation}\"",
-        helper.display(),
-        record.pane_uuid,
-        record.generation
-    );
-    #[cfg(not(windows))]
-    let hook_command = helper_args
-        .iter()
-        .map(|a| quote(a, "sh"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    match hook {
-        HookKind::CodexSessionStart => {
-            args.extend(codex_capture_config(&hook_command));
-            args.extend(codex_dragent_config(command, &record.pane_uuid.to_string()));
-        }
-        HookKind::ClaudePlugin => {
-            // A local plugin adds our hook alongside existing user/project hooks;
-            // a --settings override would replace their SessionStart definition.
-            let plugin = directory(record.pane_uuid).join(format!("claude-{}", record.generation));
-            fs::create_dir_all(plugin.join(".claude-plugin")).map_err(|e| e.to_string())?;
-            fs::create_dir_all(plugin.join("hooks")).map_err(|e| e.to_string())?;
-            fs::write(
-                plugin.join(".claude-plugin/plugin.json"),
-                r#"{"name":"dragent","version":"1.0.0"}"#,
-            )
-            .map_err(|e| e.to_string())?;
-            let entry = serde_json::json!([{"hooks":[{"type":"command","command":hook_command,"timeout":HOOK_TIMEOUT_SECS}]}]);
-            let hooks = serde_json::json!({"hooks":{"SessionStart":entry,"UserPromptSubmit":entry,"PreToolUse":entry,"PostToolUse":entry,"Stop":entry,"StopFailure":entry,"SessionEnd":entry,"PermissionRequest":entry}});
-            fs::write(plugin.join("hooks/hooks.json"), hooks.to_string())
-                .map_err(|e| e.to_string())?;
-            // Shared Agent Skills ride along in the same plugin. Best effort:
-            // the agent must start even if a skill can't be linked.
-            if let Some(home) = dirs::home_dir() {
-                if let Err(error) =
-                    crate::agent_skills::link_into_claude_plugin(&plugin, &record.cwd, &home)
-                {
-                    log::warn!("[agent-sessions] linking skills for Claude Code: {error}");
-                }
-                if crate::agent_skills::dragent_command_installed() {
-                    if let Err(error) =
-                        crate::agent_skills::add_bundled_skills(&plugin, &record.cwd, &home)
-                    {
-                        log::warn!("[agent-sessions] adding Dragent skills: {error}");
-                    }
-                }
-            }
-            args.extend(["--plugin-dir".into(), plugin.to_string_lossy().to_string()]);
-            // Dragent's tools, for this session only (added to the person's
-            // own servers, never written into Claude's settings).
-            if let Some(launcher) = crate::agent_skills::dragent_launcher() {
-                args.extend([
-                    "--mcp-config".into(),
-                    claude_dragent_tools(&launcher, &record.pane_uuid.to_string()),
-                ]);
-            }
-            // The status line reports the account's plan limits (see
-            // `agent_usage`) and then shows the person's own status line.
-            // A session started with its own --settings keeps it untouched.
-            let own_settings = args
-                .iter()
-                .any(|arg| arg == "--settings" || arg.starts_with("--settings="));
-            if !own_settings {
-                let account = crate::agent_usage::account_key(record.account.as_ref());
-                #[cfg(windows)]
-                let status_line = format!(
-                    "\"{}\" {} {account}",
-                    helper.display(),
-                    crate::agent_usage::STATUS_LINE_ARG
-                );
-                #[cfg(not(windows))]
-                let status_line = [
-                    helper.to_string_lossy().to_string(),
-                    crate::agent_usage::STATUS_LINE_ARG.to_string(),
-                    account,
-                ]
-                .iter()
-                .map(|a| quote(a, "sh"))
-                .collect::<Vec<_>>()
-                .join(" ");
-                args.extend([
-                    "--settings".into(),
-                    crate::agent_usage::claude_settings(&status_line),
-                ]);
-            }
-        }
-        HookKind::OpenCodePlugin { config_env } => {
-            let file =
-                directory(record.pane_uuid).join(format!("capture-{}.mjs", record.generation));
-            // The plugin is invocation-local. Ignore child-agent sessions and
-            // obtain the actual selected root session on user message/switch.
-            let script = include_str!("opencode_activity.mjs").replace(
-                "__DRAGENT_HELPER_ARGS__",
-                &serde_json::to_string(&helper_args).unwrap(),
-            );
-            fs::write(&file, script).map_err(|e| e.to_string())?;
-            let variable = config_env.as_str();
-            let mut config: serde_json::Value = match std::env::var(variable) {
-                Ok(existing) => serde_json::from_str(&existing)
-                    .map_err(|e| format!("invalid {variable}: {e}"))?,
-                Err(_) => serde_json::json!({}),
-            };
-            let plugins = config
-                .as_object_mut()
-                .ok_or("provider inline config must be an object")?
-                .entry("plugin")
-                .or_insert_with(|| serde_json::json!([]))
-                .as_array_mut()
-                .ok_or("provider plugins must be an array")?;
-            #[cfg(windows)]
-            let uri = format!("file:///{}", file.to_string_lossy().replace('\\', "/"));
-            #[cfg(not(windows))]
-            let uri = format!("file://{}", file.display());
-            plugins.push(serde_json::Value::String(uri));
-            // Dragent's tools and skills, for this session only.
-            if let Some(launcher) = crate::agent_skills::dragent_launcher() {
-                let object = config
-                    .as_object_mut()
-                    .ok_or("provider inline config must be an object")?;
-                let mcp = object.entry("mcp").or_insert_with(|| serde_json::json!({}));
-                if let Some(mcp) = mcp.as_object_mut() {
-                    mcp.entry("dragent").or_insert_with(|| {
-                        serde_json::json!({
-                            "type": "local",
-                            "command": [launcher.to_string_lossy(), "mcp"],
-                            "environment": {crate::agent_skills::AGENT_PANE_ENV: record.pane_uuid.to_string()},
-                        })
-                    });
-                }
-                // An extra folder OpenCode reads skills from, beside its own.
-                // A folder the person set already is theirs.
-                if std::env::var_os("OPENCODE_CONFIG_DIR").is_none() {
-                    match crate::agent_skills::materialize_config_dir(
-                        &crate::agent_skills::bundle_root(),
-                    ) {
-                        Ok(dir) => {
-                            command.env("OPENCODE_CONFIG_DIR", dir);
-                        }
-                        Err(error) => {
-                            log::warn!("[agent-sessions] Dragent skills for OpenCode: {error}")
-                        }
-                    }
-                }
-            }
-            command.env(variable, config.to_string());
-        }
-        HookKind::UserConfig {
-            file,
-            xdg,
-            section,
-            seed,
-        } => {
-            // Best effort: without it the conversation is simply unnamed and
-            // is never resumed; the agent itself must still start. The hook
-            // is a POSIX shell script resolved through `ps`: Unix only.
-            #[cfg(unix)]
-            let _ = agent_user_hooks::ensure_installed(
-                file,
-                *xdg,
-                section.as_deref(),
-                seed.as_deref(),
-                &helper,
-            );
-            #[cfg(not(unix))]
-            let _ = (file, xdg, section, seed);
-        }
-    }
-    if matches!(
-        hook,
-        HookKind::ClaudePlugin | HookKind::CodexSessionStart | HookKind::OpenCodePlugin { .. }
-    ) {
-        write_atomic(
-            &directory(record.pane_uuid),
-            "activity-version",
-            record.generation.to_string().as_bytes(),
-        )?;
-    }
-    Ok(())
-}
-
-/// The program to spawn for an agent invocation. On Windows a bare name only
-/// matches `<name>.exe`, but npm installs agents as `.cmd` shims that the
-/// shell found through PATHEXT: resolve it the same way, or wrapping would
-/// stop those agents from starting.
-pub(crate) fn program(executable: &str) -> PathBuf {
-    #[cfg(windows)]
-    if let Some(found) = resolve_program(
-        executable,
-        std::env::var_os("PATH")
-            .map(|path| std::env::split_paths(&path).collect())
-            .unwrap_or_default(),
-        &std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into()),
-        |path| path.is_file(),
-    ) {
-        return found;
-    }
-    PathBuf::from(executable)
-}
-
-/// The process for an agent invocation. On Windows an npm `.cmd` shim is
-/// seen through: it would run under `cmd.exe`, which caps a command line at
-/// 8191 characters, and Rust refuses to pass a batch file an argument with a
-/// line break (a first prompt often has one). The shim's script runs with
-/// `node` instead (or the program it names, when that is an `.exe`), with
-/// the same arguments. A shim it can't read is run as it is.
-pub(crate) fn agent_command(executable: &str) -> Command {
-    let program = program(executable);
-    #[cfg(windows)]
-    if let Some((runner, script)) = see_through_shim(&program) {
-        let mut command = Command::new(runner);
-        command.args(script);
-        return command;
-    }
-    Command::new(program)
-}
-
-#[cfg(windows)]
-fn see_through_shim(program: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
-    let extension = program.extension()?.to_string_lossy().to_ascii_lowercase();
-    if extension != "cmd" && extension != "bat" {
-        return None;
-    }
-    let dir = program.parent()?;
-    let text = fs::read_to_string(program).ok()?;
-    let target = npm_shim_target(&text, dir).filter(|target| target.is_file())?;
-    let target_extension = target
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase());
-    if target_extension.as_deref() == Some("exe") {
-        return Some((target, None));
-    }
-    let beside = dir.join("node.exe");
-    let node = if beside.is_file() {
-        beside
-    } else {
-        resolve_program(
-            "node",
-            std::env::var_os("PATH")
-                .map(|path| std::env::split_paths(&path).collect())
-                .unwrap_or_default(),
-            ".EXE",
-            |path| path.is_file(),
-        )?
-    };
-    Some((node, Some(target)))
-}
-
-/// The file an npm shim runs: its quoted `%dp0%\…` (or `%~dp0\…`) path,
-/// under `dir`. Only scripts and programs count, so a shim of another shape
-/// is left alone.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn npm_shim_target(text: &str, dir: &Path) -> Option<PathBuf> {
-    // Every quoted path under the shim's folder; the last that isn't the
-    // `node.exe` it looks for beside itself is what it runs.
-    let mut found = None;
-    for start in ["\"%dp0%\\", "\"%~dp0\\"] {
-        for (at, _) in text.match_indices(start) {
-            let rest = &text[at + start.len()..];
-            let Some(end) = rest.find('"') else { continue };
-            let relative = &rest[..end];
-            let lower = relative.to_ascii_lowercase();
-            let runnable = [".js", ".cjs", ".mjs", ".exe"]
-                .iter()
-                .any(|e| lower.ends_with(e));
-            if relative.is_empty() || relative.contains('%') || !runnable || lower == "node.exe" {
-                continue;
-            }
-            if found.as_ref().is_none_or(|(earlier, _)| at > *earlier) {
-                found = Some((at, relative));
-            }
-        }
-    }
-    let (_, relative) = found?;
-    Some(
-        relative
-            .split('\\')
-            .filter(|part| !part.is_empty())
-            .fold(dir.to_path_buf(), |path, part| path.join(part)),
-    )
-}
-
-/// The first `name` + extension that exists, searching `dirs` in order (or
-/// beside `name` when it is a path). A name with an extension is left to
-/// the OS, which resolves it exactly.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn resolve_program(
-    name: &str,
-    dirs: Vec<PathBuf>,
-    extensions: &str,
-    exists: impl Fn(&Path) -> bool,
-) -> Option<PathBuf> {
-    let path = Path::new(name);
-    if name.is_empty() || path.extension().is_some() {
-        return None;
-    }
-    let bases = if path.components().count() > 1 || path.is_absolute() {
-        vec![path.to_path_buf()]
-    } else {
-        dirs.into_iter().map(|dir| dir.join(name)).collect()
-    };
-    bases.into_iter().find_map(|base| {
-        extensions
-            .split(';')
-            .filter(|ext| !ext.is_empty())
-            .map(|ext| {
-                let mut candidate = base.clone().into_os_string();
-                candidate.push(ext);
-                PathBuf::from(candidate)
-            })
-            .find(|candidate| exists(candidate))
-    })
-}
-
-/// Ask the provider for a new conversation id (`cursor-agent create-chat`).
-/// Any failure leaves the launch unnamed: it is never matched up later.
-fn mint(
-    executable: &str,
-    command: &[String],
-    cwd: &Path,
-    recovery: &SessionRecovery,
-    account: &crate::agent_accounts::Binding,
-) -> Option<String> {
-    let mut process = agent_command(executable);
-    crate::agent_accounts::configure(&mut process, account).ok()?;
-    let mut child = process
-        .args(command)
-        .current_dir(dunce::simplified(cwd))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + MINT_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(Some(_)) | Err(_) => return None,
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-        }
-    }
-    let mut out = String::new();
-    child
-        .stdout
-        .take()?
-        .take(4096)
-        .read_to_string(&mut out)
-        .ok()?;
-    let id = out
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .last()?;
-    recovery.valid_id(id).then(|| id.to_owned())
-}
-
-fn run(pane: Uuid, argv: Vec<String>) -> Result<i32, String> {
-    let executable = argv.first().ok_or("missing executable")?.clone();
-    let (provider, recovery) = resolve(pane, &executable).ok_or("unsupported provider")?;
-    let mut args = argv[1..].to_vec();
-    let cwd = std::env::current_dir()
-        .and_then(|p| p.canonicalize())
-        .map_err(|e| e.to_string())?;
-    let account = launch_account(pane, &provider, &cwd)?;
-    crate::remote_mcp::register_account(&account)?;
-    if account.selection != crate::agent_accounts::Selection::System {
-        let status = crate::agent_accounts::status(&account, &program(&executable))?;
-        if status != "Signed in" {
-            return Err("Selected account needs sign-in in Settings → Agent Accounts".into());
-        }
-    }
-    let launch = recovery.parse_launch(&args);
-    // A prompt given on the command line or piped in (heredoc delivery)
-    // starts the conversation immediately.
-    let prompted = launch.as_ref().is_some_and(|launch| launch.prompted)
-        || !std::io::IsTerminal::is_terminal(&std::io::stdin());
-    let resume_options = launch.map(|launch| launch.options);
-    let resumed = recovery.is_resume(&args);
-    let mut conversation_id = recovery.selected_id(&args);
-    // A new agent waits while memory is critically low. One being resumed
-    // (woken, or brought back after a restart) was already running here.
-    #[cfg(not(target_family = "wasm"))]
-    if resume_options.is_some() && !resumed {
-        let waiting = AgentSession {
-            organisation_id: dragent_paths::organisation_id(),
-            pane_uuid: pane,
-            generation: Uuid::new_v4(),
-            provider: provider.clone(),
-            account: Some(account.clone()),
-            cwd: cwd.clone(),
-            executable: executable.clone(),
-            resume_options: resume_options.clone(),
-            resumed,
-            resume_confirmed: false,
-            last_exit_code: None,
-            conversation_id: None,
-            active: true,
-            workspace_id: std::env::var("DRAGENT_HOST_WORKSPACE_ID").unwrap_or_default(),
-            terminal_id: std::env::var("DRAGENT_HOST_TERMINAL_ID").unwrap_or_default(),
-            recovery: Some(recovery.clone()),
-            used: false,
-        };
-        if !wait_for_memory(&waiting)? {
-            return Ok(130);
-        }
-    }
-    // A new interactive conversation gets its exact identity before the
-    // provider starts, so it is durable even if the machine dies mid-turn.
-    let mut named = Vec::new();
-    if resume_options.is_some() && conversation_id.is_none() && !resumed {
-        let id = match &recovery.strategy {
-            SessionIdStrategy::Preassigned { .. } => Some(Uuid::new_v4().to_string()),
-            SessionIdStrategy::Minted { command, .. } => {
-                mint(&executable, command, &cwd, &recovery, &account)
-            }
-            SessionIdStrategy::Hook { .. } => None,
-        };
-        if let Some(id) = id {
-            named = recovery.new_conversation_args(&id);
-            conversation_id = Some(id);
-        }
-    }
-    let mut record = AgentSession {
-        organisation_id: dragent_paths::organisation_id(),
-        pane_uuid: pane,
-        generation: Uuid::new_v4(),
-        provider,
-        account: Some(account.clone()),
-        cwd,
-        executable,
-        resume_options,
-        resumed,
-        resume_confirmed: false,
-        last_exit_code: None,
-        conversation_id,
-        active: true,
-        workspace_id: std::env::var("DRAGENT_HOST_WORKSPACE_ID").unwrap_or_default(),
-        terminal_id: std::env::var("DRAGENT_HOST_TERMINAL_ID").unwrap_or_default(),
-        recovery: Some(recovery.clone()),
-        used: resumed || prompted,
-    };
-    let mut command = agent_command(&record.executable);
-    // The canonical folder is `\\?\C:\…` on Windows, which cmd.exe (npm's
-    // `.cmd` shims) rejects for C:\Windows: the agent gets the plain form.
-    command.current_dir(dunce::simplified(&record.cwd));
-    crate::agent_accounts::configure(&mut command, &account)?;
-    {
-        let _lock = lock(pane)?;
-        // Resuming the pane's own conversation keeps what is known about it.
-        if let Some(previous) = load(pane).filter(|previous| {
-            record.conversation_id.is_some() && previous.conversation_id == record.conversation_id
-        }) {
-            record.used = previous.used || prompted;
-        }
-        // The terminal first: once the record can be seen, a prompt submitted
-        // there must be found to belong to it. One that is missed leaves the
-        // conversation counting as never used, and a reboot drops it.
-        if !record.terminal_id.is_empty() {
-            let _ = index_terminal(&record.terminal_id, pane);
-        }
-        save(&record)?;
-    }
-    // User-level hooks find this monitor by process ancestry.
-    let registered = matches!(
-        &recovery.strategy,
-        SessionIdStrategy::Hook {
-            hook: HookKind::UserConfig { .. }
-        }
-    ) && record.resume_options.is_some()
-        && agent_user_hooks::process_started(std::process::id())
-            .map(|started| {
-                agent_user_hooks::register(&agent_user_hooks::Monitor {
-                    organisation_id: record.organisation_id.clone(),
-                    pane,
-                    generation: record.generation,
-                    started,
-                })
-                .is_ok()
-            })
-            .unwrap_or(false);
-    #[cfg(unix)]
-    let parent = unsafe { libc::getppid() };
-    // Inject flags ahead of a `--` separator/initial prompt; adding them after
-    // that separator would turn the hook configuration into prompt text.
-    let original_len = args.len();
-    let capture = match &recovery.strategy {
-        SessionIdStrategy::Hook { hook } if record.resume_options.is_some() => {
-            install_capture(&mut command, &record, hook, &mut args)
-        }
-        _ => Ok(()),
-    };
-    args.extend(named);
-    // Move injected flags in front of original positional arguments.
-    let added = args.split_off(original_len);
-    args.splice(0..0, added);
-    let spawned = capture.and_then(|_| command.args(&args).spawn().map_err(|e| e.to_string()));
-    #[cfg(unix)]
-    unsafe {
-        // The child already inherited the shell's normal signal disposition.
-        // Let Ctrl-C interrupt it while this monitor survives to record exit.
-        libc::signal(libc::SIGINT, libc::SIG_IGN);
-        libc::signal(libc::SIGQUIT, libc::SIG_IGN);
-        // Shutdown and hang-up reach this monitor too: note them and keep
-        // waiting, so an agent that exits cleanly on SIGTERM is not mistaken
-        // for the user ending the conversation.
-        libc::signal(
-            libc::SIGTERM,
-            note_shutdown as *const () as libc::sighandler_t,
-        );
-        libc::signal(
-            libc::SIGHUP,
-            note_shutdown as *const () as libc::sighandler_t,
-        );
-    }
-    #[cfg(windows)]
-    console_events::install();
-    let started = Instant::now();
-    let result = spawned.and_then(|mut child| child.wait().map_err(|e| e.to_string()));
-    let ran = started.elapsed();
-    if registered {
-        agent_user_hooks::unregister();
-    }
-    let code = result.as_ref().map(exit_code).unwrap_or(1);
-    #[cfg(unix)]
-    let interrupted = result
-        .as_ref()
-        .is_ok_and(|status| killed_externally(status) || shutting_down(parent));
-    #[cfg(windows)]
-    let interrupted = (result.is_ok() && console_events::closing())
-        || crate::pty_supervisor::session_interrupted_by_update(&record.terminal_id);
-    #[cfg(not(any(unix, windows)))]
-    let interrupted = false;
-    {
-        let _lock = lock(pane)?;
-        if let Some(current) = load(pane).filter(|r| r.generation == record.generation) {
-            record = current;
-            // Shutdown/hang-up is not the user ending the conversation: it
-            // stays resumable for the next boot.
-            record.active = interrupted;
-            record.last_exit_code = Some(code);
-            if record.resumed && ran >= RESUME_SETTLED {
-                record.resume_confirmed = true;
-            }
-            save(&record)?;
-        }
-    }
-    #[cfg(windows)]
-    console_events::recorded();
-    result?;
-    Ok(code)
-}
-
-/// Windows delivers Ctrl+C and console close/logoff/shutdown to every process
-/// on the console. The monitor leaves interrupts to the agent (otherwise the
-/// shell would take the console back while the agent still runs), and notes
-/// a closing console so an agent that then exits cleanly stays resumable.
-#[cfg(windows)]
-mod console_events {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::{Duration, Instant};
-
-    use windows_sys::Win32::System::Console::{
-        SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT, CTRL_LOGOFF_EVENT,
-        CTRL_SHUTDOWN_EVENT,
-    };
-
-    static CLOSING: AtomicBool = AtomicBool::new(false);
-    static RECORDED: AtomicBool = AtomicBool::new(false);
-
-    unsafe extern "system" fn handle(event: u32) -> i32 {
-        match event {
-            CTRL_C_EVENT | CTRL_BREAK_EVENT => 1,
-            CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT => {
-                CLOSING.store(true, Ordering::SeqCst);
-                // The process ends when this returns: first let the monitor
-                // record that its agent was interrupted rather than ended.
-                let deadline = Instant::now() + Duration::from_secs(3);
-                while !RECORDED.load(Ordering::SeqCst) && Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                1
-            }
-            _ => 0,
-        }
-    }
-
-    pub fn install() {
-        unsafe {
-            SetConsoleCtrlHandler(Some(handle), 1);
-        }
-    }
-
-    /// A close/shutdown event arrived, allowing it the same grace as Unix.
-    pub fn closing() -> bool {
-        let deadline = Instant::now() + super::SHUTDOWN_GRACE;
-        while !CLOSING.load(Ordering::SeqCst) {
-            if Instant::now() >= deadline {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        true
-    }
-
-    pub fn recorded() {
-        RECORDED.store(true, Ordering::SeqCst);
-    }
-}
-
-#[cfg(unix)]
-static SHUTDOWN_SIGNALLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(unix)]
-extern "C" fn note_shutdown(_: libc::c_int) {
-    SHUTDOWN_SIGNALLED.store(true, std::sync::atomic::Ordering::SeqCst);
-}
-
-/// How long a clean agent exit waits for signs of a system shutdown. The OS
-/// signals every process nearly at once, so an agent that handled its own
-/// SIGTERM may exit a moment before this monitor hears about it.
-#[cfg(any(unix, windows))]
-const SHUTDOWN_GRACE: Duration = Duration::from_millis(150);
-
-/// This monitor was signalled to terminate or hang up, or its shell died.
-#[cfg(unix)]
-fn shutting_down(parent: libc::pid_t) -> bool {
-    let signalled = || {
-        SHUTDOWN_SIGNALLED.load(std::sync::atomic::Ordering::SeqCst)
-            || unsafe { libc::getppid() } != parent
-    };
-    let deadline = Instant::now() + SHUTDOWN_GRACE;
-    while !signalled() {
-        if Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    true
-}
-
-/// The agent was killed from outside (system shutdown, terminal hang-up),
-/// rather than exiting or being interrupted by the user.
-#[cfg(unix)]
-fn killed_externally(status: &std::process::ExitStatus) -> bool {
-    use std::os::unix::process::ExitStatusExt;
-    status
-        .signal()
-        .is_some_and(|signal| matches!(signal, libc::SIGHUP | libc::SIGTERM | libc::SIGKILL))
-}
-
-/// Dispatch before GUI initialization, storage migrations, and logger setup.
-/// Hooks are silent; launching an agent inherits the original terminal I/O.
-pub fn run_if_requested() -> Option<i32> {
-    // Older hooks and launches carry no organisation argument: `local`.
-    let mut args =
-        dragent_paths::take_organisation_arg(std::env::args().skip(1).collect()).into_iter();
-    let mode = args.next()?;
-    if mode == "--dragent-agent-account-login" {
-        return Some(
-            match args
-                .next()
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(|| "Missing account ID".to_string())
-                .and_then(crate::agent_accounts::login)
-            {
-                Ok(code) => code,
-                Err(error) => {
-                    eprintln!("Agent account: {error}");
-                    1
-                }
-            },
-        );
-    }
-    #[cfg(not(target_family = "wasm"))]
-    if mode == crate::agent_usage::STATUS_LINE_ARG {
-        // Claude Code's status line: never fails, prints what it shows.
-        let account = args.next().unwrap_or_else(|| "system".into());
-        return Some(crate::agent_usage::run_status_line(&account));
-    }
-    #[cfg(not(target_family = "wasm"))]
-    if mode == WAIT_ARG {
-        return Some(crate::start_wait::run_wait(
-            &args.next().unwrap_or_else(|| "The agent".into()),
-        ));
-    }
-    if mode == agent_user_hooks::ANCESTRY_HOOK_ARG {
-        // Runs for every agent that has the user-level hook, inside Dragent
-        // or not: never fail or print, the agent may surface hook errors.
-        let _ = ancestry_hook();
-        return Some(0);
-    }
-    if mode != RUN_ARG && mode != HOOK_ARG {
-        return None;
-    }
-    let result = (|| {
-        let pane =
-            Uuid::parse_str(&args.next().ok_or("missing pane uuid")?).map_err(|e| e.to_string())?;
-        if mode == HOOK_ARG {
-            // The agent runs this on every prompt, tool use and stop, and
-            // shows a failing hook as an error each time ("hook failed"). A
-            // missed report only delays Dragent's status (the next one
-            // catches up), so it never fails toward the agent: the reason
-            // goes to Dragent's own log.
-            let generation = args.next().and_then(|g| Uuid::parse_str(&g).ok());
-            let outcome = match generation {
-                Some(generation) => hook(pane, generation),
-                None => Err("missing generation".into()),
-            };
-            if let Err(error) = outcome {
-                note_hook_failure(&pane, &error);
-            }
-            Ok(0)
-        } else {
-            let separator = args.next();
-            let provider = if separator.as_deref() == Some("--provider") {
-                let provider = args.next().ok_or("Missing provider")?;
-                if args.next().as_deref() != Some("--") {
-                    return Err("missing argv separator".into());
-                }
-                Some(provider)
-            } else {
-                if separator.as_deref() != Some("--") {
-                    return Err("missing argv separator".into());
-                }
-                None
-            };
-            let argv: Vec<String> = args.collect();
-            if let Some(provider) = provider {
-                let recovery =
-                    agent_recovery::builtin(&provider).ok_or("Unsupported remote provider")?;
-                stage_custom_agent(
-                    pane,
-                    &provider,
-                    argv.first().ok_or("Missing executable")?,
-                    &recovery,
-                )?;
-            }
-            run(pane, argv)
-        }
-    })();
-    Some(match result {
-        Ok(code) => code,
-        Err(error) => {
-            eprintln!("Agent session recovery: {error}");
-            1
-        }
-    })
-}
+pub use crate::agent_launch::run_if_requested;
+pub(crate) use crate::agent_launch::program;
+#[cfg(test)]
+pub(crate) use crate::agent_capture::{
+    claude_dragent_tools, codex_capture_config, codex_dragent_args, codex_probe_args,
+    config_rejection_in, strip_injected,
+};
+#[cfg(test)]
+pub(crate) use crate::agent_launch::{npm_shim_target, resolve_program};
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn claude_gets_dragent_tools_for_one_session_only() {
-        let value: serde_json::Value = serde_json::from_str(&claude_dragent_tools(
-            std::path::Path::new("/opt/x/bin/dragent"),
-            "pane-1",
-        ))
-        .unwrap();
-        assert_eq!(
-            value["mcpServers"]["dragent"]["command"],
-            "/opt/x/bin/dragent"
-        );
-        assert_eq!(value["mcpServers"]["dragent"]["args"][0], "mcp");
-        // The bridge serves only with the pane marker Dragent passes it.
-        assert_eq!(
-            value["mcpServers"]["dragent"]["env"]["DRAGENT_AGENT_PANE"],
-            "pane-1"
-        );
-    }
-
-    #[test]
-    fn codex_gets_dragent_for_one_session_only() {
-        let launcher = std::path::Path::new("/opt/x/bin/dragent");
-        let skills = std::path::Path::new("/opt/x/skills/v1");
-        let args = codex_dragent_args(launcher, "pane-1", Some(skills));
-        assert_eq!(
-            args[..6],
-            [
-                "-c",
-                "mcp_servers.dragent.command=\"/opt/x/bin/dragent\"",
-                "-c",
-                "mcp_servers.dragent.args=[\"mcp\"]",
-                "-c",
-                "mcp_servers.dragent.env.DRAGENT_AGENT_PANE=\"pane-1\"",
-            ]
-        );
-        assert_eq!(args[6], "-c");
-        assert!(
-            args[7].starts_with("developer_instructions=\"You were started from Dragent."),
-            "{}",
-            args[7]
-        );
-        assert!(
-            args[7].contains("/opt/x/skills/v1") && args[7].contains("dragent-browser/SKILL.md")
-        );
-        // The person's own instructions are left alone: tools only.
-        assert_eq!(codex_dragent_args(launcher, "pane-1", None).len(), 6);
-        if let Ok(path) = std::env::var("DRAGENT_TEST_CODEX_ARGS_OUT") {
-            fs::write(path, args.join("\n")).unwrap();
-        }
-    }
-
-    use super::*;
-
-    fn record(provider: &str) -> AgentSession {
-        AgentSession {
-            organisation_id: dragent_paths::organisation_id(),
-            pane_uuid: Uuid::new_v4(),
-            generation: Uuid::new_v4(),
-            provider: provider.into(),
-            account: None,
-            cwd: std::env::current_dir().unwrap().canonicalize().unwrap(),
-            executable: provider.into(),
-            resume_options: Some(vec!["--model".into(), "test-model".into()]),
-            conversation_id: Some("session_A-123".into()),
-            active: true,
-            resumed: false,
-            resume_confirmed: false,
-            last_exit_code: None,
-            workspace_id: "workspace".into(),
-            terminal_id: "pty".into(),
-            // Records written before descriptors existed resolve built-ins.
-            recovery: None,
-            used: true,
-        }
-    }
-
-    fn resume_options(provider: &str, args: &[String]) -> Option<Vec<String>> {
-        agent_recovery::builtin(provider)
-            .unwrap()
-            .resume_options(args)
-    }
-
-    fn is_resume(provider: &str, args: &[String]) -> bool {
-        agent_recovery::builtin(provider).unwrap().is_resume(args)
-    }
-
-    #[test]
-    fn only_a_finished_turn_or_an_unused_session_is_between_turns() {
-        assert!(between_turns(Some("Stop"), true));
-        assert!(between_turns(Some("Failed"), true));
-        assert!(!between_turns(Some("Start"), true));
-        assert!(!between_turns(Some("PermissionRequest"), true));
-        assert!(between_turns(None, false));
-        // Used, but nothing reported: its hooks may not be running.
-        assert!(!between_turns(None, true));
-        // Resumed and asked nothing since: resting, so it may sleep.
-        assert!(resting(None, true, true));
-        assert!(
-            !resting(None, true, false),
-            "a fresh launch given a prompt may be working"
-        );
-        assert!(!resting(Some("Start"), true, true));
-    }
-
-    #[test]
-    fn exact_resume_commands_never_guess_latest() {
-        for provider in ["claude", "codex", "opencode", "mimo"] {
-            let r = record(provider);
-            let command = resume_command(&r, &r.cwd, "zsh").unwrap();
-            assert!(command.contains("'session_A-123'"), "{command}");
-            assert!(!command.contains("--last") && !command.contains("--continue"));
-            assert!(command.contains(if provider == "claude" {
-                "--resume"
-            } else if provider == "codex" {
-                "'resume'"
-            } else {
-                "--session"
-            }));
-            let mut b = r.clone();
-            b.conversation_id = Some("session_B-456".into());
-            assert_ne!(command, resume_command(&b, &b.cwd, "zsh").unwrap());
-        }
-    }
-
-    #[test]
-    fn no_resume_without_identity_or_matching_directory() {
-        let mut r = record("claude");
-        assert!(resume_command(&r, Path::new("/not-a-directory"), "sh").is_none());
-        r.conversation_id = None;
-        assert!(resume_command(&r, &r.cwd, "sh").is_none());
-        r.conversation_id = Some("wrong; shell injection".into());
-        assert!(resume_command(&r, &r.cwd, "sh").is_none());
-        r.conversation_id = Some("valid".into());
-        r.active = false;
-        assert!(resume_command(&r, &r.cwd, "sh").is_none());
-    }
-
-    fn strings(args: &[&str]) -> Vec<String> {
-        args.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn strips_prompts_and_selection_but_preserves_launch_options() {
-        assert_eq!(
-            resume_options(
-                "claude",
-                &strings(&[
-                    "--model",
-                    "sonnet",
-                    "--resume",
-                    "old",
-                    "--fork-session",
-                    "original prompt"
-                ])
-            ),
-            Some(strings(&["--model", "sonnet"]))
-        );
-        assert_eq!(
-            resume_options(
-                "codex",
-                &strings(&[
-                    "resume",
-                    "old",
-                    "--last",
-                    "-c",
-                    "model='custom'",
-                    "--",
-                    "original prompt"
-                ])
-            ),
-            Some(strings(&["-c", "model='custom'"]))
-        );
-        for provider in ["opencode", "mimo"] {
-            assert_eq!(
-                resume_options(
-                    provider,
-                    &strings(&[
-                        "--session=old",
-                        "--prompt",
-                        "do not replay",
-                        "--model",
-                        "model"
-                    ])
-                ),
-                Some(strings(&["--model", "model"]))
-            );
-            assert!(resume_options(provider, &strings(&["run", "one shot"])).is_none());
-        }
-        assert!(resume_options("claude", &strings(&["--print", "one shot"])).is_none());
-        assert!(!is_resume("claude", &strings(&["--session-id", "new-id"])));
-    }
-
-    #[test]
-    fn remote_wrapper_uses_the_hosts_context_and_preserves_the_command() {
-        let pane = Uuid::new_v4();
-        let command = "claude --model sonnet 'hello $world'";
-        let wrapped = wrap_remote_command(pane, "sh", command);
-        assert!(wrapped.starts_with("'dragent' --dragent-agent-run "));
-        assert!(wrapped.ends_with(command));
-        assert!(!wrapped.contains("--dragent-organisation"));
-        assert_eq!(wrap_remote_command(pane, "sh", "echo hello"), "echo hello");
-    }
-
-    #[test]
-    fn wrapper_preserves_shell_prompt_delivery() {
-        let pane = Uuid::new_v4();
-        let command = "claude --model sonnet <<'PROMPT'\nhello $world\nPROMPT";
-        let wrapped =
-            wrap_command_with_helper(pane, "zsh", command, Path::new("/app with spaces/dragent"));
-        assert!(wrapped.ends_with(command));
-        assert_eq!(
-            dragent_terminal::shell_integration::agent_display_command(&wrapped),
-            command
-        );
-        assert_eq!(
-            wrap_command_with_helper(pane, "sh", "echo test", Path::new("/app")),
-            "echo test"
-        );
-        assert_eq!(quote("a'b", "pwsh"), "'a''b'");
-        assert_eq!(quote("a'b", "fish"), "'a\\'b'");
-        assert_eq!(quote("a'b", "zsh"), "'a'\\''b'");
-    }
-
-    #[test]
-    fn codex_trust_is_scoped_to_the_exact_recorder() {
-        let config = codex_capture_config("recorder");
-        assert!(config[3].contains("hooks.state={"));
-        assert!(config[3].contains("session_start:0:0"));
-        assert!(config[3]
-            .contains("sha256:eafbf405e333446b12621d13780049ef013f694548ffc2e98a411654935f45a9"));
-        assert_ne!(config[3], codex_capture_config("changed recorder")[3]);
-        assert!(!config.join(" ").contains("bypass-hook-trust"));
-    }
-
-    #[test]
-    fn preserves_prompt_suffix_flags_and_excludes_maintenance_commands() {
-        assert_eq!(
-            resume_options("claude", &strings(&["original prompt", "--effort", "high"])),
-            Some(strings(&["--effort", "high"]))
-        );
-        for command in ["exec", "login", "app-server", "mcp-server"] {
-            assert!(resume_options("codex", &strings(&[command])).is_none());
-        }
-        assert_eq!(
-            resume_options("codex", &strings(&["fork", "source-id", "--model", "test"])),
-            Some(strings(&["--model", "test"]))
-        );
-    }
-
-    #[test]
-    fn failed_resume_is_distinct_from_normal_exit() {
-        let mut r = record("codex");
-        r.active = false;
-        r.last_exit_code = Some(2);
-        assert!(!r.resume_failed());
-        r.resumed = true;
-        assert!(r.resume_failed());
-        r.last_exit_code = Some(0);
-        assert!(!r.resume_failed());
-    }
-
-    #[test]
-    fn a_crash_after_a_working_resume_is_not_a_failed_resume() {
-        let mut r = record("claude");
-        r.resumed = true;
-        // A hook for another conversation (a nested run) proves nothing.
-        assert!(!r.apply_hook(&event("nested", "SessionStart", Some("startup")), true));
-        assert!(!r.resume_confirmed);
-        assert!(r.apply_hook(
-            &event("session_A-123", "SessionStart", Some("resume")),
-            false
-        ));
-        assert!(r.resume_confirmed);
-        r.active = false;
-        r.last_exit_code = Some(-1);
-        assert!(!r.resume_failed());
-        assert!(r.crashed());
-        // The agent exits before reporting anything: the resume itself failed.
-        let mut failed = record("claude");
-        failed.resumed = true;
-        failed.active = false;
-        failed.last_exit_code = Some(1);
-        assert!(failed.resume_failed());
-        assert!(!failed.crashed());
-    }
-
-    #[test]
-    fn only_the_panes_own_conversation_confirms_its_resume() {
-        let mut r = record("muse");
-        r.resumed = true;
-        // A nested run of the same agent resumes its own conversation.
-        r.apply_hook(&event("nested", "SessionStart", Some("resume")), true);
-        assert!(!r.resume_confirmed);
-        // The pane's own conversation, reported the same way, does confirm.
-        let mut own = record("muse");
-        own.resumed = true;
-        own.apply_hook(
-            &event("session_A-123", "SessionStart", Some("resume")),
-            true,
-        );
-        assert!(own.resume_confirmed);
-    }
-
-    #[test]
-    fn only_an_error_exit_of_a_used_conversation_is_a_crash() {
-        let mut r = record("claude");
-        r.last_exit_code = Some(1);
-        // Still running, or stopped by a shutdown: not a crash.
-        assert!(!r.crashed());
-        r.active = false;
-        assert!(r.crashed());
-        r.last_exit_code = Some(0);
-        assert!(!r.crashed(), "the user ended it");
-        // Gemini ends on Ctrl+C with the interrupt's status: the user's quit.
-        r.last_exit_code = Some(130);
-        assert!(!r.crashed(), "quit with Ctrl+C (macOS, Linux)");
-        r.last_exit_code = Some(0xC000_013A_u32 as i32);
-        assert!(!r.crashed(), "quit with Ctrl+C (Windows)");
-        // Killed for memory (SIGKILL) is a crash.
-        r.last_exit_code = Some(137);
-        assert!(r.crashed());
-        r.last_exit_code = Some(1);
-        r.used = false;
-        assert!(!r.crashed(), "nothing to resume");
-        r.used = true;
-        r.resume_options = None;
-        assert!(!r.crashed(), "a one-shot run");
-    }
-
-    #[test]
-    fn preassigned_agents_resume_their_own_uuid() {
-        let id = "0190a8f2-7c1e-7d11-9b1c-4d0c2c7f2a51";
-        for (provider, shape) in [
-            ("gemini", "--resume"),
-            ("qwen", "--resume"),
-            ("copilot", "--resume"),
-            ("codebuddy", "--resume"),
-            ("kimi", "--session"),
-            ("cursor-agent", "--resume"),
-        ] {
-            let mut r = record(provider);
-            r.conversation_id = Some(id.into());
-            let command = resume_command(&r, &r.cwd, "zsh").unwrap();
-            assert!(
-                command.ends_with(&format!("'{shape}' '{id}'")),
-                "{provider}: {command}"
-            );
-            assert!(command.starts_with(&format!("{provider} '--model' 'test-model'")));
-            // Non-UUID ids never reach a UUID agent's resume command.
-            if provider != "kimi" {
-                r.conversation_id = Some("latest".into());
-                assert!(resume_command(&r, &r.cwd, "zsh").is_none(), "{provider}");
-            }
-        }
-    }
-
-    #[test]
-    fn fresh_session_reuses_options_without_the_conversation() {
-        let mut r = record("gemini");
-        r.conversation_id = Some("0190a8f2-7c1e-7d11-9b1c-4d0c2c7f2a51".into());
-        assert_eq!(
-            fresh_command(&r, "zsh").unwrap(),
-            "gemini '--model' 'test-model'"
-        );
-        r.resume_options = None;
-        assert!(fresh_command(&r, "zsh").is_none());
-    }
-
-    #[test]
-    fn custom_agents_use_their_recorded_descriptor() {
-        let mut r = record("custom:acme");
-        r.executable = "acme".into();
-        r.conversation_id = Some("0190a8f2-7c1e-7d11-9b1c-4d0c2c7f2a51".into());
-        // Unknown provider without a descriptor: never resumed.
-        assert!(resume_command(&r, &r.cwd, "sh").is_none());
-        r.recovery = Some(SessionRecovery {
-            resume: vec!["--conversation".into(), agent_recovery::ID.into()],
-            ..agent_recovery::builtin("gemini").unwrap()
-        });
-        assert_eq!(
-            resume_command(&r, &r.cwd, "sh").unwrap(),
-            "acme '--model' 'test-model' '--conversation' '0190a8f2-7c1e-7d11-9b1c-4d0c2c7f2a51'"
-        );
-    }
-
-    #[test]
-    fn only_agents_with_exact_identity_are_wrapped() {
-        let pane = Uuid::new_v4();
-        let helper = Path::new("/app");
-        for agent in [
-            "gemini --approval-mode=auto_edit",
-            "qwen",
-            "copilot",
-            "cursor-agent",
-        ] {
-            assert_ne!(wrap_command_with_helper(pane, "sh", agent, helper), agent);
-        }
-        let user_config =
-            ["droid", "muse"].map(|agent| wrap_command_with_helper(pane, "sh", agent, helper));
-        assert_eq!(user_config != ["droid", "muse"], cfg!(unix));
-        for agent in ["crush", "vibe", "auggie", "goose"] {
-            assert_eq!(wrap_command_with_helper(pane, "sh", agent, helper), agent);
-        }
-    }
-
-    fn event(id: &str, name: &str, source: Option<&str>) -> HookEvent {
-        HookEvent {
-            session_id: id.into(),
-            event: name.into(),
-            source: source.map(str::to_owned),
-            subagent: false,
-            last_message: None,
-        }
-    }
-
-    #[test]
-    fn activity_notifications_dedupe_and_do_not_replay_on_reconnect() {
-        let activity = AgentActivity {
-            generation: Uuid::new_v4(),
-            conversation_id: "root".into(),
-            event: "Stop".into(),
-            at_ms: 20,
-        };
-        assert_eq!(activity.notification_after(None), None);
-        assert_eq!(
-            activity.notification_after(Some(&(activity.generation, 20, "Stop".into()))),
-            None
-        );
-        assert_eq!(
-            activity.notification_after(Some(&(Uuid::new_v4(), 10, "Start".into()))),
-            None
-        );
-        assert_eq!(
-            activity.notification_after(Some(&(activity.generation, 10, "Stop".into()))),
-            Some("Finished responding")
-        );
-        // Going quiet isn't news: nothing says it finished.
-        let quiet = AgentActivity {
-            generation: activity.generation,
-            conversation_id: activity.conversation_id.clone(),
-            event: ACTIVITY_QUIET.into(),
-            at_ms: 30,
-        };
-        assert_eq!(
-            quiet.notification_after(Some(&(activity.generation, 10, "Start".into()))),
-            None
-        );
-        assert!(!between_turns(Some(ACTIVITY_QUIET), true));
-        for event in ["PermissionRequest", "Failed"] {
-            let next = AgentActivity {
-                event: event.into(),
-                ..activity.clone()
-            };
-            assert!(next
-                .notification_after(Some(&(activity.generation, 10, "Start".into())))
-                .is_some());
-        }
-    }
-
-    #[test]
-    fn activity_tracks_turns_not_process_lifetime() {
-        for (event_name, state) in [
-            ("SessionStart", None),
-            ("UserPromptSubmit", Some("Start")),
-            ("PermissionRequest", Some("PermissionRequest")),
-            ("PostToolUse", Some("Start")),
-            ("Stop", Some("Stop")),
-            ("StopFailure", Some("Failed")),
-            ("Interrupt", Some("Stop")),
-        ] {
-            assert_eq!(activity_event(&event("root", event_name, None)), state);
-        }
-        let child = HookEvent::parse(
-            r#"{"session_id":"root","hook_event_name":"Stop","agent_id":"child"}"#,
-        )
-        .unwrap();
-        assert_eq!(activity_event(&child), None);
-    }
-
-    #[test]
-    fn codex_installs_activity_hooks_in_addition_to_identity() {
-        let config = codex_capture_config("recorder");
-        for event in [
-            "SessionStart",
-            "UserPromptSubmit",
-            "Stop",
-            "PermissionRequest",
-            "Interrupt",
-        ] {
-            assert!(config
-                .iter()
-                .any(|arg| arg.starts_with(&format!("hooks.{event}="))));
-        }
-    }
-
-    #[test]
-    fn hook_reports_track_identity_and_use() {
-        let mut r = record("claude");
-        r.conversation_id = None;
-        r.used = false;
-        assert!(r.apply_hook(&event("a", "SessionStart", Some("startup")), false));
-        assert_eq!(r.conversation_id.as_deref(), Some("a"));
-        assert!(!r.used);
-        assert!(r.apply_hook(&event("a", "UserPromptSubmit", None), false));
-        assert!(r.used);
-        // /clear starts an empty conversation; picking one resumes a used one.
-        assert!(r.apply_hook(&event("b", "SessionStart", Some("clear")), false));
-        assert_eq!((r.conversation_id.as_deref(), r.used), (Some("b"), false));
-        assert!(r.apply_hook(&event("c", "SessionStart", Some("resume")), false));
-        assert_eq!((r.conversation_id.as_deref(), r.used), (Some("c"), true));
-        assert!(!r.apply_hook(&event("c", "SessionStart", Some("compact")), false));
-    }
-
-    #[test]
-    fn user_level_hooks_ignore_nested_runs_of_the_same_agent() {
-        let mut r = record("muse");
-        r.conversation_id = None;
-        r.used = false;
-        assert!(r.apply_hook(&event("own", "SessionStart", Some("startup")), true));
-        // A nested run inside the pane reports its own startup and prompts.
-        assert!(!r.apply_hook(&event("nested", "SessionStart", Some("startup")), true));
-        assert!(!r.apply_hook(&event("nested", "UserPromptSubmit", None), true));
-        assert_eq!((r.conversation_id.as_deref(), r.used), (Some("own"), false));
-        assert!(r.apply_hook(&event("own", "UserPromptSubmit", None), true));
-        assert!(r.used);
-        HookEvent::parse(
-            r#"{"session_id":"x","hook_event_name":"SessionStart","source":"startup"}"#,
-        )
-        .unwrap();
-        assert!(HookEvent::parse(r#"{"hook_event_name":"Stop"}"#).is_err());
-    }
-
-    #[test]
-    fn stop_reports_keep_the_last_reply() {
-        let stop = HookEvent::parse(
-            r#"{"session_id":"x","hook_event_name":"Stop","last_assistant_message":"All clear"}"#,
-        )
-        .unwrap();
-        assert_eq!(stop.last_message.as_deref(), Some("All clear"));
-        let blank = HookEvent::parse(
-            r#"{"session_id":"x","hook_event_name":"Stop","last_assistant_message":"  "}"#,
-        )
-        .unwrap();
-        assert_eq!(blank.last_message, None);
-        assert_eq!(clip("short", 10), "short");
-        // Never splits a character.
-        assert_eq!(clip("héllo", 2), "h…");
-    }
-
-    #[test]
-    fn only_unused_conversations_are_started_over() {
-        let mut r = record("gemini");
-        r.conversation_id = Some("0190a8f2-7c1e-7d11-9b1c-4d0c2c7f2a51".into());
-        r.resumed = true;
-        r.active = false;
-        r.last_exit_code = Some(1);
-        r.used = false;
-        assert!(r.nothing_to_resume());
-        // A used conversation that fails to resume is reported, never replaced.
-        r.used = true;
-        assert!(!r.nothing_to_resume());
-        // A never-named conversation (created lazily by the agent) was unused.
-        let mut lazy = record("opencode");
-        lazy.conversation_id = None;
-        lazy.used = false;
-        assert!(lazy.nothing_to_resume());
-        // Records from before usage tracking count as used.
-        let legacy: AgentSession = serde_json::from_value({
-            let mut v = serde_json::to_value(&lazy).unwrap();
-            v.as_object_mut().unwrap().remove("used");
-            v
-        })
-        .unwrap();
-        assert!(legacy.used && !legacy.nothing_to_resume());
-        // Starting over keeps the id Dragent chose; hook agents get a new one.
-        assert!(start_over_command(&r, "zsh")
-            .unwrap()
-            .ends_with("'--session-id' '0190a8f2-7c1e-7d11-9b1c-4d0c2c7f2a51'"));
-        assert_eq!(
-            start_over_command(&record("claude"), "zsh").unwrap(),
-            "claude '--model' 'test-model'"
-        );
-    }
-
-    #[test]
-    fn an_npm_shim_names_the_script_it_runs() {
-        // What npm writes for a package's bin (trimmed).
-        let shim = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n) ELSE (\r\n  SET \"_prog=node\"\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n";
-        let dir = Path::new("/npm");
-        assert_eq!(
-            npm_shim_target(shim, dir),
-            Some(PathBuf::from(
-                "/npm/node_modules/@openai/codex/bin/codex.js"
-            ))
-        );
-        // A shim that runs a program directly.
-        assert_eq!(
-            npm_shim_target("@\"%~dp0\\bin\\tool.exe\" %*", dir),
-            Some(PathBuf::from("/npm/bin/tool.exe"))
-        );
-        // Anything else is left alone.
-        assert_eq!(
-            npm_shim_target("@echo off\r\nnode %~dp0\\x.js %*", dir),
-            None
-        );
-        assert_eq!(npm_shim_target("IF EXIST \"%dp0%\\node.exe\" (", dir), None);
-    }
-
-    #[test]
-    fn windows_style_program_resolution_finds_npm_shims() {
-        let dirs = vec![PathBuf::from("/a"), PathBuf::from("/npm")];
-        let exts = ".COM;.EXE;.BAT;.CMD";
-        let exists = |files: &'static [&'static str]| {
-            move |p: &Path| files.iter().any(|f| Path::new(f) == p)
-        };
-        // npm installs `codex.cmd`; the shell found it through PATHEXT.
-        assert_eq!(
-            resolve_program("codex", dirs.clone(), exts, exists(&["/npm/codex.CMD"])),
-            Some(PathBuf::from("/npm/codex.CMD"))
-        );
-        // PATH order first, then PATHEXT order.
-        assert_eq!(
-            resolve_program(
-                "claude",
-                dirs.clone(),
-                exts,
-                exists(&["/a/claude.CMD", "/npm/claude.EXE"])
-            ),
-            Some(PathBuf::from("/a/claude.CMD"))
-        );
-        // Explicit extensions and missing programs are left to the OS.
-        assert_eq!(
-            resolve_program("claude.exe", dirs.clone(), exts, exists(&[])),
-            None
-        );
-        assert_eq!(
-            resolve_program("missing", dirs.clone(), exts, exists(&[])),
-            None
-        );
-        assert_eq!(
-            resolve_program("/tools/kimi", dirs, exts, exists(&["/tools/kimi.EXE"])),
-            Some(PathBuf::from("/tools/kimi.EXE"))
-        );
-    }
-
-    fn wake_scratch() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("dragent-wake-{}", Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn wake_requests_round_trip_and_clear() {
-        let dir = wake_scratch();
-        let pane = Uuid::new_v4();
-        assert!(take_wake_requests_in(&dir).is_empty());
-        request_wake_in(&dir, pane, "team news").unwrap();
-        let taken = take_wake_requests_in(&dir);
-        assert_eq!(taken, vec![(pane, "team news".to_string())]);
-        // Taking clears: nothing left.
-        assert!(take_wake_requests_in(&dir).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn wake_requests_keep_only_the_latest_reason() {
-        let dir = wake_scratch();
-        let pane = Uuid::new_v4();
-        request_wake_in(&dir, pane, "first").unwrap();
-        request_wake_in(&dir, pane, "second").unwrap();
-        let taken = take_wake_requests_in(&dir);
-        assert_eq!(taken.len(), 1);
-        assert_eq!(taken[0].0, pane);
-        assert_eq!(taken[0].1, "second");
-        assert!(take_wake_requests_in(&dir).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn wake_requests_cover_many_panes_and_skip_non_panes() {
-        let dir = wake_scratch();
-        let a = Uuid::new_v4();
-        let b = Uuid::new_v4();
-        request_wake_in(&dir, a, "a").unwrap();
-        request_wake_in(&dir, b, "b").unwrap();
-        std::fs::write(dir.join("not-a-uuid.json"), b"{}").unwrap();
-        std::fs::write(dir.join(".taken-stale"), b"stale").unwrap();
-        let mut taken = take_wake_requests_in(&dir);
-        taken.sort_by_key(|(pane, _)| *pane);
-        // Sorted the same way as the result, whichever uuid sorts first.
-        let mut expected = vec![(a, "a".to_string()), (b, "b".to_string())];
-        expected.sort_by_key(|(pane, _)| *pane);
-        assert_eq!(taken, expected);
-        // A request written after take starts is never lost: it stays for
-        // the next take (or is returned now), never deleted unseen.
-        request_wake_in(&dir, a, "again").unwrap();
-        let taken = take_wake_requests_in(&dir);
-        assert_eq!(taken, vec![(a, "again".to_string())]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn wake_request_without_a_session_record_is_a_quiet_no_op() {
-        // A random pane has no session record: must succeed without writing.
-        let pane = Uuid::new_v4();
-        assert!(load(pane).is_none());
-        assert!(request_wake(pane, "news").is_ok());
-        assert!(!is_asleep(pane));
-    }
-}
+mod tests;

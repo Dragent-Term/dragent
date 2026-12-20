@@ -31,6 +31,7 @@ impl WorkspaceView {
         self.close_teams(ctx);
         self.close_org_menus();
         self.tasks_open = true;
+        self.kanban_open = false;
         let theme = self.theme;
         let root = self.selected_project_root().or_else(|| self.active_project_root());
         let projects = project_refs_for_roots(&self.sidebar_project_roots());
@@ -41,11 +42,35 @@ impl WorkspaceView {
         ctx.notify();
     }
 
+    /// "Open in Kanban" from a project menu: the Kanban screen for that
+    /// project — its own surface (not the Tasks page), showing the
+    /// project's workspaces and agents by what they are doing
+    /// (`kanban_page`).
+    pub(crate) fn open_tasks_for_project(&mut self, root: PathBuf, ctx: &mut ViewContext<Self>) {
+        self.close_pull_requests(ctx);
+        self.close_settings(ctx);
+        self.close_automations(ctx);
+        self.close_teams(ctx);
+        self.close_org_menus();
+        self.close_tasks(ctx);
+        self.kanban_open = true;
+        self.kanban_root = Some(root);
+        self.sync_left_panel(ctx);
+        ctx.notify();
+    }
+
+    pub(crate) fn close_kanban(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.kanban_open {
+            self.close_tasks(ctx);
+        }
+    }
+
     pub(crate) fn close_tasks(&mut self, ctx: &mut ViewContext<Self>) {
-        if !self.tasks_open {
+        if !self.tasks_open && !self.kanban_open {
             return;
         }
         self.tasks_open = false;
+        self.kanban_open = false;
         self.pending_task_start = None;
         let page = self.tasks_view.clone();
         ctx.update_view(&page, |page, _| page.hide());

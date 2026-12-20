@@ -102,7 +102,7 @@ pub(crate) fn render_document_breadcrumb(
                 crate::theme::scaled(12.0),
             ))
             .with_child(
-                Text::new(diff.title.clone(), mono, crate::theme::text_size(12.0))
+                Text::new(diff.title.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .with_clip(ClipConfig::ellipsis())
                     .soft_wrap(false)
@@ -142,7 +142,7 @@ pub(crate) fn render_document_breadcrumb(
         .with_child(
             Shrinkable::new(
                 1.0,
-                Text::new(parent, mono, crate::theme::text_size(12.0))
+                Text::new(parent, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
@@ -154,7 +154,7 @@ pub(crate) fn render_document_breadcrumb(
         .with_child(
             Shrinkable::new(
                 1.0,
-                Text::new(file_name, mono, crate::theme::text_size(12.0))
+                Text::new(file_name, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
@@ -184,7 +184,7 @@ pub(crate) fn render_buffer_search_bar(
         crate::shared_input::SharedInputOpts {
             width: crate::shared_input::SharedInputWidth::Fill,
             radius: 6.0,
-            background: Some(theme.background),
+            background: Some(theme.content_background()),
             border: Some(if view.buffer_search_error.is_some() {
                 theme.ui_red()
             } else {
@@ -238,7 +238,7 @@ pub(crate) fn render_buffer_search_bar(
         .with_child(
             ConstrainedBox::new(
                 Align::new(
-                    Text::new(status, mono, crate::theme::text_size(10.5))
+                    Text::new(status, crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
                         .soft_wrap(false)
                         .with_color(if view.buffer_search_error.is_some() {
                             theme.ui_red()
@@ -359,7 +359,7 @@ pub(crate) fn render_buffer_search_bar(
         .with_padding_right(16.0)
         .with_padding_top(6.0)
         .with_padding_bottom(6.0)
-        .with_background_color(theme.panel_background())
+        .with_background_color(theme.content_background())
         .with_border(Border::bottom(1.0).with_border_color(theme.border()))
         .finish()
 }

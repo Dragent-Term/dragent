@@ -11,6 +11,10 @@
 use dragent_terminal::TermMode;
 use warpui::keymap::Keystroke;
 
+use super::kitty_encoder::{encode as encode_kitty, KittyKeyInfo, KittyOutcome};
+
+pub use super::kitty_encoder::KittyEventType;
+
 /// Build the xterm CSI modifier parameter (2–8) or return `None` when no
 /// modifier is active. The value follows the XTerm convention:
 ///   `shift | (alt << 1) | (ctrl << 2)  + 1`
@@ -25,7 +29,30 @@ fn csi_modifier(keystroke: &Keystroke) -> Option<u8> {
 }
 
 /// Encode a keystroke for the PTY using the emulator's active mode flags.
+/// When the application has requested kitty keyboard enhancements, the
+/// event is encoded per those flags (see `kitty_encoder`); otherwise the
+/// legacy encoding below is used unchanged.
 pub fn encode_keystroke(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
+    encode_keystroke_with_info(keystroke, mode, &KittyKeyInfo::default())
+}
+
+/// Like [`encode_keystroke`], with explicit kitty event data (event type,
+/// num lock, hyper, alternate/base keys, associated text) for callers that
+/// have more than the keystroke.
+pub fn encode_keystroke_with_info(
+    keystroke: &Keystroke,
+    mode: TermMode,
+    info: &KittyKeyInfo,
+) -> Option<Vec<u8>> {
+    if mode.kitty_keyboard_flags() != 0 {
+        if let KittyOutcome::Encoded(bytes) = encode_kitty(keystroke, mode, info) {
+            return Some(bytes);
+        }
+    }
+    encode_keystroke_legacy(keystroke, mode)
+}
+
+fn encode_keystroke_legacy(keystroke: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
     let app_cursor = mode.contains(TermMode::APP_CURSOR);
     let app_keypad = mode.contains(TermMode::APP_KEYPAD);
     let _ = app_keypad; // keypad SS3 expansion in a later sprint
@@ -364,6 +391,120 @@ mod tests {
         assert_eq!(
             encode_keystroke(&ks, TermMode::DEFAULT),
             Some(b"\x1b[F".to_vec())
+        );
+    }
+
+    fn kitty_mode(flags: u8) -> TermMode {
+        let mut mode = TermMode::DEFAULT;
+        if flags & 1 != 0 {
+            mode.insert(TermMode::KEYBOARD_DISAMBIGUATE_ESCAPE);
+        }
+        if flags & 2 != 0 {
+            mode.insert(TermMode::KEYBOARD_REPORT_EVENT_TYPES);
+        }
+        if flags & 4 != 0 {
+            mode.insert(TermMode::KEYBOARD_REPORT_ALTERNATE_KEYS);
+        }
+        if flags & 8 != 0 {
+            mode.insert(TermMode::KEYBOARD_REPORT_ALL_AS_ESCAPE);
+        }
+        if flags & 16 != 0 {
+            mode.insert(TermMode::KEYBOARD_REPORT_ASSOCIATED_TEXT);
+        }
+        if flags != 0 {
+            mode.insert(TermMode::KITTY_KEYBOARD);
+        }
+        mode
+    }
+
+    fn keystroke(key: &str) -> Keystroke {
+        Keystroke {
+            caps_lock: false,
+            key: key.to_string(),
+            ctrl: false,
+            alt: false,
+            shift: false,
+            cmd: false,
+            meta: false,
+        }
+    }
+
+    #[test]
+    fn kitty_flag1_encodes_ambiguous_keys_and_falls_back_for_text() {
+        let mut ks = keystroke("tab");
+        ks.shift = true;
+        // Legacy Shift+Tab is CSI Z; flag 1 distinguishes it as Tab+shift.
+        assert_eq!(
+            encode_keystroke(&ks, kitty_mode(1)),
+            Some(b"\x1b[9;2u".to_vec())
+        );
+        assert_eq!(
+            encode_keystroke(&ks, TermMode::DEFAULT),
+            Some(b"\x1b[Z".to_vec())
+        );
+        // Plain text still falls back to the legacy text byte under flag 1.
+        assert_eq!(
+            encode_keystroke(&keystroke("a"), kitty_mode(1)),
+            Some(b"a".to_vec())
+        );
+        let mut ks = keystroke("A");
+        ks.shift = true;
+        assert_eq!(
+            encode_keystroke(&ks, kitty_mode(1)),
+            Some(b"A".to_vec())
+        );
+        // Ctrl+C is delivered as CSI u instead of the interrupt byte.
+        let mut ks = keystroke("c");
+        ks.ctrl = true;
+        assert_eq!(
+            encode_keystroke(&ks, kitty_mode(1)),
+            Some(b"\x1b[99;5u".to_vec())
+        );
+        // Shift+Enter is distinguishable from Enter.
+        let mut ks = keystroke("enter");
+        ks.shift = true;
+        assert_eq!(
+            encode_keystroke(&ks, kitty_mode(1)),
+            Some(b"\x1b[13;2u".to_vec())
+        );
+        assert_eq!(
+            encode_keystroke(&keystroke("enter"), kitty_mode(1)),
+            Some(vec![b'\r'])
+        );
+    }
+
+    #[test]
+    fn kitty_flag8_and_cmd_super_encoding() {
+        assert_eq!(
+            encode_keystroke(&keystroke("a"), kitty_mode(8)),
+            Some(b"\x1b[97u".to_vec())
+        );
+        // Cmd combos carry the super bit (8) under kitty flags; the legacy
+        // encoder returns None for them.
+        let mut ks = keystroke("k");
+        ks.cmd = true;
+        assert_eq!(encode_keystroke(&ks, TermMode::DEFAULT), None);
+        assert_eq!(
+            encode_keystroke(&ks, kitty_mode(1)),
+            Some(b"\x1b[107;9u".to_vec())
+        );
+        // F13 exists only as a kitty functional code.
+        assert_eq!(
+            encode_keystroke(&keystroke("f13"), kitty_mode(1)),
+            Some(b"\x1b[57376u".to_vec())
+        );
+        assert_eq!(encode_keystroke(&keystroke("f13"), TermMode::DEFAULT), None);
+    }
+
+    #[test]
+    fn kitty_release_event_via_info() {
+        let info = KittyKeyInfo {
+            event_type: KittyEventType::Release,
+            ..Default::default()
+        };
+        assert_eq!(
+            encode_keystroke_with_info(&keystroke("up"), kitty_mode(1), &info),
+            Some(b"\x1b[1;1:3A".to_vec())
         );
     }
 }

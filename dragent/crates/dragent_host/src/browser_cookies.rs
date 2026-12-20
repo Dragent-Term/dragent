@@ -227,12 +227,14 @@ fn open(path: &Path) -> Result<diesel::SqliteConnection, String> {
 
 /// Read every unexpired cookie of `source`. Blocking, and on macOS may show
 /// the Keychain's prompt for a Chromium browser: run it off the UI thread.
-pub fn read(source: &Source) -> Result<Vec<ImportedCookie>, String> {
+/// Only from the person's click on an import (`consent`): a Chromium
+/// browser's cookie key is in the Keychain.
+pub fn read(source: &Source, consent: crate::secrets::Consent) -> Result<Vec<ImportedCookie>, String> {
     let copy = Copy::of(&source.database)?;
     let mut connection = open(&copy.database)?;
     let mut cookies = match source.family {
         Family::Firefox => read_firefox(&mut connection)?,
-        Family::Chromium { keychain } => read_chromium(&mut connection, keychain)?,
+        Family::Chromium { keychain } => read_chromium(&mut connection, keychain, consent)?,
     };
     let now = now();
     cookies.retain(|cookie| cookie.expires.is_none_or(|at| at > now) && !cookie.name.is_empty());
@@ -289,7 +291,11 @@ fn read_firefox(connection: &mut diesel::SqliteConnection) -> Result<Vec<Importe
         .collect())
 }
 
-fn read_chromium(connection: &mut diesel::SqliteConnection, keychain: &str) -> Result<Vec<ImportedCookie>, String> {
+fn read_chromium(
+    connection: &mut diesel::SqliteConnection,
+    keychain: &str,
+    consent: crate::secrets::Consent,
+) -> Result<Vec<ImportedCookie>, String> {
     use diesel::prelude::*;
     use diesel::sql_types::{BigInt, Binary, Integer, Text};
     #[derive(QueryableByName)]
@@ -331,7 +337,7 @@ fn read_chromium(connection: &mut diesel::SqliteConnection, keychain: &str) -> R
         .and_then(|rows| rows.first()?.value.parse().ok())
         .unwrap_or(0);
     let needs_key = rows.iter().any(|row| row.encrypted_value.starts_with(b"v10"));
-    let key = if needs_key { Some(chromium_key(keychain)?) } else { None };
+    let key = if needs_key { Some(chromium_key(keychain, consent)?) } else { None };
     let mut cookies = Vec::with_capacity(rows.len());
     for row in rows {
         let value = if row.encrypted_value.starts_with(b"v10") {
@@ -365,25 +371,20 @@ fn read_chromium(connection: &mut diesel::SqliteConnection, keychain: &str) -> R
 /// The browser's cookie key from the login Keychain (the person is asked
 /// to allow it), derived as the browser derives it.
 #[cfg(target_os = "macos")]
-fn chromium_key(keychain: &str) -> Result<[u8; 16], String> {
-    let output = std::process::Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-w", "-s", keychain])
-        .output()
-        .map_err(|error| format!("Couldn't ask the Keychain: {error}"))?;
-    if !output.status.success() {
-        return Err("The Keychain didn't give access to the browser's cookies (the request was denied or the item is missing).".into());
-    }
-    let password = String::from_utf8_lossy(&output.stdout).trim_end_matches(['\n', '\r']).to_string();
+fn chromium_key(keychain: &str, consent: crate::secrets::Consent) -> Result<[u8; 16], String> {
+    let password = crate::secrets::read_other_app(keychain, None, consent).ok_or_else(|| {
+        "The Keychain didn't give access to the browser's cookies (the request was denied or the item is missing).".to_string()
+    })?;
     Ok(pbkdf2_sha1_16(password.as_bytes(), b"saltysalt", 1003))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn chromium_key(_: &str) -> Result<[u8; 16], String> {
+fn chromium_key(_: &str, _: crate::secrets::Consent) -> Result<[u8; 16], String> {
     Err("Importing from this browser isn't supported on this platform.".into())
 }
 
 /// PBKDF2-HMAC-SHA1 for a single 16-byte block (RFC 8018).
-fn pbkdf2_sha1_16(password: &[u8], salt: &[u8], rounds: u32) -> [u8; 16] {
+pub(crate) fn pbkdf2_sha1_16(password: &[u8], salt: &[u8], rounds: u32) -> [u8; 16] {
     use hmac::{Hmac, Mac};
     type HmacSha1 = Hmac<sha1::Sha1>;
     let prf = |data: &[u8]| -> [u8; 20] {
@@ -408,7 +409,7 @@ fn pbkdf2_sha1_16(password: &[u8], salt: &[u8], rounds: u32) -> [u8; 16] {
 
 /// AES-128-CBC with a 16-space IV and PKCS#7 padding; `digest_prefix` drops
 /// the 32-byte domain digest newer databases put first.
-fn decrypt_v10(key: &[u8; 16], data: &[u8], digest_prefix: bool) -> Option<String> {
+pub(crate) fn decrypt_v10(key: &[u8; 16], data: &[u8], digest_prefix: bool) -> Option<String> {
     use aes::cipher::{BlockDecryptMut, KeyIvInit};
     type Decryptor = cbc::Decryptor<aes::Aes128>;
     let mut buffer = data.to_vec();
@@ -484,7 +485,7 @@ mod tests {
             family: Family::Firefox,
             database: database.clone(),
         };
-        let cookies = read(&source).unwrap();
+        let cookies = read(&source, crate::secrets::Consent::person_clicked()).unwrap();
         assert_eq!(cookies.len(), 2, "the expired cookie is left out");
         assert_eq!(cookies[0].domain, ".example.com");
         assert!(cookies[0].secure && cookies[0].http_only);

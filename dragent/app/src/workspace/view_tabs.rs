@@ -180,6 +180,30 @@ impl WorkspaceView {
         project_root: Option<PathBuf>,
         focus: bool,
     ) -> PaneTab {
+        self.create_tab_with_cwd_focus_env(
+            ctx,
+            custom_label,
+            shell,
+            cwd,
+            project_root,
+            focus,
+            std::collections::BTreeMap::new(),
+        )
+    }
+
+    /// Like [`Self::create_tab_with_cwd_focus`], with extra variables in
+    /// the new shell's environment (set when its PTY session is created,
+    /// so no shell-specific `export`/`set` line has to be typed into it).
+    pub(crate) fn create_tab_with_cwd_focus_env(
+        &mut self,
+        ctx: &mut ViewContext<Self>,
+        custom_label: Option<String>,
+        shell: Option<String>,
+        cwd: PathBuf,
+        project_root: Option<PathBuf>,
+        focus: bool,
+        env: std::collections::BTreeMap<String, String>,
+    ) -> PaneTab {
         // Production tabs are host-owned (daemon PTYs survive app quit).
         // Unit tests keep deterministic in-process shells: under `cargo
         // test` the current exe is the test harness, so `ensure_host`
@@ -187,11 +211,27 @@ impl WorkspaceView {
         // live daemon) — never do host I/O from unit tests.
         #[cfg(not(test))]
         {
-            return self.create_host_tab(ctx, custom_label, shell, cwd, project_root, focus);
+            return self.create_host_tab_with_env(
+                ctx,
+                custom_label,
+                shell,
+                cwd,
+                project_root,
+                focus,
+                env,
+            );
         }
         #[cfg(test)]
         {
-            self.create_local_tab_with_cwd_focus(ctx, custom_label, shell, cwd, project_root, focus)
+            self.create_local_tab_with_cwd_focus_env(
+                ctx,
+                custom_label,
+                shell,
+                cwd,
+                project_root,
+                focus,
+                env,
+            )
         }
     }
 
@@ -205,19 +245,39 @@ impl WorkspaceView {
         project_root: Option<PathBuf>,
         focus: bool,
     ) -> PaneTab {
+        self.create_local_tab_with_cwd_focus_env(
+            ctx,
+            custom_label,
+            shell,
+            cwd,
+            project_root,
+            focus,
+            std::collections::BTreeMap::new(),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn create_local_tab_with_cwd_focus_env(
+        &mut self,
+        ctx: &mut ViewContext<Self>,
+        custom_label: Option<String>,
+        shell: Option<String>,
+        cwd: PathBuf,
+        project_root: Option<PathBuf>,
+        focus: bool,
+        env: std::collections::BTreeMap<String, String>,
+    ) -> PaneTab {
         let tab_id = self.next_tab_id;
         self.next_tab_id += 1;
 
-        let pane = match shell {
-            Some(shell) => WorkspacePane::spawn_new_with_shell(
-                ctx,
-                self.theme,
-                self.ui_font,
-                cwd.clone(),
-                shell,
-            ),
-            None => WorkspacePane::spawn_new(ctx, self.theme, self.ui_font, cwd),
-        };
+        let pane = WorkspacePane::spawn_new_with_env(
+            ctx,
+            self.theme,
+            self.ui_font,
+            cwd.clone(),
+            shell,
+            env.into_iter().collect(),
+        );
         subscribe_workspace_pane(tab_id, &pane, self.persistence_writer.sender(), ctx);
 
         if focus {
@@ -809,13 +869,10 @@ impl WorkspaceView {
         }
         if self.work_item_tab_open && self.work_item_tab_active {
             // Work is rendered by its owning workspace tab. Switching back to
-            // it must not recreate the editor's reserved pane.
+            // it must not recreate the editor's reserved pane. The right
+            // sidebar is workspace-owned, so its editor and page are left
+            // exactly as they were.
             self.project_start_visible = false;
-            self.document_center_open = false;
-            self.editor_pane_focused = false;
-            self.document_restore_pending = false;
-            self.document_tab_id = Some(tab_id);
-            self.document_owner_root = Some(self.workspace_state.project().root.clone());
         }
         // This item's Principal turn was cut short when the app stopped
         // (a turn still running in the background keeps it pending).

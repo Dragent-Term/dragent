@@ -146,21 +146,6 @@ pub(crate) fn render_documents_section(
                         .with_width(10.0)
                         .finish()
                 };
-                let git_marker = if has_git_changes {
-                    Container::new(
-                        ConstrainedBox::new(Empty::new().finish())
-                            .with_width(4.0)
-                            .with_height(16.0)
-                            .finish(),
-                    )
-                    .with_background_color(theme.ui_yellow())
-                    .finish()
-                } else {
-                    ConstrainedBox::new(Empty::new().finish())
-                        .with_width(4.0)
-                        .with_height(16.0)
-                        .finish()
-                };
                 let row = Container::new(
                     Flex::row()
                         .with_main_axis_size(MainAxisSize::Max)
@@ -208,26 +193,15 @@ pub(crate) fn render_documents_section(
                 .with_padding_right(8.0)
                 .with_padding_top(4.0)
                 .with_padding_bottom(4.0)
-                .with_background_color(if selected {
-                    with_alpha(theme.accent, 0.16)
-                } else if state.is_hovered() {
-                    with_alpha(theme.accent, 0.08)
+                // The open file shows in the hover colour, not an accent
+                // tint; a change shows in the name's colour alone.
+                .with_background_color(if selected || state.is_hovered() {
+                    theme.surface_1()
                 } else {
-                    theme.panel_background()
+                    theme.content_background()
                 })
                 .finish();
-                Stack::new()
-                    .with_child(row)
-                    .with_positioned_child(
-                        git_marker,
-                        OffsetPositioning::offset_from_parent(
-                            vec2f(-2.0, 4.0),
-                            ParentOffsetBounds::Unbounded,
-                            ParentAnchor::TopRight,
-                            ChildAnchor::TopRight,
-                        ),
-                    )
-                    .finish()
+                row
             })
             .on_click(move |ctx, _app, _pos| {
                 ctx.dispatch_typed_action_for(workspace_view_id, action.clone());
@@ -337,7 +311,7 @@ pub(crate) fn render_explorer_header(
     .with_padding_right(8.0)
     .with_padding_top(5.0)
     .with_padding_bottom(5.0)
-    .with_background_color(theme.panel_background())
+    .with_background_color(theme.content_background())
     .with_border(Border::bottom(1.0).with_border_color(theme.border()))
     .finish()
 }
@@ -704,7 +678,7 @@ pub(crate) fn explorer_menu_item(
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(text_color)
                             .soft_wrap(false)
                             .finish(),
@@ -712,7 +686,7 @@ pub(crate) fn explorer_menu_item(
                     .finish(),
                 )
                 .with_child(
-                    Text::new(shortcut.clone(), ui, crate::theme::text_size(11.0))
+                    Text::new(shortcut.clone(), ui, crate::theme::type_scale::small())
                         .with_color(theme.sub_text())
                         .soft_wrap(false)
                         .finish(),
@@ -854,7 +828,7 @@ pub(crate) fn buffer_search_option_button(
         Hoverable::new(mouse, move |state| {
             let button = Container::new(
                 Align::new(
-                    Text::new(label.clone(), font, crate::theme::text_size(10.5))
+                    Text::new(label.clone(), font, crate::theme::type_scale::caption())
                         .with_color(if active {
                             theme.accent
                         } else {
@@ -1068,7 +1042,7 @@ pub(crate) fn render_sidebar_search_file_header(
             file_name.clone(),
             parent_path.clone(),
             ui,
-            crate::theme::text_size(11.5),
+            crate::theme::type_scale::small(),
             theme,
         );
         Container::new(
@@ -1079,7 +1053,7 @@ pub(crate) fn render_sidebar_search_file_header(
                     Text::new(
                         (if collapsed { "▸ " } else { "▾ " }).to_string(),
                         ui,
-                        crate::theme::text_size(10.0),
+                        crate::theme::type_scale::caption(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -1087,7 +1061,7 @@ pub(crate) fn render_sidebar_search_file_header(
                 .with_child(identity)
                 .with_child(
                     Container::new(
-                        Text::new(hit_count.to_string(), ui, crate::theme::text_size(9.5))
+                        Text::new(hit_count.to_string(), ui, crate::theme::type_scale::tiny())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -1106,7 +1080,7 @@ pub(crate) fn render_sidebar_search_file_header(
         .with_background_color(if state.is_hovered() {
             theme.surface_1()
         } else {
-            theme.panel_background()
+            theme.content_background()
         })
         .with_border(if sticky {
             Border::bottom(1.0).with_border_color(theme.border())
@@ -1169,7 +1143,7 @@ pub(crate) fn buffer_search_tooltip(
     }
     let styles = UiComponentStyles {
         font_family_id: Some(font),
-        font_size: Some(crate::theme::text_size(10.5)),
+        font_size: Some(crate::theme::type_scale::caption()),
         font_color: Some(theme.main_text()),
         background: Some(Fill::Solid(theme.surface_2())),
         border_color: Some(Fill::Solid(theme.outline())),

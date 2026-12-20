@@ -43,6 +43,8 @@ pub enum RuntimeState {
 pub enum MachineStatus {
     Connected,
     Connecting,
+    /// A dropped machine the reconnect ladder is retrying automatically.
+    Reconnecting,
     Error,
     Idle,
 }
@@ -52,6 +54,7 @@ impl MachineStatus {
         match self {
             Self::Connected => "Connected",
             Self::Connecting => "Connecting…",
+            Self::Reconnecting => "Reconnecting…",
             Self::Error => "Connection issue",
             Self::Idle => "Not connected",
         }
@@ -90,7 +93,11 @@ pub struct MachineConnection {
     pub runtime: RuntimeState,
     pub client: Option<HostClient>,
     /// Last failure, shown under whichever row (SSH or runtime) failed.
+    /// Holds the classified message (see `connect_errors`); the raw log that
+    /// produced it is kept in `error_detail`.
     pub error: Option<String>,
+    /// The raw SSH/install output behind `error`, kept for the log view.
+    pub error_detail: Option<String>,
     /// The machine's host key, when SSH refused it because nothing trusts it
     /// yet: shown for the person to confirm before connecting.
     pub host_key: Option<UnknownHostKey>,
@@ -115,6 +122,18 @@ pub struct MachineConnection {
     last_probe: Option<Instant>,
     generation: u64,
     refreshing: bool,
+    /// The person explicitly disconnected: the reconnect ladder must never
+    /// override this. Cleared by an explicit Connect.
+    suspended: bool,
+    /// Consecutive failed reconnect attempts (the ladder backoff index).
+    reconnect_attempt: u32,
+    /// When the next ladder attempt falls due, while the ladder is armed.
+    reconnect_due: Option<Instant>,
+    /// A ladder attempt is in flight (connect or runtime start).
+    reconnect_inflight: bool,
+    /// The in-flight runtime command is a ladder attempt, so its failure
+    /// re-arms the ladder instead of failing terminally.
+    ladder_attempt: bool,
 }
 
 impl Default for MachineConnection {
@@ -124,6 +143,7 @@ impl Default for MachineConnection {
             runtime: RuntimeState::Unknown,
             client: None,
             error: None,
+            error_detail: None,
             host_key: None,
             environment: None,
             metrics: None,
@@ -139,6 +159,11 @@ impl Default for MachineConnection {
             last_probe: None,
             generation: 0,
             refreshing: false,
+            suspended: false,
+            reconnect_attempt: 0,
+            reconnect_due: None,
+            reconnect_inflight: false,
+            ladder_attempt: false,
         }
     }
 }
@@ -168,6 +193,9 @@ impl MachineConnection {
     }
 
     pub fn status(&self) -> MachineStatus {
+        if self.reconnect_due.is_some() {
+            return MachineStatus::Reconnecting;
+        }
         match (self.ssh, self.runtime) {
             (SshState::Connecting, _)
             | (SshState::Connected, RuntimeState::Starting | RuntimeState::Unknown) => {
@@ -196,6 +224,22 @@ impl MachineConnection {
     pub fn ready(&self) -> bool {
         self.ssh == SshState::Connected && self.runtime == RuntimeState::Running
     }
+
+    /// The reconnect ladder is armed: the machine dropped and will be
+    /// retried automatically. Status stays "Connecting" family-wide; this
+    /// is what lets a surface word it "Reconnecting".
+    pub fn reconnecting(&self) -> bool {
+        self.reconnect_due.is_some()
+    }
+
+    /// Stop the reconnect ladder (success, permanent failure, explicit
+    /// disconnect or removal): no further automatic attempt is due.
+    fn stop_ladder(&mut self) {
+        self.reconnect_attempt = 0;
+        self.reconnect_due = None;
+        self.reconnect_inflight = false;
+        self.ladder_attempt = false;
+    }
 }
 
 pub enum MachinesEvent {
@@ -210,6 +254,8 @@ pub struct MachinesStore {
     poll_armed: bool,
     /// The machine whose page is open; its tools are re-checked regularly.
     watched: Option<String>,
+    /// Last wake/network generation the poll tick acted on.
+    last_wake_generation: u64,
 }
 
 impl Entity for MachinesStore {
@@ -221,7 +267,7 @@ impl MachinesStore {
     /// In-memory machines for the UI demo, with no registry reads or SSH connections.
     pub(crate) fn preview(_ctx: &mut ModelContext<Self>) -> Self {
         Self { registry: MachineRegistry::default(), load_error: None, connections: HashMap::new(),
-            sequence: 0, poll_armed: false, watched: None }
+            sequence: 0, poll_armed: false, watched: None, last_wake_generation: 0 }
     }
 
     pub(crate) fn set_preview_connection(&mut self, id: String, connection: MachineConnection) {
@@ -240,6 +286,7 @@ impl MachinesStore {
             sequence: 0,
             poll_armed: false,
             watched: None,
+            last_wake_generation: 0,
         }
     }
 
@@ -306,8 +353,15 @@ impl MachinesStore {
     }
 
     /// Connect over SSH, then provision/start the workspace runtime. A second
-    /// call while one is in flight is ignored.
+    /// call while one is in flight is ignored. An explicit connect also
+    /// clears any suspension and starts the reconnect ladder fresh.
     pub fn connect(&mut self, id: &str, ctx: &mut ModelContext<Self>) {
+        self.connect_inner(id, ctx, false);
+    }
+
+    /// [`Self::connect`], or one ladder attempt when `ladder` (the attempt
+    /// counter and suspension are then left to the ladder).
+    fn connect_inner(&mut self, id: &str, ctx: &mut ModelContext<Self>, ladder: bool) {
         let Some(machine) = self.machine(id).cloned() else {
             return;
         };
@@ -322,10 +376,22 @@ impl MachinesStore {
         connection.ssh = SshState::Connecting;
         connection.runtime = RuntimeState::Unknown;
         connection.error = None;
+        connection.error_detail = None;
         connection.host_key = None;
+        if ladder {
+            connection.reconnect_inflight = true;
+        } else {
+            connection.suspended = false;
+            connection.stop_ladder();
+        }
         ctx.emit(MachinesEvent::Changed);
         let id = id.to_string();
         let name = machine.name();
+        let user = machine.connection.user.clone();
+        let host_label = match machine.connection.port {
+            Some(port) if port != 22 => format!("[{}]:{port}", machine.connection.host),
+            _ => machine.connection.host.clone(),
+        };
         let host = machine.connection;
         ctx.spawn(async move { reach(&host, None).map(|_| host) }, move |store, result, ctx| {
             let Some(connection) = store.current(&id, generation) else {
@@ -333,17 +399,31 @@ impl MachinesStore {
             };
             match result {
                 Err(Unreached::NewHostKey(key)) => {
+                    // A host key to confirm is permanent: the ladder stops
+                    // until the person trusts it and connects again.
                     connection.ssh = SshState::Failed;
                     connection.error = Some(format!(
                         "{name} hasn't been confirmed yet. Check its host key and trust it to connect."
                     ));
+                    connection.error_detail = None;
                     connection.host_key = Some(key);
+                    connection.stop_ladder();
                     ctx.emit(MachinesEvent::Changed);
                 }
                 Err(Unreached::Failed(e)) => {
-                    connection.ssh = SshState::Failed;
-                    connection.error = Some(e);
+                    let failure =
+                        super::connect_errors::describe(&e, user.as_deref(), Some(&host_label));
+                    let rearm = ladder && failure.retryable();
+                    connection.error = Some(failure.display());
+                    connection.error_detail = Some(e);
+                    if !rearm {
+                        connection.ssh = SshState::Failed;
+                        connection.stop_ladder();
+                    }
                     ctx.emit(MachinesEvent::Changed);
+                    if rearm {
+                        store.rearm_reconnect(&id, ctx);
+                    }
                 }
                 Ok(host) => {
                     connection.ssh = SshState::Connected;
@@ -369,6 +449,7 @@ impl MachinesStore {
                             let Some(connection) = store.current(&id, generation) else {
                                 return;
                             };
+                            let mut rearm_ladder = false;
                             match result {
                                 Ok((
                                     client,
@@ -383,6 +464,8 @@ impl MachinesStore {
                                     asked,
                                     report,
                                 )) => {
+                                    connection.stop_ladder();
+                                    connection.suspended = false;
                                     connection.asked_tools = asked;
                                     connection.last_probe = Some(Instant::now());
                                     if let Some(report) = report {
@@ -407,13 +490,30 @@ impl MachinesStore {
                                     connection.runtime = RuntimeState::Failed;
                                     connection.error =
                                         Some("The workspace runtime returned an invalid environment.".into());
+                                    connection.error_detail = None;
+                                    connection.stop_ladder();
                                 }
                                 Err(e) => {
-                                    connection.runtime = RuntimeState::Failed;
-                                    connection.error = Some(e);
+                                    let failure = super::connect_errors::describe(
+                                        &e,
+                                        user.as_deref(),
+                                        Some(&host_label),
+                                    );
+                                    rearm_ladder = ladder && failure.retryable();
+                                    connection.error = Some(failure.display());
+                                    connection.error_detail = Some(e);
+                                    if rearm_ladder {
+                                        connection.runtime = RuntimeState::Unknown;
+                                    } else {
+                                        connection.runtime = RuntimeState::Failed;
+                                        connection.stop_ladder();
+                                    }
                                 }
                             }
                             ctx.emit(MachinesEvent::Changed);
+                            if rearm_ladder {
+                                store.rearm_reconnect(&id, ctx);
+                            }
                         },
                     );
                 }
@@ -430,6 +530,10 @@ impl MachinesStore {
         connection.ssh = SshState::Disconnected;
         connection.runtime = RuntimeState::Unknown;
         connection.error = None;
+        connection.error_detail = None;
+        // Explicit disconnect: the reconnect ladder never overrides it.
+        connection.suspended = true;
+        connection.stop_ladder();
         connection.refreshing = false;
         connection.pending = None;
         connection.metrics = None;
@@ -508,6 +612,7 @@ impl MachinesStore {
         connection.refreshing = false;
         connection.pending = Some(command);
         connection.error = None;
+        connection.error_detail = None;
         if command != RuntimeCommand::Shutdown {
             connection.runtime = RuntimeState::Starting;
         }
@@ -530,12 +635,21 @@ impl MachinesStore {
                 Ok::<_, String>(Some(client.host_info()?))
             },
             move |store, result, ctx| {
+                let user = store
+                    .machine(&id)
+                    .and_then(|m| m.connection.user.clone());
+                let host_label = store.machine(&id).map(|m| match m.connection.port {
+                    Some(port) if port != 22 => format!("[{}]:{port}", m.connection.host),
+                    _ => m.connection.host.clone(),
+                });
                 let Some(connection) = store.current(&id, generation) else {
                     return;
                 };
                 connection.pending = None;
+                let mut rearm_ladder = false;
                 match result {
                     Ok(Some(info)) => {
+                        connection.stop_ladder();
                         connection.runtime = RuntimeState::Running;
                         connection.version = Some(info.version);
                         connection.started_at_unix_ms = Some(info.started_at_unix_ms);
@@ -548,17 +662,33 @@ impl MachinesStore {
                         store.refresh(&id, ctx);
                     }
                     Ok(None) => {
+                        connection.stop_ladder();
                         connection.runtime = RuntimeState::Stopped;
                         connection.metrics = None;
                         connection.sessions.clear();
                         crate::remote_fs::disconnect(&id);
                     }
                     Err(e) => {
-                        connection.runtime = RuntimeState::Failed;
-                        connection.error = Some(e);
+                        let failure = super::connect_errors::describe(
+                            &e,
+                            user.as_deref(),
+                            host_label.as_deref(),
+                        );
+                        rearm_ladder = connection.ladder_attempt && failure.retryable();
+                        connection.error = Some(failure.display());
+                        connection.error_detail = Some(e);
+                        if rearm_ladder {
+                            connection.runtime = RuntimeState::Unknown;
+                        } else {
+                            connection.runtime = RuntimeState::Failed;
+                            connection.stop_ladder();
+                        }
                     }
                 }
                 ctx.emit(MachinesEvent::Changed);
+                if rearm_ladder {
+                    store.rearm_reconnect(&id, ctx);
+                }
             },
         );
     }
@@ -716,10 +846,18 @@ impl MachinesStore {
             },
             move |store, result, ctx| {
                 let name = store.machine(&id).map(|m| m.name()).unwrap_or_default();
+                let user = store
+                    .machine(&id)
+                    .and_then(|m| m.connection.user.clone());
+                let host_label = store.machine(&id).map(|m| match m.connection.port {
+                    Some(port) if port != 22 => format!("[{}]:{port}", m.connection.host),
+                    _ => m.connection.host.clone(),
+                });
                 let Some(connection) = store.current(&id, generation) else {
                     return;
                 };
                 connection.refreshing = false;
+                let mut arm_ladder = false;
                 match result {
                     Ok((info, metrics, agents, sessions, found)) => {
                         if let Some((names, tools, report)) = found {
@@ -735,8 +873,10 @@ impl MachinesStore {
                                 connection.apply_report(report);
                             }
                         }
+                        connection.stop_ladder();
                         connection.runtime = RuntimeState::Running;
                         connection.error = None;
+                        connection.error_detail = None;
                         // A recovered runtime makes the machine's paths
                         // reachable again.
                         if !crate::remote_fs::is_connected(&id) {
@@ -782,39 +922,183 @@ impl MachinesStore {
                     }
                     Err(e) => {
                         if e.contains("Machine disconnected") {
+                            // Our own suspension, echoed back: never ladder.
                             connection.ssh = SshState::Disconnected;
                             connection.runtime = RuntimeState::Unknown;
+                            connection.suspended = true;
+                            connection.stop_ladder();
+                            connection.error_detail = None;
                         } else {
-                            connection.runtime = RuntimeState::Stopped;
-                            connection.error = Some(e);
+                            let failure = super::connect_errors::describe(
+                                &e,
+                                user.as_deref(),
+                                host_label.as_deref(),
+                            );
+                            if failure.retryable() && !connection.suspended {
+                                // The machine dropped (flap, sleep/wake,
+                                // address change): retry on the ladder.
+                                // Terminals reattach through the existing
+                                // bind retry once a reconnect lands.
+                                connection.ssh = SshState::Connecting;
+                                connection.runtime = RuntimeState::Unknown;
+                                connection.error = None;
+                                connection.error_detail = Some(e);
+                                connection.reconnect_attempt = 0;
+                                connection.reconnect_due = Some(
+                                    super::machines_reconnect::next_due(Instant::now(), 0),
+                                );
+                                connection.reconnect_inflight = false;
+                                suspend(connection.client.take());
+                                arm_ladder = true;
+                            } else {
+                                connection.runtime = RuntimeState::Stopped;
+                                connection.error = Some(failure.display());
+                                connection.error_detail = Some(e);
+                            }
                         }
                         connection.metrics = None;
                         crate::remote_fs::disconnect(&id);
                     }
                 }
                 ctx.emit(MachinesEvent::Changed);
+                if arm_ladder {
+                    store.arm_reconnect_timer(&id, ctx);
+                }
             },
         );
     }
 
+    /// Re-arm the ladder after a failed attempt: the next attempt waits the
+    /// bounded backoff for the new attempt count (see `machines_reconnect`).
+    fn rearm_reconnect(&mut self, id: &str, ctx: &mut ModelContext<Self>) {
+        let Some(connection) = self.connections.get_mut(id) else {
+            return;
+        };
+        connection.reconnect_attempt = connection.reconnect_attempt.saturating_add(1);
+        connection.reconnect_due = Some(super::machines_reconnect::next_due(
+            Instant::now(),
+            connection.reconnect_attempt,
+        ));
+        connection.reconnect_inflight = false;
+        connection.ladder_attempt = false;
+        if connection.ssh == SshState::Failed {
+            connection.ssh = SshState::Connecting;
+        }
+        connection.runtime = RuntimeState::Unknown;
+        ctx.emit(MachinesEvent::Changed);
+        self.arm_reconnect_timer(id, ctx);
+        self.arm_poll(ctx);
+    }
+
+    /// Wake the ladder when its next attempt falls due. The poll tick is
+    /// the backstop if this timer is ever lost.
+    fn arm_reconnect_timer(&mut self, id: &str, ctx: &mut ModelContext<Self>) {
+        let Some(connection) = self.connections.get(id) else {
+            return;
+        };
+        let delay = super::machines_reconnect::next_delay(connection.reconnect_attempt);
+        let id = id.to_string();
+        ctx.spawn(Timer::after(delay), move |store, _, ctx| {
+            store.reconnect_attempt(&id, ctx);
+        });
+    }
+
+    /// Fire one ladder attempt when due. No-ops after an explicit
+    /// disconnect, once a permanent failure stopped the ladder, while
+    /// another attempt is in flight, or after the machine was removed.
+    /// Restarts the runtime when SSH is still up; reconnects otherwise.
+    fn reconnect_attempt(&mut self, id: &str, ctx: &mut ModelContext<Self>) {
+        self.reconnect_attempt_inner(id, ctx, false);
+    }
+
+    /// Fire one ladder attempt immediately (system wake or network change),
+    /// ahead of its backoff due time. Explicit disconnects still win.
+    fn reconnect_attempt_now(&mut self, id: &str, ctx: &mut ModelContext<Self>) {
+        self.reconnect_attempt_inner(id, ctx, true);
+    }
+
+    fn reconnect_attempt_inner(&mut self, id: &str, ctx: &mut ModelContext<Self>, force: bool) {
+        enum Next {
+            Runtime,
+            Connect,
+        }
+        let machine_exists = self.machine(id).is_some();
+        let next = {
+            let Some(connection) = self.connections.get_mut(id) else {
+                return;
+            };
+            if !super::machines_reconnect::ladder_should_continue(
+                machine_exists,
+                connection.suspended,
+                false,
+                connection.reconnect_inflight,
+            ) || (!force
+                && !super::machines_reconnect::ladder_due(
+                    Instant::now(),
+                    connection.reconnect_due,
+                ))
+            {
+                return;
+            }
+            connection.reconnect_inflight = true;
+            if connection.ssh == SshState::Connected
+                && connection.client.is_some()
+                && connection.pending.is_none()
+            {
+                connection.ladder_attempt = true;
+                Next::Runtime
+            } else {
+                connection.ssh = SshState::Disconnected;
+                Next::Connect
+            }
+        };
+        match next {
+            Next::Runtime => self.runtime_command(id, RuntimeCommand::Start, ctx),
+            Next::Connect => self.connect_inner(id, ctx, true),
+        }
+    }
+
     fn arm_poll(&mut self, ctx: &mut ModelContext<Self>) {
+        super::machines_reconnect::ensure_watcher();
         if self.poll_armed {
             return;
         }
         self.poll_armed = true;
         ctx.spawn(Timer::after(POLL_INTERVAL), |store, _, ctx| {
             store.poll_armed = false;
+            let generation = super::machines_reconnect::wake_generation();
+            let woke = generation != store.last_wake_generation;
+            if woke {
+                store.last_wake_generation = generation;
+            }
             let ids: Vec<String> = store
                 .connections
                 .iter()
                 .filter(|(_, c)| c.ssh == SshState::Connected)
                 .map(|(id, _)| id.clone())
                 .collect();
-            if ids.is_empty() {
+            let due: Vec<String> = store
+                .connections
+                .iter()
+                .filter(|(_, c)| c.reconnect_due.is_some())
+                .map(|(id, _)| id.clone())
+                .collect();
+            if ids.is_empty() && due.is_empty() {
                 return;
             }
             for id in ids {
                 store.refresh(&id, ctx);
+            }
+            // Backstop for ladder timers (and overdue ones after sleep).
+            // A wake/network change forces armed ladders to retry now
+            // instead of waiting out their backoff (never when suspended:
+            // the attempt path checks that itself).
+            for id in due {
+                if woke {
+                    store.reconnect_attempt_now(&id, ctx);
+                } else {
+                    store.reconnect_attempt(&id, ctx);
+                }
             }
             store.arm_poll(ctx);
         });

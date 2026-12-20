@@ -6,6 +6,7 @@
 
 pub mod agent;
 pub mod api;
+pub mod app_icon;
 pub mod auth;
 pub mod automation;
 #[cfg(not(target_family = "wasm"))]
@@ -49,7 +50,9 @@ pub use dragent_viewer::icons;
 pub mod browser;
 pub mod process_ext;
 pub mod realtime;
+pub mod remote_agent_sync;
 pub mod remote_fs;
+pub mod remote_probe;
 pub mod root_view;
 pub mod settings;
 pub mod setup;

@@ -464,7 +464,7 @@ fn plain_editor(
         InputEditor::new(
             placeholder,
             ui_font,
-            text_size(13.0),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,
@@ -487,7 +487,7 @@ fn multiline_editor(
         InputEditor::new(
             placeholder,
             ui_font,
-            text_size(13.0),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,
@@ -512,7 +512,7 @@ impl TaskDetailView {
             InputEditor::new(
                 "Task title",
                 ui_font,
-                text_size(16.0),
+                crate::theme::type_scale::title(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -735,7 +735,7 @@ impl View for TaskDetailView {
             return Container::new(
                 Align::new(text(self.ui_font, "Select a task.", 13.0, theme.sub_text())).finish(),
             )
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish();
         };
         let can = !props.busy;
@@ -791,7 +791,7 @@ impl View for TaskDetailView {
         .with_padding_bottom(32.0)
         .finish();
         Container::new(scrollable(&theme, &self.scroll, content))
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish()
     }
 }
@@ -1005,7 +1005,7 @@ fn scrollable(
         ScrollbarWidth::Auto,
         theme.outline().into(),
         theme.sub_text().into(),
-        theme.background.into(),
+        theme.content_background().into(),
     )
     .with_overlayed_scrollbar()
     .finish()
@@ -1045,12 +1045,7 @@ fn button(
             ),
             ButtonKind::Primary => (
                 if hovered {
-                    ColorU::new(
-                        theme.accent.r.saturating_add(15),
-                        theme.accent.g.saturating_add(15),
-                        theme.accent.b.saturating_add(15),
-                        theme.accent.a,
-                    )
+                    theme.accent_hover()
                 } else {
                     theme.accent
                 },
@@ -1114,7 +1109,7 @@ fn button(
             row = row.with_child(medium(ui, &label_text, 12.5, foreground));
         }
         let centered = ConstrainedBox::new(Align::new(row.finish()).finish())
-            .with_height(text_size(18.0))
+            .with_height(crate::theme::type_scale::headline())
             .finish();
         let mut container = Container::new(centered)
             .with_background_color(background)
@@ -1834,7 +1829,7 @@ impl TaskDetailView {
                 theme,
                 ui,
                 self.mono_font,
-                text_size(13.0),
+                crate::theme::type_scale::body(),
                 1.45,
             ));
         }
@@ -2178,7 +2173,7 @@ impl TaskDetailView {
                 theme,
                 ui,
                 self.mono_font,
-                text_size(13.0),
+                crate::theme::type_scale::body(),
                 1.45,
             ));
         }

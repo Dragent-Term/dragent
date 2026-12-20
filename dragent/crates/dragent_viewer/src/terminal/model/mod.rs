@@ -5,6 +5,7 @@ pub mod block;
 pub mod block_context;
 pub mod block_list;
 pub mod events;
+pub mod finished_rows;
 pub mod input_mode;
 pub mod selection;
 pub mod size;

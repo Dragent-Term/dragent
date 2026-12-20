@@ -15,7 +15,7 @@ use super::super::settings_view::SettingsView;
 use super::super::widgets::{
     alert_banner, card_rows, choice_row, group_label, info_row, mcp_installed_row, page_header,
     primary_button, secondary_button, segmented_control, select_control, setting_group,
-    setting_row, slider_control, toggle_row, SegmentOption, SelectItem,
+    setting_row, slider_control, toggle_row, McpToolToggle, SegmentOption, SelectItem,
 };
 use crate::workspace::PromptAgent;
 
@@ -181,6 +181,18 @@ pub fn render_agent_general(
         ],
     );
 
+    // Agent resource limits next to the memory settings above. Native
+    // only: the web viewer runs no agents.
+    #[cfg(not(target_family = "wasm"))]
+    let resources_card: Box<dyn Element> = Flex::column()
+        .with_cross_axis_alignment(warpui::elements::CrossAxisAlignment::Stretch)
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_child(group_label(theme, ui_font, "Resources"))
+        .with_child(crate::settings::settings_tasks_hosts::render_resources_card(view, theme))
+        .finish();
+    #[cfg(target_family = "wasm")]
+    let resources_card: Box<dyn Element> = warpui::elements::Empty::new().finish();
+
     Flex::column()
         .with_cross_axis_alignment(warpui::elements::CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
@@ -200,6 +212,7 @@ pub fn render_agent_general(
         .with_child(render_agent_picker_card(view, theme, ui_font, id))
         .with_child(group_label(theme, ui_font, "Memory"))
         .with_child(idle_sleep_card)
+        .with_child(resources_card)
         .with_child(group_label(theme, ui_font, "Agents offered"))
         .with_child(render_disabled_agents_card(view, theme, ui_font, id))
         .with_child(group_label(theme, ui_font, "Workspace"))
@@ -262,6 +275,8 @@ fn render_agent_picker_card(
             view.ui_font,
             crate::icons::render_icon(crate::icons::AppIcon::Agent, theme.sub_text(), 16.0),
             "System default".to_string(),
+            None,
+            None,
             view.hover("default_agent_btn"),
             toggle,
         ),
@@ -282,13 +297,16 @@ fn render_agent_picker_card(
     }
     card_rows(
         theme,
-        vec![setting_row(
-            theme,
-            ui_font,
-            "Default agent",
-            Some("The agent new tabs and runs start with. Turned-off agents are skipped."),
-            control.finish(),
-        )],
+        vec![
+            setting_row(
+                theme,
+                ui_font,
+                "Default agent",
+                Some("The agent new tabs and runs start with. Turned-off agents are skipped."),
+                control.finish(),
+            ),
+            super::super::agent_accounts::new_chat_default_row(view, theme),
+        ],
     )
 }
 
@@ -304,10 +322,22 @@ pub fn render_default_agent_menu(view: &SettingsView, theme: &Theme) -> Box<dyn 
         .as_deref()
         .and_then(agent_for_key);
     let menu = crate::workspace::render_agent_menu(crate::workspace::AgentMenuProps {
+        view_id: id,
+        agent: selected.unwrap_or(crate::workspace::PromptAgent::Dragent),
+        accounts: &[],
+        selected_account: &dragent_host::agent_accounts::Selection::Inherit,
+        models: &[],
+        selected_model: None,
+        favorites: &[],
+        effort_stops: &[],
+        current_effort: None,
+        mode_chat: false,
         theme,
         ui: view.ui_font,
         states: &view.hover_states,
         scroll: &view.agent_menu_scroll,
+        strip_scroll: &view.agent_menu_strip_scroll,
+        close_on_model: false,
         search_editor: &view.agent_menu_search_editor,
         search: &view.agent_menu_search,
         selected,
@@ -441,14 +471,28 @@ pub fn render_agent_mcp(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
             "MCP Servers",
             "Connect Model Context Protocol servers to give the agent new tools and data sources.",
         ))
-        .with_child(primary_button(
-            theme,
-            ui,
-            id,
-            view.hover("mcp_add_custom"),
-            "+ Add",
-            SettingsAction::ShowMcpForm(None),
-        ))
+        .with_child(
+            Flex::row()
+                .with_spacing(8.0)
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_child(secondary_button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("mcp_refresh_all"),
+                    "Refresh all",
+                    SettingsAction::RefreshAllMcpServers,
+                ))
+                .with_child(primary_button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("mcp_add_custom"),
+                    "+ Add",
+                    SettingsAction::ShowMcpForm(None),
+                ))
+                .finish(),
+        )
         .finish();
 
     // ── Search bar ────────────────────────────────────────────────────────────
@@ -478,7 +522,43 @@ pub fn render_agent_mcp(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(16.0)
         .with_child(header)
-        .with_child(search_bar);
+        .with_child(search_bar)
+        .with_child(toggle_row(
+            theme,
+            ui,
+            id,
+            view.hover("mcp_gateway_sign_in"),
+            "Sign in once for all agents",
+            Some("Agents reach these servers through Dragent's local gateway instead of holding each server's own token."),
+            dragent_host::mcp_gateway::sign_in_once(),
+            SettingsAction::ToggleMcpGatewaySignIn,
+        ))
+        .with_child(if dragent_host::mcp_gateway::sign_in_once() {
+            Flex::row()
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_main_axis_alignment(MainAxisAlignment::End)
+                .with_child(secondary_button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("mcp_gateway_rotate"),
+                    "Rotate key",
+                    SettingsAction::RotateMcpGatewayKey,
+                ))
+                .finish()
+        } else {
+            warpui::elements::Empty::new().finish()
+        })
+        .with_child(toggle_row(
+            theme,
+            ui,
+            id,
+            view.hover("mcp_on_demand_tools"),
+            "Load MCP tools on demand",
+            Some("Above 20 connected MCP tools, the agent gets a search tool instead of every tool on every turn. Below that, nothing changes."),
+            view.app_settings.load_mcp_tools_on_demand,
+            SettingsAction::ToggleMcpOnDemandTools,
+        ));
 
     // A Dev build never writes into other apps' settings, so the servers
     // below stay inside this build.
@@ -487,7 +567,7 @@ pub fn render_agent_mcp(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
             Text::new(
                 "Dev builds don't change other apps' settings.".to_string(),
                 ui,
-                crate::theme::text_size(12.5),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -519,7 +599,14 @@ pub fn render_agent_mcp(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
             let tool_count = crate::agent::mcp::tool_count_for(&entry.name);
             let prompt_count = crate::agent::mcp::prompt_count_for(&entry.name);
             let resource_count = crate::agent::mcp::resource_count_for(&entry.name);
-            let tool_names = crate::agent::mcp::tools_for(&entry.name);
+            let tool_names = crate::agent::mcp::tools_for(&entry.name)
+                .into_iter()
+                .map(|tool| McpToolToggle {
+                    enabled: !entry.disabled_tools.contains(&tool),
+                    hover: view.hover(&format!("mcp_tool_{idx}_{tool}")),
+                    name: tool,
+                })
+                .collect::<Vec<_>>();
             let prompt_names = crate::agent::mcp::prompts_for(&entry.name);
             let resource_names = crate::agent::mcp::resources_for(&entry.name);
 
@@ -567,6 +654,8 @@ pub fn render_agent_mcp(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
                 connect_action,
                 disconnect_hover,
                 view.hover(&format!("mcp_capabilities_{idx}")),
+                view.hover(&format!("mcp_refresh_{idx}")),
+                crate::agent::mcp::server_state(&entry.name),
                 &entry.name,
                 &desc,
                 crate::agent::mcp_agent_sync::agent_labels(&entry.sync_agents),

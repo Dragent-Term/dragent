@@ -162,12 +162,12 @@ impl WorkspaceView {
                             .with_main_axis_size(MainAxisSize::Min)
                             .with_spacing(4.0)
                             .with_child(
-                                Text::new(title.to_string(), ui, crate::theme::text_size(13.5))
+                                Text::new(title.to_string(), ui, crate::theme::type_scale::large())
                                     .with_color(theme_row.main_text())
                                     .finish(),
                             )
                             .with_child(
-                                Text::new(detail.to_string(), ui, crate::theme::text_size(12.0))
+                                Text::new(detail.to_string(), ui, crate::theme::type_scale::body())
                                     .with_color(theme_row.sub_text())
                                     .finish(),
                             )
@@ -209,7 +209,7 @@ impl WorkspaceView {
                     theme_c.sub_text()
                 };
                 Container::new(
-                    Text::new("Cancel".to_string(), ui, crate::theme::text_size(12.5))
+                    Text::new("Cancel".to_string(), ui, crate::theme::type_scale::body())
                         .with_color(color)
                         .finish(),
                 )
@@ -231,7 +231,7 @@ impl WorkspaceView {
                     Text::new(
                         "Share this terminal".to_string(),
                         ui,
-                        crate::theme::text_size(15.0),
+                        crate::theme::type_scale::heading(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
@@ -240,7 +240,7 @@ impl WorkspaceView {
                     Text::new(
                         "Choose what people see when they join.".to_string(),
                         ui,
-                        crate::theme::text_size(12.5),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -315,7 +315,7 @@ impl WorkspaceView {
                         warpui::color::ColorU::new(0, 0, 0, 0)
                     };
                     Container::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -365,12 +365,12 @@ impl WorkspaceView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new("End session?".to_string(), ui, crate::theme::text_size(15.0))
+                    Text::new("End session?".to_string(), ui, crate::theme::type_scale::heading())
                         .with_color(theme.main_text())
                         .finish(),
                 )
                 .with_child(
-                    Text::new(body, ui, crate::theme::text_size(13.0))
+                    Text::new(body, ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -537,7 +537,7 @@ impl WorkspaceView {
                             Text::new(
                                 "Create a new project".to_string(),
                                 ui,
-                                crate::theme::text_size(19.0),
+                                crate::theme::type_scale::headline(),
                             )
                             .with_color(theme.main_text())
                             .finish(),
@@ -582,13 +582,13 @@ impl WorkspaceView {
                 Text::new(
                     "Create a blank folder and initialize it as a Git repository.".to_string(),
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
             )
             .with_child(
-                Text::new("Project name".to_string(), ui, crate::theme::text_size(12.0))
+                Text::new("Project name".to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -608,7 +608,7 @@ impl WorkspaceView {
                 },
             ))
             .with_child(
-                Text::new("Location".to_string(), ui, crate::theme::text_size(12.0))
+                Text::new("Location".to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -681,7 +681,7 @@ impl WorkspaceView {
                         Self::add_project_mouse(&self.new_tab_picker_mouse_states, "create_cancel"),
                         move |state| {
                             Container::new(
-                                Text::new("Cancel".to_string(), ui, crate::theme::text_size(13.0))
+                                Text::new("Cancel".to_string(), ui, crate::theme::type_scale::body())
                                     .with_color(if state.is_hovered() {
                                         theme.main_text()
                                     } else {
@@ -762,7 +762,7 @@ impl WorkspaceView {
                             Text::new(
                                 if self.worktree_rename_branch { "Rename branch" } else { "New worktree" }.to_string(),
                                 ui,
-                                crate::theme::text_size(19.0),
+                                crate::theme::type_scale::headline(),
                             )
                             .with_color(theme.main_text())
                             .finish(),
@@ -811,13 +811,13 @@ impl WorkspaceView {
                         "Check out a new branch as a subfolder under ~/.dragent/worktrees/{project}/, branched from {source}."
                     ) },
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
             )
             .with_child(
-                Text::new("Branch name".to_string(), ui, crate::theme::text_size(12.0))
+                Text::new("Branch name".to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -852,7 +852,7 @@ impl WorkspaceView {
                         ),
                         move |state| {
                             Container::new(
-                                Text::new("Cancel".to_string(), ui, crate::theme::text_size(13.0))
+                                Text::new("Cancel".to_string(), ui, crate::theme::type_scale::body())
                                     .with_color(if state.is_hovered() {
                                         theme.main_text()
                                     } else {
@@ -926,7 +926,7 @@ impl WorkspaceView {
                 Text::new(
                     "Not a git repository".to_string(),
                     ui,
-                    crate::theme::text_size(19.0),
+                    crate::theme::type_scale::headline(),
                 )
                 .with_color(theme.main_text())
                 .finish(),
@@ -937,7 +937,7 @@ impl WorkspaceView {
                         "{path} is not a git checkout. Initialize one so branches, worktrees, and source control work?"
                     ),
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -958,7 +958,7 @@ impl WorkspaceView {
                                     Text::new(
                                         "Cancel".to_string(),
                                         ui,
-                                        crate::theme::text_size(13.0),
+                                        crate::theme::type_scale::body(),
                                     )
                                     .with_color(if state.is_hovered() {
                                         theme.main_text()

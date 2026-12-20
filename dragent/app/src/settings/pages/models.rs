@@ -331,14 +331,14 @@ fn select_button(
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
+                    Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .finish(),
                 )
                 .finish(),
             )
             .with_child(
-                Text::new(chevron_owned.clone(), ui_font, crate::theme::text_size(10.0))
+                Text::new(chevron_owned.clone(), ui_font, crate::theme::type_scale::caption())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -518,7 +518,7 @@ fn picker_item(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
+                        Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )

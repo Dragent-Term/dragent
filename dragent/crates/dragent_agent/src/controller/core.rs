@@ -256,6 +256,10 @@ pub struct AgentController {
     /// scoped stream; a call is surfaced as `HostToolCall` instead of being
     /// executed locally.
     pub(crate) host_tools: Vec<HostToolDef>,
+    /// MCP tools loaded by `mcp_tool_search` in this conversation. The next
+    /// turn advertises them alongside the search tool so a match stays
+    /// callable after the turn that found it.
+    pub(crate) loaded_mcp_tools: HashSet<String>,
     /// Set while a restart-recovered local run is parked on approval cards
     /// and no stream exists yet: the run is not registered in the pipeline's
     /// live table, so approvals commit their result into the run's durable
@@ -342,6 +346,7 @@ impl AgentController {
             tool_policy: None,
             run_id_override: None,
             host_tools: Vec::new(),
+            loaded_mcp_tools: HashSet::new(),
             recovery_tx: None,
             compacted_history_slot: Arc::new(Mutex::new(None)),
         }
@@ -560,6 +565,54 @@ pub mod test_stubs {
             Vec::new()
         }
         fn grant_external_read_once(&self, _call_id: &str, _roots: Vec<PathBuf>) {}
+        fn mcp_tool_annotations(
+            &self,
+            name: &str,
+        ) -> Option<crate::approval_policy::McpToolAnnotations> {
+            let (read_only, destructive) = match name {
+                "mcp__demo__search_pages" => (Some(true), None),
+                "mcp__demo__create_page" => (Some(false), Some(true)),
+                _ => return None,
+            };
+            Some(crate::approval_policy::McpToolAnnotations {
+                read_only,
+                destructive,
+                idempotent: None,
+                open_world: None,
+            })
+        }
+        fn search_mcp_tools(
+            &self,
+            query: &str,
+            server: Option<&str>,
+            max: usize,
+        ) -> Vec<crate::runtime::McpToolInfo> {
+            if server.is_some_and(|server| server != "demo") {
+                return Vec::new();
+            }
+            let query = query.to_lowercase();
+            ["mcp__demo__search_pages", "mcp__demo__create_page"]
+                .into_iter()
+                .filter(|name| query.is_empty() || name.contains(&query))
+                .take(max)
+                .map(|name| crate::runtime::McpToolInfo {
+                    name: name.to_string(),
+                    server: "demo".to_string(),
+                    description: format!("{name} description"),
+                    schema_json: "{}".to_string(),
+                })
+                .collect()
+        }
+        fn mcp_tool_info(&self, name: &str) -> Option<crate::runtime::McpToolInfo> {
+            matches!(name, "mcp__demo__search_pages" | "mcp__demo__create_page").then(|| {
+                crate::runtime::McpToolInfo {
+                    name: name.to_string(),
+                    server: "demo".to_string(),
+                    description: format!("{name} description"),
+                    schema_json: "{}".to_string(),
+                }
+            })
+        }
         fn execute_with_call_id(
             &self,
             _call_id: &str,

@@ -446,7 +446,7 @@ fn changes(files: &[ChangedFile], view: &ChatView<'_>) -> Box<dyn Element> {
 /// Weighted label used by the chat's headings (kept for callers drawing
 /// empty states in the same style).
 pub fn heading(content: &str, view: &ChatView<'_>) -> Box<dyn Element> {
-    Text::new(content.to_string(), view.ui, text_size(15.0))
+    Text::new(content.to_string(), view.ui, crate::theme::type_scale::heading())
         .with_color(view.theme.main_text())
         .with_style(Properties { weight: Weight::Semibold, ..Default::default() })
         .finish()

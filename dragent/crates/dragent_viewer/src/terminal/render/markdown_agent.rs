@@ -54,7 +54,7 @@ pub fn render_markdown_agent_document<E: warpui::Entity>(
     text: &str, block_id: usize, ctx: &BlockRenderContext<'_, E>, theme: Theme,
     body: FamilyId, code: FamilyId, diagrams_live: bool,
 ) -> Box<dyn Element> {
-    render_agent_with_style(text, block_id, ctx, theme, MarkdownStyle::document(body, code, crate::theme::text_size(14.0), 1.5), diagrams_live)
+    render_agent_with_style(text, block_id, ctx, theme, MarkdownStyle::document(body, code, crate::theme::type_scale::large(), 1.5), diagrams_live)
 }
 
 fn render_agent_with_style<E: warpui::Entity>(
@@ -676,7 +676,7 @@ fn build_agent_link<E: warpui::Entity>(
             theme.accent
         };
         let mut text_el =
-            Text::new(display.clone(), mono, crate::theme::text_size(14.0)).with_color(color);
+            Text::new(display.clone(), mono, crate::theme::type_scale::large()).with_color(color);
         if hovered || selected {
             text_el = text_el.with_style(Properties {
                 weight: Weight::Semibold,
@@ -725,7 +725,7 @@ fn build_agent_link<E: warpui::Entity>(
     if selected {
         let tooltip_styles = UiComponentStyles {
             font_family_id: Some(mono),
-            font_size: Some(crate::theme::text_size(11.0)),
+            font_size: Some(crate::theme::type_scale::small()),
             font_color: Some(theme.main_text()),
             background: Some(Fill::Solid(theme.surface_2())),
             border_color: Some(Fill::Solid(theme.outline())),

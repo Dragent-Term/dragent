@@ -588,18 +588,19 @@ pub fn execute(request: Request) -> Result<String, String> {
         )
         .ok();
         if existing.as_deref().map(str::trim) != Some(head.as_str()) {
-            let repository: Value = serde_json::from_str(&run_process(
-                "gh",
-                &root,
-                Plan {
-                    args: vec!["repo".into(), "view".into(), "--json".into(), "url".into()],
-                    input: None,
-                },
-            )?)
-            .map_err(|e| e.to_string())?;
-            let url = repository["url"]
-                .as_str()
-                .ok_or("GitHub did not identify the PR repository")?;
+            let url: String = {
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    match crate::github::repository_url(&root) {
+                        Some(url) => url,
+                        None => gh_repository_url(&root)?,
+                    }
+                }
+                #[cfg(target_family = "wasm")]
+                {
+                    gh_repository_url(&root)?
+                }
+            };
             let remotes = run_process(
                 "git",
                 &root,
@@ -614,11 +615,11 @@ pub fn execute(request: Request) -> Result<String, String> {
                     let mut words = line.split_whitespace();
                     let name = words.next()?;
                     let remote = words.next()?;
-                    (!name.starts_with('-') && remote_identity(remote) == remote_identity(url))
+                    (!name.starts_with('-') && remote_identity(remote) == remote_identity(&url))
                         .then(|| name.to_string())
                 })
                 .next()
-                .unwrap_or_else(|| url.to_string());
+                .unwrap_or_else(|| url.clone());
             // Fetch without checking out or resetting the user's current branch.
             run_process(
                 "git",
@@ -670,6 +671,10 @@ pub fn execute(request: Request) -> Result<String, String> {
         // The branch needn't be checked out to be pushed.
         git(&root, &["push", "--set-upstream", "origin", source])?;
     }
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(output) = crate::github::try_execute(&root, &request.operation) {
+        return output;
+    }
     let mut output = run_process("gh", &root, spec)?;
     if matches!(request.operation, Operation::Repository) {
         let mut repository: Value = serde_json::from_str(&output).map_err(|e| e.to_string())?;
@@ -696,7 +701,23 @@ pub fn execute(request: Request) -> Result<String, String> {
     }
     Ok(output)
 }
-fn remote_identity(remote: &str) -> Option<(String, String)> {
+fn gh_repository_url(root: &Path) -> Result<String, String> {
+    let repository: Value = serde_json::from_str(&run_process(
+        "gh",
+        root,
+        Plan {
+            args: vec!["repo".into(), "view".into(), "--json".into(), "url".into()],
+            input: None,
+        },
+    )?)
+    .map_err(|e| e.to_string())?;
+    Ok(repository["url"]
+        .as_str()
+        .ok_or("GitHub did not identify the PR repository")?
+        .to_string())
+}
+
+pub(crate) fn remote_identity(remote: &str) -> Option<(String, String)> {
     let (host, path) = if let Some((_, rest)) = remote.split_once("://") {
         let (authority, path) = rest.split_once('/')?;
         (authority.rsplit('@').next()?.split(':').next()?, path)
@@ -788,7 +809,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
 /// its upstream and how many of its commits aren't pushed there: the
 /// branches a pull request can come from besides those on the remote.
 #[cfg(not(target_family = "wasm"))]
-fn local_branches(root: &Path) -> Value {
+pub(crate) fn local_branches(root: &Path) -> Value {
     let Ok(listing) = git(
         root,
         &[

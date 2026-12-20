@@ -127,6 +127,15 @@ impl WorkspaceView {
     /// project root, the selected folder gets its own so the sidebar and
     /// bottom rail stay populated instead of going blank.
     pub(crate) fn sync_folder_git_model(&mut self, ctx: &mut ViewContext<Self>) {
+        self.sync_folder_git_model_inner(ctx);
+        self.sync_workspace_git_watchers(ctx);
+    }
+
+    fn sync_folder_git_model_inner(&mut self, ctx: &mut ViewContext<Self>) {
+        // A multi-repo workspace's Changes column shows one member
+        // repository at a time, through the folder model, whatever the
+        // terminals' own folder is.
+        let member_root = self.changes_member_root();
         let terminal_owns_git = self.tabs.iter().any(|tab| {
             matches!(&tab.pane, WorkspacePane::Terminal(_)) && tab.project_root.is_some()
         });
@@ -137,12 +146,13 @@ impl WorkspaceView {
                 .iter()
                 .find(|tab| tab.id == self.active_tab_id)
                 .is_some_and(|tab| self.git_terminal_for(tab).is_some());
-        if terminal_owns_git || active_terminal_owns_context {
+        if member_root.is_none() && (terminal_owns_git || active_terminal_owns_context) {
             self.folder_git_model = None;
             self.folder_git_root = None;
             return;
         }
-        let Some(root) = self.selected_project_root()
+        let Some(root) = member_root
+            .or_else(|| self.selected_project_root())
             .filter(|root| root.is_dir())
         else {
             self.folder_git_model = None;
@@ -351,12 +361,19 @@ impl WorkspaceView {
         &mut self,
         message: String,
         push: bool,
+        // Stage everything first when the index is empty. The creation
+        // screen's Commit has no staging UI of its own, so it commits the
+        // whole working tree; Source Control keeps its explicit staging.
+        stage_all: bool,
         ctx: &mut ViewContext<Self>,
     ) {
         use crate::git_status::GitOperation;
         let (Some(cwd), Some(handle)) = (self.folder_git_cwd(), self.folder_git_model.clone())
         else {
-            self.show_ports_notice("No Git repository found for this workspace.".to_string(), ctx);
+            self.show_ports_notice(
+                "No Git repository found for this workspace.".to_string(),
+                ctx,
+            );
             return;
         };
         let message = message.trim().to_string();
@@ -368,11 +385,12 @@ impl WorkspaceView {
                     .any(|entry| entry.index != ' ' && entry.index != '?')
             })
         });
-        if staged && message.is_empty() {
+        if message.is_empty() && (staged || stage_all) {
+            self.prompt_notice = Some("Write a commit message first.".to_string());
             self.show_ports_notice("Write a commit message first.".to_string(), ctx);
             return;
         }
-        if !staged && !push {
+        if !staged && !push && !stage_all {
             self.show_ports_notice("Stage the changes to commit first.".to_string(), ctx);
             return;
         }
@@ -407,6 +425,9 @@ impl WorkspaceView {
             };
             let mut result = if staged {
                 run(&["commit", "-m", &message])
+            } else if stage_all {
+                // Nothing staged yet: take the whole working tree.
+                run(&["add", "-A"]).and_then(|_| run(&["commit", "-m", &message]))
             } else {
                 Ok(())
             };
@@ -435,13 +456,28 @@ impl WorkspaceView {
                             "[source-control] {} completed (no terminal)",
                             if push { "commit & push" } else { "commit" }
                         );
+                        if stage_all {
+                            view.prompt_notice = Some(
+                                if push {
+                                    "Committed and pushed."
+                                } else {
+                                    "Committed."
+                                }
+                                .to_string(),
+                            );
+                        }
                         let editor = view
                             .project_sidebar_view
                             .read(vctx, |sidebar, _| sidebar.git_commit_editor.clone());
-                        vctx.update_view(&editor, |editor, editor_ctx| editor.set_text("", editor_ctx));
+                        vctx.update_view(&editor, |editor, editor_ctx| {
+                            editor.set_text("", editor_ctx)
+                        });
                     }
                     Err(error) => {
                         let label = if push { "Commit & push" } else { "Commit" };
+                        if stage_all {
+                            view.prompt_notice = Some(format!("{label} failed: {error}"));
+                        }
                         view.show_ports_notice(format!("{label} failed: {error}"), vctx);
                     }
                 }
@@ -457,7 +493,10 @@ impl WorkspaceView {
         use crate::git_status::GitOperation;
         let (Some(cwd), Some(handle)) = (self.folder_git_cwd(), self.folder_git_model.clone())
         else {
-            self.show_ports_notice("No Git repository found for this workspace.".to_string(), ctx);
+            self.show_ports_notice(
+                "No Git repository found for this workspace.".to_string(),
+                ctx,
+            );
             return;
         };
         let operation = if pull {

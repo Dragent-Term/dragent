@@ -88,12 +88,21 @@ pub enum DevelopmentRequest {
     /// remote `dragent-host`). Answers never carry a credential; a typed API
     /// key travels one way, to the machine that stores it.
     Accounts(AccountsRequest),
+    /// Listening TCP ports on this machine, with each program and its
+    /// working folder. Appended last: runtimes older than this request
+    /// close the connection instead, and their callers degrade to no
+    /// servers rather than retrying in a loop.
+    ListeningPorts,
 }
 
 /// One account request over the host protocol.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AccountsRequest {
     List,
+    /// Probe every account's sign-in state. Slow (it asks each CLI);
+    /// separate from `List` so the accounts page renders from local
+    /// records at once and identities land when the probes finish.
+    Identities,
     Add {
         provider: String,
         label: String,
@@ -130,6 +139,33 @@ pub enum AccountsRequest {
         id: uuid::Uuid,
         key: crate::agent_accounts::ApiKey,
     },
+    /// Add an account with its chosen ID, accent and folder.
+    Create {
+        provider: String,
+        label: String,
+        instance_id: String,
+        #[serde(default)]
+        accent: Option<String>,
+        #[serde(default)]
+        config: crate::agent_accounts::AccountConfig,
+    },
+    /// Change an extra account.
+    Update {
+        id: uuid::Uuid,
+        patch: crate::agent_accounts::AccountPatch,
+    },
+    /// Change a provider's default account (its machine login).
+    UpdateSystem {
+        provider: String,
+        patch: crate::agent_accounts::AccountPatch,
+    },
+    /// Forget a default account's accent and on/off choice.
+    ResetSystem { provider: String },
+    /// Check one account only (a running sign-in asks every few seconds).
+    Status {
+        provider: String,
+        target: Option<uuid::Uuid>,
+    },
 }
 
 /// One profile as the account list shows it. No credential.
@@ -139,6 +175,64 @@ pub struct AccountProfileView {
     pub provider: String,
     pub label: String,
     pub kind: crate::agent_accounts::CredentialKind,
+    /// Empty from hosts older than readable IDs.
+    #[serde(default)]
+    pub instance_id: String,
+    #[serde(default)]
+    pub accent: Option<String>,
+    #[serde(default = "enabled")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub config: crate::agent_accounts::AccountConfig,
+    /// Sensitive values left out.
+    #[serde(default)]
+    pub environment: Vec<crate::agent_accounts::EnvVar>,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+impl Default for AccountProfileView {
+    fn default() -> Self {
+        Self {
+            id: uuid::Uuid::nil(),
+            provider: String::new(),
+            label: String::new(),
+            kind: Default::default(),
+            instance_id: String::new(),
+            accent: None,
+            enabled: true,
+            config: Default::default(),
+            environment: Vec::new(),
+        }
+    }
+}
+
+impl AccountProfileView {
+    pub fn of(profile: &crate::agent_accounts::Profile) -> Self {
+        Self {
+            id: profile.id,
+            provider: profile.provider.clone(),
+            label: profile.label.clone(),
+            kind: profile.kind,
+            instance_id: profile.instance_id.clone(),
+            accent: profile.accent.clone(),
+            enabled: profile.enabled,
+            config: profile.config.clone(),
+            environment: profile.environment.iter().map(|v| v.redacted()).collect(),
+        }
+    }
+
+    /// Its terminal command (`claude-work`).
+    pub fn command(&self) -> String {
+        crate::provider_accounts::command_name(
+            &self.provider,
+            &self.instance_id,
+            false,
+            self.config.cli_alias.as_deref(),
+        )
+    }
 }
 
 /// One signed-in identity as the agent reports it, plus any probe error.
@@ -161,7 +255,29 @@ pub struct AccountIdentityView {
     /// profile's sign-in files exist.
     #[serde(default)]
     pub credentials_changed_at: Option<u64>,
+    /// The provider can't be asked whether it's signed in.
+    #[serde(default)]
+    pub unknown: bool,
 }
+
+impl Default for AccountIdentityView {
+    fn default() -> Self {
+        Self {
+            target: None,
+            provider: String::new(),
+            signed_in: false,
+            email: None,
+            plan: None,
+            kind: None,
+            error: None,
+            credentials_changed_at: None,
+            unknown: false,
+        }
+    }
+}
+
+/// The error a probe gives when the provider's CLI isn't installed.
+pub const CLI_UNAVAILABLE: &str = "Agent CLI is unavailable on this host";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AccountsResponse {
@@ -170,7 +286,15 @@ pub enum AccountsResponse {
         profiles: Vec<AccountProfileView>,
         defaults: std::collections::BTreeMap<String, crate::agent_accounts::Selection>,
         identities: Vec<AccountIdentityView>,
+        /// Each provider's default account settings, when changed.
+        #[serde(default)]
+        system: std::collections::BTreeMap<String, crate::agent_accounts::SystemAccount>,
+        /// Providers whose CLI is installed on the machine.
+        #[serde(default)]
+        installed: Vec<String>,
     },
+    Status(AccountIdentityView),
+    Identities(Vec<AccountIdentityView>),
     Added(AccountProfileView),
     Ack,
     SignInCommand {
@@ -346,6 +470,8 @@ pub enum DevelopmentResponse {
     /// (executable, installed), in the order asked.
     Tools(Vec<(String, bool)>),
     ToolsReport(ToolsReport),
+    /// The machine's listening ports (see `ListeningPorts` request).
+    ListeningPorts(Vec<crate::listening_ports::ListeningPortInfo>),
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -734,148 +860,230 @@ mod runtime {
         }
     }
 
+    /// One account to check: its binding and the CLI it runs.
+    struct AccountJob {
+        target: Option<uuid::Uuid>,
+        provider: String,
+        kind: Option<crate::agent_accounts::CredentialKind>,
+        binding: crate::agent_accounts::Binding,
+        exe: PathBuf,
+    }
+
+    fn account_job(
+        registry: &crate::agent_accounts::Registry,
+        provider: &str,
+        target: Option<uuid::Uuid>,
+    ) -> Result<AccountJob, AccountIdentityView> {
+        let Some(id) = target else {
+            return Ok(AccountJob {
+                target: None,
+                provider: provider.into(),
+                kind: None,
+                binding: crate::agent_accounts::Binding::system(provider),
+                exe: PathBuf::from(crate::provider_accounts::cli(provider)),
+            });
+        };
+        let profile = registry.profiles.iter().find(|p| p.id == id);
+        let kind = profile.map(|p| p.kind);
+        let exe = profile
+            .and_then(|p| p.config.binary_path.clone())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(crate::provider_accounts::cli(provider)));
+        match registry.resolve(provider, None, &crate::agent_accounts::Selection::Profile(id)) {
+            Ok(binding) => Ok(AccountJob { target, provider: provider.into(), kind, binding, exe }),
+            Err(error) => Err(AccountIdentityView {
+                target,
+                provider: provider.into(),
+                kind,
+                error: Some(error),
+                credentials_changed_at: profile.and_then(|_| {
+                    crate::agent_accounts::credentials_changed_at(&crate::agent_accounts::Binding {
+                        selection: crate::agent_accounts::Selection::Profile(id),
+                        provider: provider.into(),
+                        machine_id: None,
+                        label: String::new(),
+                    })
+                }),
+                ..AccountIdentityView::default()
+            }),
+        }
+    }
+
+    /// Check one account; an error becomes `error`, never a failure.
+    fn probe_account(job: AccountJob) -> AccountIdentityView {
+        match crate::agent_accounts::identity(&job.binding, &job.exe) {
+            Ok(who) => AccountIdentityView {
+                target: job.target,
+                provider: job.provider,
+                signed_in: who.signed_in,
+                email: who.email,
+                plan: who.plan,
+                kind: job.kind.or(who.kind),
+                error: None,
+                credentials_changed_at: who.credentials_changed_at,
+                unknown: who.unknown,
+            },
+            Err(error) => AccountIdentityView {
+                target: job.target,
+                provider: job.provider,
+                kind: job.kind,
+                error: Some(error),
+                credentials_changed_at: crate::agent_accounts::credentials_changed_at(&job.binding),
+                ..AccountIdentityView::default()
+            },
+        }
+    }
+
+    /// Every account to probe (profiles plus installed system logins),
+    /// and the profiles whose binding no longer resolves (their views
+    /// ride along with the probed identities).
+    fn identity_jobs(
+        registry: &crate::agent_accounts::Registry,
+    ) -> (Vec<AccountJob>, Vec<AccountIdentityView>) {
+        let mut identities: Vec<AccountIdentityView> = Vec::new();
+        let mut jobs: Vec<AccountJob> = Vec::new();
+        for p in &registry.profiles {
+            match account_job(registry, &p.provider, Some(p.id)) {
+                Ok(job) => jobs.push(job),
+                Err(view) => identities.push(view),
+            }
+        }
+        let clis: Vec<String> = crate::provider_accounts::PROVIDERS
+            .iter()
+            .map(|p| crate::provider_accounts::cli(p).to_string())
+            .collect();
+        for (name, present) in crate::host_tools::lookup(&clis) {
+            let Some(provider) = crate::provider_accounts::PROVIDERS
+                .iter()
+                .find(|p| crate::provider_accounts::cli(p) == name)
+            else {
+                continue;
+            };
+            if present {
+                if let Ok(job) = account_job(registry, provider, None) {
+                    jobs.push(job);
+                }
+            }
+        }
+        (jobs, identities)
+    }
+
     fn accounts_execute(request: AccountsRequest) -> Result<DevelopmentResponse, String> {
+        use crate::agent_accounts::Registry;
+        let ack = || Ok(DevelopmentResponse::Accounts(AccountsResponse::Ack));
         match request {
             AccountsRequest::List => {
-                let registry = crate::agent_accounts::Registry::load()?;
+                // Local records only, answered at once: profiles,
+                // defaults and which CLIs are installed. Sign-in
+                // states are probed by `Identities`, so opening the
+                // accounts page never waits on a CLI.
+                let registry = Registry::load()?;
+                crate::agent_accounts::refresh_commands();
                 let machine_id = registry.machine_id;
-                let profiles: Vec<AccountProfileView> = registry
-                    .profiles
-                    .iter()
-                    .map(|p| AccountProfileView {
-                        id: p.id,
-                        provider: p.provider.clone(),
-                        label: p.label.clone(),
-                        kind: p.kind,
-                    })
-                    .collect();
+                let profiles: Vec<AccountProfileView> =
+                    registry.profiles.iter().map(AccountProfileView::of).collect();
                 let defaults = registry.defaults.clone();
                 // Profiles whose binding no longer resolves still appear, with the error.
                 let mut identities: Vec<AccountIdentityView> = Vec::new();
-                struct Job {
-                    target: Option<uuid::Uuid>,
-                    provider: String,
-                    kind: Option<crate::agent_accounts::CredentialKind>,
-                    binding: crate::agent_accounts::Binding,
-                    exe: PathBuf,
-                }
-                let mut jobs: Vec<Job> = Vec::new();
                 for p in &registry.profiles {
-                    match registry.resolve(
-                        &p.provider,
-                        None,
-                        &crate::agent_accounts::Selection::Profile(p.id),
-                    ) {
-                        Ok(binding) => jobs.push(Job {
-                            target: Some(p.id),
-                            provider: p.provider.clone(),
-                            kind: Some(p.kind),
-                            binding,
-                            exe: PathBuf::from(&p.provider),
-                        }),
-                        Err(error) => identities.push(AccountIdentityView {
-                            target: Some(p.id),
-                            provider: p.provider.clone(),
-                            signed_in: false,
-                            email: None,
-                            plan: None,
-                            kind: Some(p.kind),
-                            error: Some(error),
-                            credentials_changed_at:
-                                crate::agent_accounts::credentials_changed_at_in(
-                                    &crate::agent_accounts::root(),
-                                    &p.provider,
-                                    Some(p.id),
-                                ),
-                        }),
+                    if let Err(view) = account_job(&registry, &p.provider, Some(p.id)) {
+                        identities.push(view);
                     }
                 }
-                for (name, present) in
-                    crate::host_tools::lookup(&["claude".to_string(), "codex".to_string()])
-                {
+                let clis: Vec<String> = crate::provider_accounts::PROVIDERS
+                    .iter()
+                    .map(|p| crate::provider_accounts::cli(p).to_string())
+                    .collect();
+                let mut installed = Vec::new();
+                for (name, present) in crate::host_tools::lookup(&clis) {
+                    let Some(provider) = crate::provider_accounts::PROVIDERS
+                        .iter()
+                        .find(|p| crate::provider_accounts::cli(p) == name)
+                    else {
+                        continue;
+                    };
                     if present {
-                        jobs.push(Job {
-                            target: None,
-                            provider: name.clone(),
-                            kind: None,
-                            binding: crate::agent_accounts::Binding::system(&name),
-                            exe: PathBuf::from(&name),
-                        });
+                        installed.push(provider.to_string());
                     }
                 }
-                // Probes run in parallel threads; an error becomes `error`, never fails the list.
-                let probed: Vec<AccountIdentityView> = std::thread::scope(|s| {
-                    let handles: Vec<_> = jobs
-                        .into_iter()
-                        .map(|job| {
-                            s.spawn(move || {
-                                match crate::agent_accounts::identity(&job.binding, &job.exe) {
-                                    Ok(who) => AccountIdentityView {
-                                        target: job.target,
-                                        provider: job.provider,
-                                        signed_in: who.signed_in,
-                                        email: who.email,
-                                        plan: who.plan,
-                                        kind: job.kind.or(who.kind),
-                                        error: None,
-                                        credentials_changed_at: who.credentials_changed_at,
-                                    },
-                                    Err(error) => AccountIdentityView {
-                                        target: job.target,
-                                        provider: job.provider,
-                                        signed_in: false,
-                                        email: None,
-                                        plan: None,
-                                        kind: job.kind,
-                                        error: Some(error),
-                                        credentials_changed_at:
-                                            crate::agent_accounts::credentials_changed_at(
-                                                &job.binding,
-                                            ),
-                                    },
-                                }
-                            })
-                        })
-                        .collect();
-                    handles
-                        .into_iter()
-                        .map(|h| {
-                            h.join().unwrap_or(AccountIdentityView {
-                                target: None,
-                                provider: "unknown".into(),
-                                signed_in: false,
-                                email: None,
-                                plan: None,
-                                kind: None,
-                                error: Some("account probe failed".into()),
-                                credentials_changed_at: None,
-                            })
-                        })
-                        .collect()
-                });
-                identities.extend(probed);
                 Ok(DevelopmentResponse::Accounts(AccountsResponse::List {
                     machine_id,
                     profiles,
                     defaults,
                     identities,
+                    system: registry.system.clone(),
+                    installed,
                 }))
+            }
+            AccountsRequest::Identities => {
+                let registry = Registry::load()?;
+                crate::agent_accounts::refresh_commands();
+                let (jobs, mut identities) = identity_jobs(&registry);
+                // Probes run in parallel threads; an error becomes `error`, never fails the list.
+                let probed: Vec<AccountIdentityView> = std::thread::scope(|s| {
+                    let handles: Vec<_> =
+                        jobs.into_iter().map(|job| s.spawn(move || probe_account(job))).collect();
+                    handles
+                        .into_iter()
+                        .map(|h| {
+                            h.join().unwrap_or(AccountIdentityView {
+                                provider: "unknown".into(),
+                                error: Some("account probe failed".into()),
+                                ..AccountIdentityView::default()
+                            })
+                        })
+                        .collect()
+                });
+                identities.extend(probed);
+                Ok(DevelopmentResponse::Accounts(AccountsResponse::Identities(identities)))
+            }
+            AccountsRequest::Status { provider, target } => {
+                let registry = Registry::load()?;
+                let view = match account_job(&registry, &provider, target) {
+                    Ok(job) => probe_account(job),
+                    Err(view) => view,
+                };
+                Ok(DevelopmentResponse::Accounts(AccountsResponse::Status(view)))
             }
             AccountsRequest::Add {
                 provider,
                 label,
                 kind,
             } => {
-                let profile =
-                    crate::agent_accounts::Registry::update(|r| r.add(&provider, &label, kind))?;
+                let profile = Registry::update(|r| r.add(&provider, &label, kind))?;
                 Ok(DevelopmentResponse::Accounts(AccountsResponse::Added(
-                    AccountProfileView {
-                        id: profile.id,
-                        provider: profile.provider,
-                        label: profile.label,
-                        kind: profile.kind,
-                    },
+                    AccountProfileView::of(&profile),
                 )))
+            }
+            AccountsRequest::Create { provider, label, instance_id, accent, config } => {
+                let profile = Registry::update(|r| {
+                    r.create(
+                        &provider,
+                        &label,
+                        &instance_id,
+                        accent,
+                        config,
+                        crate::agent_accounts::CredentialKind::Subscription,
+                    )
+                })?;
+                Ok(DevelopmentResponse::Accounts(AccountsResponse::Added(
+                    AccountProfileView::of(&profile),
+                )))
+            }
+            AccountsRequest::Update { id, patch } => {
+                Registry::update(|r| r.update_profile(id, patch))?;
+                ack()
+            }
+            AccountsRequest::UpdateSystem { provider, patch } => {
+                Registry::update(|r| r.update_system(&provider, patch))?;
+                ack()
+            }
+            AccountsRequest::ResetSystem { provider } => {
+                Registry::update(|r| {
+                    r.reset_system(&provider);
+                    Ok(())
+                })?;
+                ack()
             }
             AccountsRequest::AddWithKey {
                 provider,
@@ -884,34 +1092,27 @@ mod runtime {
             } => {
                 let profile = crate::agent_accounts::add_with_key(&provider, &label, &key)?;
                 Ok(DevelopmentResponse::Accounts(AccountsResponse::Added(
-                    AccountProfileView {
-                        id: profile.id,
-                        provider: profile.provider,
-                        label: profile.label,
-                        kind: profile.kind,
-                    },
+                    AccountProfileView::of(&profile),
                 )))
             }
             AccountsRequest::SetKey { id, key } => {
                 crate::agent_accounts::save_key(id, &key)?;
-                Ok(DevelopmentResponse::Accounts(AccountsResponse::Ack))
+                ack()
             }
             AccountsRequest::Rename { id, label } => {
-                crate::agent_accounts::Registry::update(|r| r.rename(id, &label))?;
-                Ok(DevelopmentResponse::Accounts(AccountsResponse::Ack))
+                Registry::update(|r| r.rename(id, &label))?;
+                ack()
             }
             AccountsRequest::Remove { id } => {
-                crate::agent_accounts::Registry::update(|r| r.remove(id))?;
-                Ok(DevelopmentResponse::Accounts(AccountsResponse::Ack))
+                Registry::update(|r| r.remove(id))?;
+                ack()
             }
             AccountsRequest::SetDefault {
                 provider,
                 selection,
             } => {
-                crate::agent_accounts::Registry::update(|r| {
-                    r.set_default(&provider, None, selection)
-                })?;
-                Ok(DevelopmentResponse::Accounts(AccountsResponse::Ack))
+                Registry::update(|r| r.set_default(&provider, None, selection))?;
+                ack()
             }
             AccountsRequest::SignInCommand { provider, target } => {
                 let shell = crate::agent_accounts::host_shell_kind();
@@ -924,7 +1125,7 @@ mod runtime {
                 provider,
                 selection,
             } => {
-                let registry = crate::agent_accounts::Registry::load()?;
+                let registry = Registry::load()?;
                 let binding = registry.resolve(&provider, None, &selection)?;
                 let env = crate::agent_accounts::launch_env(&binding)?;
                 Ok(DevelopmentResponse::Accounts(AccountsResponse::LaunchEnv(
@@ -1240,6 +1441,9 @@ mod runtime {
                     truncated: false,
                 })
             }
+            ListeningPorts => Ok(DevelopmentResponse::ListeningPorts(
+                crate::listening_ports::scan_listening_ports(),
+            )),
         }
     }
 }

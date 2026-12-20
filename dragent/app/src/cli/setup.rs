@@ -425,6 +425,7 @@ fn init(path: Option<&str>) -> Result<Value, String> {
         &worktree,
         main.as_deref(),
         Some(&state_dir()),
+        Some(&dragent_workspace_setup::config::config_hash(&config)),
     );
     if !outcome.missing_env.is_empty() {
         return Err(Failure::new(

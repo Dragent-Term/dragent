@@ -196,6 +196,7 @@ impl Harness {
                 shell: TERMINAL_SHELL,
                 allow_new_shell: false,
                 helper: Some(&helper()),
+                env: None,
             },
         )
     }

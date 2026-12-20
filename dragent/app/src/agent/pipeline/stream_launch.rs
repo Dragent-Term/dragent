@@ -30,10 +30,19 @@ pub fn start_task_stream(
     agent_mode: &str,
     // Tools this agent gets beyond everyone's (a coordination lead's).
     turn_tools: Vec<serde_json::Value>,
+    // MCP tools loaded earlier in this conversation by the search tool.
+    mcp_loaded_tools: &[String],
     tx: mpsc::Sender<Result<PipelineEvent, StreamError>>,
 ) -> Result<(), StreamError> {
-    let (mut body, extra_headers) =
-        build_task_request(model_name, system, query, prior_messages, agent_mode, None)?;
+    let (mut body, extra_headers) = build_task_request(
+        model_name,
+        system,
+        query,
+        prior_messages,
+        agent_mode,
+        mcp_loaded_tools,
+        None,
+    )?;
     if !turn_tools.is_empty() {
         if let Some(extra) = body["extra_tools"].as_array_mut() {
             extra.extend(turn_tools);
@@ -57,6 +66,7 @@ pub fn start_scoped_task_stream(
     prior_messages: &[crate::agent::controller::SessionMessage],
     agent_mode: &str,
     allowed_tools: &[String],
+    mcp_loaded_tools: &[String],
     tx: mpsc::Sender<Result<PipelineEvent, StreamError>>,
 ) -> Result<(), StreamError> {
     let run_id = format!("local-{}", uuid::Uuid::new_v4().simple());
@@ -68,6 +78,7 @@ pub fn start_scoped_task_stream(
         prior_messages,
         agent_mode,
         allowed_tools,
+        mcp_loaded_tools,
         tx,
     )
 }
@@ -82,6 +93,7 @@ pub fn start_scoped_task_stream_with_run_id(
     _prior_messages: &[crate::agent::controller::SessionMessage],
     _agent_mode: &str,
     _allowed_tools: &[String],
+    _mcp_loaded_tools: &[String],
     _tx: mpsc::Sender<Result<PipelineEvent, StreamError>>,
 ) -> Result<(), StreamError> {
     Err(StreamError::Network(
@@ -102,6 +114,7 @@ pub fn start_scoped_task_stream_with_run_id(
     prior_messages: &[crate::agent::controller::SessionMessage],
     agent_mode: &str,
     allowed_tools: &[String],
+    mcp_loaded_tools: &[String],
     tx: mpsc::Sender<Result<PipelineEvent, StreamError>>,
 ) -> Result<(), StreamError> {
     let (mut body, extra_headers) = build_task_request(
@@ -110,6 +123,7 @@ pub fn start_scoped_task_stream_with_run_id(
         query,
         prior_messages,
         agent_mode,
+        mcp_loaded_tools,
         Some(allowed_tools),
     )?;
     // Host-executed tools registered for this run ride alongside the MCP /

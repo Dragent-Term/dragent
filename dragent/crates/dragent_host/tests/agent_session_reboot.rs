@@ -266,6 +266,7 @@ fn every_resumable_agent_returns_to_its_pane_after_total_process_loss() {
             shell: TERMINAL_SHELL,
             allow_new_shell: true,
             helper: Some(&helper()),
+            env: None,
         },
     ).unwrap();
     assert!(!shell.resumed && !shell.terminal_id.is_empty());

@@ -112,6 +112,7 @@ mod tests {
     fn line(text: &str) -> StyledLine {
         StyledLine {
             spans: vec![StyledSpan {
+                hyperlink_id: 0,
                 text: text.to_string(),
                 style: Style::default(),
             }],

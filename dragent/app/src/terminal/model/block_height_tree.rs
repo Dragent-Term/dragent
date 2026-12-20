@@ -3,10 +3,19 @@
 //! Backed by `zed_sum_tree::SumTree`. Each `BlockListEntry` carries its
 //! own pixel height; the tree accumulates them into `BlockListSummary`.
 //!
-//! Cursors are kept internal to index methods. Phase 1 mutations use O(n)
-//! full-rebuild for simplicity; O(log n) splice path deferred to Phase 2.
+//! Cursors are kept internal to index methods. Point updates splice a
+//! single entry by index — split at the index via the `EntryCount`
+//! dimension, replace one item, append the rest — in O(log n). A
+//! position map (`EntryPositions`, rebuilt only on structural rebuilds)
+//! resolves block/agent ids to tree indices in O(1); height-only updates
+//! never change entry count or order, so the map stays valid across
+//! splices. Full rebuilds remain for structural changes (insert /
+//! remove / reorder, width or font changes).
 
-use zed_sum_tree::{Bias, ContextLessSummary, Dimension, Item, SumTree};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use zed_sum_tree::{Bias, ContextLessSummary, Dimension, Dimensions, Item, SumTree};
 
 use crate::terminal::model::block::{live_primary_line_count, Block};
 
@@ -22,10 +31,16 @@ use crate::terminal::model::block::{live_primary_line_count, Block};
 pub use crate::terminal::model::{
     BLOCK_HEADER_HEIGHT_PX, COMPLETED_BLOCK_MAX_LINES, LIVE_BLOCK_MAX_RENDER_LINES,
 };
-/// Visual separation after every command or agent card. This is part of the
-/// indexed content, rather than container margin, so virtual scrolling,
-/// selection and sticky headers all agree on the document geometry.
-pub const BLOCK_VERTICAL_GAP_PX: f32 = 16.0;
+/// Bottom padding INSIDE every command or agent card, for the normal and
+/// compact spacing modes. It is part of each block's indexed height (and
+/// painted with the block's own background), rather than a gap between
+/// blocks, so virtual scrolling, selection and sticky headers all agree on
+/// the document geometry and consecutive blocks touch edge to edge. The
+/// values live with the terminal prefs (single source of truth for the
+/// settings UI) and are re-exported here.
+pub use crate::console::editor_settings::{
+    BLOCK_BOTTOM_PADDING_COMPACT_PX, BLOCK_BOTTOM_PADDING_PX,
+};
 
 const CARD_BODY_PADDING: f32 = 40.0;
 const GRID_PADDING: f32 = 12.0;
@@ -39,6 +54,10 @@ const LIVE_BODY_TOP_PAD: f32 = 20.0;
 // Entry kinds
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// One indexed entry. `Block`/`AgentBlock` heights are TOTAL heights:
+/// content plus the bottom padding inside the block (see
+/// [`BlockHeightIndex::bottom_padding_px`]), so consecutive entries touch
+/// edge to edge with no gap entry between them.
 #[derive(Clone, Debug)]
 pub enum BlockListEntry {
     Block {
@@ -57,9 +76,6 @@ pub enum BlockListEntry {
     ViewportClearGap {
         height_px: f32,
     },
-    BlockSpacing {
-        height_px: f32,
-    },
     LivePrompt {
         height_px: f32,
     },
@@ -72,12 +88,13 @@ impl BlockListEntry {
             | Self::AgentBlock { height_px, .. }
             | Self::Bootstrap { height_px }
             | Self::ViewportClearGap { height_px }
-            | Self::BlockSpacing { height_px }
             | Self::LivePrompt { height_px } => *height_px,
         }
     }
 }
 
+/// Pre-rebuild block inputs. `height_px` is the CONTENT height
+/// (header+body, no bottom padding); the rebuild adds the padding.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ChronologicalEntryData {
     Block {
@@ -168,6 +185,70 @@ impl PartialEq for HeightPx {
 }
 impl Eq for HeightPx {}
 
+/// Entry-count dimension: seeking by `EntryCount(i)` with `Bias::Right`
+/// lands on the i-th entry (0-based), which is what makes index splices
+/// and position-map lookups O(log n).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct EntryCount(usize);
+
+impl<'a> Dimension<'a, BlockListSummary> for EntryCount {
+    fn zero(_: ()) -> Self {
+        Self::default()
+    }
+
+    fn add_summary(&mut self, s: &'a BlockListSummary, _: ()) {
+        self.0 += s.entry_count;
+    }
+}
+
+/// Tree index of every addressable entry, rebuilt alongside the tree on
+/// structural rebuilds. Shared behind `Arc` so cloning the index for a
+/// frame (the render path clones it every frame) stays O(1); height
+/// splices never move entries, so the map needs no updates between
+/// structural rebuilds.
+#[derive(Clone, Debug, Default)]
+struct EntryPositions {
+    blocks: HashMap<usize, usize>,
+    agents: HashMap<usize, usize>,
+    bootstrap: Option<usize>,
+    clear_gap: Option<usize>,
+    live_prompt: Option<usize>,
+}
+
+impl EntryPositions {
+    fn from_entries(entries: &[BlockListEntry]) -> Self {
+        let mut positions = Self::default();
+        for (index, entry) in entries.iter().enumerate() {
+            match entry {
+                BlockListEntry::Block { block_id, .. } => {
+                    positions.blocks.entry(*block_id).or_insert(index);
+                }
+                BlockListEntry::AgentBlock {
+                    agent_block_id, ..
+                } => {
+                    positions.agents.entry(*agent_block_id).or_insert(index);
+                }
+                BlockListEntry::Bootstrap { .. } => {
+                    if positions.bootstrap.is_none() {
+                        positions.bootstrap = Some(index);
+                    }
+                }
+                BlockListEntry::ViewportClearGap { .. } => {
+                    if positions.clear_gap.is_none() {
+                        positions.clear_gap = Some(index);
+                    }
+                }
+                BlockListEntry::LivePrompt { .. } => {
+                    if positions.live_prompt.is_none() {
+                        positions.live_prompt = Some(index);
+                    }
+                }
+            }
+        }
+        positions
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // BlockHeightIndex
 // ─────────────────────────────────────────────────────────────────────────────
@@ -175,17 +256,30 @@ impl Eq for HeightPx {}
 #[derive(Clone)]
 pub struct BlockHeightIndex {
     tree: SumTree<BlockListEntry>,
+    positions: Arc<EntryPositions>,
+    /// Bottom padding inside each block entry, from the last structural
+    /// rebuild. Setters take content heights and store content+padding;
+    /// `*_content_height_px` subtracts it back off.
+    bottom_padding_px: f32,
 }
 
 impl BlockHeightIndex {
     pub fn new() -> Self {
         Self {
             tree: SumTree::new(()),
+            positions: Arc::new(EntryPositions::default()),
+            bottom_padding_px: 0.0,
         }
+    }
+
+    /// Bottom padding inside each block, as of the last structural rebuild.
+    pub fn bottom_padding_px(&self) -> f32 {
+        self.bottom_padding_px
     }
 
     // ── Structural rebuild ────────────────────────────────────────────────────
 
+    #[allow(clippy::too_many_arguments)]
     pub fn rebuild_from(
         &mut self,
         blocks: &[Block],
@@ -195,7 +289,9 @@ impl BlockHeightIndex {
         clear_gap_after_all: bool,
         live_prompt_height: f32,
         cell_height: f32,
+        block_bottom_padding_px: f32,
     ) {
+        self.bottom_padding_px = block_bottom_padding_px;
         let mut entries: Vec<BlockListEntry> = Vec::with_capacity(blocks.len() + 4);
 
         if bootstrap_height > 0.0 {
@@ -214,13 +310,10 @@ impl BlockHeightIndex {
         }
 
         for block in blocks {
-            let height_px = estimate_block_height(block, cell_height);
+            let height_px = estimate_block_height(block, cell_height) + block_bottom_padding_px;
             entries.push(BlockListEntry::Block {
                 block_id: block.id,
                 height_px,
-            });
-            entries.push(BlockListEntry::BlockSpacing {
-                height_px: BLOCK_VERTICAL_GAP_PX,
             });
             if clear_gap_height > 0.0
                 && Some(block.id) == clear_gap_before_block_id
@@ -244,6 +337,7 @@ impl BlockHeightIndex {
                 height_px: live_prompt_height,
             });
         }
+        self.positions = Arc::new(EntryPositions::from_entries(&entries));
         self.tree = SumTree::from_iter(entries, ());
     }
 
@@ -257,7 +351,9 @@ impl BlockHeightIndex {
         live_prompt_height: f32,
         clear_gap_before_order_ms: Option<i64>,
         chronological_data: &[ChronologicalEntryData],
+        block_bottom_padding_px: f32,
     ) {
+        self.bottom_padding_px = block_bottom_padding_px;
         let capacity = chronological_data.len() + 6;
         let mut entries: Vec<BlockListEntry> = Vec::with_capacity(capacity);
 
@@ -295,10 +391,7 @@ impl BlockHeightIndex {
                     }
                     entries.push(BlockListEntry::Block {
                         block_id,
-                        height_px,
-                    });
-                    entries.push(BlockListEntry::BlockSpacing {
-                        height_px: BLOCK_VERTICAL_GAP_PX,
+                        height_px: height_px + block_bottom_padding_px,
                     });
                 }
                 ChronologicalEntryData::AgentBlock {
@@ -318,10 +411,7 @@ impl BlockHeightIndex {
                     }
                     entries.push(BlockListEntry::AgentBlock {
                         agent_block_id,
-                        height_px,
-                    });
-                    entries.push(BlockListEntry::BlockSpacing {
-                        height_px: BLOCK_VERTICAL_GAP_PX,
+                        height_px: height_px + block_bottom_padding_px,
                     });
                 }
             }
@@ -338,73 +428,86 @@ impl BlockHeightIndex {
                 height_px: live_prompt_height,
             });
         }
+        self.positions = Arc::new(EntryPositions::from_entries(&entries));
         self.tree = SumTree::from_iter(entries, ());
     }
 
-    // ── Point updates (O(n) for Phase 1) ─────────────────────────────────────
+    // ── Point updates (O(log n) splice) ───────────────────────────────────────
+    //
+    // Each setter resolves the entry's tree index through the position
+    // map and splices exactly that entry. An absent entry is a no-op,
+    // matching the previous collect-and-rebuild behaviour (which left
+    // the tree unchanged when nothing matched).
 
+    /// Set a block's CONTENT height (header+body); the stored entry height
+    /// adds the bottom padding inside the block.
     pub fn set_block_height(&mut self, block_id: usize, height_px: f32) {
-        let items: Vec<BlockListEntry> = self
-            .tree
-            .items(())
-            .into_iter()
-            .map(|e| match e {
-                BlockListEntry::Block { block_id: id, .. } if id == block_id => {
-                    BlockListEntry::Block {
-                        block_id: id,
-                        height_px,
-                    }
-                }
-                other => other,
-            })
-            .collect();
-        self.tree = SumTree::from_iter(items, ());
+        if let Some(&index) = self.positions.blocks.get(&block_id) {
+            self.splice_entry_at(
+                index,
+                BlockListEntry::Block {
+                    block_id,
+                    height_px: height_px + self.bottom_padding_px,
+                },
+            );
+        }
     }
 
+    /// Set an agent block's CONTENT height; see [`Self::set_block_height`].
     pub fn set_agent_block_height(&mut self, agent_block_id: usize, height_px: f32) {
-        let items: Vec<BlockListEntry> = self
-            .tree
-            .items(())
-            .into_iter()
-            .map(|e| match e {
+        if let Some(&index) = self.positions.agents.get(&agent_block_id) {
+            self.splice_entry_at(
+                index,
                 BlockListEntry::AgentBlock {
-                    agent_block_id: id, ..
-                } if id == agent_block_id => BlockListEntry::AgentBlock {
-                    agent_block_id: id,
-                    height_px,
+                    agent_block_id,
+                    height_px: height_px + self.bottom_padding_px,
                 },
-                other => other,
-            })
-            .collect();
-        self.tree = SumTree::from_iter(items, ());
+            );
+        }
+    }
+
+    pub fn set_bootstrap_height(&mut self, height_px: f32) {
+        if let Some(index) = self.positions.bootstrap {
+            self.splice_entry_at(index, BlockListEntry::Bootstrap { height_px });
+        }
     }
 
     pub fn set_live_prompt_height(&mut self, height_px: f32) {
-        let items: Vec<BlockListEntry> = self
-            .tree
-            .items(())
-            .into_iter()
-            .map(|e| match e {
-                BlockListEntry::LivePrompt { .. } => BlockListEntry::LivePrompt { height_px },
-                other => other,
-            })
-            .collect();
-        self.tree = SumTree::from_iter(items, ());
+        if let Some(index) = self.positions.live_prompt {
+            self.splice_entry_at(index, BlockListEntry::LivePrompt { height_px });
+        }
     }
 
     pub fn set_clear_gap_height(&mut self, height_px: f32) {
-        let items: Vec<BlockListEntry> = self
-            .tree
-            .items(())
-            .into_iter()
-            .map(|e| match e {
-                BlockListEntry::ViewportClearGap { .. } => {
-                    BlockListEntry::ViewportClearGap { height_px }
-                }
-                other => other,
-            })
-            .collect();
-        self.tree = SumTree::from_iter(items, ());
+        if let Some(index) = self.positions.clear_gap {
+            self.splice_entry_at(
+                index,
+                BlockListEntry::ViewportClearGap { height_px },
+            );
+        }
+    }
+
+    /// Replace the entry at `index` by splitting the tree at the index,
+    /// appending the replacement, then appending the suffix. O(log n).
+    /// Returns false without touching the tree when `index` is past the
+    /// last entry.
+    fn splice_entry_at(&mut self, index: usize, replacement: BlockListEntry) -> bool {
+        if index >= self.tree.summary().entry_count {
+            return false;
+        }
+        let (mut prefix, suffix) = {
+            let mut cursor = self.tree.cursor::<EntryCount>(());
+            // `Bias::Right` at exactly `index` consumes the first `index`
+            // entries, leaving the cursor on the entry being replaced.
+            let prefix = cursor.slice(&EntryCount(index), Bias::Right);
+            cursor.next();
+            let suffix = cursor.suffix();
+            (prefix, suffix)
+        };
+        prefix.push(replacement, ());
+        prefix.append(suffix, ());
+        self.tree = prefix;
+        true
     }
 
     // ── Queries ───────────────────────────────────────────────────────────────
@@ -417,6 +520,17 @@ impl BlockHeightIndex {
         self.tree.is_empty()
     }
 
+    /// Number of entries (blocks, gap, prompt, …) in the index.
+    pub fn entry_count(&self) -> usize {
+        self.tree.summary().entry_count
+    }
+
+    /// Snapshot of every entry in document order. O(n); intended for
+    /// tests and diagnostics, not the per-frame path.
+    pub(crate) fn entries_snapshot(&self) -> Vec<BlockListEntry> {
+        self.tree.items(())
+    }
+
     /// Returns entries that intersect `[scroll_top, scroll_top + viewport_height)`,
     /// each annotated with its content-coordinate top and how many pixels are
     /// clipped above the viewport.
@@ -425,11 +539,23 @@ impl BlockHeightIndex {
         let mut result: Vec<IndexedEntry> = Vec::new();
 
         // Seek to the first entry whose bottom edge exceeds scroll_top.
-        let mut cursor = self.tree.cursor::<HeightPx>(());
+        // The paired EntryCount dimension yields the consumed-entry
+        // count from the same O(log n) seek. `tree_index` keeps its
+        // historical value: the number of entries whose top edge lies
+        // above `scroll_top` (so a partially visible first entry counts
+        // itself). With positive heights that is the consumed count,
+        // plus one when the entry under the viewport starts above it.
+        let mut cursor = self.tree.cursor::<Dimensions<HeightPx, EntryCount>>(());
         cursor.seek(&HeightPx(scroll_top), Bias::Right);
 
-        let mut accumulated = cursor.start().0;
-        let mut tree_index = self.count_entries_before(scroll_top);
+        let mut accumulated = cursor.start().0.0;
+        let consumed = cursor.start().1.0;
+        let mut tree_index = consumed
+            + if cursor.item().is_some() && accumulated < scroll_top {
+                1
+            } else {
+                0
+            };
 
         loop {
             let Some(entry) = cursor.item() else { break };
@@ -456,6 +582,17 @@ impl BlockHeightIndex {
         result
     }
 
+    /// The active clear gap's `(top_px, height_px)` in content coordinates,
+    /// if one is present. Used by the start-at-top (waterfall) layout, where
+    /// following the newest output anchors the viewport at the gap's top and
+    /// the gap itself collapses out of the painted document.
+    pub fn viewport_clear_gap(&self) -> Option<(f32, f32)> {
+        let index = self.positions.clear_gap?;
+        let top_px = self.entry_top_at(index)?;
+        let height_px = self.entry_height_at(index)?;
+        Some((top_px, height_px))
+    }
+
     /// Returns `(block_id, pixels_into_block)` for the first block that
     /// intersects `scroll_top`.
     pub fn first_visible_block_at(&self, scroll_top: f32) -> Option<(usize, f32)> {
@@ -478,9 +615,55 @@ impl BlockHeightIndex {
         }
     }
 
-    /// Laid-out pixel height of a single block, if present in the index.
+    /// TOTAL laid-out height of a single block (content + bottom padding
+    /// inside it), if present in the index. This is the document-geometry
+    /// height: the next entry's top is this block's top plus this value.
     pub fn block_height_px(&self, target_id: usize) -> Option<f32> {
-        self.block_heights_map().get(&target_id).copied()
+        self.positions
+            .blocks
+            .get(&target_id)
+            .and_then(|&index| self.entry_height_at(index))
+    }
+
+    /// CONTENT height of a block (total minus bottom padding): the value
+    /// height estimates and measured paint heights use.
+    pub fn block_content_height_px(&self, target_id: usize) -> Option<f32> {
+        self.block_height_px(target_id)
+            .map(|h| (h - self.bottom_padding_px).max(0.0))
+    }
+
+    /// Current TOTAL indexed height of an agent block, if present.
+    pub(crate) fn agent_block_height_px(&self, target_id: usize) -> Option<f32> {
+        self.positions
+            .agents
+            .get(&target_id)
+            .and_then(|&index| self.entry_height_at(index))
+    }
+
+    /// CONTENT height of an agent block; see [`Self::block_content_height_px`].
+    pub(crate) fn agent_block_content_height_px(&self, target_id: usize) -> Option<f32> {
+        self.agent_block_height_px(target_id)
+            .map(|h| (h - self.bottom_padding_px).max(0.0))
+    }
+
+    pub(crate) fn has_bootstrap_entry(&self) -> bool {
+        self.positions.bootstrap.is_some()
+    }
+
+    pub(crate) fn has_live_prompt_entry(&self) -> bool {
+        self.positions.live_prompt.is_some()
+    }
+
+    pub(crate) fn bootstrap_height_px(&self) -> Option<f32> {
+        self.positions
+            .bootstrap
+            .and_then(|index| self.entry_height_at(index))
+    }
+
+    pub(crate) fn live_prompt_height_px(&self) -> Option<f32> {
+        self.positions
+            .live_prompt
+            .and_then(|index| self.entry_height_at(index))
     }
 
     /// The shell-block `Block` entry (not an agent block) whose vertical range
@@ -495,52 +678,37 @@ impl BlockHeightIndex {
     }
 
     pub fn block_top_px(&self, target_id: usize) -> Option<f32> {
-        let mut y = 0.0f32;
-        for entry in self.tree.items(()) {
-            match &entry {
-                BlockListEntry::Block { block_id, .. } if *block_id == target_id => {
-                    return Some(y);
-                }
-                BlockListEntry::Bootstrap { .. } if target_id == usize::MAX => {
-                    return Some(y);
-                }
-                BlockListEntry::LivePrompt { .. } if target_id == usize::MAX - 1 => {
-                    return Some(y);
-                }
-                _ => y += entry.height_px(),
-            }
-        }
-        None
+        // Sentinels kept from the original scan-based implementation:
+        // `usize::MAX` addresses the bootstrap entry, `usize::MAX - 1`
+        // the live prompt.
+        let index = if target_id == usize::MAX {
+            self.positions.bootstrap
+        } else if target_id == usize::MAX - 1 {
+            self.positions.live_prompt
+        } else {
+            self.positions.blocks.get(&target_id).copied()
+        }?;
+        self.entry_top_at(index)
     }
 
     // ── Internal helpers ──────────────────────────────────────────────────────
 
-    fn block_heights_map(&self) -> std::collections::HashMap<usize, f32> {
-        self.tree
-            .items(())
-            .into_iter()
-            .filter_map(|e| match e {
-                BlockListEntry::Block {
-                    block_id,
-                    height_px,
-                } => Some((block_id, height_px)),
-                _ => None,
-            })
-            .collect()
+    /// Height of the entry at `index`, if any. O(log n).
+    fn entry_height_at(&self, index: usize) -> Option<f32> {
+        let mut cursor = self.tree.cursor::<EntryCount>(());
+        cursor.seek(&EntryCount(index), Bias::Right);
+        cursor.item().map(|entry| entry.height_px())
     }
 
-    /// Count entries whose combined height is < offset_px (O(n) for Phase 1).
-    fn count_entries_before(&self, offset_px: f32) -> usize {
-        let mut y = 0.0f32;
-        let mut count = 0;
-        for entry in self.tree.items(()) {
-            if y >= offset_px {
-                break;
-            }
-            y += entry.height_px();
-            count += 1;
+    /// Content-coordinate top of the entry at `index`, if any. O(log n).
+    fn entry_top_at(&self, index: usize) -> Option<f32> {
+        let mut cursor = self.tree.cursor::<Dimensions<EntryCount, HeightPx>>(());
+        cursor.seek(&EntryCount(index), Bias::Right);
+        if cursor.item().is_some() {
+            Some(cursor.start().1.0)
+        } else {
+            None
         }
-        count
     }
 }
 
@@ -579,7 +747,7 @@ pub fn estimate_block_height(block: &Block, cell_height: f32) -> f32 {
         let echo_rows = if cfg!(windows) { 0 } else { 1 };
         live_primary_line_count(emu).saturating_sub(echo_rows)
     } else {
-        block.lines.len().min(COMPLETED_BLOCK_MAX_LINES)
+        block.finished.line_count().min(COMPLETED_BLOCK_MAX_LINES)
     };
     if body_lines == 0 {
         return BLOCK_HEADER_HEIGHT_PX + CARD_BODY_PADDING;
@@ -633,7 +801,7 @@ mod tests {
             })
             .collect();
         let mut idx = BlockHeightIndex::new();
-        idx.rebuild_from(&blocks, 0.0, 0.0, None, false, 0.0, 14.0);
+        idx.rebuild_from(&blocks, 0.0, 0.0, None, false, 0.0, 14.0, 16.0);
         for &(id, h) in heights {
             idx.set_block_height(id, h);
         }
@@ -656,21 +824,37 @@ mod tests {
 
     #[test]
     fn total_height_sums_entries() {
-        // Every block owns a following indexed spacing entry.
+        // Every block's entry carries 16px of bottom padding inside it.
         let idx = make_index(&[(1, 100.0), (2, 200.0), (3, 50.0)]);
         assert!((idx.total_height_px() - 398.0).abs() < 0.1);
     }
 
     #[test]
+    fn consecutive_blocks_touch_with_no_gap() {
+        let idx = make_index(&[(1, 100.0), (2, 200.0), (3, 50.0)]);
+        // No spacing entries: exactly one entry per block.
+        assert_eq!(idx.entry_count(), 3);
+        // Block i's bottom == block i+1's top.
+        for (a, b) in [(1usize, 2usize), (2, 3)] {
+            let a_top = idx.block_top_px(a).unwrap();
+            let a_h = idx.block_height_px(a).unwrap();
+            assert_eq!(idx.block_top_px(b).unwrap(), a_top + a_h, "{a} -> {b}");
+        }
+        // The 16px padding is part of the block height, not the content.
+        assert_eq!(idx.block_height_px(1), Some(116.0));
+        assert_eq!(idx.block_content_height_px(1), Some(100.0));
+    }
+
+    #[test]
     fn total_height_includes_bootstrap_and_prompt() {
         let mut idx = BlockHeightIndex::new();
-        idx.rebuild_from(&[], 80.0, 0.0, None, false, 30.0, 14.0);
+        idx.rebuild_from(&[], 80.0, 0.0, None, false, 30.0, 14.0, 16.0);
         assert!((idx.total_height_px() - 110.0).abs() < 0.1);
     }
 
     #[test]
     fn set_block_height_updates_total() {
-        // blocks 100+300 = 400, plus two 16px spacing entries = 432
+        // content 100+300 = 400, plus 16px bottom padding per block = 432
         let mut idx = make_index(&[(1, 100.0), (2, 200.0)]);
         idx.set_block_height(2, 300.0);
         assert!((idx.total_height_px() - 432.0).abs() < 0.1);
@@ -680,8 +864,8 @@ mod tests {
     fn visible_entries_at_scroll_zero() {
         let idx = make_index(&[(1, 100.0), (2, 200.0)]);
         let entries = idx.visible_entries(0.0, 150.0);
-        // block 1, its following gap, and block 2 all intersect 0..150.
-        assert_eq!(entries.len(), 3);
+        // Blocks 1 and 2 intersect 0..150 (block 2 starts at block 1's bottom).
+        assert_eq!(entries.len(), 2);
         assert!(matches!(
             entries[0].entry,
             BlockListEntry::Block { block_id: 1, .. }
@@ -691,9 +875,14 @@ mod tests {
     #[test]
     fn visible_entries_only_intersecting_viewport() {
         let idx = make_index(&[(1, 200.0), (2, 200.0), (3, 200.0)]);
-        // viewport 200..400 intersects block 1's gap then block 2.
+        // viewport 200..400 intersects the bottom of block 1 (incl. its
+        // inner padding) then block 2.
         let entries = idx.visible_entries(200.0, 200.0);
         assert_eq!(entries.len(), 2);
+        assert!(matches!(
+            entries[0].entry,
+            BlockListEntry::Block { block_id: 1, .. }
+        ));
         assert!(matches!(
             entries[1].entry,
             BlockListEntry::Block { block_id: 2, .. }
@@ -718,7 +907,9 @@ mod tests {
     #[test]
     fn first_visible_block_at_boundary() {
         let idx = make_index(&[(1, 100.0), (2, 200.0)]);
-        let (id, partial) = idx.first_visible_block_at(100.0).unwrap();
+        // Block 1's total height is 116 (100 content + 16 inner padding):
+        // at its bottom edge the next block takes over.
+        let (id, partial) = idx.first_visible_block_at(116.0).unwrap();
         assert_eq!(id, 2);
         assert!(partial.abs() < 0.1);
     }
@@ -728,7 +919,7 @@ mod tests {
         let mut b = Block::new(1, "cmd".to_string(), std::path::PathBuf::new(), 24, 80);
         b.expanded = true;
         let mut idx = BlockHeightIndex::new();
-        idx.rebuild_from(&[b], 50.0, 0.0, None, false, 0.0, 14.0);
+        idx.rebuild_from(&[b], 50.0, 0.0, None, false, 0.0, 14.0, 16.0);
         idx.set_block_height(1, 100.0);
         // Scroll 70px: past 50px bootstrap, 20px into block 1
         let (id, partial) = idx.first_visible_block_at(70.0).unwrap();
@@ -738,7 +929,7 @@ mod tests {
 
     #[test]
     fn grow_block_above_increases_total_height() {
-        // blocks 400+200+50 = 650, plus three 16px spacing entries = 698
+        // content 400+200+50 = 650, plus 16px bottom padding per block = 698
         let mut idx = make_index(&[(1, 100.0), (2, 200.0), (3, 50.0)]);
         idx.set_block_height(1, 400.0);
         assert!((idx.total_height_px() - 698.0).abs() < 0.1);
@@ -748,7 +939,7 @@ mod tests {
     fn viewport_clear_gap_affects_total_height_and_offsets() {
         let mut idx = BlockHeightIndex::new();
         // bootstrap = 0, clear_gap = 150, live_prompt = 40
-        idx.rebuild_from(&[], 0.0, 150.0, None, false, 40.0, 14.0);
+        idx.rebuild_from(&[], 0.0, 150.0, None, false, 40.0, 14.0, 16.0);
         assert!((idx.total_height_px() - 190.0).abs() < 0.1);
 
         // visible entries check
@@ -783,8 +974,9 @@ mod tests {
                 height_px: 136.0,
                 order_ms: 1,
             }],
+            BLOCK_BOTTOM_PADDING_PX,
         );
-        assert!((idx.total_height_px() - 152.0).abs() < 0.1); // 136 + BlockSpacing 16
+        assert!((idx.total_height_px() - 152.0).abs() < 0.1); // 136 content + 16 inner bottom padding
         let entries = idx.visible_entries(0.0, 200.0);
         assert!(entries.iter().any(|e| matches!(
             e.entry,
@@ -817,6 +1009,7 @@ mod tests {
                     order_ms: 20,
                 },
             ],
+            BLOCK_BOTTOM_PADDING_PX,
         );
         let entries = idx.visible_entries(0.0, 200.0);
         assert!(matches!(
@@ -825,14 +1018,10 @@ mod tests {
         ));
         assert!(matches!(
             entries[1].entry,
-            BlockListEntry::BlockSpacing { .. }
-        ));
-        assert!(matches!(
-            entries[2].entry,
             BlockListEntry::ViewportClearGap { .. }
         ));
         assert!(matches!(
-            entries[3].entry,
+            entries[2].entry,
             BlockListEntry::AgentBlock {
                 agent_block_id: 7,
                 ..

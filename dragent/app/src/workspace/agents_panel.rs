@@ -70,7 +70,7 @@ impl WorkspaceView {
                         warpui::color::ColorU::new(0, 0, 0, 0)
                     };
                     Container::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(12.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -96,7 +96,7 @@ impl WorkspaceView {
                 Text::new(
                     "Loading agent runs…".to_string(),
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -106,7 +106,7 @@ impl WorkspaceView {
                 Text::new(
                     "No agent runs on the host.".to_string(),
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -144,13 +144,13 @@ impl WorkspaceView {
                     Text::new(
                         format!("{} · {}", row.label, row.state),
                         ui,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
                 )
                 .with_child(
-                    Text::new(subtitle, ui, crate::theme::text_size(11.0))
+                    Text::new(subtitle, ui, crate::theme::type_scale::small())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -198,7 +198,7 @@ impl WorkspaceView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new("Agent runs".to_string(), ui, crate::theme::text_size(15.0))
+                    Text::new("Agent runs".to_string(), ui, crate::theme::type_scale::heading())
                         .with_color(theme.main_text())
                         .finish(),
                 )

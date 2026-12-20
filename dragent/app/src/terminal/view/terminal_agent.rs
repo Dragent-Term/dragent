@@ -251,7 +251,7 @@ impl TerminalView {
             // path. The approval UI still guards execution.
             "gpt-4o".to_string()
         } else {
-            let from_settings = self.agent_model_override.clone().unwrap_or_else(|| crate::settings::AppSettings::load().selected_model);
+            let from_settings = self.agent_model_override.clone().unwrap_or_else(|| crate::settings::AppSettings::global().selected_model.clone());
             if from_settings == crate::settings::AUTO_MODEL_ID {
                 String::new()
             } else if from_settings.is_empty() {
@@ -559,8 +559,21 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
         if let Some((kind, what)) = moment {
             // "Dragent · <tab>", like every agent's (the phone shows its icon).
             let (title, _) = crate::notifications::agent_alert("Dragent", &self.display_title(ctx), kind, None);
-            // Its pane, so a tap on the phone opens this tab.
-            crate::notifications::notify_for_pane(ctx, kind, &title, &what, None, Some(self.pane_uuid));
+            // Its pane, so a tap on the phone opens this tab — and so does
+            // a click on the desktop alert. A finish watched in the
+            // focused window still rings, without the desktop alert.
+            let suppress = kind == Kind::AgentFinished
+                && ctx.windows().app_is_active()
+                && ctx.windows().active_window() == Some(ctx.window_id());
+            crate::notifications::notify_for_pane(
+                ctx,
+                kind,
+                &title,
+                &what,
+                Some(crate::notifications::pane_alert_data(self.pane_uuid)),
+                Some(self.pane_uuid),
+                suppress,
+            );
         }
     }
 

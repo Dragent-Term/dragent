@@ -112,7 +112,7 @@ pub(crate) fn render_awake_button(
             .with_child(render_icon(icon, color, 13.0));
         if let Some(label) = label.clone() {
             row = row.with_child(
-                Text::new(label, mono, text_size(10.5))
+                Text::new(label, crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
                     .with_color(if held { theme.main_text() } else { theme.sub_text() })
                     .finish(),
             );
@@ -255,9 +255,9 @@ pub(crate) fn awake_menu_overlay(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(2.0)
-                    .with_child(Text::new("Stay awake".to_string(), font, text_size(13.5)).with_color(theme.main_text()).with_style(semibold).finish())
+                    .with_child(Text::new("Stay awake".to_string(), font, crate::theme::type_scale::large()).with_color(theme.main_text()).with_style(semibold).finish())
                     .with_child(
-                        Text::new(headline(status, supported), font, text_size(11.5))
+                        Text::new(headline(status, supported), font, crate::theme::type_scale::small())
                             .with_color(if supported { theme.sub_text() } else { theme.ui_red() })
                             .soft_wrap(true)
                             .finish(),
@@ -286,10 +286,10 @@ pub(crate) fn awake_menu_overlay(
             let mut title = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
-                .with_child(Text::new(option.title.to_string(), font, text_size(12.5)).with_color(theme.main_text()).with_style(medium).finish());
+                .with_child(Text::new(option.title.to_string(), font, crate::theme::type_scale::body()).with_color(theme.main_text()).with_style(medium).finish());
             if let Some(tag) = option.tag {
                 title = title.with_child(
-                    Container::new(Text::new(tag.to_string(), font, text_size(9.5)).with_color(theme.ui_yellow()).finish())
+                    Container::new(Text::new(tag.to_string(), font, crate::theme::type_scale::tiny()).with_color(theme.ui_yellow()).finish())
                         .with_background_color(warm(&theme, 30))
                         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
                         .with_padding_left(5.0)
@@ -309,7 +309,7 @@ pub(crate) fn awake_menu_overlay(
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(1.0)
                         .with_child(title.finish())
-                        .with_child(Text::new(option.about.to_string(), font, text_size(11.0)).with_color(theme.sub_text()).finish())
+                        .with_child(Text::new(option.about.to_string(), font, crate::theme::type_scale::small()).with_color(theme.sub_text()).finish())
                         .finish(),
                 )));
             if selected {
@@ -338,7 +338,7 @@ pub(crate) fn awake_menu_overlay(
         Text::new(
             "The screen can still dim and sleep. Quitting Dragent lets the computer sleep again.".to_string(),
             font,
-            text_size(10.5),
+            crate::theme::type_scale::caption(),
         )
         .with_color(theme.disabled_text())
         .soft_wrap(true)
@@ -363,7 +363,7 @@ pub(crate) fn awake_menu_overlay(
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
             .with_drop_shadow(DropShadow {
-                color: ColorU::new(0, 0, 0, 45),
+                color: theme.shadow(45),
                 offset: vec2f(0.0, 6.0),
                 blur_radius: 22.0,
                 spread_radius: 0.0,
@@ -378,6 +378,7 @@ pub(crate) fn awake_menu_overlay(
             ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseAwakeMenu);
             DispatchEventResult::StopPropagation
         })
+        .on_scroll_wheel(|_, _, _, _, _, _| DispatchEventResult::PropagateToParent)
         .finish();
     let offset = OffsetPositioning::offset_from_save_position_element(
         BUTTON_TAG,

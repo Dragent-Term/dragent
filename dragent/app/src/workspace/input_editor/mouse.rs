@@ -98,7 +98,7 @@ impl InputEditor {
         );
         self.cursor = self.clamp_off_chip_nearest(vls[tgt].1 + tgt_col);
         self.clear_selection();
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.scroll_cursor_into_view_for_layout(&vls, ctx);
         ctx.notify();
     }
@@ -131,7 +131,7 @@ impl InputEditor {
         );
         self.cursor = self.clamp_off_chip_nearest(vls[tgt].1 + tgt_col);
         self.clear_selection();
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.scroll_cursor_into_view_for_layout(&vls, ctx);
         ctx.notify();
     }
@@ -245,7 +245,7 @@ impl InputEditor {
     }
 
     pub(crate) fn notify_changed(&mut self, ctx: &mut ViewContext<Self>) {
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         self.publish_buffer_change(true, ctx);
         self.schedule_fold_refresh(ctx);
@@ -264,7 +264,7 @@ impl InputEditor {
             self.selection_anchor = Some(start);
             self.drag_anchor = None;
             self.cursor = end;
-            self.cursor_visible = true;
+            self.cursor_visible.set(true);
             self.schedule_cursor_blink(ctx);
             ctx.notify();
         }
@@ -295,7 +295,7 @@ impl InputEditor {
         self.selection_anchor = Some(line_start);
         self.cursor = line_end;
         self.drag_anchor = None;
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
     }
@@ -368,7 +368,7 @@ impl InputEditor {
             self.selection_anchor = None;
             self.drag_anchor = Some(char_idx);
             self.cursor = char_idx;
-            self.cursor_visible = true;
+            self.cursor_visible.set(true);
             self.schedule_cursor_blink(ctx);
             if self.mode == InputMode::TerminalCommand {
                 ctx.emit(InputEditorEvent::Clicked(click_pos));
@@ -398,7 +398,7 @@ impl InputEditor {
         self.auto_scroll_for_drag(drag_pos, ctx);
         if let Some(char_idx) = self.char_index_at_position(drag_pos, ctx) {
             self.cursor = self.clamp_off_chip_nearest(char_idx);
-            self.cursor_visible = true;
+            self.cursor_visible.set(true);
             if self.is_agent_mode || self.mention_sources {
                 self.refresh_mention_state(ctx);
             }

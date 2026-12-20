@@ -20,7 +20,9 @@ connected, and `describe` for a service's accounts, operations, input schemas an
 their team sees them: only make them when the user asked for it. \
 The team_, task_ and msg_ tools coordinate a team of agents: a lead plans the work as tasks for \
 workers and follows it with team_wait; a worker reports with task_done, task_block and msg_send. \
-The browser_ tools drive Dragent's browser beside your terminal while the person watches; the \
+The browser_ tools drive Dragent's browser (a tab in the right sidebar) while the person watches: \
+browser_open uses the tab you opened before instead of making a new one each time, and you \
+close your tabs with browser_close when you are done with them; the \
 pane_ tools open, show and close the terminals and browsers of your workspace. Use pane_open \
 with command to launch a command in a new terminal beside your agent; never replace your own \
 session or type a shell command into an agent's REPL. workspace_ and \

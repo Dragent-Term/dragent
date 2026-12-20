@@ -151,9 +151,18 @@ fn state(states: &States, key: &str) -> MouseStateHandle {
     states.borrow_mut().entry(key.to_string()).or_default().clone()
 }
 
-/// How many things are new: Dragent counts once it has a version waiting.
+/// Dragent has news for the popover: a download, a ready update, an
+/// install under way, or an error to retry.
+fn app_listed(app: &UpdateState) -> bool {
+    matches!(
+        app,
+        UpdateState::Downloading { .. } | UpdateState::Ready(_) | UpdateState::Installing(_) | UpdateState::Error(_)
+    )
+}
+
+/// How many things are new: Dragent counts while it has news.
 fn count(app: &UpdateState, tools: usize) -> usize {
-    tools + usize::from(!matches!(app, UpdateState::Unknown))
+    tools + usize::from(app_listed(app))
 }
 
 /// The pill: a small filled disc with an up arrow, and how many updates.
@@ -193,7 +202,7 @@ pub(crate) fn render_updates_button(
                 .with_spacing(6.0)
                 .with_child(disc)
                 .with_child(
-                    Text::new(label.clone(), font, text_size(10.5))
+                    Text::new(label.clone(), font, crate::theme::type_scale::caption())
                         .with_color(theme.main_text())
                         .with_style(Properties::default().weight(Weight::Medium))
                         .finish(),
@@ -241,7 +250,7 @@ fn button(
         } else {
             (if hover.is_hovered() { theme.surface_3() } else { theme.surface_2() }, theme.main_text())
         };
-        Container::new(Text::new(label.clone(), font, text_size(11.5)).with_color(fg).with_style(Properties::default().weight(Weight::Medium)).finish())
+        Container::new(Text::new(label.clone(), font, crate::theme::type_scale::small()).with_color(fg).with_style(Properties::default().weight(Weight::Medium)).finish())
             .with_padding_left(11.0)
             .with_padding_right(11.0)
             .with_padding_top(5.0)
@@ -256,7 +265,7 @@ fn button(
 }
 
 fn section_title(text: &str, theme: &Theme, font: FamilyId) -> Box<dyn Element> {
-    Container::new(Text::new(text.to_string(), font, text_size(10.5)).with_color(theme.sub_text()).finish())
+    Container::new(Text::new(text.to_string(), font, crate::theme::type_scale::caption()).with_color(theme.sub_text()).finish())
         .with_padding_left(14.0)
         .with_padding_top(10.0)
         .with_padding_bottom(4.0)
@@ -268,9 +277,9 @@ fn versions(installed: &str, latest: &str, theme: &Theme, mono: FamilyId) -> Box
     Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(5.0)
-        .with_child(Text::new(installed.to_string(), mono, text_size(10.5)).with_color(theme.disabled_text()).finish())
+        .with_child(Text::new(installed.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption()).with_color(theme.disabled_text()).finish())
         .with_child(render_icon(AppIcon::ArrowRight, theme.disabled_text(), 9.0))
-        .with_child(Text::new(latest.to_string(), mono, text_size(10.5)).with_color(theme.accent).finish())
+        .with_child(Text::new(latest.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption()).with_color(theme.accent).finish())
         .finish()
 }
 
@@ -306,7 +315,7 @@ pub(crate) fn updates_menu_overlay(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(2.0)
-                    .with_child(Text::new("Updates".to_string(), font, text_size(13.5)).with_color(theme.main_text()).with_style(semibold).finish())
+                    .with_child(Text::new("Updates".to_string(), font, crate::theme::type_scale::large()).with_color(theme.main_text()).with_style(semibold).finish())
                     .with_child(
                         Text::new(
                             if checking {
@@ -319,7 +328,7 @@ pub(crate) fn updates_menu_overlay(
                                 format!("{n} new versions are ready.")
                             },
                             font,
-                            text_size(11.5),
+                            crate::theme::type_scale::small(),
                         )
                         .with_color(theme.sub_text())
                         .finish(),
@@ -338,17 +347,25 @@ pub(crate) fn updates_menu_overlay(
     let mut body = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_child(header);
 
     // Dragent itself.
-    if !matches!(app, UpdateState::Unknown) {
+    if app_listed(app) {
+        let quiet = |words: String| -> Box<dyn Element> {
+            Text::new(words, font, crate::theme::type_scale::small()).with_color(theme.sub_text()).finish()
+        };
         let (status, action): (String, Box<dyn Element>) = match app {
             UpdateState::Ready(version) => (
                 format!("Version {version} is downloaded."),
                 button("Restart", true, WorkspaceAction::UpdateAppFromHeader, "updates_restart", theme, font, view_id, states),
             ),
-            UpdateState::Available(version) => (
+            UpdateState::Downloading { version, percent } => (
                 format!("Getting version {version}…"),
-                Text::new("Downloading".to_string(), font, text_size(11.0)).with_color(theme.sub_text()).finish(),
+                quiet(percent.map_or("Downloading".to_string(), |p| format!("{p}%"))),
             ),
-            UpdateState::Unknown => unreachable!(),
+            UpdateState::Installing(version) => (format!("Restarting into version {version}…"), quiet("Installing".to_string())),
+            UpdateState::Error(message) => (
+                format!("{}.", message.trim_end_matches('.')),
+                button("Retry", false, WorkspaceAction::UpdateAppFromHeader, "updates_retry", theme, font, view_id, states),
+            ),
+            _ => unreachable!(),
         };
         body = body.with_child(section_title("Dragent", theme, font)).with_child(
             Container::new(
@@ -361,8 +378,8 @@ pub(crate) fn updates_menu_overlay(
                         Flex::column()
                             .with_cross_axis_alignment(CrossAxisAlignment::Start)
                             .with_spacing(1.0)
-                            .with_child(Text::new("Dragent".to_string(), font, text_size(12.5)).with_color(theme.main_text()).with_style(medium).finish())
-                            .with_child(Text::new(status, font, text_size(11.0)).with_color(theme.sub_text()).finish())
+                            .with_child(Text::new("Dragent".to_string(), font, crate::theme::type_scale::body()).with_color(theme.main_text()).with_style(medium).finish())
+                            .with_child(Text::new(status, font, crate::theme::type_scale::small()).with_color(theme.sub_text()).finish())
                             .finish(),
                     )))
                     .with_child(action)
@@ -392,7 +409,7 @@ pub(crate) fn updates_menu_overlay(
             let action: Box<dyn Element> = if tool.command.is_some() {
                 button("Update", false, WorkspaceAction::UpdateAgentTools(vec![tool.agent]), &format!("updates_tool_{:?}", tool.agent), theme, font, view_id, states)
             } else {
-                Text::new("Update it by hand".to_string(), font, text_size(10.5)).with_color(theme.disabled_text()).finish()
+                Text::new("Update it by hand".to_string(), font, crate::theme::type_scale::caption()).with_color(theme.disabled_text()).finish()
             };
             body = body.with_child(
                 Container::new(
@@ -405,7 +422,7 @@ pub(crate) fn updates_menu_overlay(
                             Flex::column()
                                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                                 .with_spacing(2.0)
-                                .with_child(Text::new(tool.agent.label().to_string(), font, text_size(12.5)).with_color(theme.main_text()).with_style(medium).finish())
+                                .with_child(Text::new(tool.agent.label().to_string(), font, crate::theme::type_scale::body()).with_color(theme.main_text()).with_style(medium).finish())
                                 .with_child(versions(&tool.installed, &tool.latest, theme, mono))
                                 .finish(),
                         )))
@@ -428,7 +445,7 @@ pub(crate) fn updates_menu_overlay(
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(8.0)
                     .with_child(render_icon(AppIcon::CircleCheck, theme.ui_green(), 14.0))
-                    .with_child(Text::new("Dragent and your agents are current.".to_string(), font, text_size(11.5)).with_color(theme.sub_text()).finish())
+                    .with_child(Text::new("Dragent and your agents are current.".to_string(), font, crate::theme::type_scale::small()).with_color(theme.sub_text()).finish())
                     .finish(),
             )
             .with_padding_left(14.0)
@@ -439,7 +456,7 @@ pub(crate) fn updates_menu_overlay(
     }
     body = body.with_child(
         Container::new(
-            Text::new("Updates run in a terminal so you can watch them and answer any prompt.".to_string(), font, text_size(10.5))
+            Text::new("Updates run in a terminal so you can watch them and answer any prompt.".to_string(), font, crate::theme::type_scale::caption())
                 .with_color(theme.disabled_text())
                 .soft_wrap(true)
                 .finish(),
@@ -458,7 +475,7 @@ pub(crate) fn updates_menu_overlay(
             .with_background_color(theme.surface_1())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
-            .with_drop_shadow(DropShadow { color: ColorU::new(0, 0, 0, 45), offset: vec2f(0.0, 6.0), blur_radius: 22.0, spread_radius: 0.0 })
+            .with_drop_shadow(DropShadow { color: theme.shadow(45), offset: vec2f(0.0, 6.0), blur_radius: 22.0, spread_radius: 0.0 })
             .finish(),
     )
     .with_width(POPOVER_WIDTH)
@@ -468,6 +485,7 @@ pub(crate) fn updates_menu_overlay(
             ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseUpdatesMenu);
             DispatchEventResult::StopPropagation
         })
+        .on_scroll_wheel(|_, _, _, _, _, _| DispatchEventResult::PropagateToParent)
         .finish();
     let offset = OffsetPositioning::offset_from_save_position_element(
         BUTTON_TAG,
@@ -495,8 +513,11 @@ mod tests {
 
     #[test]
     fn the_pill_counts_dragent_once_a_version_is_known() {
-        assert_eq!(count(&UpdateState::Unknown, 0), 0);
+        assert_eq!(count(&UpdateState::Idle, 0), 0);
+        assert_eq!(count(&UpdateState::Checking, 0), 0);
+        assert_eq!(count(&UpdateState::Updated("1.2.0".into()), 0), 0);
         assert_eq!(count(&UpdateState::Ready("1.2.0".into()), 2), 3);
-        assert_eq!(count(&UpdateState::Available("1.2.0".into()), 0), 1);
+        assert_eq!(count(&UpdateState::Downloading { version: "1.2.0".into(), percent: None }, 0), 1);
+        assert_eq!(count(&UpdateState::Error("x".into()), 0), 1);
     }
 }

@@ -399,6 +399,21 @@ fn summary(reply: &str) -> Option<String> {
     Some(format!("{}…", cut.trim_end_matches([',', ';', ':', '.'])))
 }
 
+/// A clicked agent alert carries its pane back through the notification
+/// `data` (like an automation run or a team), so the click lands on the
+/// workspace tab that holds the agent.
+const PANE_ALERT_PREFIX: &str = "dragent-pane:";
+
+/// The `data` a clicked agent alert carries (see [`pane_from_alert`]).
+pub fn pane_alert_data(pane: uuid::Uuid) -> String {
+    format!("{PANE_ALERT_PREFIX}{pane}")
+}
+
+/// The pane a clicked agent alert is about.
+pub fn pane_from_alert(data: &str) -> Option<&str> {
+    data.strip_prefix(PANE_ALERT_PREFIX).filter(|id| !id.is_empty())
+}
+
 pub fn notify<V: warpui::View>(
     ctx: &mut warpui::ViewContext<V>,
     kind: Kind,
@@ -406,11 +421,15 @@ pub fn notify<V: warpui::View>(
     body: &str,
     data: Option<String>,
 ) {
-    notify_for_pane(ctx, kind, title, body, data, None);
+    notify_for_pane(ctx, kind, title, body, data, None, false);
 }
 
 /// [`notify`] about an agent's pane: the phone can answer a permission
-/// request from the notification itself.
+/// request from the notification itself. `suppress_when_foreground`
+/// drops the desktop alert while this window is being watched — the
+/// in-app surfaces already show that state — but the chime still rings
+/// and paired phones still get theirs: a finish heard is worth knowing
+/// about even when the tab is on screen.
 pub fn notify_for_pane<V: warpui::View>(
     ctx: &mut warpui::ViewContext<V>,
     kind: Kind,
@@ -418,6 +437,7 @@ pub fn notify_for_pane<V: warpui::View>(
     body: &str,
     data: Option<String>,
     #[allow(unused_variables)] pane: Option<uuid::Uuid>,
+    suppress_when_foreground: bool,
 ) {
     let settings = crate::settings::AppSettings::global().notifications.clone();
     if !settings.wants(kind) {
@@ -445,7 +465,8 @@ pub fn notify_for_pane<V: warpui::View>(
         data,
         // Dragent rings its own sound above; the system's would double it.
         false,
-    );
+    )
+    .with_suppress_when_foreground(suppress_when_foreground);
     ctx.request_desktop_notification_permissions(move |_, outcome, ctx| {
         if matches!(
             outcome,
@@ -486,6 +507,15 @@ mod tests {
         let long = format!("{} end", "word ".repeat(60));
         let body = agent_alert("Amp", "w", Kind::AgentFinished, Some(&long)).1;
         assert!(body.ends_with("word…") && body.chars().count() <= SUMMARY_CHARS + 1, "{body}");
+    }
+
+    #[test]
+    fn pane_alert_data_round_trips() {
+        let pane = uuid::Uuid::new_v4();
+        let data = pane_alert_data(pane);
+        assert_eq!(pane_from_alert(&data), Some(pane.to_string().as_str()));
+        assert_eq!(pane_from_alert("dragent-pane:"), None);
+        assert_eq!(pane_from_alert("dragent-automation-run:x"), None);
     }
 
     #[test]

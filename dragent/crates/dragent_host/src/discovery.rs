@@ -125,6 +125,7 @@ pub fn rpc_with_timeout(
     request: Request,
     read_timeout: Duration,
 ) -> Result<Response, String> {
+    let _blocking = super::ui_thread::blocking("host request");
     rpc_once(endpoint, client_id, request, read_timeout)
 }
 

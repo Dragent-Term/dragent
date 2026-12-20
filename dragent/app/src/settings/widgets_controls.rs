@@ -38,7 +38,7 @@ pub fn link_button(
                 theme.link()
             };
             Container::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
+                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
                     .with_color(color)
                     .finish(),
             )
@@ -72,17 +72,12 @@ pub fn primary_button(
     Box::new(
         Hoverable::new(hover, move |state| {
             let bg = if state.is_hovered() {
-                ColorU::new(
-                    theme.accent.r.saturating_add(15),
-                    theme.accent.g.saturating_add(15),
-                    theme.accent.b.saturating_add(15),
-                    theme.accent.a,
-                )
+                theme.accent_hover()
             } else {
                 theme.accent
             };
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
+                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.accent_text()),
             ))
             .with_padding_left(16.0)
@@ -128,7 +123,7 @@ pub fn secondary_button<A: warpui::Action + Clone>(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
+                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
                     .with_color(color),
             ))
             .with_border(Border::all(1.0).with_border_color(border))
@@ -163,7 +158,7 @@ pub fn accent_outline_button(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
+                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.accent),
             ))
             .with_border(Border::all(1.0).with_border_color(theme.accent))
@@ -204,7 +199,8 @@ pub fn danger_button(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0)).with_color(red),
+                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
+                    .with_color(red),
             ))
             .with_border(Border::all(1.0).with_border_color(border))
             .with_padding_left(14.0)
@@ -264,7 +260,7 @@ pub fn segmented_control(
                     theme.sub_text()
                 };
                 Container::new(
-                    Text::new(label.clone(), ui_font, crate::theme::text_size(12.5))
+                    Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
                         .with_color(color)
                         .finish(),
                 )
@@ -362,20 +358,24 @@ pub fn select_control_with_scroll(
                 .with_main_axis_size(MainAxisSize::Max)
                 .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(8.0)
+                .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
+                        Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
                             .with_color(theme_c.main_text())
                             .finish(),
                     )
                     .finish(),
                 )
                 .with_child(
-                    Text::new(chevron_owned.clone(), ui_font, crate::theme::text_size(10.0))
-                        .with_color(theme_c.sub_text())
-                        .finish(),
+                    Text::new(
+                        chevron_owned.clone(),
+                        ui_font,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme_c.sub_text())
+                    .finish(),
                 )
                 .finish();
             ConstrainedBox::new(
@@ -435,11 +435,12 @@ pub fn select_control_with_scroll(
                 let row = Flex::row()
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                    .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(
                         Shrinkable::new(
                             1.0,
-                            Text::new(label.clone(), ui_font, crate::theme::text_size(13.0))
+                            Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
                                 .with_color(color)
                                 .finish(),
                         )
@@ -530,8 +531,8 @@ pub fn slider_control(
         .with_default_value(value)
         .with_track_height(4.0)
         .with_thumb_size(14.0)
-        .with_track_fill(Fill::Solid(theme.surface_3()))
-        .with_thumb_fill(Fill::Solid(theme.foreground))
+        .with_track_fill(Fill::Solid(theme.slider_track()))
+        .with_thumb_fill(Fill::Solid(theme.control_knob()))
         .on_change(move |ctx, _, v| {
             ctx.dispatch_typed_action_for(view_id, to_action(v));
         })
@@ -550,7 +551,7 @@ pub fn slider_control(
         )
         .with_child(
             ConstrainedBox::new(
-                Text::new(display_value, ui_font, crate::theme::text_size(12.0))
+                Text::new(display_value, ui_font, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )

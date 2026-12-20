@@ -142,6 +142,7 @@ fn allowed_subcommands(family: &str) -> &'static [&'static str] {
         "browser" => &[
             "list",
             "open",
+            "close",
             "status",
             "snapshot",
             "click",

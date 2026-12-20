@@ -38,7 +38,7 @@ pub(crate) fn build_approval_request(
     let accent = theme.accent;
     let header = agent_block_header("Agent · Action Required", accent, theme, mono);
 
-    let reason_el = Text::new(reason.to_string(), mono, crate::theme::text_size(13.5))
+    let reason_el = Text::new(reason.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::large())
         .with_color(theme.disabled_text())
         .finish();
 
@@ -78,14 +78,14 @@ pub(crate) fn build_approval_request(
         || command.starts_with("patch ")
         || command.starts_with("apply_patch");
     let cmd_text = if file_change {
-        Text::new(command.to_string(), mono, crate::theme::text_size(13.5))
+        Text::new(command.to_string(), mono, crate::theme::type_scale::large())
             .with_color(theme.main_text())
     } else {
         crate::terminal::render::agent_presentation::command_text(
             "$ ",
             command,
             mono,
-            crate::theme::text_size(13.5),
+            crate::theme::type_scale::large(),
             &theme,
         )
     };
@@ -137,7 +137,7 @@ pub(crate) fn build_approval_request(
                             theme.surface_3()
                         };
                         Container::new(
-                            Text::new("Reject".to_string(), mono, crate::theme::text_size(13.5))
+                            Text::new("Reject".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::large())
                                 .with_color(theme.main_text())
                                 .with_style(Properties {
                                     weight: Weight::Medium,
@@ -322,8 +322,8 @@ fn build_pending_question(
             .with_child(
                 Text::new(
                     format!("Question {} of {}", current + 1, total),
-                    mono,
-                    crate::theme::text_size(11.5),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -351,8 +351,8 @@ fn build_pending_question(
                     Container::new(
                         Text::new(
                             q.header.to_uppercase(),
-                            mono,
-                            crate::theme::text_size(10.0),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::caption(),
                         )
                         .with_color(theme.accent)
                         .with_style(Properties {
@@ -380,7 +380,7 @@ fn build_pending_question(
 
     // Question text.
     col = col.with_child(
-        Text::new(q.question.clone(), mono, crate::theme::text_size(14.5))
+        Text::new(q.question.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::heading())
             .with_color(theme.main_text())
             .with_style(Properties {
                 weight: Weight::Medium,
@@ -475,8 +475,8 @@ fn build_pending_question(
     col = col.with_child(
         Text::new(
             "Alt+↑↓ navigate · Alt+1–9 pick · Alt+Enter select".to_string(),
-            mono,
-            crate::theme::text_size(11.0),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
         )
         .with_color(theme.disabled_text())
         .finish(),
@@ -504,7 +504,7 @@ fn send_answer_button(
                 theme.sub_text()
             };
             Container::new(
-                Text::new("Send".to_string(), mono, crate::theme::text_size(12.5))
+                Text::new("Send".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                     .with_color(color)
                     .with_style(Properties {
                         weight: Weight::Medium,
@@ -636,7 +636,7 @@ pub(crate) fn option_row_with(
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(2.0)
                 .with_child(
-                    Text::new(label_render.clone(), mono, crate::theme::text_size(13.5))
+                    Text::new(label_render.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::large())
                         .with_color(theme.main_text())
                         .with_style(Properties {
                             weight: Weight::Medium,
@@ -646,7 +646,7 @@ pub(crate) fn option_row_with(
                 );
             if !desc_render.is_empty() {
                 text_col = text_col.with_child(
-                    Text::new(desc_render.clone(), mono, crate::theme::text_size(12.0))
+                    Text::new(desc_render.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 );
@@ -694,17 +694,12 @@ fn continue_button(
             let bg = if !enabled {
                 theme.surface_2()
             } else if state.is_hovered() {
-                ColorU::new(
-                    theme.accent.r.saturating_add(30),
-                    theme.accent.g.saturating_add(30),
-                    theme.accent.b.saturating_add(30),
-                    theme.accent.a,
-                )
+                theme.accent_hover()
             } else {
                 theme.accent
             };
             let text_color = if enabled {
-                ColorU::white()
+                theme.accent_text()
             } else {
                 theme.disabled_text()
             };
@@ -713,7 +708,7 @@ fn continue_button(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(
                     Container::new(
-                        Text::new(label.clone(), mono, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                             .with_color(text_color)
                             .with_style(Properties {
                                 weight: Weight::Semibold,
@@ -780,12 +775,12 @@ fn question_summary(
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(2.0)
                 .with_child(
-                    Text::new(q.question.clone(), mono, crate::theme::text_size(12.5))
+                    Text::new(q.question.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
                 .with_child(
-                    Text::new(answer_text, mono, crate::theme::text_size(12.5))
+                    Text::new(answer_text, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .with_style(Properties {
                             weight: Weight::Medium,
@@ -835,12 +830,7 @@ pub(crate) fn approval_button_with(
         Hoverable::new(mouse_state, move |state| {
             let base_bg = if is_run {
                 if state.is_hovered() {
-                    ColorU::new(
-                        theme.accent.r.saturating_add(30),
-                        theme.accent.g.saturating_add(30),
-                        theme.accent.b.saturating_add(30),
-                        theme.accent.a,
-                    )
+                    theme.accent_hover()
                 } else {
                     theme.accent
                 }
@@ -852,7 +842,7 @@ pub(crate) fn approval_button_with(
                 }
             };
             let text_color = if is_run {
-                ColorU::white()
+                theme.accent_text()
             } else {
                 theme.main_text()
             };
@@ -863,7 +853,7 @@ pub(crate) fn approval_button_with(
             };
 
             Container::new(
-                Text::new(label.to_string(), mono, crate::theme::text_size(13.5))
+                Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::large())
                     .with_color(text_color)
                     .with_style(Properties {
                         weight: Weight::Medium,
@@ -906,8 +896,8 @@ fn allow_always_button(
             Container::new(
                 Text::new(
                     "Allow always".to_string(),
-                    mono,
-                    crate::theme::text_size(13.5),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::large(),
                 )
                 .with_color(theme.main_text())
                 .with_style(Properties {
@@ -978,7 +968,7 @@ pub(crate) fn build_cli_question(
     };
     if progress.sending {
         col = col.with_child(
-            Text::new(format!("Sending your answers to {agent}…"), mono, crate::theme::text_size(13.5))
+            Text::new(format!("Sending your answers to {agent}…"), crate::fonts::ui_role(mono), crate::theme::type_scale::large())
                 .with_color(theme.sub_text())
                 .finish(),
         );
@@ -994,7 +984,7 @@ pub(crate) fn build_cli_question(
             };
             if !given.is_empty() {
                 col = col.with_child(
-                    Text::new(format!("{} → {given}", question.question), mono, crate::theme::text_size(12.5))
+                    Text::new(format!("{} → {given}", question.question), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .finish(),
                 );
@@ -1010,7 +1000,7 @@ pub(crate) fn build_cli_question(
     let ticks = question.multi_select || way == QuestionWay::Message;
     if total > 1 {
         let mut dots = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(5.0).with_child(
-            Text::new(format!("Question {} of {}", current + 1, total), mono, crate::theme::text_size(11.5))
+            Text::new(format!("Question {} of {}", current + 1, total), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
                 .with_color(theme.sub_text())
                 .finish(),
         );
@@ -1025,7 +1015,7 @@ pub(crate) fn build_cli_question(
             Flex::row()
                 .with_child(
                     Container::new(
-                        Text::new(question.header.to_uppercase(), mono, crate::theme::text_size(10.0))
+                        Text::new(question.header.to_uppercase(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
                             .with_color(theme.accent)
                             .with_style(Properties { weight: Weight::Semibold, ..Default::default() })
                             .finish(),
@@ -1042,7 +1032,7 @@ pub(crate) fn build_cli_question(
         );
     }
     col = col.with_child(
-        Text::new(question.question.clone(), mono, crate::theme::text_size(14.5))
+        Text::new(question.question.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::heading())
             .with_color(theme.main_text())
             .with_style(Properties { weight: Weight::Medium, ..Default::default() })
             .finish(),
@@ -1099,7 +1089,7 @@ pub(crate) fn build_cli_question(
     // The hint on its own line; the buttons in a row that wraps, so a
     // narrow pane moves the last of them to a second line rather than
     // cutting them off.
-    col = col.with_child(Text::new(hint, mono, crate::theme::text_size(12.0)).with_color(theme.sub_text()).finish());
+    col = col.with_child(Text::new(hint, crate::fonts::ui_role(mono), crate::theme::type_scale::body()).with_color(theme.sub_text()).finish());
     let mut actions = warpui::elements::Wrap::row().with_spacing(8.0).with_run_spacing(8.0);
     if answerable {
         if current > 0 {
@@ -1138,14 +1128,14 @@ pub(crate) fn build_cli_permission(
     let header = agent_block_header(&format!("{agent} · Action Required"), theme.accent, theme, mono);
     let mut col = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(10.0);
     col = col.with_child(
-        Text::new(format!("{agent} wants your permission to continue."), mono, crate::theme::text_size(13.5))
+        Text::new(format!("{agent} wants your permission to continue."), crate::fonts::ui_role(mono), crate::theme::type_scale::large())
             .with_color(theme.disabled_text())
             .finish(),
     );
     if let Some(what) = what {
         col = col.with_child(
             Container::new(
-                Text::new(what.to_string(), mono, crate::theme::text_size(13.0)).with_color(theme.main_text()).finish(),
+                Text::new(what.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body()).with_color(theme.main_text()).finish(),
             )
             .with_padding_left(10.0)
             .with_padding_right(10.0)

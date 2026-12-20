@@ -115,10 +115,12 @@ pub(crate) fn slice_colored_line_cols(
             let text = slice_line_terminal_columns(&span.text, local_start, local_end);
             if !text.is_empty() {
                 spans.push(TextSpan {
+                hyperlink: None,
                     text,
                     color: span.color,
                     bg: span.bg,
                     flags: span.flags,
+                    underline_color: span.underline_color,
                 });
             }
         }
@@ -239,6 +241,14 @@ impl super::block_list_element::BlockListElement {
     }
 
     pub(crate) fn align_offset_px(&self) -> f32 {
+        // Pin-to-top anchors short content at the viewport top (directly
+        // under the input); pin-to-bottom and start-at-top bottom-align it
+        // within whatever viewport height the caller sized the element
+        // with (the full available height, or the exact rendered content
+        // height in start-at-top — where this naturally computes to 0).
+        if self.reversed {
+            return 0.0;
+        }
         let total_h = self.height_index.total_height_px();
         if total_h < self.viewport_height {
             self.viewport_height - total_h
@@ -407,15 +417,19 @@ impl super::block_list_element::BlockListElement {
         start: (usize, usize, usize),
         end: (usize, usize, usize),
     ) -> ((usize, usize, usize), (usize, usize, usize)) {
+        // Visual order: chronological normally; newest-first when pin-to-top
+        // inverts the list. Bootstrap (`usize::MAX`, chronologically first)
+        // and the live prompt (`usize::MAX - 1`, chronologically last) sit
+        // at opposite visual ends in the two orientations.
         let is_reversed = if start.0 != end.0 {
             if start.0 == usize::MAX {
-                false
+                self.reversed
             } else if end.0 == usize::MAX {
-                true
+                !self.reversed
             } else if start.0 == usize::MAX - 1 {
-                true
+                !self.reversed
             } else if end.0 == usize::MAX - 1 {
-                false
+                self.reversed
             } else {
                 let mut ordered_block_ids = Vec::new();
                 for item_entry in self.height_index.visible_entries(0.0, f32::INFINITY) {
@@ -428,6 +442,9 @@ impl super::block_list_element::BlockListElement {
                         }
                         _ => {}
                     }
+                }
+                if self.reversed {
+                    ordered_block_ids.reverse();
                 }
                 let pos_start = ordered_block_ids.iter().position(|&id| id == start.0);
                 let pos_end = ordered_block_ids.iter().position(|&id| id == end.0);
@@ -499,7 +516,7 @@ impl super::block_list_element::BlockListElement {
         let x = name_origin.x() + start_col as f32 * char_w;
         let w = (end_col - start_col) as f32 * char_w;
         let h = region.name_rect.size().y() - 8.0;
-        let selection_bg = ColorU::new(25, 90, 120, 180);
+        let selection_bg = self.theme.selection_fill();
         let rect = RectF::new(vec2f(x, name_origin.y()), vec2f(w, h.max(12.0)));
         ctx.scene
             .draw_rect_without_hit_recording(rect)
@@ -544,7 +561,7 @@ impl super::block_list_element::BlockListElement {
         let cell_h = self.cell_metrics.height;
         let x = origin.x() + start_col as f32 * cell_w;
         let w = (end_col - start_col) as f32 * cell_w;
-        let selection_bg = ColorU::new(25, 90, 120, 180);
+        let selection_bg = self.theme.selection_fill();
         let rect = RectF::new(vec2f(x, origin.y()), vec2f(w, cell_h));
         ctx.scene
             .draw_rect_without_hit_recording(rect)
@@ -573,7 +590,7 @@ impl super::block_list_element::BlockListElement {
         }
         let mut y = align_offset;
 
-        for entry in &self.visible_entries {
+        for entry in self.visible_entries.iter() {
             let entry_bottom = y + entry.height_px;
             if rel.y() < y || rel.y() >= entry_bottom {
                 y = entry_bottom;
@@ -665,32 +682,6 @@ impl super::block_list_element::BlockListElement {
                     }
                 }
                 VisibleEntryKind::ViewportClearGap => None,
-                VisibleEntryKind::BlockSpacing => {
-                    // Trailing spacing before live prompt — snap to nearest selectable edge.
-                    let rel_x = rel.x();
-                    let prev = self.visible_entries.iter().rposition(|e| {
-                        matches!(
-                            e.kind,
-                            VisibleEntryKind::Block { .. }
-                                | VisibleEntryKind::Bootstrap
-                                | VisibleEntryKind::LivePrompt
-                        )
-                    });
-                    if let Some(prev_idx) = prev {
-                        if let VisibleEntryKind::Block { block_id } =
-                            self.visible_entries[prev_idx].kind
-                        {
-                            let (_, text_lines, _) = self.block_lines.get(&block_id)?;
-                            if text_lines.is_empty() {
-                                return None;
-                            }
-                            let last = text_lines.len() - 1;
-                            let col = ((rel_x - 14.0) / cell_w).max(0.0) as usize;
-                            return Some((block_id, last, col));
-                        }
-                    }
-                    None
-                }
             };
         }
         None

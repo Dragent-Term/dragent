@@ -172,7 +172,7 @@ pub(crate) fn render_review_panel(
             Text::new(
                 "No comments yet.".to_string(),
                 ui,
-                crate::theme::text_size(11.5),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -243,7 +243,7 @@ pub(crate) fn render_review_panel(
     if let Some(message) = error.or(action_error) {
         column = column.with_child(
             Container::new(
-                Text::new(message, ui, crate::theme::text_size(10.5))
+                Text::new(message, ui, crate::theme::type_scale::caption())
                     .with_color(theme.ui_red())
                     .soft_wrap(true)
                     .finish(),
@@ -273,7 +273,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
                 Text::new(
                     "Review requires a Git repository.".to_string(),
                     ui,
-                    crate::theme::text_size(12.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -282,7 +282,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
                 Text::new(
                     "Initialize Git to review changes.".to_string(),
                     ui,
-                    crate::theme::text_size(12.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -292,7 +292,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
         Text::new(
             "Unable to load review status".to_string(),
             ui,
-            crate::theme::text_size(12.0),
+            crate::theme::type_scale::body(),
         )
         .with_color(theme.ui_red())
         .finish()
@@ -300,7 +300,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
         Text::new(
             "Loading review...".to_string(),
             ui,
-            crate::theme::text_size(12.0),
+            crate::theme::type_scale::body(),
         )
         .with_color(theme.sub_text())
         .finish()
@@ -312,7 +312,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
                 Text::new(
                     "Open a pull request to view".to_string(),
                     ui,
-                    crate::theme::text_size(12.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -321,7 +321,7 @@ fn render_review_empty(view: &ProjectSidebarView, ui: FamilyId, theme: &Theme) -
                 Text::new(
                     "review status, checks, and comments.".to_string(),
                     ui,
-                    crate::theme::text_size(12.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -486,7 +486,7 @@ fn review_pr_header_view(
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(title_text.clone(), ui, crate::theme::text_size(12.0))
+                        Text::new(title_text.clone(), ui, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .soft_wrap(false)
                             .with_clip(ClipConfig::ellipsis())
@@ -540,7 +540,7 @@ fn review_pr_header_view(
                     .with_spacing(8.0)
                     .with_child(
                         Container::new(
-                            Text::new(decision_label.to_string(), ui, crate::theme::text_size(10.0))
+                            Text::new(decision_label.to_string(), ui, crate::theme::type_scale::caption())
                                 .with_color(decision_color)
                                 .finish(),
                         )
@@ -555,7 +555,7 @@ fn review_pr_header_view(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(branches, ui, crate::theme::text_size(10.0))
+                            Text::new(branches, ui, crate::theme::type_scale::caption())
                                 .with_color(theme.sub_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -602,12 +602,12 @@ fn review_section_view(
             10.0,
         ))
         .with_child(
-            Text::new(label.to_string(), ui, crate::theme::text_size(12.0))
+            Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
-            Text::new(count_label, ui, crate::theme::text_size(10.0))
+            Text::new(count_label, ui, crate::theme::type_scale::caption())
                 .with_color(theme.sub_text())
                 .finish(),
         );
@@ -619,7 +619,7 @@ fn review_section_view(
             Expanded::new(
                 1.0,
                 Align::new(
-                    Text::new(summary, ui, crate::theme::text_size(10.0))
+                    Text::new(summary, ui, crate::theme::type_scale::caption())
                         .with_color(color)
                         .soft_wrap(false)
                         .with_clip(ClipConfig::ellipsis())
@@ -686,7 +686,7 @@ fn review_check_rows(
             Text::new(
                 "No checks reported.".to_string(),
                 ui,
-                crate::theme::text_size(11.5),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -716,7 +716,7 @@ fn review_check_rows(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(name, ui, crate::theme::text_size(11.5))
+                            Text::new(name, ui, crate::theme::type_scale::small())
                                 .with_color(theme.main_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -725,7 +725,7 @@ fn review_check_rows(
                         .finish(),
                     )
                     .with_child(
-                        Text::new(duration, ui, crate::theme::text_size(10.0))
+                        Text::new(duration, ui, crate::theme::type_scale::caption())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -770,7 +770,7 @@ fn review_copy_all_button(
                     11.0,
                 ))
                 .with_child(
-                    Text::new("Copy all".to_string(), ui, crate::theme::text_size(11.0))
+                    Text::new("Copy all".to_string(), ui, crate::theme::type_scale::small())
                         .with_color(if hovered.is_hovered() {
                             theme.main_text()
                         } else {
@@ -863,7 +863,7 @@ fn review_comment_rows(
             resolve_el = Some(
                 Hoverable::new(resolve_mouse, move |hovered| {
                     Container::new(
-                        Text::new(resolve_label.to_string(), ui, crate::theme::text_size(10.0))
+                        Text::new(resolve_label.to_string(), ui, crate::theme::type_scale::caption())
                             .with_color(if resolving {
                                 theme.disabled_text()
                             } else if hovered.is_hovered() {
@@ -951,7 +951,7 @@ fn review_comment_rows(
                                     12.0,
                                 ))
                                 .with_child(
-                                    Text::new("Open".to_string(), ui, crate::theme::text_size(10.0))
+                                    Text::new("Open".to_string(), ui, crate::theme::type_scale::caption())
                                         .with_color(if hovered.is_hovered() {
                                             theme.main_text()
                                         } else {
@@ -1006,7 +1006,7 @@ fn review_comment_rows(
                                         .with_child(
                                             Expanded::new(
                                                 1.0,
-                                                Text::new(author, ui, crate::theme::text_size(11.5))
+                                                Text::new(author, ui, crate::theme::type_scale::small())
                                                     .with_color(theme.main_text())
                                                     .soft_wrap(false)
                                                     .with_clip(ClipConfig::ellipsis())
@@ -1020,7 +1020,7 @@ fn review_comment_rows(
                             )
                             .with_child(
                                 Container::new(
-                                    Text::new(kind, ui, crate::theme::text_size(9.0))
+                                    Text::new(kind, ui, crate::theme::type_scale::tiny())
                                         .with_color(theme.sub_text())
                                         .finish(),
                                 )
@@ -1033,14 +1033,14 @@ fn review_comment_rows(
                                 .finish(),
                             )
                             .with_child(
-                                Text::new(age, ui, crate::theme::text_size(10.0))
+                                Text::new(age, ui, crate::theme::type_scale::caption())
                                     .with_color(theme.sub_text())
                                     .finish(),
                             )
                             .finish(),
                     )
                     .with_child(
-                        Text::new(body, ui, crate::theme::text_size(11.5))
+                        Text::new(body, ui, crate::theme::type_scale::small())
                             .with_color(theme.sub_text())
                             .soft_wrap(true)
                             .finish(),
@@ -1119,7 +1119,7 @@ fn review_location_row(
             .with_child(
                 Expanded::new(
                     1.0,
-                    Text::new(location.to_string(), ui, crate::theme::text_size(10.0))
+                    Text::new(location.to_string(), ui, crate::theme::type_scale::caption())
                         .with_color(theme.disabled_text())
                         .soft_wrap(false)
                         .with_clip(ClipConfig::ellipsis())
@@ -1150,7 +1150,7 @@ fn review_location_row(
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(location_text.clone(), ui, crate::theme::text_size(10.0))
+                        Text::new(location_text.clone(), ui, crate::theme::type_scale::caption())
                             .with_color(if hot {
                                 theme.accent
                             } else {

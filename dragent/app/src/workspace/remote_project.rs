@@ -27,6 +27,7 @@ pub struct RemoteToolJob {
 /// The agents on a remote project's machine, from Settings → Machines'
 /// tool check: agents there start and install there, never by this
 /// computer's PATH.
+#[derive(Clone)]
 pub(crate) struct MachineAgents {
     pub machine_id: String,
     pub machine: String,
@@ -65,8 +66,15 @@ impl MachineAgents {
 #[derive(Clone, Debug)]
 pub enum RemoteAction {
     Open(String),
-    /// Connect (or retry) a machine from a remote project's screen.
+    /// Connect (or retry) a machine from a remote project's screen or menu.
     Connect(String),
+    /// Stop using a machine (its project menu).
+    Disconnect(String),
+    /// Settings → Machines on this machine (its project menu).
+    Manage(String),
+    /// A plain SSH terminal to this machine, no workspace runtime (its
+    /// project menu; same terminal as Settings → Machines' action).
+    PlainSshFor(String),
     Attach {
         machine_id: String,
         session: dragent_host::TerminalSession,
@@ -75,6 +83,21 @@ pub enum RemoteAction {
         machine_id: String,
         job: ToolJob,
     },
+    /// Open a local terminal running plain `ssh -t` (no runtime).
+    PlainSsh {
+        machine_id: String,
+        title: String,
+        command: String,
+    },
+    /// Restart the workspace runtime on a machine (or recover it when no
+    /// runtime client is bound yet).
+    RestartRuntime(String),
+    /// Install this app's runtime version on a machine.
+    UpdateRuntime(String),
+    /// Hide a machine's runtime-update warning for this session.
+    DismissRuntimeUpdate(String),
+    /// Open Settings → Machines on a machine's page.
+    MachineSettings(String),
 }
 
 impl WorkspaceView {
@@ -100,9 +123,35 @@ impl WorkspaceView {
         match action {
             RemoteAction::Open(project_id) => self.open_remote_project(project_id, ctx),
             RemoteAction::Connect(machine_id) => {
+                self.project_context_menu_root = None;
                 let store = MachinesStore::handle(ctx);
                 let machine_id = machine_id.clone();
                 ctx.update_model(&store, |s, c| s.recover(&machine_id, c));
+            }
+            RemoteAction::Disconnect(machine_id) => {
+                self.project_context_menu_root = None;
+                let store = MachinesStore::handle(ctx);
+                let machine_id = machine_id.clone();
+                ctx.update_model(&store, |s, c| s.disconnect(&machine_id, c));
+            }
+            RemoteAction::Manage(machine_id) => {
+                self.project_context_menu_root = None;
+                self.show_machines(Some(machine_id.clone()), ctx);
+            }
+            RemoteAction::PlainSshFor(machine_id) => {
+                self.project_context_menu_root = None;
+                let store = MachinesStore::handle(ctx);
+                let machine = store.read(ctx, |s, _| s.machine(machine_id).cloned());
+                let Some(machine) = machine else {
+                    return;
+                };
+                match machine.connection.plain_ssh_command_line() {
+                    Ok(command) => {
+                        let title = format!("SSH {}", machine.name());
+                        self.open_plain_ssh_terminal(&title, &command, ctx);
+                    }
+                    Err(error) => self.show_error_notice("SSH terminal", error, ctx),
+                }
             }
             RemoteAction::Attach {
                 machine_id,
@@ -110,6 +159,45 @@ impl WorkspaceView {
             } => self.attach_remote_session(machine_id, session.clone(), ctx),
             RemoteAction::RunToolJob { machine_id, job } => {
                 self.run_remote_tool_job(machine_id, job.clone(), ctx)
+            }
+            RemoteAction::PlainSsh {
+                title, command, ..
+            } => self.open_plain_ssh_terminal(title, command, ctx),
+            RemoteAction::RestartRuntime(machine_id) => {
+                let store = MachinesStore::handle(ctx);
+                let machine_id = machine_id.clone();
+                ctx.update_model(&store, |s, c| {
+                    let bound = s
+                        .connection(&machine_id)
+                        .is_some_and(|connection| connection.client.is_some());
+                    if bound {
+                        s.runtime_command(
+                            &machine_id,
+                            crate::settings::machines_store::RuntimeCommand::Restart,
+                            c,
+                        );
+                    } else {
+                        s.recover(&machine_id, c);
+                    }
+                });
+            }
+            RemoteAction::UpdateRuntime(machine_id) => {
+                let store = MachinesStore::handle(ctx);
+                let machine_id = machine_id.clone();
+                ctx.update_model(&store, |s, c| {
+                    s.runtime_command(
+                        &machine_id,
+                        crate::settings::machines_store::RuntimeCommand::Update,
+                        c,
+                    )
+                });
+            }
+            RemoteAction::DismissRuntimeUpdate(machine_id) => {
+                self.remote_update_dismissed.insert(machine_id.clone());
+                ctx.notify();
+            }
+            RemoteAction::MachineSettings(machine_id) => {
+                self.show_machines(Some(machine_id.clone()), ctx)
             }
         }
     }
@@ -279,11 +367,43 @@ impl WorkspaceView {
             true,
             Some(client),
             Some(session),
+            None,
         );
         self.adopt_new_tab(tab, ctx);
     }
 
-    /// Settings → Agent Accounts: open the one-line sign-in command in a
+    /// Settings → Machines → "Open plain SSH terminal": a local terminal
+    /// (this computer's host, no machine connection) running `ssh -t` with
+    /// the machine's saved destination, submitted once the shell binds.
+    pub(crate) fn open_plain_ssh_terminal(
+        &mut self,
+        title: &str,
+        command: &str,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.close_settings(ctx);
+        let tab = self.build_host_tab(
+            ctx,
+            None,
+            None,
+            super::project_naming::default_pane_cwd(),
+            None,
+            true,
+            title.to_string(),
+            None,
+            crate::agent::TabSessionKind::Shell,
+            true,
+            None,
+            None,
+            None,
+        );
+        if let Some(owned) = self.host_owned_tabs.get_mut(&tab.id) {
+            owned.pending_launch_command = Some(command.to_string());
+        }
+        self.adopt_new_tab(tab, ctx);
+    }
+
+    /// Settings → Provider accounts: open the one-line sign-in command in a
     /// terminal on the machine, in its remote home. The dialog keeps the same
     /// command with Copy, so when there is no home to run it in the person
     /// still signs in by opening a terminal on the machine and running it.
@@ -506,6 +626,9 @@ impl WorkspaceView {
             return;
         }
         self.remote_connected = connected;
+        // A machine that just (re)connected may have different accounts
+        // loaded: anything resolved from it before is stale.
+        self.launch_env_cache.clear();
         // Project cards, search and Git scope resolve their repository root
         // through the machine: re-resolve now that it can answer.
         if let Some(context) = self

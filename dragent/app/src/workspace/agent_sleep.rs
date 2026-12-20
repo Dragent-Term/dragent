@@ -814,8 +814,11 @@ impl WorkspaceView {
         note(pane_uuid, true);
         crate::bg::detach(move || {
             // Marked first: a restart in between leaves it asleep, not lost.
-            if let Err(error) = dragent_host::agent_sessions::set_asleep(pane_uuid, true) {
-                log::warn!("[agent-sleep] couldn't record sleep for {pane_uuid}: {error}");
+            match dragent_host::agent_sessions::set_asleep(pane_uuid, true) {
+                Ok(()) => crate::remote_agent_sync::push_state(pane_uuid, "asleep", Some(b"1")),
+                Err(error) => {
+                    log::warn!("[agent-sleep] couldn't record sleep for {pane_uuid}: {error}")
+                }
             }
             match client
                 .map(Ok)
@@ -893,8 +896,13 @@ impl WorkspaceView {
         {
             let (tx, rx) = futures::channel::oneshot::channel();
             crate::bg::detach(move || {
-                if let Err(error) = dragent_host::agent_sessions::set_asleep(pane_uuid, false) {
-                    log::warn!("[agent-sleep] couldn't clear sleep for {pane_uuid}: {error}");
+                match dragent_host::agent_sessions::set_asleep(pane_uuid, false) {
+                    Ok(()) => {
+                        crate::remote_agent_sync::push_state(pane_uuid, "asleep", None)
+                    }
+                    Err(error) => log::warn!(
+                        "[agent-sleep] couldn't clear sleep for {pane_uuid}: {error}"
+                    ),
                 }
                 let _ = tx.send(());
             });
@@ -1150,7 +1158,7 @@ impl WorkspaceView {
         let mut stack = warpui::elements::Stack::new().with_child(root);
         if let Some(text) = &self.agent_sleep_notice {
             let pill = Container::new(
-                Text::new(text.clone(), self.ui_font, crate::theme::text_size(12.5))
+                Text::new(text.clone(), self.ui_font, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )

@@ -19,6 +19,40 @@ pub fn apply_mac_option_policy(mut keystroke: Keystroke) -> Keystroke {
     keystroke
 }
 
+/// Kitty-protocol modifier bits for a keystroke: shift 1, alt 2, ctrl 4,
+/// super 8 (the platform Cmd/Windows key), hyper 16, meta 32, caps lock 64,
+/// num lock 128. The wire value is these bits + 1. WarpUI keystrokes carry
+/// no num-lock or hyper state, so those arrive as parameters (false from
+/// the current UI path); caps lock comes from the keystroke itself.
+pub fn kitty_modifier_bits(keystroke: &Keystroke, num_lock: bool, hyper: bool) -> u32 {
+    let mut bits = 0u32;
+    if keystroke.shift {
+        bits |= 1;
+    }
+    if keystroke.alt {
+        bits |= 2;
+    }
+    if keystroke.ctrl {
+        bits |= 4;
+    }
+    if keystroke.cmd {
+        bits |= 8;
+    }
+    if hyper {
+        bits |= 16;
+    }
+    if keystroke.meta {
+        bits |= 32;
+    }
+    if keystroke.caps_lock {
+        bits |= 64;
+    }
+    if num_lock {
+        bits |= 128;
+    }
+    bits
+}
+
 /// Whether the JIS ¥ key should be mapped to backslash for the PTY.
 pub fn jis_yen_to_backslash_enabled() -> bool {
     crate::console::editor_settings::EditorSettings::global()
@@ -47,6 +81,13 @@ fn keystroke_is_jis_yen(_keystroke: &Keystroke) -> bool {
     // the logical key here, so the char checks in `yen_keystroke_bytes` are
     // authoritative. Kept as a hook for future KeyCode plumbing.
     false
+}
+
+/// Whether hovering a link shows its click-hint tooltip.
+pub fn link_tooltip_enabled() -> bool {
+    crate::console::editor_settings::EditorSettings::global()
+        .terminal
+        .link_tooltip
 }
 
 /// Whether terminal drag-selection should auto-copy to the clipboard.
@@ -122,10 +163,26 @@ fn trim_gutter_indentation(text: &str) -> String {
     joined
 }
 
+/// The mouse-reporting mode the person's settings leave in effect: an app
+/// only gets mouse events when it asked for them AND the setting allows
+/// forwarding them. With forwarding off the terminal behaves as if the app
+/// never requested the mouse, so clicks select text locally instead.
+pub fn mouse_reporting_allowed(
+    app_mode: MouseReportingMode,
+    reporting_enabled: bool,
+) -> MouseReportingMode {
+    if reporting_enabled {
+        app_mode
+    } else {
+        MouseReportingMode::None
+    }
+}
+
 /// Whether a pointer press/drag should be encoded for the PTY instead of updating selection.
 ///
 /// Alt/Option is the local-selection override modifier (matches what terminal multiplexers
 /// and Claude Code advertise as "option+click to native select"). Shift passes through to PTY.
+/// Callers pass the mode narrowed by [`mouse_reporting_allowed`].
 pub fn should_passthrough_mouse(alt_held: bool, mouse_reporting: MouseReportingMode) -> bool {
     if alt_held {
         return false;
@@ -194,6 +251,36 @@ mod tests {
     fn auto_follows_mouse_mode() {
         assert!(should_passthrough_mouse(false, MouseReportingMode::Normal));
         assert!(!should_passthrough_mouse(false, MouseReportingMode::None));
+    }
+
+    #[test]
+    fn reporting_setting_can_only_narrow_app_modes() {
+        // Allowed: the app's own mode stands.
+        assert_eq!(
+            mouse_reporting_allowed(MouseReportingMode::AnyMotion, true),
+            MouseReportingMode::AnyMotion
+        );
+        // A setting never invents reporting an app did not request.
+        assert_eq!(
+            mouse_reporting_allowed(MouseReportingMode::None, true),
+            MouseReportingMode::None
+        );
+        // Off: every app mode narrows to none, so clicks select locally even
+        // though the app asked for the mouse.
+        for mode in [
+            MouseReportingMode::Normal,
+            MouseReportingMode::ButtonMotion,
+            MouseReportingMode::AnyMotion,
+        ] {
+            assert_eq!(
+                mouse_reporting_allowed(mode, false),
+                MouseReportingMode::None
+            );
+            assert!(!should_passthrough_mouse(
+                false,
+                mouse_reporting_allowed(mode, false)
+            ));
+        }
     }
 
     #[test]

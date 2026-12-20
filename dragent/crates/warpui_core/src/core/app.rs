@@ -39,10 +39,11 @@ use crate::r#async::{block_on, FutureId};
 use crate::windowing::{self, WindowManager};
 use crate::{
     assets, rendering, Action, AddSingletonModel, AddWindowOptions, AnyModel, AnyModelHandle,
-    AnyView, Effect, Element, Entity, EntityId, Event, GetSingletonModelHandle, ModelAsRef,
+    AnyView, Effect, Element, Entity, EntityId, EntityIdMap, EntityIdSet, Event, GetSingletonModelHandle, ModelAsRef,
     ModelContext, ModelHandle, NextNewWindowsHasThisWindowsBoundsUponClose, Presenter, ReadModel,
     ReadView, SingletonEntity, SpawnedFuture, TaskId, TypedActionView, UpdateModel, UpdateView,
-    View, ViewAsRef, ViewContext, ViewHandle, WindowId, WindowInvalidation, ZoomFactor,
+    View, ViewAsRef, ViewContext, ViewHandle, ViewUpdateError, WindowId, WindowInvalidation,
+    ZoomFactor,
 };
 
 lazy_static! {
@@ -449,6 +450,18 @@ impl UpdateView for App {
     {
         self.as_mut().update_view(handle, update)
     }
+
+    fn try_update_view<T, F, S>(
+        &mut self,
+        handle: &ViewHandle<T>,
+        update: F,
+    ) -> Result<S, ViewUpdateError>
+    where
+        T: View,
+        F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
+    {
+        self.as_mut().try_update_view(handle, update)
+    }
 }
 
 impl ReadView for App {
@@ -555,7 +568,7 @@ pub struct AppContext {
     /////////////////////////
     // Fields from AppContext
     /////////////////////////
-    pub(super) models: HashMap<EntityId, Box<dyn AnyModel>>,
+    pub(super) models: EntityIdMap<Box<dyn AnyModel>>,
     /// A mapping from type ID -> handle to the single global model of that
     /// type.  The handle is a strong reference, ensuring the model will not be
     /// dropped during the lifetime of the application.
@@ -587,8 +600,8 @@ pub struct AppContext {
     pub(super) keystroke_matcher: Matcher,
     pub(super) next_task_id: usize,
     pub(super) weak_self: rc::Weak<RefCell<Self>>,
-    pub(super) subscriptions: HashMap<EntityId, Vec<Subscription>>,
-    pub(super) observations: HashMap<EntityId, Vec<Observation>>,
+    pub(super) subscriptions: EntityIdMap<Vec<Subscription>>,
+    pub(super) observations: EntityIdMap<Vec<Observation>>,
     /// Tracks pending unsubscribes during event emission.
     /// When `emit_event` is processing callbacks, unsubscribes are deferred here to avoid
     /// O(N²) tombstone scanning. The unsubscribes are processed at the end of event emission.
@@ -667,7 +680,7 @@ pub struct AppContext {
     /// Visibility is `pub(super)` because the `view::handle` module needs to access
     /// this field for dynamic window lookup in `ViewHandle::window_id()`,
     /// `WeakViewHandle::upgrade()`, and `WeakViewHandle::window_id()`.
-    pub(super) view_to_window: HashMap<EntityId, WindowId>,
+    pub(super) view_to_window: EntityIdMap<WindowId>,
 
     /// Maps child view → parent view for views created via `add_typed_action_view_with_parent`.
     /// Unlike the presenter's layout-time parent map, this persists across renders and
@@ -676,12 +689,12 @@ pub struct AppContext {
     ///
     /// Populated by `add_typed_action_view_internal` when a parent_view_id is provided,
     /// and cleaned up in `remove_dropped_items` when views are dropped.
-    pub(super) structural_child_to_parent: HashMap<EntityId, EntityId>,
+    pub(super) structural_child_to_parent: EntityIdMap<EntityId>,
 
     /// Reverse of `structural_child_to_parent`: maps parent view → set of child views.
     /// Enables efficient traversal in `transfer_structural_children` without iterating
     /// all views in the source window.
-    pub(super) structural_parent_to_children: HashMap<EntityId, HashSet<EntityId>>,
+    pub(super) structural_parent_to_children: EntityIdMap<EntityIdSet>,
 
     /// When set, all focus changes to this window are suppressed.
     /// Used during tab drag to prevent the new window from stealing focus.
@@ -695,7 +708,7 @@ pub struct AppContext {
 
     /// Per-view callbacks registered via [`ViewContext::observe_focus`].
     /// Fired whenever the observed view gains (`true`) or loses (`false`) focus.
-    pub(super) focus_observations: HashMap<EntityId, Vec<FocusObservation>>,
+    pub(super) focus_observations: EntityIdMap<Vec<FocusObservation>>,
 }
 
 impl UpdateModel for AppContext {
@@ -729,17 +742,30 @@ impl UpdateView for AppContext {
         T: View,
         F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
     {
-        self.pending_flushes += 1;
+        match self.try_update_view(handle, update) {
+            Ok(result) => result,
+            Err(ViewUpdateError::CircularUpdate) => panic!("Circular view update"),
+            Err(ViewUpdateError::WindowClosed) => panic!("Window does not exist"),
+        }
+    }
+
+    fn try_update_view<T, F, S>(
+        &mut self,
+        handle: &ViewHandle<T>,
+        update: F,
+    ) -> Result<S, ViewUpdateError>
+    where
+        T: View,
+        F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
+    {
         let window_id = handle.window_id(self);
-        let mut view = if let Some(window) = self.windows.get_mut(&window_id) {
-            if let Some(view) = window.views.remove(&handle.id()) {
-                view
-            } else {
-                panic!("Circular view update");
-            }
-        } else {
-            panic!("Window does not exist");
+        let Some(window) = self.windows.get_mut(&window_id) else {
+            return Err(ViewUpdateError::WindowClosed);
         };
+        let Some(mut view) = window.views.remove(&handle.id()) else {
+            return Err(ViewUpdateError::CircularUpdate);
+        };
+        self.pending_flushes += 1;
 
         let mut ctx = ViewContext::new(self, window_id, handle.id());
         let result = update(
@@ -752,7 +778,7 @@ impl UpdateView for AppContext {
             window.views.insert(handle.id(), view);
         }
         self.flush_effects();
-        result
+        Ok(result)
     }
 }
 
@@ -769,9 +795,9 @@ impl AddSingletonModel for AppContext {
 pub struct ClosedWindowData {
     pub window_id: WindowId,
     pub(super) window: Window,
-    pub(super) subscriptions: HashMap<EntityId, Vec<Subscription>>,
-    pub(super) observations: HashMap<EntityId, Vec<Observation>>,
-    pub(super) view_to_window: HashMap<EntityId, WindowId>,
+    pub(super) subscriptions: EntityIdMap<Vec<Subscription>>,
+    pub(super) observations: EntityIdMap<Vec<Observation>>,
+    pub(super) view_to_window: EntityIdMap<WindowId>,
     // TODO(vorporeal): why is AppContext.window_bounds holding an option?
     pub(super) bounds: Option<RectF>,
     pub(super) fullscreen_state: FullscreenState,

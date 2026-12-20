@@ -17,9 +17,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 ICON = "app/assets/dragent/icons/dragent-icon.png"
 OUT_DIR = "scripts/windows/installer-images"
 
-# Brand accent (Return Fold cyan). The auto-derivation below tends to land on
-# the mark's shadow-face blue; set to None to fall back to accent_from_icon().
-BRAND_ACCENT = (25, 170, 216)
+# Brand accent (the app accent, ember orange). The auto-derivation below can land on
+# a shadow face of the mark; set to None to fall back to accent_from_icon().
+BRAND_ACCENT = (242, 97, 45)
 
 
 def clamp(v):

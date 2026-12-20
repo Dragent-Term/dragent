@@ -690,6 +690,11 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
         "repl" => exec_repl(&args),
         "sleep" => exec_sleep(&args),
         "mcp_auth" => exec_mcp_auth(&args),
+        // On-demand MCP: the controller normally answers the search and
+        // rewrites the proxy before execution. These arms keep non-controller
+        // runs (sub-tasks) working with the same enabled-tool inventory.
+        "mcp_tool_search" => exec_mcp_tool_search(&args),
+        "mcp_tool_call" => exec_mcp_tool_call(&args),
         // ask_user is resolved by the controller through an interactive card, not
         // executed here. Reaching this arm means the interception was bypassed;
         // fail loudly rather than hang the stream.
@@ -772,6 +777,45 @@ pub fn execute(name: &str, args_json: &str, pane_id: Uuid) -> (String, bool) {
         log::warn!("[tool] {} FAILED: {}", name, utf8_prefix(&output, 120));
     }
     (output, is_err)
+}
+
+/// Search enabled MCP tools for a non-controller run.
+fn exec_mcp_tool_search(args: &serde_json::Value) -> (String, bool) {
+    let query = args["query"].as_str().unwrap_or_default();
+    let server = args["server"].as_str();
+    let hits = crate::agent::mcp::search_tools(query, server, 8);
+    if hits.is_empty() {
+        return (
+            format!("No MCP tools matched {query:?}. Try broader words, or another server."),
+            false,
+        );
+    }
+    let mut out = format!("MCP tools matching {query:?} ({}):\n", hits.len());
+    for hit in &hits {
+        out.push_str(&format!(
+            "\n- {} (server: {})\n  {}\n  input schema: {}\n",
+            hit.name, hit.server, hit.description, hit.schema_json
+        ));
+    }
+    (out, false)
+}
+
+/// Run an enabled MCP tool by full name for a non-controller run.
+fn exec_mcp_tool_call(args: &serde_json::Value) -> (String, bool) {
+    let Some(name) = args["name"].as_str() else {
+        return ("mcp_tool_call needs a tool name.".to_string(), true);
+    };
+    if crate::agent::mcp::tool_info(name).is_none() {
+        return (
+            format!("MCP tool '{name}' is not available (unknown, disabled or hidden)."),
+            true,
+        );
+    }
+    let arguments = args
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    crate::agent::mcp::call_tool(name, &arguments.to_string())
 }
 
 pub(crate) fn summarise_args(name: &str, args: &serde_json::Value) -> String {

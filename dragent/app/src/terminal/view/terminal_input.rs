@@ -104,6 +104,9 @@ use web_time::Instant;
 
 impl TerminalView {
     pub(crate) fn send_focus_csi(&self, focus_in: bool, ctx: &mut ViewContext<Self>) {
+        if !self.editor_settings.terminal.focus_reporting_enabled {
+            return;
+        }
         let bytes = self.model.read(ctx, |m, _| {
             if focus_in {
                 m.focus_in_bytes()
@@ -112,6 +115,7 @@ impl TerminalView {
             }
         });
         if let Some(bytes) = bytes {
+            self.session_core.lock().note_redraw_asked();
             self.manager.writer().write(&bytes);
         }
     }
@@ -345,7 +349,7 @@ impl TerminalView {
 
                 // × badge overlaid on the top-right corner of the thumbnail.
                 let badge_inner = Container::new(
-                    Text::new("×".to_string(), mono, crate::theme::text_size(11.0))
+                    Text::new("×".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
                         .with_color(theme.main_text())
                         .finish(),
                 )
@@ -383,7 +387,7 @@ impl TerminalView {
             } else {
                 let label = format!("≡ {} ×", att.name());
                 let chip_inner = Container::new(
-                    Text::new(label, mono, crate::theme::text_size(11.0))
+                    Text::new(label, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
                         .with_color(theme.main_text())
                         .finish(),
                 )
@@ -465,7 +469,7 @@ impl TerminalView {
 
         let nav_btn = |label: &str, action: TerminalAction| -> Box<dyn Element> {
             let inner = Container::new(
-                Text::new(label.to_string(), mono, crate::theme::text_size(16.0))
+                Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::title())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -496,8 +500,8 @@ impl TerminalView {
         controls = controls.with_child(
             Text::new(
                 format!("{name}   ·   {} / {}", current + 1, images.len()),
-                mono,
-                crate::theme::text_size(12.5),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -545,8 +549,8 @@ impl TerminalView {
         let button = Container::new(
             Text::new(
                 label.to_string(),
-                self.mono_family,
-                crate::theme::text_size(11.0),
+                crate::fonts::ui_role(self.mono_family),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -674,7 +678,7 @@ impl TerminalView {
 
         let close_btn = {
             let inner = Container::new(
-                Text::new("\u{00d7}".to_string(), mono, crate::theme::text_size(16.0))
+                Text::new("\u{00d7}".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::title())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -699,7 +703,7 @@ impl TerminalView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(14.0)
             .with_child(
-                Text::new("diagram".to_string(), mono, crate::theme::text_size(12.5))
+                Text::new("diagram".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -711,8 +715,8 @@ impl TerminalView {
             .with_child(
                 Text::new(
                     format!("{}%", (zoom * 100.0).round() as i32),
-                    mono,
-                    crate::theme::text_size(11.0),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.disabled_text())
                 .finish(),

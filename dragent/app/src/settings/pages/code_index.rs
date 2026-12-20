@@ -164,6 +164,7 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         let footer = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
                 Shrinkable::new(
@@ -172,7 +173,7 @@ pub fn render_code_index(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                         "One glob pattern per line. These paths are never indexed or sent to the model."
                             .to_string(),
                         ui,
-                        crate::theme::text_size(11.5),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -264,14 +265,14 @@ fn status_card(view: &SettingsView, theme: &Theme, status: &RepoIndexStatus) -> 
             Text::new(
                 format!("{state_label} — {repo_name}"),
                 ui,
-                crate::theme::text_size(13.5),
+                crate::theme::type_scale::large(),
             )
             .with_color(theme.main_text())
             .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(detail, ui, crate::theme::text_size(12.0))
+                Text::new(detail, ui, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -318,7 +319,7 @@ fn status_card(view: &SettingsView, theme: &Theme, status: &RepoIndexStatus) -> 
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(16.0)
+            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
             .with_run_spacing(12.0)
             .with_child(WrapFill::new(220.0, identity).finish())
             .with_child(buttons)
@@ -372,14 +373,15 @@ fn index_accordion(
                 Flex::row()
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                    .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(
-                        Text::new(header_label.clone(), ui, crate::theme::text_size(13.5))
+                        Text::new(header_label.clone(), ui, crate::theme::type_scale::large())
                             .with_color(theme.main_text())
                             .finish(),
                     )
                     .with_child(
-                        Text::new(chevron.to_string(), ui, crate::theme::text_size(13.0))
+                        Text::new(chevron.to_string(), ui, crate::theme::type_scale::body())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -388,8 +390,8 @@ fn index_accordion(
             .with_background_color(bg)
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-            .with_padding_left(14.0)
-            .with_padding_right(14.0)
+            .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+            .with_padding_right(crate::settings::widgets::ROW_INSET_X)
             .with_padding_top(12.0)
             .with_padding_bottom(12.0)
             .finish()
@@ -415,7 +417,7 @@ fn index_accordion(
         &view.index_search_editor,
         crate::shared_input::SharedInputOpts {
             leading_element: Some(
-                Text::new("\u{2315}".to_string(), ui, crate::theme::text_size(14.0))
+                Text::new("\u{2315}".to_string(), ui, crate::theme::type_scale::large())
                     .with_color(theme.disabled_text())
                     .finish(),
             ),
@@ -453,7 +455,7 @@ fn index_accordion(
                         view.index_search_query.trim()
                     ),
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -495,7 +497,7 @@ fn index_accordion(
                 Text::new(
                     format!("Page {} of {page_count}", page + 1),
                     ui,
-                    crate::theme::text_size(12.5),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -532,7 +534,7 @@ fn pager_button(
     };
     let build = move |bg: warpui::color::ColorU| -> Box<dyn Element> {
         Container::new(
-            Text::new(label.to_string(), ui, crate::theme::text_size(12.5))
+            Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                 .with_color(color)
                 .finish(),
         )
@@ -573,13 +575,13 @@ fn info_card(
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_main_axis_size(MainAxisSize::Min)
             .with_child(
-                Text::new(title.to_string(), ui, crate::theme::text_size(13.5))
+                Text::new(title.to_string(), ui, crate::theme::type_scale::large())
                     .with_color(theme.main_text())
                     .finish(),
             )
             .with_child(
                 Container::new(
-                    Text::new(body.to_string(), ui, crate::theme::text_size(12.0))
+                    Text::new(body.to_string(), ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )

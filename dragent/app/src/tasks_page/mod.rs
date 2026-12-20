@@ -256,7 +256,7 @@ fn editor(
         InputEditor::new(
             placeholder,
             ui_font,
-            crate::theme::text_size(13.0),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,

@@ -199,6 +199,7 @@ fn exact_agent_identity_survives_disconnect_and_recovers_after_process_loss() {
             shell: TERMINAL_SHELL,
             allow_new_shell: true,
             helper: Some(&helper()),
+            env: None,
         },
     ).unwrap();
     assert_eq!(ordinary.terminal_id, failed);

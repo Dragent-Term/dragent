@@ -355,17 +355,7 @@ pub(crate) fn markdown_code_language(kind: &CodeBlockKind<'_>) -> Language {
 }
 
 fn markdown_token_color(kind: TokenKind, theme: &Theme) -> ColorU {
-    match kind {
-        TokenKind::Comment => theme.ansi_normal[2],
-        TokenKind::Keyword => theme.ansi_normal[4],
-        TokenKind::Function => theme.ansi_bright[3],
-        TokenKind::Type => theme.ansi_normal[6],
-        TokenKind::String | TokenKind::Number => theme.ansi_bright[2],
-        TokenKind::Constant | TokenKind::Delimiter => theme.ansi_bright[3],
-        TokenKind::Property => theme.ansi_bright[4],
-        TokenKind::Macro => theme.ansi_bright[5],
-        TokenKind::Operator => theme.main_text(),
-    }
+    theme.code_token_color(kind)
 }
 
 /// Build a `Text` element from pre-computed per-character style flags.

@@ -78,6 +78,17 @@ pub const BLOCK_MENU_WIDTH: f32 = 220.0;
 pub struct BlockTextCache {
     live: HashMap<usize, LiveTextSnapshot>,
     rows: HashMap<usize, (Arc<Vec<ColoredLine>>, usize, Arc<Vec<usize>>)>,
+    /// Full paint materialisations of compressed finished stores, keyed by
+    /// block id + store identity + palette. Only visible blocks are kept
+    /// (retained each element build); off-screen history stays compressed.
+    finished: HashMap<
+        usize,
+        (
+            Arc<dragent_viewer::terminal::model::finished_rows::FinishedRows>,
+            (ColorU, ColorU, [ColorU; 8], [ColorU; 8]),
+            Arc<Vec<ColoredLine>>,
+        ),
+    >,
 }
 struct LiveTextSnapshot {
     emulator: usize,
@@ -183,6 +194,9 @@ impl BlockTextCache {
         lines: &Arc<Vec<ColoredLine>>,
         cols: usize,
     ) -> Arc<Vec<usize>> {
+        // A pane squeezed to nothing lays out zero columns: wrap at one
+        // instead of dividing by zero (this used to abort the app).
+        let cols = cols.max(1);
         if let Some((old, width, offsets)) = self.rows.get(&id) {
             if Arc::ptr_eq(old, lines) && *width == cols {
                 return offsets.clone();
@@ -202,6 +216,32 @@ impl BlockTextCache {
         self.rows.insert(id, (lines.clone(), cols, offsets.clone()));
         offsets
     }
+    /// Full materialisation of a finished store for selection/geometry,
+    /// cached across frames until the store or palette changes. Paint does
+    /// not use this: it materialises only its visible slice from the store.
+    pub(crate) fn finished_lines(
+        &mut self,
+        id: usize,
+        store: &Arc<dragent_viewer::terminal::model::finished_rows::FinishedRows>,
+        theme: Theme,
+    ) -> Arc<Vec<ColoredLine>> {
+        let palette = (
+            theme.background,
+            theme.foreground,
+            theme.ansi_normal,
+            theme.ansi_bright,
+        );
+        if let Some((old_store, old_palette, lines)) = self.finished.get(&id) {
+            if Arc::ptr_eq(old_store, store) && *old_palette == palette {
+                return lines.clone();
+            }
+        }
+        let mut cache = crate::console::escape_parse::PaletteCache::default();
+        let lines = Arc::new(store.colored_range(0, store.line_count(), &theme, &mut cache));
+        self.finished
+            .insert(id, (store.clone(), palette, lines.clone()));
+        lines
+    }
 }
 
 pub struct BlockListElement {
@@ -213,12 +253,17 @@ pub struct BlockListElement {
     pub(crate) all_block_lines: HashMap<usize, Arc<Vec<ColoredLine>>>,
     pub(crate) bootstrap_lines: Vec<ColoredLine>,
     pub(crate) live_prompt: Option<LivePromptSection>,
+    /// Primary-screen DECSCUSR shape of the running block's app, if it set
+    /// one; running-block cursors honor it over the user preference.
+    pub(crate) primary_cursor_shape: Option<dragent_terminal::CursorShape>,
 
     pub(crate) theme: Theme,
     pub(crate) mono: FamilyId,
     pub(crate) cell_metrics: CellMetrics,
 
     pub(crate) height_index: BlockHeightIndex,
+    /// Draw the 1px hairline at each block's bottom edge, inside it.
+    pub(crate) block_divider_enabled: bool,
 
     /// Status of each visible block, captured alongside its header so `paint`
     /// can tint the whole block (not just the small header badge) when it
@@ -246,13 +291,20 @@ pub struct BlockListElement {
     /// Shared sink for agent block measured heights.
     pub(crate) measured_agent_sink: Arc<Mutex<HashMap<usize, f32>>>,
     /// Channel sender to notify view coordinator on height changes.
-    pub(crate) heights_tx: Sender<()>,
+    /// Carries exactly the (id, height) pairs whose measured height
+    /// changed this frame, so the view can splice just those entries
+    /// into its height index instead of rebuilding it wholesale.
+    pub(crate) heights_tx: Sender<MeasuredHeightChanges>,
 
     pub(crate) hovered_link: Option<LinkHint>,
     pub(crate) selected_link: Option<LinkHint>,
     pub(crate) tooltip: Option<Box<dyn Element>>,
 
     pub(crate) viewport_height: f32,
+    /// Blocks paint newest-first (pin-to-top): `visible_entries` are already
+    /// in visual order; this flips the bottom-alignment of short content,
+    /// selection endpoint ordering, and spacing snap direction to match.
+    pub(crate) reversed: bool,
     /// Scroll offset (px) into the first visible block. The paint origin is shifted
     /// up by this amount, so the visible line window in paint-space is
     /// `[first_entry_offset_px, first_entry_offset_px + viewport_height]`. Used to
@@ -265,6 +317,23 @@ pub struct BlockListElement {
     /// highlight matched substrings. The `&BlockFilterState` handed to `new` only
     /// lives for construction, so we clone it here.
     pub(crate) match_filter: Option<(usize, BlockFilterState)>,
+    /// Compressed finished stores of visible completed blocks: paint
+    /// materialises only its visible slice from these.
+    pub(crate) finished_blocks:
+        HashMap<usize, Arc<dragent_viewer::terminal::model::finished_rows::FinishedRows>>,
+    /// Palette-keyed colour cache for slice materialisation during paint.
+    pub(crate) paint_palette: crate::console::escape_parse::PaletteCache,
+}
+
+/// Measured-height changes detected by one frame's layout pass:
+/// `(block_id, height_px)` for shell blocks and agent blocks whose
+/// painted premise height moved by more than the paint-side epsilon.
+/// Sent over `heights_tx` so the terminal view can apply point splices
+/// to its height index for exactly these entries.
+#[derive(Clone, Debug, Default)]
+pub struct MeasuredHeightChanges {
+    pub blocks: Vec<(usize, f32)>,
+    pub agents: Vec<(usize, f32)>,
 }
 
 impl BlockListElement {
@@ -283,20 +352,23 @@ impl BlockListElement {
         first_entry_offset_px: f32,
         measured_sink: Arc<Mutex<HashMap<usize, f32>>>,
         measured_agent_sink: Arc<Mutex<HashMap<usize, f32>>>,
-        heights_tx: Sender<()>,
+        heights_tx: Sender<MeasuredHeightChanges>,
         glyph_cache: Arc<Mutex<CellGlyphCache>>,
         text_cache: Arc<Mutex<BlockTextCache>>,
         heal_states: &std::collections::HashMap<usize, crate::agent::self_heal::BlockHealState>,
         block_filter: Option<(usize, &BlockFilterState)>,
         clear_gap_trigger_block_id: Option<usize>,
         live_checkpoint_ids: &std::collections::HashSet<usize>,
+        reversed: bool,
     ) -> Self {
         let mut headers = HashMap::new();
         let mut block_status = HashMap::new();
+        let mut finished_blocks = HashMap::new();
         let mut block_lines = HashMap::new();
         let mut all_block_lines = HashMap::new();
         let mut dir_blocks = HashMap::new();
         let mut fix_card_elements: HashMap<usize, Box<dyn Element>> = HashMap::new();
+        let mut primary_cursor_shape: Option<dragent_terminal::CursorShape> = None;
 
         let mut cached_text = text_cache.lock().unwrap();
         cached_text
@@ -358,8 +430,18 @@ impl BlockListElement {
                 // rows intersecting the viewport, so history is not lost or eagerly
                 // laid out just because a command is still running.
                 let start = if cfg!(windows) { 0 } else { 1 };
-                let (lines, leading_blank_trim) = cached_text.live_lines(block_id, emu, theme, block.uses_exact_colors());
+                let (lines, leading_blank_trim) =
+                    cached_text.live_lines(block_id, emu, theme, block.uses_exact_colors());
                 let (c_row, c_col) = emu.cursor_position();
+                // A still-running app's primary-screen DECSCUSR shape (its
+                // cursor is the one painted below); completed/draining
+                // blocks return to the user preference.
+                if !block.is_completed() {
+                    let shape = emu.primary_cursor_shape();
+                    if shape != dragent_terminal::CursorShape::Default {
+                        primary_cursor_shape = Some(shape);
+                    }
+                }
                 let abs_c_row = emu.grid().scrollback_len() + c_row;
                 let adj_row = abs_c_row
                     .saturating_sub(start)
@@ -380,30 +462,33 @@ impl BlockListElement {
                 // Completed block with an active output filter: keep matching lines
                 // from the retained block history.
                 let filtered: Vec<ColoredLine> = block
-                    .lines
-                    .iter()
+                    .finished
+                    .all_colored(&theme)
+                    .into_iter()
                     .filter(|l| filter.matches(&l.plain_text()))
-                    .cloned()
                     .collect();
                 block_lines.insert(block_id, (block.expanded, Arc::new(filtered.clone()), None));
                 all_block_lines.insert(block_id, Arc::new(filtered));
             } else {
-                // Completed block: render the same bounded history retained by the
-                // model and persistence layers.
-                let start = block.lines.len().saturating_sub(COMPLETED_BLOCK_MAX_LINES);
+                // Completed block: history stays in the compressed store;
+                // paint materialises its visible slice from it. Selection
+                // and geometry read the palette-cached full materialisation.
+                finished_blocks.insert(block_id, block.finished.clone());
+                let lines = cached_text.finished_lines(block_id, &block.finished, theme);
+                let start = lines.len().saturating_sub(COMPLETED_BLOCK_MAX_LINES);
                 block_lines.insert(
                     block_id,
                     (
                         block.expanded,
                         if start == 0 {
-                            block.lines.clone()
+                            lines.clone()
                         } else {
-                            Arc::new(block.lines[start..].to_vec())
+                            Arc::new(lines[start..].to_vec())
                         },
                         None,
                     ),
                 );
-                all_block_lines.insert(block_id, block.lines.clone());
+                all_block_lines.insert(block_id, lines);
             }
         }
 
@@ -480,13 +565,15 @@ impl BlockListElement {
                     };
                     agent_block_elements.insert(
                         agent_block_id,
-                        Container::new(crate::terminal::render::agent_block_element::build_agent_block_element(
-                            ab,
-                            ctx,
-                            theme,
-                            mono,
-                            live_checkpoint_ids,
-                        ))
+                        Container::new(
+                            crate::terminal::render::agent_block_element::build_agent_block_element(
+                                ab,
+                                ctx,
+                                theme,
+                                mono,
+                                live_checkpoint_ids,
+                            ),
+                        )
                         .with_padding_left(crate::theme::TERMINAL_PADDING_LEFT)
                         .with_padding_right(crate::theme::TERMINAL_PADDING_LEFT)
                         .with_padding_top(gap)
@@ -501,6 +588,9 @@ impl BlockListElement {
         cached_text
             .rows
             .retain(|id, _| block_lines.contains_key(id));
+        cached_text
+            .finished
+            .retain(|id, _| finished_blocks.contains_key(id));
         drop(cached_text);
         Self {
             text_cache,
@@ -510,10 +600,12 @@ impl BlockListElement {
             all_block_lines,
             bootstrap_lines: bootstrap_lines.to_vec(),
             live_prompt,
+            primary_cursor_shape,
             theme,
             mono,
             cell_metrics,
             height_index,
+            block_divider_enabled: ctx.block_divider_enabled,
             headers,
             block_status,
             agent_block_elements,
@@ -536,7 +628,7 @@ impl BlockListElement {
                 let label = entry_click_hint_label(hint.is_dir, &hint.name);
                 let styles = UiComponentStyles {
                     font_family_id: Some(mono),
-                    font_size: Some(crate::theme::text_size(11.0)),
+                    font_size: Some(crate::theme::type_scale::small()),
                     font_color: Some(theme.main_text()),
                     background: Some(Fill::Solid(theme.surface_3())),
                     border_color: Some(Fill::Solid(theme.outline())),
@@ -551,11 +643,13 @@ impl BlockListElement {
                     ..Default::default()
                 };
                 Some(Tooltip::new(label, styles).build().finish())
-            } else if let Some(ref hint) = ctx.link_hint {
+            } else if ctx.link_hint.is_some()
+                && crate::terminal::input::link_tooltip_enabled()
+            {
                 let label = crate::console::dir_listing::link_click_hint_label();
                 let styles = UiComponentStyles {
                     font_family_id: Some(mono),
-                    font_size: Some(crate::theme::text_size(11.0)),
+                    font_size: Some(crate::theme::type_scale::small()),
                     font_color: Some(theme.main_text()),
                     background: Some(Fill::Solid(theme.surface_3())),
                     border_color: Some(Fill::Solid(theme.outline())),
@@ -574,6 +668,7 @@ impl BlockListElement {
                 None
             },
             viewport_height,
+            reversed,
             first_entry_offset_px,
             viewport_size: None,
             origin: None,
@@ -581,6 +676,8 @@ impl BlockListElement {
             match_filter: block_filter
                 .filter(|(_, f)| !f.is_empty())
                 .map(|(id, f)| (id, f.clone())),
+            finished_blocks,
+            paint_palette: crate::console::escape_parse::PaletteCache::default(),
         }
     }
 }

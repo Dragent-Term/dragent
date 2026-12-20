@@ -322,6 +322,13 @@ impl ScrollableState {
         scrollbar_track_background: Fill,
         ctx: &mut PaintContext,
     ) {
+        // The app's one scrollbar look, when it has set one.
+        let nonactive_scrollbar_thumb_background =
+            crate::elements::scrollbar_style::thumb(nonactive_scrollbar_thumb_background, false);
+        let active_scrollbar_thumb_background =
+            crate::elements::scrollbar_style::thumb(active_scrollbar_thumb_background, true);
+        let scrollbar_track_background =
+            crate::elements::scrollbar_style::track(scrollbar_track_background);
         // Consider the overlaid scrollbar when calculating sizing. This will be used for drawing the scrollbar.
         let scrollbar_size_with_padding = self.scrollbar_size(true) + self.scrollbar_padding(true);
         match self {

@@ -347,6 +347,10 @@ impl Provider {
     }
 
     pub fn auth(self) -> Auth {
+        const GITHUB: &[Field] = &[
+            server("Host", "https://github.com"),
+            secret("token", "Token", "ghp_… or github_pat_…"),
+        ];
         const GITLAB: &[Field] = &[
             secret("token", "Access token", "glpat-…"),
             server("Server", "https://gitlab.com"),
@@ -394,7 +398,7 @@ impl Provider {
         ];
         const SLACK: &[Field] = &[secret("token", "User token", "xoxp-…")];
         match self {
-            Self::Github => Auth::GithubCli,
+            Self::Github => Auth::Fields(GITHUB),
             Self::Gitlab => Auth::Fields(GITLAB),
             Self::Forgejo => Auth::Fields(FORGEJO),
             Self::Linear => Auth::Fields(LINEAR),
@@ -426,8 +430,8 @@ impl Provider {
     pub fn help(self) -> (&'static str, &'static str) {
         match self {
             Self::Github => (
-                "Dragent uses the GitHub CLI's own sign-in for GitHub issues and pull requests.",
-                "https://cli.github.com",
+                "Create a personal access token with repo scope, or sign in with the GitHub CLI. Leave Host empty for github.com.",
+                "https://github.com/settings/tokens/new",
             ),
             Self::Gitlab => (
                 "Create a personal access token with the api scope (read_api if agents should only read). Leave Server empty for gitlab.com.",
@@ -626,24 +630,17 @@ struct Keychain;
 
 impl Secrets for Keychain {
     fn load(&self, account: &str) -> Option<String> {
-        keyring::Entry::new(dragent_paths::keychain_service(), account)
-            .ok()?
-            .get_password()
-            .ok()
+        dragent_host::secrets::get(dragent_paths::keychain_service(), account).ok().flatten()
     }
 
     fn save(&self, account: &str, value: &str) -> Result<(), String> {
-        keyring::Entry::new(dragent_paths::keychain_service(), account)
-            .and_then(|entry| entry.set_password(value))
+        dragent_host::secrets::set(dragent_paths::keychain_service(), account, value)
             .map_err(|error| format!("Couldn't save to the keychain: {error}"))
     }
 
     fn delete(&self, account: &str) {
-        if let Ok(entry) = keyring::Entry::new(dragent_paths::keychain_service(), account) {
-            match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => {}
-                Err(error) => log::warn!("[integrations] keychain delete for {account}: {error}"),
-            }
+        if let Err(error) = dragent_host::secrets::delete(dragent_paths::keychain_service(), account) {
+            log::warn!("[integrations] keychain delete for {account}: {error}");
         }
     }
 }
@@ -865,6 +862,9 @@ pub struct Account {
 /// for GitHub (asks the GitHub CLI).
 pub fn accounts(provider: Provider) -> Vec<Account> {
     if provider == Provider::Github {
+        if let Some(connection) = local_connection(provider) {
+            return build_accounts(provider, Some(connection), &remote::current().connections);
+        }
         return match services::github::cli_status() {
             Status::Connected { account, .. } => vec![Account {
                 selector: "github_cli".into(),
@@ -1046,6 +1046,12 @@ pub fn disconnect(provider: Provider) -> Result<(), String> {
 /// run it off the main thread.
 pub fn status(provider: Provider) -> Status {
     if provider == Provider::Github {
+        if let Some(connection) = connection(provider) {
+            return Status::Connected {
+                account: connection.account,
+                source: connection.source,
+            };
+        }
         return services::github::cli_status();
     }
     match connection(provider) {

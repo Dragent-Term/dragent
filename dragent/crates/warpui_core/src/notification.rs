@@ -15,6 +15,10 @@ pub struct UserNotification {
     data: Option<String>,
     // Whether to play sound with the notification.
     play_sound: bool,
+    // Skip delivery while the app's window is focused: the person is
+    // looking at the app already, so the alert would only duplicate what
+    // is on screen (the in-app surface carries the state instead).
+    suppress_when_foreground: bool,
 }
 
 impl UserNotification {
@@ -32,6 +36,7 @@ impl UserNotification {
             body,
             data,
             play_sound: true,
+            suppress_when_foreground: false,
         }
     }
 
@@ -46,11 +51,18 @@ impl UserNotification {
             body,
             data,
             play_sound,
+            suppress_when_foreground: false,
         }
     }
 
     pub fn with_data(mut self, data: impl Into<String>) -> Self {
         self.data = Some(data.into());
+        self
+    }
+
+    /// Don't deliver while the app's window is focused (see the field).
+    pub fn with_suppress_when_foreground(mut self, suppress: bool) -> Self {
+        self.suppress_when_foreground = suppress;
         self
     }
 
@@ -68,6 +80,10 @@ impl UserNotification {
 
     pub fn play_sound(&self) -> bool {
         self.play_sound
+    }
+
+    pub fn suppress_when_foreground(&self) -> bool {
+        self.suppress_when_foreground
     }
 }
 

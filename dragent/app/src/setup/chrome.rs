@@ -18,10 +18,10 @@ use crate::theme::Theme;
 
 use super::onboarding_flow::OnboardingAction;
 
-pub const INTRO_CONTENT_MAX_WIDTH: f32 = 421.0;
+pub const INTRO_CONTENT_MAX_WIDTH: f32 = 720.0;
 pub const SETUP_CONTENT_MAX_WIDTH: f32 = 608.0;
 
-pub const INTRO_TITLE_SIZE: f32 = 30.0;
+pub const INTRO_TITLE_SIZE: f32 = 44.0;
 pub const SETUP_TITLE_SIZE: f32 = 24.0;
 pub const SUBTITLE_SIZE: f32 = 18.0;
 pub const BODY_SIZE: f32 = 15.0;

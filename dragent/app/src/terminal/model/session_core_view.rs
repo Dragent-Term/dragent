@@ -59,20 +59,23 @@ impl super::session_core_types::TerminalSessionCore {
             .push(SessionEffect::Ui(TerminalEvent::BlocksChanged));
     }
 
-    pub fn shrink_active_clear_gap(
-        &mut self,
+    /// `(height_sum, entry_count)` of shell + agent blocks created after
+    /// the active clear gap's anchor, or `None` when no gap is active.
+    /// The sum covers block heights only (no spacing, no live prompt);
+    /// [`Self::shrink_active_clear_gap_totals`] adds those. Extracted so
+    /// the incremental height sync can maintain the totals by deltas
+    /// instead of rebuilding height maps on every output tick.
+    pub fn active_clear_gap_after_totals(
+        &self,
         block_heights: &std::collections::HashMap<usize, f32>,
         agent_block_heights: &std::collections::HashMap<usize, f32>,
         shell_blocks_created: &std::collections::HashMap<usize, i64>,
         agent_blocks_created: &std::collections::HashMap<usize, i64>,
-        live_prompt_height: f32,
-    ) {
-        let Some(ref mut gap) = self.active_clear_gap else {
-            return;
-        };
+    ) -> Option<(f32, usize)> {
+        let gap = self.active_clear_gap.as_ref()?;
 
-        let mut height_added = 0.0;
-        let mut has_blocks_after = false;
+        let mut height_added = 0.0f32;
+        let mut count_after = 0usize;
 
         // A clear command's own creation order is the boundary. Using only the
         // previous shell block makes agent blocks created between that command
@@ -96,7 +99,7 @@ impl super::session_core_types::TerminalSessionCore {
             };
             if is_after {
                 height_added += h;
-                has_blocks_after = true;
+                count_after += 1;
             }
         }
 
@@ -113,11 +116,29 @@ impl super::session_core_types::TerminalSessionCore {
             };
             if is_after {
                 height_added += h;
-                has_blocks_after = true;
+                count_after += 1;
             }
         }
 
-        if has_blocks_after {
+        Some((height_added, count_after))
+    }
+
+    /// Shrink the active clear gap from precomputed after-anchor totals
+    /// (see [`Self::active_clear_gap_after_totals`]). This is the shared
+    /// tail of both shrink paths, so the map-based and incremental
+    /// callers expire the gap under identical rules.
+    pub fn shrink_active_clear_gap_totals(
+        &mut self,
+        after_height_px: f32,
+        after_count: usize,
+        live_prompt_height: f32,
+    ) {
+        let Some(gap) = self.active_clear_gap.as_mut() else {
+            return;
+        };
+
+        let mut height_added = after_height_px;
+        if after_count > 0 {
             height_added += 24.0;
         }
         height_added += live_prompt_height;
@@ -131,6 +152,25 @@ impl super::session_core_types::TerminalSessionCore {
                     .push(SessionEffect::Ui(TerminalEvent::BlocksChanged));
             }
         }
+    }
+
+    pub fn shrink_active_clear_gap(
+        &mut self,
+        block_heights: &std::collections::HashMap<usize, f32>,
+        agent_block_heights: &std::collections::HashMap<usize, f32>,
+        shell_blocks_created: &std::collections::HashMap<usize, i64>,
+        agent_blocks_created: &std::collections::HashMap<usize, i64>,
+        live_prompt_height: f32,
+    ) {
+        let Some((after_height_px, after_count)) = self.active_clear_gap_after_totals(
+            block_heights,
+            agent_block_heights,
+            shell_blocks_created,
+            agent_blocks_created,
+        ) else {
+            return;
+        };
+        self.shrink_active_clear_gap_totals(after_height_px, after_count, live_prompt_height);
     }
 
     pub fn is_clear_command(command: &str) -> bool {
@@ -168,7 +208,39 @@ impl super::session_core_types::TerminalSessionCore {
             crate::console::escape_parse::snapshot_emulator_lines(&self.session, theme);
     }
 
+    /// Re-derive the UI-side cursor shapes from the owning emulator.
+    ///
+    /// The emulator stores DECSCUSR per screen; this mirrors the active
+    /// block's emulator while a command runs, and the session (prompt)
+    /// emulator otherwise — so a finished command's shape clears at
+    /// `precmd` and the user's preference returns. A draining block no
+    /// longer owns the cursor: its command already finished.
+    pub(crate) fn sync_cursor_shapes(&mut self) {
+        use dragent_terminal::CursorShape;
+        let shape_or_none = |shape: CursorShape| {
+            if shape == CursorShape::Default {
+                None
+            } else {
+                Some(shape)
+            }
+        };
+        let (primary, active) = {
+            let emu = self
+                .active_block_id
+                .and_then(|id| self.blocks.get(id))
+                .and_then(|b| b.emulator.as_deref())
+                .unwrap_or(&self.session);
+            (
+                emu.primary_cursor_shape(),
+                emu.cursor_shape(),
+            )
+        };
+        self.alt_ui.primary_app_cursor_shape = shape_or_none(primary);
+        self.alt_ui.app_cursor_shape = shape_or_none(active);
+    }
+
     pub(crate) fn sync_alt_screen_edges(&mut self) {
+        self.sync_cursor_shapes();
         let session_alt = self.session.alt_screen_active();
         let block_alt = self
             .active_block_id
@@ -191,10 +263,45 @@ impl super::session_core_types::TerminalSessionCore {
         }
     }
 
+    /// The program is about to redraw because this app asked it to.
+    pub(crate) fn note_redraw_asked(&mut self) {
+        self.redraw_asked_at = Some(web_time::Instant::now());
+    }
+
+    /// When output last arrived and when its unbroken run began, as signs of
+    /// an agent at work. A run that only began as the answer to a redraw this
+    /// app asked for counts from [`REDRAW_ANSWER`] after the asking.
+    pub(crate) fn drawing_run(&self) -> (Option<web_time::Instant>, Option<web_time::Instant>) {
+        let since = match (self.output_run_since, self.redraw_asked_at) {
+            (Some(since), Some(asked)) if since >= asked => {
+                Some(since.max(asked + super::session_core_types::REDRAW_ANSWER))
+            }
+            (since, _) => since,
+        };
+        (self.output_at, since)
+    }
+
     /// Apply a measured viewport size and optionally resize the emulator grid.
-    pub fn apply_size_update(&mut self, update: SizeUpdate, send_sigwinch: impl FnOnce(u16, u16)) {
+    pub fn apply_size_update(&mut self, update: SizeUpdate, mut send_sigwinch: impl FnMut(u16, u16)) {
         use super::session_core_types::HostResizeGate;
         if self.host_resize_gate == HostResizeGate::AwaitingView {
+            return;
+        }
+        if self.host_repaint_pending && self.host_resize_gate == HostResizeGate::Live {
+            // The screen started blank (unreadable checkpoint): a size change
+            // makes the program redraw, even when the size ends up the same.
+            self.host_repaint_pending = false;
+            let (rows, cols) = (update.info.rows, update.info.cols);
+            self.note_redraw_asked();
+            send_sigwinch(rows.saturating_sub(1).max(1), cols);
+            self.size = update.info;
+            self.session.resize(rows as usize, cols as usize);
+            if let Some(block) = self.active_block_id.and_then(|id| self.blocks.get_mut(id)) {
+                block.resize(rows as usize, cols as usize);
+            }
+            send_sigwinch(rows, cols);
+            self.pending_effects.push(SessionEffect::Ui(TerminalEvent::SizeChanged));
+            self.pending_effects.push(SessionEffect::Ui(TerminalEvent::OutputAppended));
             return;
         }
         // An alt-screen transition must push through even when pixel size is
@@ -225,6 +332,7 @@ impl super::session_core_types::TerminalSessionCore {
         // resizing our local grid leaves the process drawing bottom rows that
         // are clipped behind Dragent's pinned AI input panel.
         if self.host_resize_gate == HostResizeGate::Live {
+            self.note_redraw_asked();
             send_sigwinch(update.info.rows, update.info.cols);
         }
         crate::terminal::performance::RESIZE_APPLY.record(started.elapsed());
@@ -300,9 +408,10 @@ impl super::session_core_types::TerminalSessionCore {
             .is_some();
         if agent && self.app_colors.is_none() {
             let rgb = |c: warpui::color::ColorU| (c.r, c.g, c.b);
+            let (foreground, background) = previous.reported_colors();
             self.app_colors = Some(dragent_host::screen_protocol::TerminalColors {
-                foreground: rgb(previous.foreground),
-                background: rgb(previous.background),
+                foreground: rgb(foreground),
+                background: rgb(background),
                 is_dark: previous.is_dark,
             });
         }

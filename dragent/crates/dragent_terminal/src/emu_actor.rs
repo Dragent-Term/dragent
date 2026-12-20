@@ -51,7 +51,7 @@ impl VtActor for Interpreter {
     fn control(&mut self, byte: u8) {
         match byte {
             0x07 => {
-                if self.audible_bell {
+                if self.audible_bell && bell::audible_bell_enabled() {
                     bell::ring_bell();
                 }
                 self.events.push(TermEvent::Bell);
@@ -86,14 +86,42 @@ impl VtActor for Interpreter {
                 b'n' if Self::param(params, 0, 0) == 996 => {
                     self.events.push(TermEvent::ColorSchemeQuery);
                 }
+                // Kitty keyboard query (CSI ? u) — reply with the current
+                // progressive-enhancement flags (CSI ? <flags> u).
+                b'u' => {
+                    let flags = self.mode.kitty_keyboard_flags();
+                    self.events
+                        .push(TermEvent::Reply(format!("\x1b[?{flags}u").into_bytes()));
+                }
                 _ => {}
             }
             return;
         }
 
-        // ── Kitty keyboard flags (CSI > <flags> ; <mode> u) ───────────────────
-        if private == Some(b'>') && action == b'u' {
-            self.set_kitty_keyboard_flags(params);
+        // ── Kitty keyboard flags ──────────────────────────────────────────────
+        // Set (CSI = <flags> ; <mode> u), push (CSI > <flags> u), pop
+        // (CSI < <count> u), plus the legacy CSI > <flags> ; <mode> u forms
+        // with mode 4 = push / 5 = pop that existing clients send. A push
+        // onto a full stack evicts the oldest entry (protocol requirement);
+        // the interpreter's own push is capacity-guarded, so evict here.
+        if matches!(private, Some(b'>') | Some(b'=') | Some(b'<')) && action == b'u' {
+            let is_push = private == Some(b'>')
+                && (params.len() <= 1 || Self::param(params, 1, 1) == 4);
+            if is_push && self.keyboard_stack.len() >= super::emulator::KITTY_KEYBOARD_STACK_MAX
+            {
+                self.keyboard_stack.remove(0);
+            }
+            if private == Some(b'<') {
+                let count = Self::param(params, 0, 1) as usize;
+                let count = count.min(self.keyboard_stack.len() + 1);
+                for _ in 0..count {
+                    self.set_kitty_keyboard_flags(&[0, 5]);
+                }
+            } else if is_push && params.len() <= 1 {
+                self.set_kitty_keyboard_flags(&[Self::param(params, 0, 0), 4]);
+            } else {
+                self.set_kitty_keyboard_flags(params);
+            }
             return;
         }
 
@@ -102,9 +130,24 @@ impl VtActor for Interpreter {
         }
 
         // ── DECSCUSR cursor shape: CSI n SP q ────────────────────────────────
+        // Recorded against the active screen only (primary vs alt), so an
+        // alt-screen app's shape never sticks to the prompt after exit.
+        // Param 0 resets that screen's shape to the user's preference.
         if intermediates == [b' '] && action == b'q' {
             let shape = CursorShape::from_param(Self::param(params, 0, 0));
+            self.screens.set_active_cursor_shape(shape);
             self.events.push(TermEvent::CursorShape(shape));
+            return;
+        }
+
+        // ── DECSTR soft reset: CSI ! p ───────────────────────────────────────
+        // Resets the pen and the active screen's cursor shape (the rest of
+        // DECSTR's mode resets are out of scope here).
+        if intermediates == [b'!'] && action == b'p' {
+            self.style = Style::default();
+            self.screens.reset_active_cursor_shape();
+            self.events
+                .push(TermEvent::CursorShape(self.screens.active_cursor_shape()));
             return;
         }
 
@@ -118,7 +161,7 @@ impl VtActor for Interpreter {
         };
 
         match action {
-            b'm' => self.apply_sgr(params),
+            b'm' => self.apply_sgr(params, &[]),
 
             // Cursor movement.
             b'A' => self
@@ -265,6 +308,23 @@ impl VtActor for Interpreter {
         }
     }
 
+    fn csi_with_colons(
+        &mut self,
+        params: &[u16],
+        colon_before: &[bool],
+        private: Option<u8>,
+        intermediates: &[u8],
+        action: u8,
+    ) {
+        // SGR needs the separators (`4:3` vs `4;3`); everything else takes
+        // the flattened path in `csi`.
+        if private.is_none() && intermediates.is_empty() && action == b'm' {
+            self.apply_sgr(params, colon_before);
+            return;
+        }
+        self.csi(params, private, intermediates, action);
+    }
+
     fn esc(&mut self, _intermediates: &[u8], byte: u8) {
         match byte {
             b'7' => self.screens.active().save_cursor(),
@@ -287,6 +347,9 @@ impl VtActor for Interpreter {
                 self.screens.grid = Grid::new(rows, cols, self.max_scrollback);
                 self.screens.inactive_grid = Grid::new(rows, cols, 0);
                 self.screens.alt_active = false;
+                self.screens.reset_all_cursor_shapes();
+                self.events
+                    .push(TermEvent::CursorShape(self.screens.active_cursor_shape()));
                 self.style = Style::default();
                 self.mode = TermMode::DEFAULT;
                 self.active_hyperlink_id = 0;
@@ -299,6 +362,15 @@ impl VtActor for Interpreter {
     }
 
     fn osc(&mut self, payload: &[u8]) {
+        // OSC 52 read queries never become writes; surface them so the host
+        // can apply its clipboard-access policy. Writes keep flowing
+        // through handle_osc (which drops the `?` form as before).
+        if let Some(rest) = payload.strip_prefix(b"52;") {
+            let text = String::from_utf8_lossy(rest);
+            if let Some(targets) = super::emulator::parse_osc52_read(&text) {
+                self.events.push(TermEvent::ClipboardReadRequest(targets));
+            }
+        }
         self.handle_osc(payload);
     }
     fn apc(&mut self, payload: &[u8]) {

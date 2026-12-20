@@ -12,4 +12,4 @@ pub mod settings;
 mod tests;
 
 pub use onboarding_flow::{OnboardingEvent, OnboardingFlow};
-pub use settings::{reset_for_onboarding, UiSettings};
+pub use settings::{reset_for_onboarding, UiSettings, WindowMaterialSetting};

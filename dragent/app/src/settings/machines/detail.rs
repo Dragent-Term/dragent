@@ -23,7 +23,7 @@ use warpui::elements::{
 };
 use warpui_core::elements::Hoverable;
 use warpui_core::platform::Cursor;
-use warpui_core::scene::Border;
+use warpui_core::scene::{Border, CornerRadius, Radius};
 
 fn act(action: MachineAction) -> SettingsAction {
     SettingsAction::Machine(action)
@@ -231,7 +231,9 @@ impl SettingsView {
                         false,
                         act(MachineAction::Edit(machine.id.clone())),
                     ),
+                    self.plain_ssh_menu_row(theme, machine),
                     mui::menu_separator(theme),
+                    self.decommission_menu_row(theme),
                     mui::menu_row(
                         theme,
                         ui,
@@ -245,7 +247,7 @@ impl SettingsView {
                         act(MachineAction::RequestDelete),
                     ),
                 ],
-                200.0,
+                260.0,
             )
         });
         actions = actions.with_child(mui::with_menu(more, menu, true));
@@ -303,25 +305,73 @@ impl SettingsView {
         let (title, action) = match (connection.ssh, connection.runtime) {
             (SshState::Failed, _) => (
                 format!("Couldn't reach {}", machine.name()),
-                Some(mui::button(
-                    theme,
-                    ui,
-                    self.view_id,
-                    self.hover("machines:problem-edit"),
-                    Some(AppIcon::Settings),
-                    "Edit connection",
-                    Variant::Secondary,
-                    Size::Xs,
-                    true,
-                    act(MachineAction::Edit(machine.id.clone())),
-                )),
+                Some(
+                    Flex::row()
+                        .with_main_axis_size(MainAxisSize::Min)
+                        .with_spacing(8.0)
+                        .with_child(self.plain_ssh_button(theme, machine))
+                        .with_child(mui::button(
+                            theme,
+                            ui,
+                            self.view_id,
+                            self.hover("machines:problem-edit"),
+                            Some(AppIcon::Settings),
+                            "Edit connection",
+                            Variant::Secondary,
+                            Size::Xs,
+                            true,
+                            act(MachineAction::Edit(machine.id.clone())),
+                        ))
+                        .finish(),
+                ),
             ),
-            (SshState::Connected, RuntimeState::Failed | RuntimeState::Stopped) => {
-                ("The workspace runtime isn't running".to_string(), None)
-            }
+            (SshState::Connected, RuntimeState::Failed | RuntimeState::Stopped) => (
+                "The workspace runtime isn't running".to_string(),
+                Some(self.plain_ssh_button(theme, machine)),
+            ),
             _ => return None,
         };
-        Some(mui::notice(theme, ui, Tone::Error, &title, Some(error.clone()), action))
+        let notice = mui::notice(theme, ui, Tone::Error, &title, Some(error.clone()), action);
+        // The classified message explains and guides; the raw log that
+        // produced it stays one toggle away, like the form's connection test.
+        let Some(detail) = connection
+            .error_detail
+            .as_ref()
+            .filter(|detail| !detail.is_empty())
+        else {
+            return Some(notice);
+        };
+        let shown = self.machines.show_connection_log;
+        let mut column = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(8.0)
+            .with_child(notice)
+            .with_child(mui::button(
+                theme,
+                ui,
+                self.view_id,
+                self.hover("machines:connection-log"),
+                Some(if shown {
+                    AppIcon::ChevronUp
+                } else {
+                    AppIcon::ChevronDown
+                }),
+                if shown { "Hide log" } else { "Show log" },
+                Variant::Ghost,
+                Size::Xs,
+                true,
+                act(MachineAction::ToggleConnectionLog),
+            ));
+        if shown {
+            column = column.with_child(
+                Container::new(mui::text(ui, detail.clone(), 11.5, theme.sub_text()))
+                    .with_background_color(theme.surface_1())
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+                    .with_uniform_padding(12.0)
+                    .finish(),
+            );
+        }
+        Some(column.finish())
     }
 
     /// Labelled tabs with an accent underline on the active one.
@@ -432,7 +482,16 @@ impl SettingsView {
         let ssh = connection.map(|c| c.ssh).unwrap_or(SshState::Disconnected);
         let badge = match ssh {
             SshState::Connected => mui::pill(theme, ui, "Connected", Tone::Success),
-            SshState::Connecting => mui::pill(theme, ui, "Connecting", Tone::Info),
+            SshState::Connecting => mui::pill(
+                theme,
+                ui,
+                if connection.is_some_and(|c| c.reconnecting()) {
+                    "Reconnecting"
+                } else {
+                    "Connecting"
+                },
+                Tone::Info,
+            ),
             SshState::Failed => mui::pill(theme, ui, "Failed", Tone::Error),
             SshState::Disconnected => mui::pill(theme, ui, "Disconnected", Tone::Neutral),
         };
@@ -1275,12 +1334,14 @@ impl SettingsView {
         confirm: &Confirmation,
     ) -> Box<dyn Element> {
         let ui = self.ui_font;
-        let (icon, title, body, destructive) = match confirm {
+        let (icon, title, body, destructive, confirm_label, confirm_action) = match confirm {
             Confirmation::DeleteBlocked => (
                 AppIcon::FolderGit,
                 "This machine still has projects",
                 "Remove its projects from the Projects tab first, then delete the machine.".to_string(),
                 false,
+                "",
+                MachineAction::CancelConfirm,
             ),
             Confirmation::Delete(id) => (
                 AppIcon::Trash,
@@ -1290,6 +1351,19 @@ impl SettingsView {
                     store.machine(id).map(|m| m.name()).unwrap_or_default()
                 ),
                 true,
+                "Delete machine",
+                MachineAction::ConfirmDelete,
+            ),
+            Confirmation::Decommission(id) => (
+                AppIcon::Trash,
+                "Remove Dragent from this machine?",
+                format!(
+                    "The workspace runtime on \"{}\" is stopped and removed, with its autostart and installed binaries. Your projects and files on the machine are kept. The saved machine stays here; connect again any time to reinstall.",
+                    store.machine(id).map(|m| m.name()).unwrap_or_default()
+                ),
+                true,
+                "Remove Dragent",
+                MachineAction::ConfirmDecommission,
             ),
         };
         let actions = if destructive {
@@ -1312,11 +1386,11 @@ impl SettingsView {
                     self.view_id,
                     self.hover("machines:confirm-delete"),
                     Some(AppIcon::Trash),
-                    "Delete machine",
+                    confirm_label,
                     Variant::Destructive,
                     Size::Md,
                     true,
-                    act(MachineAction::ConfirmDelete),
+                    act(confirm_action),
                 ),
             ]
         } else {

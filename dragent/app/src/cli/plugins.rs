@@ -275,6 +275,7 @@ fn entries_for(planned: &[Planned], existing: &[McpServerEntry]) -> (Vec<McpServ
             token_url: old.and_then(|old| old.token_url.clone()),
             oauth_scope: old.and_then(|old| old.oauth_scope.clone()),
             sync_agents: old.map(|old| old.sync_agents.clone()).unwrap_or_default(),
+            disabled_tools: old.map(|old| old.disabled_tools.clone()).unwrap_or_default(),
         });
     }
     (entries, revoke)
@@ -958,6 +959,7 @@ mod tests {
             token_url: None,
             oauth_scope: None,
             sync_agents: Vec::new(),
+            disabled_tools: Vec::new(),
         }
     }
 

@@ -609,7 +609,7 @@ pub(crate) fn record_edit_panel(
             ConstrainedBox::new(
                 Container::new(ChildView::new(&editor).finish())
                     .with_uniform_padding(7.0)
-                    .with_background_color(theme.background)
+                    .with_background_color(theme.content_background())
                     .with_border(Border::all(1.0).with_border_color(if error.is_some() {
                         theme.ui_red()
                     } else {
@@ -720,7 +720,7 @@ pub(crate) fn record_edit_button(
             } else if state.is_hovered() && enabled {
                 theme.surface_2()
             } else {
-                theme.background
+                theme.content_background()
             })
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))

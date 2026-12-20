@@ -188,31 +188,51 @@ pub fn search(kind: LinkKind, root: &Path, query: &str) -> Result<Vec<PromptLink
 }
 
 fn search_pull_requests(root: &Path, query: &str) -> Result<Vec<PromptLink>, String> {
-    let mut command = crate::process_ext::gh_command();
-    command.args([
-        "pr",
-        "list",
-        "--limit",
-        "40",
-        "--state",
-        "all",
-        "--json",
-        "number,title,url,body,headRefName,state",
-    ]);
-    if !query.trim().is_empty() {
-        command.args(["--search", query.trim()]);
-    }
-    let output = command
-        .current_dir(root)
-        .no_window()
-        .output()
-        .map_err(|error| format!("Could not run GitHub CLI: {error}"))?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("GitHub search failed: {}", detail.trim()));
-    }
-    let rows: Vec<Value> = serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("GitHub returned invalid data: {error}"))?;
+    #[cfg(not(target_family = "wasm"))]
+    let direct = dragent_host::github::try_execute(
+        root,
+        &dragent_host::pull_requests::Operation::List {
+            state: "all".to_string(),
+            search: query.trim().to_string(),
+            limit: 40,
+        },
+    );
+    #[cfg(target_family = "wasm")]
+    let direct: Option<Result<String, String>> = None;
+    let rows: Vec<Value> = match direct {
+        Some(result) => {
+            let text = result?;
+            serde_json::from_str(&text)
+                .map_err(|error| format!("GitHub returned invalid data: {error}"))?
+        }
+        None => {
+            let mut command = crate::process_ext::gh_command();
+            command.args([
+                "pr",
+                "list",
+                "--limit",
+                "40",
+                "--state",
+                "all",
+                "--json",
+                "number,title,url,body,headRefName,state",
+            ]);
+            if !query.trim().is_empty() {
+                command.args(["--search", query.trim()]);
+            }
+            let output = command
+                .current_dir(root)
+                .no_window()
+                .output()
+                .map_err(|error| format!("Could not run GitHub CLI: {error}"))?;
+            if !output.status.success() {
+                let detail = String::from_utf8_lossy(&output.stderr);
+                return Err(format!("GitHub search failed: {}", detail.trim()));
+            }
+            serde_json::from_slice(&output.stdout)
+                .map_err(|error| format!("GitHub returned invalid data: {error}"))?
+        }
+    };
     Ok(rows
         .into_iter()
         .filter_map(|row| {

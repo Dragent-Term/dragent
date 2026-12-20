@@ -1,37 +1,55 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="sq" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#16202e"/><stop offset="1" stop-color="#0a0e15"/>
+    <!-- outer frame: the tile's bevelled edge, lit from the top -->
+    <linearGradient id="frame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5b606a"/>
+      <stop offset="0.5" stop-color="#25282d"/>
+      <stop offset="1" stop-color="#08090b"/>
     </linearGradient>
-    <radialGradient id="aur1" cx="0.30" cy="0.24" r="0.55">
-      <stop offset="0" stop-color="#19aad8" stop-opacity="0.20"/>
-      <stop offset="1" stop-color="#19aad8" stop-opacity="0"/>
+    <!-- raised plateau, slightly domed -->
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2e3138"/>
+      <stop offset="1" stop-color="#121317"/>
+    </linearGradient>
+    <radialGradient id="dome" cx="0.38" cy="0.18" r="0.9">
+      <stop offset="0" stop-color="#7c818c" stop-opacity="0.45"/>
+      <stop offset="0.45" stop-color="#3a3d44" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="aur2" cx="0.80" cy="0.82" r="0.55">
-      <stop offset="0" stop-color="#6b5bd6" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#6b5bd6" stop-opacity="0"/>
+    <radialGradient id="gloss" cx="0.5" cy="0.35" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="fUp" x1="0" y1="0" x2="1" y2="0.9">
-      <stop offset="0" stop-color="#9df5ff"/>
-      <stop offset="0.55" stop-color="#4fd4f6"/>
-      <stop offset="1" stop-color="#22b4e4"/>
+    <linearGradient id="lip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="0.25" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.5"/>
     </linearGradient>
-    <linearGradient id="fLo" x1="0" y1="0" x2="0.9" y2="1">
-      <stop offset="0" stop-color="#1587c0"/>
-      <stop offset="0.6" stop-color="#0d5da4"/>
-      <stop offset="1" stop-color="#3a3f9e"/>
-    </linearGradient>
-    <linearGradient id="fTail" x1="1" y1="1" x2="0" y2="0">
-      <stop offset="0" stop-color="#0e6f9e"/>
-      <stop offset="1" stop-color="#2fd4c8"/>
-    </linearGradient>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <clipPath id="plateClip"><rect x="136" y="136" width="752" height="752" rx="156"/></clipPath>
+    <linearGradient id="fUp" x1="0" y1="0" x2="1" y2="0.9"><stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#e2e5ea"/><stop offset="1" stop-color="#b9bec7"/></linearGradient>
+    <linearGradient id="fLo" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#a9afb9"/><stop offset="0.6" stop-color="#737883"/><stop offset="1" stop-color="#50545e"/></linearGradient>
+    <linearGradient id="fTail" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#d4471a"/><stop offset="1" stop-color="#ff8a4d"/></linearGradient>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sq)"/>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#aur1)"/>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#aur2)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#frame)"/>
+  <rect x="136" y="136" width="752" height="752" rx="156" fill="url(#plate)"/>
+  <rect x="136" y="136" width="752" height="752" rx="156" fill="url(#dome)"/>
+  <g clip-path="url(#plateClip)">
+    <ellipse cx="470" cy="170" rx="520" ry="300" fill="url(#gloss)"/>
+    <!-- the mark's shadow on the plateau -->
+    <g filter="url(#drop)" transform="translate(18,34)" opacity="0.75">
+      <polygon points="814,512 389,812 389,670 606,512" fill="#000"/>
+      <polygon points="389,812 389,670 212,545 231,706" fill="#000"/>
+      <polygon points="389,212 814,512 606,512 389,354" fill="#000"/>
+    </g>
+  </g>
+  <rect x="138" y="138" width="748" height="748" rx="154" fill="none" stroke="url(#lip)" stroke-width="4"/>
+  <rect x="101" y="101" width="822" height="822" rx="185" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="2"/>
   <polygon points="814,512 389,812 389,670 606,512" fill="url(#fLo)"/>
   <polygon points="389,812 389,670 212,545 231,706" fill="url(#fTail)"/>
   <polygon points="389,212 814,512 606,512 389,354" fill="url(#fUp)"/>
-  <polygon points="389,212 814,512 795,512 389,229" fill="#d6f9ff" opacity="0.92"/>
-  <polygon points="389,670 212,545 218,556 389,681" fill="#8feee2" opacity="0.55"/>
+  <polygon points="389,212 814,512 795,512 389,229" fill="#ffffff" opacity="0.95"/>
+  <polygon points="389,670 212,545 218,556 389,681" fill="#ffd2b0" opacity="0.6"/>
 </svg>

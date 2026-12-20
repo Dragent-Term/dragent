@@ -101,9 +101,20 @@ use web_time::Instant;
 impl TerminalView {
     #[cfg(any(test, feature = "performance-harness"))]
     pub fn new(cwd: PathBuf, preferred_shell: Option<String>, ctx: &mut ViewContext<Self>) -> Self {
+        Self::new_with_env(cwd, preferred_shell, Vec::new(), ctx)
+    }
+
+    /// Like [`Self::new`], with extra variables in the shell's environment.
+    #[cfg(any(test, feature = "performance-harness"))]
+    pub fn new_with_env(
+        cwd: PathBuf,
+        preferred_shell: Option<String>,
+        env: Vec<(String, String)>,
+        ctx: &mut ViewContext<Self>,
+    ) -> Self {
         Self::new_inner(
             cwd,
-            super::terminal_session::TerminalBackend::Local { preferred_shell },
+            super::terminal_session::TerminalBackend::Local { preferred_shell, env },
             ctx,
         )
     }
@@ -198,6 +209,7 @@ impl TerminalView {
         delta: &dragent_session_protocol::TerminalDelta,
         ctx: &mut ViewContext<Self>,
     ) {
+        self.flush_remote_feed(ctx);
         use dragent_session_protocol::TerminalDelta as D;
         if !self.is_remote {
             return;
@@ -316,6 +328,7 @@ impl TerminalView {
         blocks: Vec<dragent_session_protocol::WireAgentBlock>,
         ctx: &mut ViewContext<Self>,
     ) {
+        self.flush_remote_feed(ctx);
         if !self.is_remote {
             return;
         }
@@ -369,6 +382,7 @@ impl TerminalView {
         state: &dragent_session_protocol::TerminalSurfaceState,
         ctx: &mut ViewContext<Self>,
     ) {
+        self.flush_remote_feed(ctx);
         if !self.is_remote {
             return;
         }

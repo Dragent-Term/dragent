@@ -31,6 +31,36 @@ pub struct MirrorFeed {
     pub gap: bool,
 }
 
+/// How one stream chunk relates to a snapshot's `output_offset`: the snapshot
+/// already reflects every byte before that offset, so chunks must not apply
+/// those bytes a second time on top of the seeded screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotTrim {
+    /// The chunk starts at or after the snapshot offset: apply it normally.
+    Live,
+    /// The chunk ends at or before the snapshot offset: skip feeding it.
+    AlreadySeen,
+    /// The chunk straddles the snapshot offset: only the bytes from `skip`
+    /// onward are newer than the snapshot.
+    Straddles { skip: usize },
+}
+
+/// Classify a chunk of `data_len` bytes at `base` against a snapshot taken at
+/// `snapshot_offset`. A zero `snapshot_offset` means no snapshot is in play.
+pub fn snapshot_trim(base: u64, data_len: u64, snapshot_offset: u64) -> SnapshotTrim {
+    if snapshot_offset == 0 || base >= snapshot_offset {
+        return SnapshotTrim::Live;
+    }
+    let end = base.saturating_add(data_len);
+    if end <= snapshot_offset {
+        SnapshotTrim::AlreadySeen
+    } else {
+        SnapshotTrim::Straddles {
+            skip: (snapshot_offset - base) as usize,
+        }
+    }
+}
+
 /// Cursor state for one bound host session mirror.
 #[derive(Debug, Clone)]
 pub struct HostMirror {
@@ -106,7 +136,28 @@ impl HostMirror {
 
 #[cfg(test)]
 mod tests {
-    use super::{HostMirror, MAX_MIRROR_FAILURES};
+    use super::{snapshot_trim, HostMirror, SnapshotTrim, MAX_MIRROR_FAILURES};
+
+    #[test]
+    fn snapshot_trim_classifies_chunks_against_the_snapshot_offset() {
+        // No snapshot in play, and chunks at/after the offset, apply normally.
+        assert_eq!(snapshot_trim(0, 10, 0), SnapshotTrim::Live);
+        assert_eq!(snapshot_trim(10, 5, 10), SnapshotTrim::Live);
+        assert_eq!(snapshot_trim(20, 5, 10), SnapshotTrim::Live);
+        // Chunks ending at or before the offset are already in the snapshot.
+        assert_eq!(snapshot_trim(0, 10, 10), SnapshotTrim::AlreadySeen);
+        assert_eq!(snapshot_trim(0, 10, 15), SnapshotTrim::AlreadySeen);
+        assert_eq!(snapshot_trim(10, 0, 15), SnapshotTrim::AlreadySeen);
+        // A straddling chunk keeps only its post-snapshot suffix.
+        assert_eq!(
+            snapshot_trim(10, 10, 15),
+            SnapshotTrim::Straddles { skip: 5 }
+        );
+        assert_eq!(
+            snapshot_trim(0, 10, 3),
+            SnapshotTrim::Straddles { skip: 3 }
+        );
+    }
 
     #[test]
     fn fresh_mirror_feeds_first_chunk_whole() {

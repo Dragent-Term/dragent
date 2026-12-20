@@ -39,6 +39,9 @@ pub enum ShellLinkStatus {
 pub enum SessionEffect {
     Ui(TerminalEvent),
     PtyWrite(Vec<u8>),
+    /// An OSC 52 read query the policy allowed: the model (which can reach
+    /// the app clipboard) answers it and emits the reply as a PtyWrite.
+    ClipboardReadRequest(String),
 }
 
 #[derive(Clone, Debug)]
@@ -68,6 +71,8 @@ pub enum HostResizeGate {
 
 /// Output gaps shorter than this keep one run of output going.
 pub(crate) const OUTPUT_RUN_GAP: std::time::Duration = std::time::Duration::from_millis(3500);
+/// How long a program, on a far machine too, may take to redraw when asked.
+pub(crate) const REDRAW_ANSWER: std::time::Duration = std::time::Duration::from_millis(2000);
 
 pub struct TerminalSessionCore {
     pub pending_effects: Vec<SessionEffect>,
@@ -117,8 +122,14 @@ pub struct TerminalSessionCore {
     /// spinner the whole time it works, so a long run means it's working.
     pub(crate) output_at: Option<web_time::Instant>,
     pub(crate) output_run_since: Option<web_time::Instant>,
+    /// When this app last made the program redraw (a resize, a focus
+    /// report): what it draws in answer says nothing about it working.
+    pub(crate) redraw_asked_at: Option<web_time::Instant>,
     /// Whether layout sizes may reach a host-backed PTY yet.
     pub(crate) host_resize_gate: HostResizeGate,
+    /// The host's checkpoint came from another build and was replaced by a
+    /// blank screen: the next live size update asks the program to repaint.
+    pub(crate) host_repaint_pending: bool,
     pub(crate) suppress_startup_output: bool,
     pub(crate) active_block_id: Option<usize>,
     /// Set when the user submits `clear`/`cls`; honored on the next screen

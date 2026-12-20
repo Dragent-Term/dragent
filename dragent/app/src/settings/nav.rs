@@ -43,11 +43,11 @@ const UMBRELLA_ORG: &str = "Organisation";
 
 const NAV_ITEMS: &[NavItemMeta] = &[
     NavItemMeta { section: SettingsSection::Usage, label: "Usage", icon: "Usage", umbrella: Some(UMBRELLA_AGENT), system: false, keywords: "usage tokens cost spend limits rate limit quota plan claude codex opencode" },
-    NavItemMeta { section: SettingsSection::AgentAccounts, label: "Agent Accounts", icon: "Account", umbrella: Some(UMBRELLA_AGENT), system: false, keywords: "provider accounts personal work login authentication profiles" },
+    NavItemMeta { section: SettingsSection::AgentAccounts, label: "Provider accounts", icon: "Account", umbrella: Some(UMBRELLA_AGENT), system: false, keywords: "provider accounts agent accounts personal work login sign in authentication profiles claude codex cursor" },
     NavItemMeta {
         section: SettingsSection::Machines,
         label: "Machines",
-        icon: "Server",
+        icon: "Monitor",
         umbrella: None,
         system: false,
         keywords: "machines ssh remote server connections host runtime projects",
@@ -59,6 +59,14 @@ const NAV_ITEMS: &[NavItemMeta] = &[
         umbrella: None,
         system: false,
         keywords: "account sign in profile user",
+    },
+    NavItemMeta {
+        section: SettingsSection::General,
+        label: "General",
+        icon: "General",
+        umbrella: None,
+        system: false,
+        keywords: "general workspace startup restore confirm links sidebar status lanes group needs review settled done",
     },
     NavItemMeta {
         section: SettingsSection::Appearance,
@@ -209,6 +217,14 @@ const NAV_ITEMS: &[NavItemMeta] = &[
         keywords: "notifications sounds alerts desktop",
     },
     NavItemMeta {
+        section: SettingsSection::QuickCommands,
+        label: "Quick commands",
+        icon: "Terminal",
+        umbrella: None,
+        system: true,
+        keywords: "quick commands snippets terminal reusable global project scope",
+    },
+    NavItemMeta {
         section: SettingsSection::RemoteAccess,
         label: "Remote Access",
         icon: "Remote",
@@ -251,6 +267,31 @@ const NAV_ITEMS: &[NavItemMeta] = &[
 ];
 
 const UMBRELLAS: &[&str] = &[UMBRELLA_AGENT, UMBRELLA_EDITOR, UMBRELLA_ORG];
+
+/// One Settings page as the search window finds it.
+#[derive(Clone, Copy, Debug)]
+pub struct SearchEntry {
+    pub section: SettingsSection,
+    pub title: &'static str,
+    /// The group it sits under ("Agent", "Organisation", "System"…).
+    pub group: &'static str,
+    pub keywords: &'static str,
+}
+
+/// Every page in the Settings navigation, in its order.
+pub fn search_entries() -> Vec<SearchEntry> {
+    NAV_ITEMS
+        .iter()
+        .map(|item| SearchEntry {
+            section: item.section,
+            title: item.label,
+            group: item
+                .umbrella
+                .unwrap_or(if item.system { "System" } else { "General" }),
+            keywords: item.keywords,
+        })
+        .collect()
+}
 
 fn render_item(
     view: &SettingsView,
@@ -325,7 +366,7 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     Text::new(
                         "No matches".to_string(),
                         ui_font,
-                        crate::theme::text_size(12.5),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.disabled_text())
                     .finish(),
@@ -337,7 +378,8 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     } else {
         // Top-level items.
         for item in NAV_ITEMS {
-            if item.umbrella.is_none() && !item.system && item.section != SettingsSection::Machines {
+            if item.umbrella.is_none() && !item.system && item.section != SettingsSection::Machines
+            {
                 list_col = list_col.with_child(render_item(
                     view, theme, ui_font, id, item, section, "nav_top", false,
                 ));
@@ -378,7 +420,14 @@ pub fn render_nav(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         for item in NAV_ITEMS {
             if item.section == SettingsSection::Machines {
                 list_col = list_col.with_child(render_item(
-                    view, theme, ui_font, id, item, section, "nav_remote", false,
+                    view,
+                    theme,
+                    ui_font,
+                    id,
+                    item,
+                    section,
+                    "nav_remote",
+                    false,
                 ));
             }
         }
@@ -432,7 +481,7 @@ fn nav_brand_header(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     .with_spacing(8.0)
                     .with_child(render_icon(AppIcon::ArrowLeft, color, 15.0))
                     .with_child(
-                        Text::new("Back".to_string(), ui_font, crate::theme::text_size(13.0))
+                        Text::new("Back".to_string(), ui_font, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -458,7 +507,7 @@ fn nav_brand_header(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     let logo_box = ConstrainedBox::new(
         Container::new(
             Align::new(
-                Text::new("D".to_string(), ui_font, crate::theme::text_size(12.0))
+                Text::new("D".to_string(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.accent_text())
                     .finish(),
             )
@@ -477,9 +526,13 @@ fn nav_brand_header(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         .with_spacing(9.0)
         .with_child(logo_box)
         .with_child(
-            Text::new("Settings".to_string(), ui_font, crate::theme::text_size(15.0))
-                .with_color(theme.main_text())
-                .finish(),
+            Text::new(
+                "Settings".to_string(),
+                ui_font,
+                crate::theme::type_scale::heading(),
+            )
+            .with_color(theme.main_text())
+            .finish(),
         )
         .finish();
 
@@ -558,7 +611,7 @@ fn rail_tooltip(
     }
     let styles = UiComponentStyles {
         font_family_id: Some(font),
-        font_size: Some(crate::theme::text_size(10.5)),
+        font_size: Some(crate::theme::type_scale::caption()),
         font_color: Some(theme.main_text()),
         background: Some(Fill::Solid(theme.surface_2())),
         border_color: Some(Fill::Solid(theme.outline())),
@@ -703,7 +756,7 @@ pub fn render_nav_rail(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 .finish()
             })
             .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action_for(id, SettingsAction::CloseThemeChooser);
+                ctx.dispatch_typed_action_for(id, SettingsAction::CancelThemeEditor);
             }),
         ))
         .finish()

@@ -148,6 +148,7 @@ impl TerminalView {
                     .map(|_| &self.block_filter_editor)
             },
             block_filter_match_index: self.block_filter_match_index,
+            block_divider_enabled: self.editor_settings.terminal.block_divider,
             copied_key: self.copy_confirmation.key(),
         }
     }
@@ -241,6 +242,8 @@ impl TerminalView {
         &self,
         visible_entries: &[crate::terminal::viewport::VisibleEntry],
         first_entry_offset_px: f32,
+        element_viewport_height_px: f32,
+        reversed: bool,
         app: &AppContext,
     ) -> (Box<dyn Element>, bool) {
         let ctx = self.block_render_context(app);
@@ -269,7 +272,13 @@ impl TerminalView {
 
                 if use_block_list {
                     let live_prompt = if show_prompt && !integration_active {
-                        Some(extract_prompt_tail(emu.grid().screen_styled_lines(), cursor_row, cursor_col, cursor_visible))
+                        let primary_shape = emu.primary_cursor_shape();
+                        let cursor_shape = if primary_shape == dragent_terminal::CursorShape::Default {
+                            None
+                        } else {
+                            Some(primary_shape)
+                        };
+                        Some(extract_prompt_tail(emu.grid().screen_styled_lines(), cursor_row, cursor_col, cursor_visible, cursor_shape))
                     } else {
                         None
                     };
@@ -310,7 +319,7 @@ impl TerminalView {
                         &ctx,
                         self.block_height_index.clone(),
                         app.font_cache(),
-                        self.output_viewport_height_px,
+                        element_viewport_height_px,
                         first_entry_offset_px,
                         self.measured_block_heights.clone(),
                         self.measured_agent_block_heights.clone(),
@@ -321,6 +330,7 @@ impl TerminalView {
                         self.block_filter.as_ref().map(|(id, f)| (*id, f)),
                         clear_gap_trigger_block_id,
                         &live_checkpoint_ids,
+                        reversed,
                     );
                     (child, true)
                 } else {
@@ -506,7 +516,7 @@ impl TerminalView {
                 }
                 inner = inner.with_child(Box::new(Expanded::new(
                     1.0,
-                    Text::new(label.clone(), mono, crate::theme::text_size(11.5))
+                    Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
                         .with_color(color)
                         .finish(),
                 )));

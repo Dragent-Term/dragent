@@ -16,6 +16,94 @@ use crate::flags::Flags;
 use crate::shell_integration::SemanticMarker;
 
 // ─────────────────────────────────────────────────────────────────────────────
+// UnderlineStyle — SGR 4 / 4:n / 21 underline flavour
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Underline flavour selected by SGR (`4`, `4:0`..`4:5`, `21`, cleared by
+/// `24`). Carried on the cell by [`CellExtra::underline_style`] and encoded
+/// in the [`Flags`] bit pattern (see [`Flags::underline_style`]) so it
+/// travels through every flags-based span/protocol path unchanged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum UnderlineStyle {
+    #[default]
+    None,
+    Single,
+    Double,
+    Curly,
+    Dotted,
+    Dashed,
+}
+
+impl UnderlineStyle {
+    /// Style for an SGR `4:<n>` colon subparameter (0..=5). Unknown
+    /// subparameters fall back to `Single`, matching how a bare `4` behaves.
+    pub fn from_sgr_subparam(n: u16) -> Self {
+        match n {
+            0 => Self::None,
+            2 => Self::Double,
+            3 => Self::Curly,
+            4 => Self::Dotted,
+            5 => Self::Dashed,
+            _ => Self::Single,
+        }
+    }
+
+    /// The `4:<n>` subparameter selecting this style (`None` has none).
+    pub fn sgr_subparam(self) -> Option<u16> {
+        match self {
+            Self::None => None,
+            Self::Single => Some(1),
+            Self::Double => Some(2),
+            Self::Curly => Some(3),
+            Self::Dotted => Some(4),
+            Self::Dashed => Some(5),
+        }
+    }
+}
+
+impl Flags {
+    /// Decode the underline style carried by this flag set's bit pattern.
+    ///
+    /// Patterns written by [`Style::set_underline_style`] are exact; legacy
+    /// combinations (bits set independently by older producers) resolve by
+    /// priority — curly, then double, then single — as painters have always
+    /// done.
+    pub fn underline_style(self) -> UnderlineStyle {
+        let dotted = self.contains(Flags::UNDERLINE_DOTTED);
+        if dotted && self.contains(Flags::DOUBLE_UNDERLINE) {
+            UnderlineStyle::Dashed
+        } else if dotted {
+            UnderlineStyle::Dotted
+        } else if self.contains(Flags::UNDERCURL) {
+            UnderlineStyle::Curly
+        } else if self.contains(Flags::DOUBLE_UNDERLINE) {
+            UnderlineStyle::Double
+        } else if self.contains(Flags::UNDERLINE) {
+            UnderlineStyle::Single
+        } else {
+            UnderlineStyle::None
+        }
+    }
+
+    /// The exact flag bits encoding `style` (other underline bits cleared).
+    /// Dotted/dashed include `UNDERLINE` so consumers that only know the
+    /// legacy bits still draw an underline.
+    pub fn underline_bits(style: UnderlineStyle) -> Self {
+        match style {
+            UnderlineStyle::None => Self::empty(),
+            UnderlineStyle::Single => Self::UNDERLINE,
+            UnderlineStyle::Double => Self::DOUBLE_UNDERLINE,
+            UnderlineStyle::Curly => Self::UNDERCURL,
+            UnderlineStyle::Dotted => Self::UNDERLINE | Self::UNDERLINE_DOTTED,
+            UnderlineStyle::Dashed => {
+                Self::UNDERLINE | Self::DOUBLE_UNDERLINE | Self::UNDERLINE_DOTTED
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // CellExtra — heap extension for uncommon attributes
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -33,6 +121,11 @@ pub struct CellExtra {
     pub hyperlink_id: u32,
     /// Underline color set via SGR 58 (kitty extension).
     pub underline_color: Option<Color>,
+    /// Underline flavour (SGR 4 / 4:n / 21). Mirrors the `Flags` bit
+    /// pattern; kept here so the per-cell style is explicit even where
+    /// flags are masked down to a legacy subset.
+    #[serde(default)]
+    pub underline_style: UnderlineStyle,
     /// Shell-integration prompt boundary marker (OSC 133 / OSC 7979).
     pub prompt_marker: Option<SemanticMarker>,
 }
@@ -43,6 +136,7 @@ impl Default for CellExtra {
             grapheme_cluster: smallvec::SmallVec::new(),
             hyperlink_id: 0,
             underline_color: None,
+            underline_style: UnderlineStyle::None,
             prompt_marker: None,
         }
     }
@@ -53,6 +147,7 @@ impl CellExtra {
         self.grapheme_cluster.is_empty()
             && self.hyperlink_id == 0
             && self.underline_color.is_none()
+            && self.underline_style == UnderlineStyle::None
             && self.prompt_marker.is_none()
     }
 }
@@ -126,7 +221,38 @@ impl Cell {
         if let Some(uc) = style.underline_color {
             cell.extra_mut().underline_color = Some(uc);
         }
+        let ustyle = style.underline_style();
+        if ustyle != UnderlineStyle::None {
+            cell.extra_mut().underline_style = ustyle;
+        }
         cell
+    }
+
+    /// The underline flavour for this cell: the explicit extra field when
+    /// set, otherwise the style decoded from the flag bit pattern.
+    pub fn underline_style(&self) -> UnderlineStyle {
+        if let Some(style) = self
+            .extra
+            .as_deref()
+            .map(|e| e.underline_style)
+            .filter(|s| *s != UnderlineStyle::None)
+        {
+            return style;
+        }
+        self.flags.underline_style()
+    }
+
+    /// Set the underline flavour, updating both the flag pattern and the
+    /// explicit extra field.
+    pub fn set_underline_style(&mut self, style: UnderlineStyle) {
+        self.flags.remove(Flags::UNDERLINE_BITS_MASK);
+        self.flags.insert(Flags::underline_bits(style));
+        if style != UnderlineStyle::None {
+            self.extra_mut().underline_style = style;
+        } else if let Some(e) = self.extra.as_mut() {
+            e.underline_style = UnderlineStyle::None;
+        }
+        self.compact();
     }
 
     // ── Wide-char helpers ────────────────────────────────────────────────────
@@ -225,6 +351,10 @@ impl Cell {
         if let Some(uc) = style.underline_color {
             self.extra_mut().underline_color = Some(uc);
         }
+        let ustyle = style.underline_style();
+        if ustyle != UnderlineStyle::None {
+            self.extra_mut().underline_style = ustyle;
+        }
         self.compact();
     }
 }
@@ -254,6 +384,18 @@ impl Style {
     /// A blank style with all attributes cleared.
     pub fn reset() -> Self {
         Self::default()
+    }
+
+    /// The underline flavour carried by this style's flag pattern.
+    pub fn underline_style(&self) -> UnderlineStyle {
+        self.flags.underline_style()
+    }
+
+    /// Set the underline flavour, rewriting the flag pattern exactly
+    /// (other underline bits are cleared first).
+    pub fn set_underline_style(&mut self, style: UnderlineStyle) {
+        self.flags.remove(Flags::UNDERLINE_BITS_MASK);
+        self.flags.insert(Flags::underline_bits(style));
     }
 
     /// Convert the SGR attribute flags to a legacy `Attrs` struct for callers
@@ -327,6 +469,10 @@ impl Attrs {
 pub struct StyledSpan {
     pub text: String,
     pub style: Style,
+    /// Numeric OSC 8 hyperlink id (1-based into the emulator's hyperlink
+    /// registry; 0 = no link). Resolve with `Emulator::hyperlink`.
+    /// Spans break on a change of this id, exactly like a style change.
+    pub hyperlink_id: u32,
 }
 
 /// A display line decomposed into [`StyledSpan`]s (trailing blanks trimmed).

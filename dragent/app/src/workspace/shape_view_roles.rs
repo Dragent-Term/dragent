@@ -672,7 +672,7 @@ pub(crate) fn role_detail_panel(
         .with_padding_right(10.0)
         .with_padding_top(10.0)
         .with_padding_bottom(10.0)
-        .with_background_color(theme.background)
+        .with_background_color(theme.content_background())
         .with_border(Border::all(1.0).with_border_color(theme.accent))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
         .finish()

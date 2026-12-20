@@ -13,6 +13,14 @@ static SCENE_REBUILDS: AtomicU64 = AtomicU64::new(0);
 static TOTAL_FRAME_US: AtomicU64 = AtomicU64::new(0);
 static MAX_FRAME_US: AtomicU64 = AtomicU64::new(0);
 static LAST_FRAME_AT_US: AtomicU64 = AtomicU64::new(0);
+/// Uptime (µs) of the oldest key input not yet shown by a frame; 0 = none.
+static PENDING_INPUT_AT_US: AtomicU64 = AtomicU64::new(0);
+static INPUT_SAMPLES: AtomicU64 = AtomicU64::new(0);
+static TOTAL_INPUT_LATENCY_US: AtomicU64 = AtomicU64::new(0);
+static MAX_INPUT_LATENCY_US: AtomicU64 = AtomicU64::new(0);
+/// Inputs that wait longer than this for a frame produced no visible change;
+/// counting them would measure the next unrelated frame, not the keypress.
+const INPUT_LATENCY_CEILING_US: u64 = 500_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct RenderSnapshot {
@@ -24,6 +32,11 @@ pub struct RenderSnapshot {
     pub average_frame_ms: f64,
     pub max_frame_ms: f64,
     pub last_frame_age_ms: Option<f64>,
+    /// Keypress-to-frame latency: from a key event reaching the window to the
+    /// end of the next drawn frame.
+    pub input_samples: u64,
+    pub average_input_latency_ms: f64,
+    pub max_input_latency_ms: f64,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -41,6 +54,22 @@ pub fn record_redraw_request() {
     REDRAW_REQUESTS.fetch_add(1, Ordering::Relaxed);
 }
 
+fn uptime_us(started: Instant) -> u64 {
+    (started.elapsed().as_micros().min(u64::MAX as u128) as u64).max(1)
+}
+
+/// A key event reached a window. Only the oldest unshown input is kept, so a
+/// burst of keys before one frame measures the longest wait.
+pub fn record_input() {
+    let started = *STARTED_AT.get_or_init(Instant::now);
+    let _ = PENDING_INPUT_AT_US.compare_exchange(
+        0,
+        uptime_us(started),
+        Ordering::Relaxed,
+        Ordering::Relaxed,
+    );
+}
+
 pub fn record_frame(duration: Duration, scene_rebuilt: bool) {
     let started = *STARTED_AT.get_or_init(Instant::now);
     let micros = duration.as_micros().min(u64::MAX as u128) as u64;
@@ -51,6 +80,15 @@ pub fn record_frame(duration: Duration, scene_rebuilt: bool) {
         SCENE_REBUILDS.fetch_add(1, Ordering::Relaxed);
     }
     let first = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+    let input_at = PENDING_INPUT_AT_US.swap(0, Ordering::Relaxed);
+    if input_at > 0 {
+        let latency = first.max(1).saturating_sub(input_at);
+        if latency <= INPUT_LATENCY_CEILING_US {
+            INPUT_SAMPLES.fetch_add(1, Ordering::Relaxed);
+            TOTAL_INPUT_LATENCY_US.fetch_add(latency, Ordering::Relaxed);
+            MAX_INPUT_LATENCY_US.fetch_max(latency, Ordering::Relaxed);
+        }
+    }
     LAST_FRAME_AT_US.store(first.max(1), Ordering::Relaxed);
     let _ = FIRST_FRAME_US.compare_exchange(0, first.max(1), Ordering::Relaxed, Ordering::Relaxed);
 }
@@ -76,6 +114,16 @@ pub fn render_snapshot() -> RenderSnapshot {
         max_frame_ms: MAX_FRAME_US.load(Ordering::Relaxed) as f64 / 1000.0,
         last_frame_age_ms: (last_frame > 0)
             .then_some(uptime_us.saturating_sub(last_frame) as f64 / 1000.0),
+        input_samples: INPUT_SAMPLES.load(Ordering::Relaxed),
+        average_input_latency_ms: {
+            let samples = INPUT_SAMPLES.load(Ordering::Relaxed);
+            if samples == 0 {
+                0.0
+            } else {
+                TOTAL_INPUT_LATENCY_US.load(Ordering::Relaxed) as f64 / samples as f64 / 1000.0
+            }
+        },
+        max_input_latency_ms: MAX_INPUT_LATENCY_US.load(Ordering::Relaxed) as f64 / 1000.0,
     }
 }
 
@@ -151,8 +199,12 @@ fn peak_rss_mb() -> f64 {
 mod tests {
     use super::*;
 
+    /// The counters are process-wide: tests that read them take turns.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn records_frames_and_maximum() {
+        let _turn = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
         let before = render_snapshot();
         record_frame(Duration::from_millis(2), true);
         record_frame(Duration::from_millis(5), false);
@@ -160,5 +212,22 @@ mod tests {
         assert_eq!(after.frames, before.frames + 2);
         assert!(after.max_frame_ms >= 5.0);
         assert!(after.first_frame_ms.is_some());
+    }
+
+    #[test]
+    fn measures_key_input_to_the_next_frame() {
+        let _turn = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+        let before = render_snapshot();
+        record_input();
+        // A second key before the frame keeps the first one's time.
+        record_input();
+        std::thread::sleep(Duration::from_millis(3));
+        record_frame(Duration::from_millis(1), true);
+        let after = render_snapshot();
+        assert_eq!(after.input_samples, before.input_samples + 1);
+        assert!(after.max_input_latency_ms >= 3.0);
+        // A frame with no key waiting adds no sample.
+        record_frame(Duration::from_millis(1), true);
+        assert_eq!(render_snapshot().input_samples, after.input_samples);
     }
 }

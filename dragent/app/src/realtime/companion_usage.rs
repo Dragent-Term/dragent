@@ -212,6 +212,8 @@ mod tests {
                 windows: vec![Window { label: "5-hour".into(), used_percent: 140.0, resets_at: Some(1) }],
                 plan: Some("max".into()),
                 updated_at: 2,
+                note: None,
+                lines: Vec::new(),
             }),
         }];
         let value = summary_json(&rows, 7, &accounts);

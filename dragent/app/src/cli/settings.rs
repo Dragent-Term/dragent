@@ -4,8 +4,9 @@
 //! is saved directly and applies when it next opens.
 
 use crate::console::editor_settings::{
-    EditorSettings, MacOptionAsAlt, AUTO_SAVE_DELAY_MAX_MS, AUTO_SAVE_DELAY_MIN_MS, FONT_SIZE_MAX,
-    FONT_SIZE_MIN, LINE_HEIGHT_PCT_MAX, LINE_HEIGHT_PCT_MIN,
+    BlockSpacing, EditorSettings, MacOptionAsAlt, RightClickBehavior, TerminalInputPosition,
+    AUTO_SAVE_DELAY_MAX_MS, AUTO_SAVE_DELAY_MIN_MS, FONT_SIZE_MAX, FONT_SIZE_MIN,
+    LINE_HEIGHT_PCT_MAX, LINE_HEIGHT_PCT_MIN, SCROLL_MULTIPLIER_MAX, SCROLL_MULTIPLIER_MIN,
 };
 use crate::settings::SettingsAction;
 use crate::setup::UiSettings;
@@ -14,8 +15,9 @@ use crate::theme::{Theme, DEFAULT_THEME_ID};
 use super::{ask_app, instance, listing, pretty, requests, text, Flags};
 
 /// The settings the command line can change, with what they mean.
-const KEYS: [(&str, &str); 23] = [
+const KEYS: [(&str, &str); 34] = [
     ("theme", "Colour theme (`dragent theme list`)"),
+    ("app-icon", "Dock icon while the app runs: default/snow/classic"),
     ("interface-font", "Font for the app's interface (\"default\" for the built-in one)"),
     ("code-font", "Font for terminals and code (\"default\" for the built-in one)"),
     ("font-size", "Terminal and code text size, 10–20"),
@@ -25,6 +27,16 @@ const KEYS: [(&str, &str); 23] = [
     ("input-autodetect", "Tell commands from agent prompts as you type (on/off)"),
     ("teach-other-agents", "Install Dragent’s focused skill pack for other agents (on/off)"),
     ("mac-option-as-alt", "macOS Option as Alt: auto/true/false/left/right"),
+    ("input-position", "Terminal input position: pin-to-bottom/start-at-top/pin-to-top"),
+    ("audible-bell", "Ring the system bell on BEL (on/off)"),
+    ("block-spacing", "Padding inside blocks: normal/compact"),
+    ("block-divider", "Hairline at the bottom edge of each block (on/off)"),
+    ("scroll-speed", "Mouse-wheel scroll multiplier, 0.5–3"),
+    ("right-click", "Right-click in output: context-menu/paste/copy-or-paste"),
+    ("link-tooltip", "Click hint when hovering links (on/off)"),
+    ("mouse-reporting", "Forward mouse events to full-screen apps (on/off)"),
+    ("scroll-reporting", "Forward wheel events to full-screen apps (on/off)"),
+    ("focus-reporting", "Forward focus events to full-screen apps (on/off)"),
     ("jis-yen-backslash", "Map JIS Yen key to backslash (on/off)"),
     ("clipboard-on-select", "Copy terminal selection automatically (on/off)"),
     ("copy-trims-gutter", "Strip gutter whitespace on copy (on/off)"),
@@ -63,6 +75,22 @@ fn parse_bool(value: &str) -> Result<bool, String> {
     }
 }
 
+/// A scroll multiplier ("1.5", "2x", "2×"), checked against the bounds.
+fn parse_scroll_multiplier(value: &str) -> Result<f32, String> {
+    let multiplier: f32 = value
+        .trim()
+        .trim_end_matches(|c| c == 'x' || c == '×')
+        .trim()
+        .parse()
+        .map_err(|_| format!("“{value}” isn't a speed"))?;
+    if !(SCROLL_MULTIPLIER_MIN..=SCROLL_MULTIPLIER_MAX).contains(&multiplier) {
+        return Err(format!(
+            "the speed is {SCROLL_MULTIPLIER_MIN}–{SCROLL_MULTIPLIER_MAX}"
+        ));
+    }
+    Ok(multiplier)
+}
+
 /// The saved value, as the command line shows it.
 fn current(key: &str) -> String {
     let editor = EditorSettings::load();
@@ -70,6 +98,7 @@ fn current(key: &str) -> String {
     let or_default = |value: &Option<String>| value.clone().unwrap_or_else(|| "default".into());
     match key {
         "theme" => UiSettings::load().theme_id,
+        "app-icon" => UiSettings::load().app_icon_style.as_cli().to_string(),
         "interface-font" => or_default(&terminal.ui_font_family),
         "code-font" => or_default(&terminal.font_family),
         "font-size" => format!("{}", terminal.font_size),
@@ -79,6 +108,16 @@ fn current(key: &str) -> String {
         "input-autodetect" => on_off(editor.input_autodetection_enabled),
         "teach-other-agents" => on_off(super::agent_skill::enabled()),
         "mac-option-as-alt" => terminal.mac_option_as_alt.as_str().to_string(),
+        "input-position" => terminal.input_position.as_str().to_string(),
+        "audible-bell" => on_off(terminal.audible_bell),
+        "block-spacing" => terminal.block_spacing.as_str().to_string(),
+        "block-divider" => on_off(terminal.block_divider),
+        "scroll-speed" => format!("{}", terminal.clamped_scroll_multiplier()),
+        "right-click" => terminal.right_click_behavior.as_str().to_string(),
+        "link-tooltip" => on_off(terminal.link_tooltip),
+        "mouse-reporting" => on_off(terminal.mouse_reporting_enabled),
+        "scroll-reporting" => on_off(terminal.scroll_reporting_enabled),
+        "focus-reporting" => on_off(terminal.focus_reporting_enabled),
         "jis-yen-backslash" => on_off(terminal.jis_yen_to_backslash),
         "clipboard-on-select" => on_off(terminal.clipboard_on_select),
         "copy-trims-gutter" => on_off(terminal.copy_trims_gutter),
@@ -109,6 +148,11 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
                 return Err(format!("no theme called “{value}” (see `dragent theme list`)"));
             }
             Some(value.to_string())
+        }
+        "app-icon" => {
+            let style = crate::app_icon::AppIconStyle::parse_cli(value)
+                .ok_or_else(|| "use default, snow or classic".to_string())?;
+            Some(style.as_cli().to_string())
         }
         "interface-font" | "code-font" => (!default).then(|| value.to_string()),
         "default-shell" => {
@@ -143,10 +187,31 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
                 .ok_or_else(|| "use auto, true, false, left or right".to_string())?;
             Some(mode.as_str().to_string())
         }
-        "jis-yen-backslash" | "clipboard-on-select" | "copy-trims-gutter" | "auto-save"
-        | "minimap" | "word-wrap" | "spellcheck" | "markdown-review-tools" | "preview-tabs" => {
-            Some(on_off(parse_bool(value)?))
+        "input-position" => {
+            let position = TerminalInputPosition::parse(value).ok_or_else(|| {
+                "use pin-to-bottom, start-at-top or pin-to-top".to_string()
+            })?;
+            Some(position.as_str().to_string())
         }
+        "block-spacing" => {
+            let spacing = BlockSpacing::parse(value)
+                .ok_or_else(|| "use normal or compact".to_string())?;
+            Some(spacing.as_str().to_string())
+        }
+        "right-click" => {
+            let behavior = RightClickBehavior::parse(value).ok_or_else(|| {
+                "use context-menu, paste or copy-or-paste".to_string()
+            })?;
+            Some(behavior.as_str().to_string())
+        }
+        "scroll-speed" => {
+            let multiplier = parse_scroll_multiplier(value)?;
+            Some(multiplier.to_string())
+        }
+        "jis-yen-backslash" | "clipboard-on-select" | "copy-trims-gutter" | "auto-save"
+        | "minimap" | "word-wrap" | "spellcheck" | "markdown-review-tools" | "preview-tabs"
+        | "audible-bell" | "block-divider" | "link-tooltip" | "mouse-reporting" | "scroll-reporting"
+        | "focus-reporting" => Some(on_off(parse_bool(value)?)),
         "word-separator" | "editor-font" => (!default).then(|| value.to_string()),
         "middle-click-paste" => {
             if default {
@@ -175,6 +240,11 @@ pub fn action_for(key: &str, value: Option<&str>, editor: &EditorSettings) -> Re
     let number = |value: &str| value.parse::<f32>().map_err(|_| format!("“{value}” isn't a number"));
     Ok(Some(match key {
         "theme" => SettingsAction::SelectTheme(value.unwrap_or(DEFAULT_THEME_ID).to_string()),
+        "app-icon" => SettingsAction::SelectAppIcon(match value {
+            Some(value) => crate::app_icon::AppIconStyle::parse_cli(value)
+                .ok_or_else(|| "use default, snow or classic".to_string())?,
+            None => crate::app_icon::AppIconStyle::Default,
+        }),
         "interface-font" => SettingsAction::SelectInterfaceFont(value.map(str::to_string)),
         "code-font" => SettingsAction::SelectTerminalFont(value.map(str::to_string)),
         "default-shell" => SettingsAction::SelectDefaultShell(value.map(str::to_string)),
@@ -205,6 +275,85 @@ pub fn action_for(key: &str, value: Option<&str>, editor: &EditorSettings) -> Re
                 .ok_or_else(|| "use auto, true, false, left or right".to_string())?,
             None => defaults.terminal.mac_option_as_alt,
         }),
+        "input-position" => SettingsAction::SetTerminalInputPosition(match value {
+            Some(value) => TerminalInputPosition::parse(value)
+                .ok_or_else(|| "use pin-to-bottom, start-at-top or pin-to-top".to_string())?,
+            None => defaults.terminal.input_position,
+        }),
+        "block-spacing" => SettingsAction::SetBlockSpacing(match value {
+            Some(value) => BlockSpacing::parse(value)
+                .ok_or_else(|| "use normal or compact".to_string())?,
+            None => defaults.terminal.block_spacing,
+        }),
+        "block-divider" => {
+            let wanted = match value {
+                Some(v) => parse_bool(v)?,
+                None => defaults.terminal.block_divider,
+            };
+            if wanted == editor.terminal.block_divider {
+                return Ok(None);
+            }
+            SettingsAction::ToggleBlockDivider
+        }
+        "right-click" => SettingsAction::SelectRightClickBehavior(match value {
+            Some(value) => RightClickBehavior::parse(value)
+                .ok_or_else(|| "use context-menu, paste or copy-or-paste".to_string())?,
+            None => defaults.terminal.right_click_behavior,
+        }),
+        "scroll-speed" => SettingsAction::SetScrollMultiplier(match value {
+            Some(value) => parse_scroll_multiplier(value)?,
+            None => defaults.terminal.scroll_multiplier,
+        }),
+        "audible-bell" => {
+            let wanted = match value {
+                Some(v) => parse_bool(v)?,
+                None => defaults.terminal.audible_bell,
+            };
+            if wanted == editor.terminal.audible_bell {
+                return Ok(None);
+            }
+            SettingsAction::ToggleAudibleBell
+        }
+        "link-tooltip" => {
+            let wanted = match value {
+                Some(v) => parse_bool(v)?,
+                None => defaults.terminal.link_tooltip,
+            };
+            if wanted == editor.terminal.link_tooltip {
+                return Ok(None);
+            }
+            SettingsAction::ToggleLinkTooltip
+        }
+        "mouse-reporting" => {
+            let wanted = match value {
+                Some(v) => parse_bool(v)?,
+                None => defaults.terminal.mouse_reporting_enabled,
+            };
+            if wanted == editor.terminal.mouse_reporting_enabled {
+                return Ok(None);
+            }
+            SettingsAction::ToggleMouseReporting
+        }
+        "scroll-reporting" => {
+            let wanted = match value {
+                Some(v) => parse_bool(v)?,
+                None => defaults.terminal.scroll_reporting_enabled,
+            };
+            if wanted == editor.terminal.scroll_reporting_enabled {
+                return Ok(None);
+            }
+            SettingsAction::ToggleScrollReporting
+        }
+        "focus-reporting" => {
+            let wanted = match value {
+                Some(v) => parse_bool(v)?,
+                None => defaults.terminal.focus_reporting_enabled,
+            };
+            if wanted == editor.terminal.focus_reporting_enabled {
+                return Ok(None);
+            }
+            SettingsAction::ToggleFocusReporting
+        }
         "jis-yen-backslash" => {
             let wanted = match value {
                 Some(v) => parse_bool(v)?,
@@ -327,6 +476,16 @@ fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
         ui.save();
         return Ok(());
     }
+    if key == "app-icon" {
+        let mut ui = UiSettings::load();
+        ui.app_icon_style = match value {
+            Some(v) => crate::app_icon::AppIconStyle::parse_cli(v)
+                .ok_or_else(|| "use default, snow or classic".to_string())?,
+            None => crate::app_icon::AppIconStyle::Default,
+        };
+        ui.save();
+        return Ok(());
+    }
     let mut editor = EditorSettings::load();
     let defaults = EditorSettings::default();
     let owned = value.map(str::to_string);
@@ -359,6 +518,69 @@ fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
                     .ok_or_else(|| "use auto, true, false, left or right".to_string())?,
                 None => defaults.terminal.mac_option_as_alt,
             }
+        }
+        "input-position" => {
+            editor.terminal.input_position = match value {
+                Some(v) => TerminalInputPosition::parse(v)
+                    .ok_or_else(|| "use pin-to-bottom, start-at-top or pin-to-top".to_string())?,
+                None => defaults.terminal.input_position,
+            }
+        }
+        "block-spacing" => {
+            editor.terminal.block_spacing = match value {
+                Some(v) => BlockSpacing::parse(v)
+                    .ok_or_else(|| "use normal or compact".to_string())?,
+                None => defaults.terminal.block_spacing,
+            }
+        }
+        "block-divider" => {
+            editor.terminal.block_divider = value
+                .map(parse_bool)
+                .transpose()?
+                .unwrap_or(defaults.terminal.block_divider)
+        }
+        "right-click" => {
+            editor.terminal.right_click_behavior = match value {
+                Some(v) => RightClickBehavior::parse(v)
+                    .ok_or_else(|| "use context-menu, paste or copy-or-paste".to_string())?,
+                None => defaults.terminal.right_click_behavior,
+            }
+        }
+        "scroll-speed" => {
+            editor.terminal.scroll_multiplier = match value {
+                Some(v) => parse_scroll_multiplier(v)?,
+                None => defaults.terminal.scroll_multiplier,
+            }
+        }
+        "audible-bell" => {
+            editor.terminal.audible_bell = value
+                .map(parse_bool)
+                .transpose()?
+                .unwrap_or(defaults.terminal.audible_bell)
+        }
+        "link-tooltip" => {
+            editor.terminal.link_tooltip = value
+                .map(parse_bool)
+                .transpose()?
+                .unwrap_or(defaults.terminal.link_tooltip)
+        }
+        "mouse-reporting" => {
+            editor.terminal.mouse_reporting_enabled = value
+                .map(parse_bool)
+                .transpose()?
+                .unwrap_or(defaults.terminal.mouse_reporting_enabled)
+        }
+        "scroll-reporting" => {
+            editor.terminal.scroll_reporting_enabled = value
+                .map(parse_bool)
+                .transpose()?
+                .unwrap_or(defaults.terminal.scroll_reporting_enabled)
+        }
+        "focus-reporting" => {
+            editor.terminal.focus_reporting_enabled = value
+                .map(parse_bool)
+                .transpose()?
+                .unwrap_or(defaults.terminal.focus_reporting_enabled)
         }
         "jis-yen-backslash" => {
             editor.terminal.jis_yen_to_backslash = value
@@ -570,6 +792,17 @@ mod tests {
         assert_eq!(normalise("vim-mode", "yes").unwrap(), Some("on".into()));
         assert!(normalise("theme", "no-such-theme").is_err());
         assert!(normalise("theme", DEFAULT_THEME_ID).is_ok());
+        assert_eq!(
+            normalise("app-icon", "silver").unwrap(),
+            Some("snow".into())
+        );
+        assert_eq!(normalise("app-icon", "3D").unwrap(), Some("default".into()));
+        assert_eq!(
+            normalise("app-icon", "default").unwrap(),
+            Some("default".into())
+        );
+        assert!(normalise("app-icon", "light").is_err());
+        assert!(known("app-icon").is_ok());
         assert!(known("telemetry").is_err());
         // Terminal and editor keys.
         assert_eq!(
@@ -577,6 +810,28 @@ mod tests {
             Some("left".into())
         );
         assert!(normalise("mac-option-as-alt", "sideways").is_err());
+        assert_eq!(
+            normalise("input-position", "start-at-top").unwrap(),
+            Some("start_at_top".into())
+        );
+        assert!(normalise("input-position", "middle").is_err());
+        assert_eq!(
+            normalise("block-spacing", "compact").unwrap(),
+            Some("compact".into())
+        );
+        assert!(normalise("block-spacing", "huge").is_err());
+        assert_eq!(normalise("block-divider", "off").unwrap(), Some("off".into()));
+        assert!(normalise("block-divider", "maybe").is_err());
+        assert_eq!(
+            normalise("right-click", "copy-or-paste").unwrap(),
+            Some("copy_or_paste".into())
+        );
+        assert!(normalise("right-click", "double").is_err());
+        assert_eq!(normalise("scroll-speed", "2x").unwrap(), Some("2".into()));
+        assert_eq!(normalise("scroll-speed", "1.5×").unwrap(), Some("1.5".into()));
+        assert!(normalise("scroll-speed", "9").is_err());
+        assert_eq!(normalise("audible-bell", "on").unwrap(), Some("on".into()));
+        assert!(normalise("mouse-reporting", "maybe").is_err());
         assert_eq!(
             normalise("auto-save-delay", "1500").unwrap(),
             Some("1500".into())
@@ -603,6 +858,14 @@ mod tests {
             action_for("theme", None, &editor).unwrap(),
             Some(SettingsAction::SelectTheme(id)) if id == DEFAULT_THEME_ID
         ));
+        assert!(matches!(
+            action_for("app-icon", Some("snow"), &editor).unwrap(),
+            Some(SettingsAction::SelectAppIcon(crate::app_icon::AppIconStyle::Snow))
+        ));
+        assert!(matches!(
+            action_for("app-icon", None, &editor).unwrap(),
+            Some(SettingsAction::SelectAppIcon(crate::app_icon::AppIconStyle::Default))
+        ));
         let unchanged = on_off(editor.input_autodetection_enabled);
         assert!(action_for("input-autodetect", Some(&unchanged), &editor).unwrap().is_none());
         assert!(matches!(
@@ -610,6 +873,33 @@ mod tests {
             Some(SettingsAction::SelectMacOptionAsAlt(mode))
                 if mode == MacOptionAsAlt::Left
         ));
+        assert!(matches!(
+            action_for("input-position", Some("pin-to-top"), &editor).unwrap(),
+            Some(SettingsAction::SetTerminalInputPosition(position))
+                if position == TerminalInputPosition::PinToTop
+        ));
+        assert!(matches!(
+            action_for("block-spacing", Some("compact"), &editor).unwrap(),
+            Some(SettingsAction::SetBlockSpacing(BlockSpacing::Compact))
+        ));
+        let unchanged = on_off(editor.terminal.block_divider);
+        assert!(action_for("block-divider", Some(&unchanged), &editor).unwrap().is_none());
+        assert!(matches!(
+            action_for("block-divider", Some("off"), &editor).unwrap(),
+            Some(SettingsAction::ToggleBlockDivider)
+        ));
+        assert!(matches!(
+            action_for("right-click", Some("paste"), &editor).unwrap(),
+            Some(SettingsAction::SelectRightClickBehavior(RightClickBehavior::Paste))
+        ));
+        assert!(matches!(
+            action_for("scroll-speed", Some("2"), &editor).unwrap(),
+            Some(SettingsAction::SetScrollMultiplier(multiplier)) if multiplier == 2.0
+        ));
+        let unchanged = on_off(editor.terminal.mouse_reporting_enabled);
+        assert!(action_for("mouse-reporting", Some(&unchanged), &editor)
+            .unwrap()
+            .is_none());
         assert!(matches!(
             action_for("word-separator", None, &editor).unwrap(),
             Some(SettingsAction::SetWordSeparator(None))

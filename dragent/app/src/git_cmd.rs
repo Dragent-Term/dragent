@@ -169,6 +169,7 @@ impl GitCommand {
 
     fn run_locally(&self, cwd: &Path, args: &[String], stdin: &[u8]) -> io::Result<Output> {
         use crate::process_ext::NoWindow;
+        let _blocking = dragent_host::ui_thread::blocking("git");
         let mut command = std::process::Command::new("git");
         command
             .args(args)

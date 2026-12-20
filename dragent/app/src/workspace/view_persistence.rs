@@ -266,11 +266,9 @@ impl WorkspaceView {
                         .and_then(|metadata| metadata.color.as_deref())
                         .or_else(|| (i == 0).then_some(tab.color.as_deref()).flatten())
                         .and_then(color_from_hex),
-                    work_item_id: work_item
-                        .map(|item| item.work_item_id)
-                        .or_else(|| {
-                            (!pane.is_settings() && !pane.is_browser()).then(WorkItemId::new)
-                        }),
+                    work_item_id: work_item.map(|item| item.work_item_id).or_else(|| {
+                        (!pane.is_settings() && !pane.is_browser()).then(WorkItemId::new)
+                    }),
                     project_root: work_item
                         .and_then(|item| item.project_root.clone())
                         .or_else(|| {
@@ -413,7 +411,10 @@ impl WorkspaceView {
                         ctx.update_view(&handle, |view, tctx| {
                             view.launch_shell = Some(shell.clone());
                             if host_binding.is_some_and(|binding| binding.agent) {
-                                view.set_tab_session_kind(crate::agent::TabSessionKind::Agent, tctx);
+                                view.set_tab_session_kind(
+                                    crate::agent::TabSessionKind::Agent,
+                                    tctx,
+                                );
                             }
                             // The session keeps its registry identity: tabs,
                             // rail, and input editor resolve the definition
@@ -454,6 +455,7 @@ impl WorkspaceView {
                                     home_id: String::new(),
                                     session_id: String::new(),
                                     agent: false,
+                                    env: None,
                                 }
                             }),
                             cwd: cwd.clone(),
@@ -492,6 +494,10 @@ impl WorkspaceView {
                         *clear_gap_after_all,
                         restored,
                         restored_agent,
+                        host_binding
+                            .and_then(|binding| binding.env.clone())
+                            .map(|env| env.into_iter().collect())
+                            .unwrap_or_default(),
                     );
                     pane.set_agent_id(ctx, agent_id.clone());
                     (pane, None)
@@ -817,6 +823,9 @@ impl WorkspaceView {
         }
         let left_panel_width = self.left_panel_state.lock().ok().map(|s| s.size());
         let right_panel_width = self.right_panel_state.lock().ok().map(|s| s.size());
+        if let Some(width) = self.docked_editor_state.lock().ok().map(|s| s.size()) {
+            super::environment_panel::remember_editor_width(width);
+        }
 
         let (serialized_tabs, active_pane_uuid) = self.serialize_surface(
             &self.tabs,
@@ -885,6 +894,7 @@ impl WorkspaceView {
                 host_binding: self.host_binding_for_pane(&terminal.pane, app),
             })
             .collect();
+        let (dock_browsers, dock_browser_active) = self.serialize_dock_browsers(app);
         let layouts = self.capture_layout_collection(app);
         self.layout_collection = layouts.clone();
         let workspace_tab_work_items = self
@@ -993,6 +1003,8 @@ impl WorkspaceView {
                 dock_split_id: self.document_terminal_split_id,
                 dock_next_id: self.document_terminal_next_id,
                 dock_terminals,
+                dock_browsers,
+                dock_browser_active,
                 host_terminal_bindings,
                 parked_workspace_tabs,
                 workspace_tab_order: self.workspace_tab_order.clone(),

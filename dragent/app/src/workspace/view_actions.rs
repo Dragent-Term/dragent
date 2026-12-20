@@ -130,6 +130,23 @@ impl TypedActionView for WorkspaceView {
     type Action = WorkspaceAction;
 
     fn handle_action(&mut self, action: &WorkspaceAction, ctx: &mut ViewContext<Self>) {
+        match action {
+            WorkspaceAction::NavBack => return self.nav_step(false, ctx),
+            WorkspaceAction::NavForward => return self.nav_step(true, ctx),
+            _ => {}
+        }
+        let seed = (self.nav_history.is_none() && !self.nav_restoring).then(|| self.nav_entry(ctx));
+        self.dispatch_action(action, ctx);
+        // A closed terminal's agent takes the browser tabs it opened along.
+        self.close_orphaned_agent_browsers(ctx);
+        // Only the sidebar browser on screen runs its page.
+        self.sync_dock_browsers(ctx);
+        self.record_nav(seed, ctx);
+    }
+}
+
+impl WorkspaceView {
+    fn dispatch_action(&mut self, action: &WorkspaceAction, ctx: &mut ViewContext<Self>) {
         // A sleeping agent whose tab this action brought on screen wakes.
         // Checked once the action has taken effect.
         if super::agent_sleep::any_asleep() {
@@ -170,6 +187,26 @@ impl TypedActionView for WorkspaceView {
             self.handle_diff_comment_action(action, ctx);
             return;
         }
+        // A provider hook reported a finished turn: settle the pane's
+        // workspace. Never dismisses Settings or moves focus.
+        if let WorkspaceAction::AgentTurnSettled { pane, at_ms } = action {
+            self.settle_pane_turn(*pane, *at_ms, ctx);
+            return;
+        }
+        if let WorkspaceAction::LocalServers(action) = action {
+            self.handle_servers_action(action, ctx);
+            return;
+        }
+        // Opening or stopping a remote machine's forwarded port.
+        #[cfg(not(target_family = "wasm"))]
+        if matches!(
+            action,
+            WorkspaceAction::OpenRemoteServer { .. }
+                | WorkspaceAction::StopRemoteServerForward { .. }
+        ) {
+            self.handle_remote_server_action(action, ctx);
+            return;
+        }
         // Explicit navigation leaves Settings (and the Automations page)
         // before activating its target. Background terminal/host events do
         // not dismiss the current screen.
@@ -184,6 +221,23 @@ impl TypedActionView for WorkspaceView {
                     | WorkspaceAction::SelectProjectWorkspace { .. }
                     | WorkspaceAction::SelectWorkspaceTab { .. }
                     | WorkspaceAction::SelectTab { .. }
+                    | WorkspaceAction::OpenAgentPane { .. }
+                    | WorkspaceAction::ReviewSetup { .. }
+                    | WorkspaceAction::RunSetup { .. }
+                    | WorkspaceAction::DismissSetupCard { .. }
+                    | WorkspaceAction::RestoreSetupCard { .. }
+                    | WorkspaceAction::CloseSetupReview
+                    | WorkspaceAction::TrustAndRunSetup
+                    | WorkspaceAction::RunSetupOnce
+                    | WorkspaceAction::SaveDetectedSetup
+                    | WorkspaceAction::SetSetupReviewPolicy { .. }
+                    | WorkspaceAction::RunProjectAction { .. }
+                    | WorkspaceAction::StopProjectAction { .. }
+                    | WorkspaceAction::OpenProjectActionPreview { .. }
+                    | WorkspaceAction::RunScriptById { .. }
+                    | WorkspaceAction::RunSuggestedDevScript { .. }
+                    | WorkspaceAction::StartLaunchProfile { .. }
+                    | WorkspaceAction::StopLaunchProfile { .. }
                     | WorkspaceAction::NewWorkspaceTab
                     | WorkspaceAction::NewShellWorkspaceTab { .. }
                     | WorkspaceAction::NewDragentCliTab
@@ -229,6 +283,20 @@ impl TypedActionView for WorkspaceView {
             self.sync_org_menu_highlight(ctx);
             ctx.notify();
         }
+        // The sidebar strip's add-tab menu closes on any action that is not
+        // the menu itself or one of its own selections (those handlers
+        // close it too), like the other header popovers.
+        if self.sidebar_tab_menu_open
+            && !matches!(
+                action,
+                WorkspaceAction::ToggleSidebarTabMenu
+                    | WorkspaceAction::CloseSidebarTabMenu
+                    | WorkspaceAction::SetProjectSidebarTab { .. }
+                    | WorkspaceAction::CloseSidebarTab(..)
+            )
+        {
+            self.sidebar_tab_menu_open = false;
+        }
         match action {
             #[cfg(not(target_family = "wasm"))]
             WorkspaceAction::AnswerComputerAsk {
@@ -260,12 +328,24 @@ impl TypedActionView for WorkspaceView {
             }
             WorkspaceAction::Remote(action) => self.handle_remote_action(action, ctx),
             WorkspaceAction::AddProject(action) => self.handle_add_project_action(action, ctx),
+            WorkspaceAction::WorkspaceMove(action) => {
+                self.handle_workspace_move_action(action, ctx)
+            }
             WorkspaceAction::ToggleProjectContextMenu { .. }
             | WorkspaceAction::CloseProjectContextMenu
             | WorkspaceAction::OpenProjectInFinder { .. }
             | WorkspaceAction::NewProjectGroup { .. }
             | WorkspaceAction::CancelProjectGroup
             | WorkspaceAction::RemoveProjectGroup { .. }
+            | WorkspaceAction::ToggleWorkspaceGroupContextMenu { .. }
+            | WorkspaceAction::ToggleWorkspaceGroupColorMenu
+            | WorkspaceAction::StartRenameWorkspaceGroup { .. }
+            | WorkspaceAction::CommitWorkspaceGroupRename { .. }
+            | WorkspaceAction::CancelWorkspaceGroupRename
+            | WorkspaceAction::SetWorkspaceGroupColor { .. }
+            | WorkspaceAction::HideWorkspaceGroup { .. }
+            | WorkspaceAction::ShowWorkspaceGroup { .. }
+            | WorkspaceAction::ReorderProjectGroup { .. }
             | WorkspaceAction::SubmitProjectGroup
             | WorkspaceAction::MoveWorkspaceToGroup { .. }
             | WorkspaceAction::ReorderWorkspaceTab { .. }
@@ -278,6 +358,28 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::RequestArchiveProject { .. }
             | WorkspaceAction::RequestDeleteProject { .. }
             | WorkspaceAction::CancelProjectRemoval
+            | WorkspaceAction::TogglePinProject { .. }
+            | WorkspaceAction::TogglePinWorkspace { .. }
+            | WorkspaceAction::CopyProjectPath { .. }
+            | WorkspaceAction::CopyWorkspaceBranch { .. }
+            | WorkspaceAction::OpenProjectInTerminal { .. }
+            | WorkspaceAction::OpenProjectKanban { .. }
+            | WorkspaceAction::ReorderKanbanDraft { .. }
+            | WorkspaceAction::OpenProjectSettings { .. }
+            | WorkspaceAction::EditProject { .. }
+            | WorkspaceAction::SubmitProjectRename
+            | WorkspaceAction::CancelProjectRename
+            | WorkspaceAction::StartProjectDev { .. }
+            | WorkspaceAction::StopProjectDev { .. }
+            | WorkspaceAction::OpenDevServer { .. }
+            | WorkspaceAction::SubmitProjectDev
+            | WorkspaceAction::CancelProjectDev
+            | WorkspaceAction::RunProjectAction { .. }
+            | WorkspaceAction::StopProjectAction { .. }
+            | WorkspaceAction::OpenProjectActionPreview { .. }
+            | WorkspaceAction::RunScriptById { .. }
+            | WorkspaceAction::RunSuggestedDevScript { .. }
+            | WorkspaceAction::OpenNewProjectAction { .. }
             | WorkspaceAction::ConfirmProjectRemoval => {
                 self.handle_project_context_action(action, ctx)
             }
@@ -288,6 +390,7 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::FocusPopupTerminal
             | WorkspaceAction::CheckPromptAgentInstall
             | WorkspaceAction::RetryRemoteToolElevated => self.handle_projects_action(action, ctx),
+            WorkspaceAction::ProviderSignIn(action) => self.handle_sign_in_action(action, ctx),
             WorkspaceAction::ToggleLayoutMenu
             | WorkspaceAction::CloseLayoutMenu
             | WorkspaceAction::SelectWorkspaceLayout(..)
@@ -296,9 +399,11 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::ToggleNewTabPicker
             | WorkspaceAction::ToggleNewTabPickerFromSidebar
             | WorkspaceAction::CloseNewTabPicker
-            | WorkspaceAction::ToggleAccountMenu
-            | WorkspaceAction::CloseAccountMenu
             | WorkspaceAction::ToggleUsageMenu
+            | WorkspaceAction::RailUsageHover { .. }
+            | WorkspaceAction::RailUsageCardHover(_)
+            | WorkspaceAction::ToggleRailUsageDetails
+            | WorkspaceAction::OpenRailUsageSettings
             | WorkspaceAction::ToggleAwakeMenu
             | WorkspaceAction::CloseAwakeMenu
             | WorkspaceAction::ChooseAwake(_)
@@ -307,6 +412,7 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::ClearDiskEntry(_)
             | WorkspaceAction::ClearSafeBuildFolders
             | WorkspaceAction::ToggleExternalPorts
+            | WorkspaceAction::ToggleLocalPorts
             | WorkspaceAction::PortsSheetResized { .. }
             | WorkspaceAction::SharePort { .. }
             | WorkspaceAction::StopListeningPort { .. }
@@ -336,6 +442,9 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::ToggleTabMenu { .. }
             | WorkspaceAction::CloseTabMenu
             | WorkspaceAction::TogglePortsPanel
+            | WorkspaceAction::ToggleCreationEnvironment
+            | WorkspaceAction::ToggleCreationRepository { .. }
+            | WorkspaceAction::PinCreationRepository { .. }
             | WorkspaceAction::ToggleLanguageServicesPanel
             | WorkspaceAction::OpenShareDropdown { .. }
             | WorkspaceAction::CloseShareDropdown
@@ -343,9 +452,27 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::ToggleProjectDirectory { .. } => {
                 self.handle_menus_action(action, ctx)
             }
-            WorkspaceAction::ToggleReviewMenu
-            | WorkspaceAction::CloseReviewMenu
+            WorkspaceAction::CreationRepository(action) => {
+                self.handle_creation_repo_action(action, ctx)
+            }
+            WorkspaceAction::TourStart => self.tour_start(ctx),
+            WorkspaceAction::ToggleScripts => {
+                self.scripts_collapsed = !self.scripts_collapsed;
+                let mut settings = crate::setup::settings::UiSettings::load();
+                settings.scripts_collapsed = self.scripts_collapsed;
+                settings.save();
+                self.sync_left_panel(ctx);
+                ctx.notify();
+            }
+            WorkspaceAction::TourNext => self.tour_next(ctx),
+            WorkspaceAction::TourBack => self.tour_back(ctx),
+            WorkspaceAction::TourDismiss => self.tour_dismiss(ctx),
+            WorkspaceAction::PublishRepository(action) => {
+                self.handle_publish_action(action, ctx)
+            }
+            WorkspaceAction::CloseReviewMenu
             | WorkspaceAction::CreatePullRequest
+            | WorkspaceAction::CreateCreationPullRequest { .. }
             | WorkspaceAction::RefreshReviewPr
             | WorkspaceAction::PushBranch
             | WorkspaceAction::StageGitFile { .. }
@@ -360,6 +487,7 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::OpenWorkspaceAttemptChanges { .. }
             | WorkspaceAction::OpenGitCommitDiff { .. }
             | WorkspaceAction::CommitGitStaged { .. }
+            | WorkspaceAction::CommitCreationGit { .. }
             | WorkspaceAction::GenerateGitCommitMessage
             | WorkspaceAction::ConfirmDiscardGitHunk
             | WorkspaceAction::CancelDiscardGitHunk
@@ -438,7 +566,9 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::SubmitNewWorktree
             | WorkspaceAction::ConfirmGitInit
             | WorkspaceAction::DismissGitInit
+            | WorkspaceAction::InitCreationRepository { .. }
             | WorkspaceAction::OpenPromptMenu { .. }
+            | WorkspaceAction::OpenEnvironmentPromptMenu { .. }
             | WorkspaceAction::ClosePromptMenus
             | WorkspaceAction::ClearPromptAgentSearch
             | WorkspaceAction::SelectPromptAgent { .. }
@@ -446,6 +576,12 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::SetPromptLeadModel { .. }
             | WorkspaceAction::BrowsePromptModelTab { .. }
             | WorkspaceAction::PickPromptAgentModel { .. }
+            | WorkspaceAction::SetPromptAccess { .. }
+            | WorkspaceAction::SetPromptModeChat { .. }
+            | WorkspaceAction::SetPromptAgentAccount { .. }
+            | WorkspaceAction::SetPromptModel { .. }
+            | WorkspaceAction::PromptEffortPointer { .. }
+            | WorkspaceAction::ResetPromptEffort
             | WorkspaceAction::TogglePromptModelFavorite { .. }
             | WorkspaceAction::TogglePromptTeamAgent { .. }
             | WorkspaceAction::SetPromptTeamCost { .. }
@@ -500,6 +636,14 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::OpenAgentWithAccount { .. }
             | WorkspaceAction::OpenAgentAccountPicker { .. }
             | WorkspaceAction::CloseAgentAccountPicker
+            | WorkspaceAction::AgentPickerSelectAccount { .. }
+            | WorkspaceAction::AgentPickerSelectModel { .. }
+            | WorkspaceAction::AgentPickerEffortPointer { .. }
+            | WorkspaceAction::AgentPickerResetEffort
+            | WorkspaceAction::AgentPickerToggleFavorite { .. }
+            | WorkspaceAction::AgentPickerClearSearch
+            | WorkspaceAction::AgentPickerLaunch { .. }
+            | WorkspaceAction::AgentPickerSelectModelIndex { .. }
             | WorkspaceAction::OpenAgentInNewWorkspaceTab { .. } => {
                 self.handle_workspace_tab_action(action, ctx)
             }
@@ -516,6 +660,18 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::NewTabWithShell(..)
             | WorkspaceAction::NewAgentTab
             | WorkspaceAction::SelectTab { .. }
+            | WorkspaceAction::OpenAgentPane { .. }
+            | WorkspaceAction::ReviewSetup { .. }
+            | WorkspaceAction::RunSetup { .. }
+            | WorkspaceAction::DismissSetupCard { .. }
+            | WorkspaceAction::RestoreSetupCard { .. }
+            | WorkspaceAction::CloseSetupReview
+            | WorkspaceAction::TrustAndRunSetup
+            | WorkspaceAction::RunSetupOnce
+            | WorkspaceAction::SaveDetectedSetup
+            | WorkspaceAction::SetSetupReviewPolicy { .. }
+            | WorkspaceAction::StartLaunchProfile { .. }
+            | WorkspaceAction::StopLaunchProfile { .. }
             | WorkspaceAction::FocusSplitPane { .. }
             | WorkspaceAction::RemoveEditorPane
             | WorkspaceAction::CloseTab { .. }
@@ -533,10 +689,17 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::SwitchTabPrev
             | WorkspaceAction::ToggleLeftPanel
             | WorkspaceAction::ToggleRightPanel
+            | WorkspaceAction::ToggleEnvironmentOverlay
+            | WorkspaceAction::ToggleRightSidebar
             | WorkspaceAction::TrustPendingWorkspace
             | WorkspaceAction::DismissWorkspaceTrust
             | WorkspaceAction::SetSidebarViewMode(..)
             | WorkspaceAction::FocusSidebarSearch
+            | WorkspaceAction::OpenSearch
+            | WorkspaceAction::SearchPalette(..)
+            // Handled before dispatch (they never record an entry).
+            | WorkspaceAction::NavBack
+            | WorkspaceAction::NavForward
             | WorkspaceAction::SidebarSearchInput { .. }
             | WorkspaceAction::StartRenameTab { .. }
             | WorkspaceAction::CommitRenameTab { .. }
@@ -596,6 +759,7 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::RejectOpenDocument
             | WorkspaceAction::CheckpointOpenDocument
             | WorkspaceAction::OpenReadOnlyDocument { .. }
+            | WorkspaceAction::OpenCreationEditorView { .. }
             | WorkspaceAction::ReorderDocumentTab { .. }
             | WorkspaceAction::OpenMarkdownLink { .. }
             | WorkspaceAction::OpenTerminalPath { .. }
@@ -704,6 +868,7 @@ impl TypedActionView for WorkspaceView {
             }
             WorkspaceAction::OpenSettings
             | WorkspaceAction::CloseSettings
+            | WorkspaceAction::GoHome
             | WorkspaceAction::SignOutFromHeader
             | WorkspaceAction::ConfirmSignOut
             | WorkspaceAction::CancelSignOut
@@ -711,6 +876,7 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::OpenDocumentation
             | WorkspaceAction::OpenBillingFromHeader
             | WorkspaceAction::UpdateAppFromHeader
+            | WorkspaceAction::DismissUpdateNotice
             | WorkspaceAction::SignInFromHeader
             | WorkspaceAction::CloseLoginPrompt
             | WorkspaceAction::RestartLanguageServices
@@ -719,6 +885,12 @@ impl TypedActionView for WorkspaceView {
             | WorkspaceAction::StopLanguageServer { .. }
             | WorkspaceAction::InstallLanguageServer { .. }
             | WorkspaceAction::SetProjectSidebarTab { .. }
+            | WorkspaceAction::MoveSidebarTab { .. }
+            | WorkspaceAction::CloseSidebarTab(..)
+            | WorkspaceAction::ToggleSidebarTabMenu
+            | WorkspaceAction::CloseSidebarTabMenu
+            | WorkspaceAction::SetEnvironmentPage { .. }
+            | WorkspaceAction::ToggleEditorExpanded
             | WorkspaceAction::OpenCommandPalette => self.handle_settings_action(action, ctx),
             WorkspaceAction::ToggleAgentsPanel
             | WorkspaceAction::RefreshAgentRuns
@@ -738,6 +910,13 @@ impl TypedActionView for WorkspaceView {
             WorkspaceAction::StartAgentAnyway { .. }
             | WorkspaceAction::ResumeAgent { .. }
             | WorkspaceAction::StopHeldAgent { .. } => self.handle_agent_resources_action(action, ctx),
+            // Handled (and returned) before this match: it must not
+            // dismiss Settings or move focus.
+            WorkspaceAction::AgentTurnSettled { .. } => {}
+            // Handled (and returned) before this match, on native.
+            WorkspaceAction::LocalServers(_)
+            | WorkspaceAction::OpenRemoteServer { .. }
+            | WorkspaceAction::StopRemoteServerForward { .. } => {}
         }
         if self.project_start_visible {
             self.sync_pane_activity(ctx);

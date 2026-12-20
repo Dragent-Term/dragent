@@ -336,6 +336,17 @@ fn github(root: &Path, call: &Call) -> Result<Value, String> {
         Some(query) => format!("{}?{query}", url.path()),
         None => url.path().to_string(),
     };
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(result) = dragent_host::github::api(
+        root,
+        call.method.as_str(),
+        path.trim_start_matches('/'),
+        call.body.as_ref(),
+    ) {
+        let text = result?;
+        return Ok(serde_json::from_str(&text)
+            .unwrap_or_else(|_| Value::String(text.trim().to_string())));
+    }
     let mut command = crate::process_ext::gh_command();
     command.args([
         "api",

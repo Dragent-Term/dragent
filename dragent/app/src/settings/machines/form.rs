@@ -81,7 +81,10 @@ impl SettingsView {
                         None,
                     ))
                 }
-                Resolution::Resolved { host, .. } => body = body.with_child(self.connection_details(theme, host)),
+                Resolution::Resolved { host, .. } => {
+                    body = body.with_child(self.connection_details(theme, host));
+                    body = body.with_child(self.config_user_field(theme, host, app));
+                }
                 Resolution::Idle => {}
             }
         } else {
@@ -206,7 +209,7 @@ impl SettingsView {
             mui::dialog_title(
                 theme,
                 ui,
-                AppIcon::Server,
+                AppIcon::Monitor,
                 if editing { "Edit machine" } else { "Add machine" },
                 Some("Connect a server over SSH to run projects and agents on it."),
             ),
@@ -250,7 +253,7 @@ impl SettingsView {
             &self.machines.fields["alias"],
             SharedInputOpts {
                 leading_icon: Some(crate::shared_input::SharedInputIcon {
-                    icon: AppIcon::Server,
+                    icon: AppIcon::Monitor,
                     size: 14.0,
                 }),
                 height: Some(mui::CONTROL_HEIGHT),
@@ -302,7 +305,7 @@ impl SettingsView {
                     ui,
                     self.view_id,
                     self.hover(&format!("machines:host:{host}")),
-                    Some(render_icon(AppIcon::Server, theme.sub_text(), 14.0)),
+                    Some(render_icon(AppIcon::Monitor, theme.sub_text(), 14.0)),
                     &host,
                     None,
                     false,
@@ -322,6 +325,40 @@ impl SettingsView {
     }
 
     /// What OpenSSH resolved for the chosen host.
+    /// Username override in SSH-config mode. A bare hostname with no `User`
+    /// in the config makes OpenSSH log in as the local account name, which
+    /// almost never exists on a fresh server, so say so before the test fails.
+    fn config_user_field(&self, theme: &Theme, host: &ResolvedSsh, app: &warpui::AppContext) -> Box<dyn Element> {
+        let ui = self.ui_font;
+        let typed = self.machines.value("user", app);
+        let local = std::env::var("USER").ok().filter(|u| !u.is_empty());
+        let fell_back = typed.is_empty() && host.user.is_some() && host.user == local;
+        let hint = match &host.user {
+            _ if !typed.is_empty() => format!("Logs in as {typed} instead of what your SSH config says."),
+            Some(user) => format!("Leave blank to log in as {user}."),
+            None => "Leave blank to use the username from your SSH config.".to_string(),
+        };
+        let mut column = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(12.0)
+            .with_child(mui::field(ui, theme, "Username", self.machine_input(theme, "user"), Some(&hint)));
+        if fell_back {
+            let user = host.user.clone().unwrap_or_default();
+            column = column.with_child(mui::notice(
+                theme,
+                ui,
+                Tone::Warning,
+                "No username set for this host",
+                Some(format!(
+                    "Your SSH config has no User for this host, so OpenSSH would log in as {user}, your account on this computer. \
+                     Servers usually expect their own user, such as ubuntu, ec2-user, admin or root. Enter it above."
+                )),
+                None,
+            ));
+        }
+        column.finish()
+    }
+
     fn connection_details(&self, theme: &Theme, host: &ResolvedSsh) -> Box<dyn Element> {
         let ui = self.ui_font;
         let mut rows = Flex::column()
@@ -351,6 +388,9 @@ impl SettingsView {
             ));
         if let Some(command) = &host.proxy_command {
             rows = rows.with_child(mui::detail_row(ui, theme, "Proxy command", command.clone()));
+        }
+        if let Some(agent) = &host.identity_agent {
+            rows = rows.with_child(mui::detail_row(ui, theme, "Identity agent", agent.clone()));
         }
         rows = rows.with_child(mui::detail_row(
             ui,
@@ -457,6 +497,20 @@ impl SettingsView {
                         "Jump host",
                         self.machine_input(theme, "jump"),
                         Some("Optional bastion to connect through, such as user@bastion:2222."),
+                    ))
+                    .with_child(mui::field(
+                        ui,
+                        theme,
+                        "Proxy command",
+                        self.machine_input(theme, "proxy"),
+                        Some("Optional command OpenSSH runs to reach the machine, such as `nc -X 5 -x proxy:1080 %h %p`."),
+                    ))
+                    .with_child(mui::field(
+                        ui,
+                        theme,
+                        "Identity agent",
+                        self.machine_input(theme, "identity_agent"),
+                        Some("Optional SSH agent socket, such as ~/.ssh/agent.sock. Leave blank for the default agent."),
                     ))
                     .with_child(mui::settings_row(
                         ui,

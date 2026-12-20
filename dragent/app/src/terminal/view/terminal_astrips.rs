@@ -147,8 +147,8 @@ impl TerminalView {
                 .with_child(
                     Text::new(
                         format!("{frame} agent running `{cmd}` — {elapsed}{tag}"),
-                        mono,
-                        crate::theme::text_size(11.5),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(theme.accent)
                     .finish(),
@@ -208,8 +208,8 @@ impl TerminalView {
             col = col.with_child(
                 Text::new(
                     format!("… and {} more running", runs.len() - 4),
-                    mono,
-                    crate::theme::text_size(11.0),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -245,7 +245,7 @@ impl TerminalView {
         let mono = self.mono_family;
 
         // ── Header: title  ·  live dot  ·  Stop  ·  ⟲  ·  × ───────────────────
-        let title = Text::new("Shell".to_string(), mono, crate::theme::text_size(12.0))
+        let title = Text::new("Shell".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
             .with_color(theme.main_text())
             .finish();
 
@@ -336,7 +336,7 @@ impl TerminalView {
                         theme.outline()
                     };
                     Container::new(
-                        Text::new("Stop".to_string(), mono, crate::theme::text_size(10.5))
+                        Text::new("Stop".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
                             .with_color(color)
                             .finish(),
                     )
@@ -431,7 +431,7 @@ impl TerminalView {
         let text_el = if colored.is_empty() {
             Text::new(
                 "Scratch shell — cd and env persist across `!` commands.".to_string(),
-                mono,
+                crate::fonts::ui_role(mono),
                 font_size,
             )
             .with_color(theme.sub_text())
@@ -469,7 +469,7 @@ impl TerminalView {
             move |args: SelectionUpdateArgs, event_ctx, _app| {
                 if let Some(text) = args.selection {
                     event_ctx
-                        .dispatch_typed_action_for(pane_view_id, TerminalAction::CopyText { text });
+                        .dispatch_typed_action_for(pane_view_id, TerminalAction::CopyHighlighted { text });
                 }
             },
             text_row,
@@ -605,8 +605,8 @@ impl TerminalView {
                 .with_child(
                     Text::new(
                         format!("Self-heal · {phase} #{block_id}…"),
-                        mono,
-                        crate::theme::text_size(11.5),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(accent)
                     .finish(),
@@ -661,8 +661,8 @@ impl TerminalView {
             col = col.with_child(
                 Text::new(
                     format!("… and {} more", active.len() - 4),
-                    mono,
-                    crate::theme::text_size(11.0),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),

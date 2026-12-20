@@ -89,7 +89,7 @@ pub(super) fn board(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn Ele
         warpui::elements::ScrollbarWidth::Auto,
         theme.outline().into(),
         theme.sub_text().into(),
-        theme.background.into(),
+        theme.content_background().into(),
     )
     .with_overlayed_scrollbar()
     .finish()
@@ -154,7 +154,7 @@ fn column_panel(view: &TeamsView, theme: &Theme, team: &Team, column: Column, in
         warpui::elements::ScrollbarWidth::Auto,
         theme.outline().into(),
         theme.sub_text().into(),
-        theme.background.into(),
+        theme.content_background().into(),
     )
     .with_overlayed_scrollbar()
     .finish();
@@ -213,7 +213,7 @@ pub(super) fn planning_card(view: &TeamsView, theme: &Theme, team: &Team) -> Box
             .with_child(label(ui, "Tasks land here as it decides them.", 11.0, theme.disabled_text()))
             .finish(),
     )
-    .with_background_color(theme.background)
+    .with_background_color(theme.content_background())
     .with_border(warpui_core::scene::Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
     .with_padding_left(10.0)

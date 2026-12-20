@@ -115,40 +115,63 @@ fn action_card(
 ) -> Box<dyn Element> {
     Hoverable::new(mouse, move |state| {
         let hovered = state.is_hovered();
-        Container::new(
-            Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                .with_spacing(8.0)
-                .with_child(render_icon(icon, theme.main_text(), 17.0))
-                .with_child(
-                    Text::new(title.to_string(), ui_font, crate::theme::text_size(14.0))
-                        .with_color(theme.main_text())
-                        .finish(),
-                )
-                .with_child(
-                    Text::new(detail.to_string(), ui_font, crate::theme::text_size(10.5))
-                        .with_color(theme.sub_text())
-                        .soft_wrap(false)
-                        .with_clip(ClipConfig::ellipsis())
-                        .finish(),
-                )
+        // The icon sits in a soft accent tile; it deepens on hover.
+        let tile = ConstrainedBox::new(
+            Container::new(Align::new(render_icon(icon, theme.accent, 17.0)).finish())
+                .with_background_color(with_alpha(theme.accent, if hovered { 0.2 } else { 0.12 }))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
                 .finish(),
         )
-        .with_background_color(if hovered {
-            with_alpha(theme.accent, 0.09)
-        } else {
-            theme.surface_2()
-        })
+        .with_width(38.0)
+        .with_height(38.0)
+        .finish();
+        let words = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+            .with_spacing(3.0)
+            .with_child(
+                Text::new(title.to_string(), ui_font, crate::theme::type_scale::large())
+                    .with_color(theme.main_text())
+                    .soft_wrap(false)
+                    .with_clip(ClipConfig::ellipsis())
+                    .finish(),
+            )
+            .with_child(
+                Text::new(detail.to_string(), ui_font, crate::theme::type_scale::small())
+                    .with_color(theme.sub_text())
+                    .finish(),
+            )
+            .finish();
+        let chevron = render_icon(
+            AppIcon::Asset("icons/chevron-right.svg"),
+            if hovered { theme.accent } else { theme.disabled_text() },
+            14.0,
+        );
+        let content = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(12.0)
+            .with_child(tile)
+            .with_child(Expanded::new(1.0, words).finish())
+            .with_child(chevron)
+            .finish();
+        // A solid card (the sky never shows through), with a faint accent
+        // wash laid over it on hover.
+        Container::new(
+            Container::new(content)
+                .with_background_color(if hovered { with_alpha(theme.accent, 0.06) } else { ColorU::transparent_black() })
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+                .with_padding_left(14.0)
+                .with_padding_right(14.0)
+                .with_padding_top(14.0)
+                .with_padding_bottom(14.0)
+                .finish(),
+        )
+        .with_background_color(theme.composer_background())
         .with_border(Border::all(1.0).with_border_color(if hovered {
-            theme.accent
+            with_alpha(theme.accent, 0.65)
         } else {
             theme.outline()
         }))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
-        .with_padding_left(16.0)
-        .with_padding_right(16.0)
-        .with_padding_top(14.0)
-        .with_padding_bottom(14.0)
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
         .finish()
     })
     .with_cursor(Cursor::PointingHand)
@@ -186,7 +209,7 @@ fn recent_project_row(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(name.clone(), ui_font, crate::theme::text_size(12.5))
+                            Text::new(name.clone(), ui_font, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -196,7 +219,7 @@ fn recent_project_row(
                     )
                     .with_child(if show_path {
                         ConstrainedBox::new(
-                            Text::new(path.clone(), ui_font, crate::theme::text_size(10.5))
+                            Text::new(path.clone(), ui_font, crate::theme::type_scale::caption())
                                 .with_color(theme.disabled_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -205,7 +228,7 @@ fn recent_project_row(
                         .with_width(250.0)
                         .finish()
                     } else {
-                        Text::new(String::new(), ui_font, crate::theme::text_size(1.0)).finish()
+                        Text::new(String::new(), ui_font, crate::theme::type_scale::tiny()).finish()
                     })
                     .finish(),
             )
@@ -252,11 +275,11 @@ fn ssh_host_row(
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(10.0)
-                    .with_child(render_icon(AppIcon::Server, theme.sub_text(), 13.0))
+                    .with_child(render_icon(AppIcon::Monitor, theme.sub_text(), 13.0))
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(label.clone(), ui_font, crate::theme::text_size(12.5))
+                            Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -265,7 +288,7 @@ fn ssh_host_row(
                         .finish(),
                     )
                     .with_child(
-                        Text::new(source.to_string(), ui_font, crate::theme::text_size(10.5))
+                        Text::new(source.to_string(), ui_font, crate::theme::type_scale::caption())
                             .with_color(theme.disabled_text())
                             .finish(),
                     )
@@ -321,7 +344,7 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
         } else {
             (
                 "Open project",
-                "Choose a folder on this computer",
+                "A folder on this computer",
                 WorkspaceAction::OpenFolder,
             )
         };
@@ -346,7 +369,7 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
                 mouse_state(props.mouse_states, "start-clone"),
                 AppIcon::ArrowDown,
                 "Clone repository",
-                "HTTPS or Git SSH repository URL",
+                "From an HTTPS or SSH URL",
                 WorkspaceAction::ShowProjectClone,
             ),
         ))
@@ -358,7 +381,7 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
                 mouse_state(props.mouse_states, "start-terminal"),
                 AppIcon::Terminal,
                 "Open terminal",
-                "Start a local shell without a project",
+                "A local shell, no project",
                 WorkspaceAction::NewTab,
             ),
             action_card(
@@ -366,9 +389,9 @@ fn action_rows(props: &ProjectStartProps<'_>) -> Box<dyn Element> {
                 theme,
                 ui,
                 mouse_state(props.mouse_states, "start-ssh"),
-                AppIcon::Server,
+                AppIcon::Monitor,
                 "Remote machine",
-                "Open a project on a server over SSH",
+                "A project on a server, over SSH",
                 WorkspaceAction::ShowProjectSsh,
             ),
         ))
@@ -395,7 +418,7 @@ fn input_form(props: &ProjectStartProps<'_>, mode: ProjectStartMode) -> Box<dyn 
         mouse_state(props.mouse_states, "start-submit"),
         move |state| {
             Container::new(
-                Text::new(button.to_string(), ui, crate::theme::text_size(11.5))
+                Text::new(button.to_string(), ui, crate::theme::type_scale::small())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -453,7 +476,7 @@ fn input_form(props: &ProjectStartProps<'_>, mode: ProjectStartMode) -> Box<dyn 
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                     .with_child(
-                        Text::new(title.to_string(), ui, crate::theme::text_size(11.0))
+                        Text::new(title.to_string(), ui, crate::theme::type_scale::small())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -487,7 +510,7 @@ fn input_form(props: &ProjectStartProps<'_>, mode: ProjectStartMode) -> Box<dyn 
 
 fn section_label(props: &ProjectStartProps<'_>, label: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_string(), props.ui_font, crate::theme::text_size(11.0))
+        Text::new(label.to_string(), props.ui_font, crate::theme::type_scale::small())
             .with_color(props.theme.sub_text())
             .finish(),
     )
@@ -513,7 +536,7 @@ fn machine_row(props: &ProjectStartProps<'_>, machine: &StartMachine, index: usi
                     .with_spacing(10.0)
                     .with_child(crate::machine_ui::status_icon(theme, status, 13.0))
                     .with_child(
-                        Text::new(name.clone(), ui_font, crate::theme::text_size(12.5))
+                        Text::new(name.clone(), ui_font, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .soft_wrap(false)
                             .finish(),
@@ -521,7 +544,7 @@ fn machine_row(props: &ProjectStartProps<'_>, machine: &StartMachine, index: usi
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(endpoint.clone(), ui_font, crate::theme::text_size(11.5))
+                            Text::new(endpoint.clone(), ui_font, crate::theme::type_scale::small())
                                 .with_color(theme.disabled_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -533,7 +556,7 @@ fn machine_row(props: &ProjectStartProps<'_>, machine: &StartMachine, index: usi
                         Text::new(
                             if state.is_hovered() { "Add project" } else { status_word(status) }.to_string(),
                             ui_font,
-                            crate::theme::text_size(10.5),
+                            crate::theme::type_scale::caption(),
                         )
                         .with_color(if state.is_hovered() { theme.accent } else { theme.disabled_text() })
                         .finish(),
@@ -570,6 +593,7 @@ fn status_word(status: crate::settings::machines_store::MachineStatus) -> &'stat
     match status {
         MachineStatus::Connected => "Connected",
         MachineStatus::Connecting => "Connecting",
+        MachineStatus::Reconnecting => "Reconnecting",
         MachineStatus::Error => "Unreachable",
         MachineStatus::Idle => "Not connected",
     }
@@ -593,19 +617,37 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
                 .to_string(),
         )
     };
-    let mut body = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_spacing(16.0)
+    // The brand mark over a centred heading, then the actions.
+    let logo = ConstrainedBox::new(
+        warpui::elements::Image::new(
+            warpui_core::assets::asset_cache::AssetSource::Bundled { path: "icons/dragent-icon.png" },
+            warpui_core::image_cache::CacheOption::BySize,
+        )
+        .contain()
+        .finish(),
+    )
+    .with_width(48.0)
+    .with_height(48.0)
+    .finish();
+    let heading = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(8.0)
+        .with_child(Container::new(logo).with_padding_bottom(10.0).finish())
         .with_child(
-            Text::new(title, props.ui_font, crate::theme::text_size(21.0))
+            Text::new(title, props.ui_font, crate::theme::type_scale::display())
                 .with_color(props.theme.main_text())
                 .finish(),
         )
         .with_child(
-            Text::new(description, props.ui_font, crate::theme::text_size(12.0))
+            Text::new(description, props.ui_font, crate::theme::type_scale::body())
                 .with_color(props.theme.sub_text())
                 .finish(),
         )
+        .finish();
+    let mut body = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_spacing(16.0)
+        .with_child(Container::new(Align::new(heading).finish()).with_padding_bottom(12.0).finish())
         .with_child(action_rows(&props));
 
     if let Some(mode) = props.mode {
@@ -620,7 +662,7 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
                 Text::new(
                     "Recent projects".to_string(),
                     props.ui_font,
-                    crate::theme::text_size(11.0),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(props.theme.sub_text())
                 .finish(),
@@ -671,15 +713,18 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
     }
 
     Align::new(
-        ConstrainedBox::new(
-            Container::new(body.finish())
-                .with_padding_left(20.0)
-                .with_padding_right(20.0)
-                .with_padding_top(24.0)
-                .with_padding_bottom(24.0)
-                .finish(),
+        super::ambient_background::QuietZone::new(
+            ConstrainedBox::new(
+                Container::new(body.finish())
+                    .with_padding_left(20.0)
+                    .with_padding_right(20.0)
+                    .with_padding_top(24.0)
+                    .with_padding_bottom(24.0)
+                    .finish(),
+            )
+            .with_width(props.available_width.clamp(320.0, 640.0))
+            .finish(),
         )
-        .with_width(props.available_width.clamp(320.0, 680.0))
         .finish(),
     )
     .finish()

@@ -272,7 +272,7 @@ pub fn render_star_button(
                 text_color,
                 13.0,
             ));
-        let text = Text::new(label.to_string(), ui, text_size(12.0))
+        let text = Text::new(label.to_string(), ui, crate::theme::type_scale::body())
             .with_color(text_color)
             .finish();
         row = row.with_child(text);
@@ -291,7 +291,7 @@ pub fn render_star_button(
             ));
         if let Some(stars) = state.stars.filter(|stars| *stars > 0) {
             tail = tail.with_child(
-                Text::new(format_stars(stars), ui, text_size(12.0))
+                Text::new(format_stars(stars), ui, crate::theme::type_scale::body())
                     .with_color(text_color)
                     .finish(),
             );
@@ -356,7 +356,7 @@ pub fn render_x_button(
             .with_child(render_icon(AppIcon::Asset("icons/x-logo.svg"), color, 12.0));
         if let Some(label) = label {
             row = row.with_child(
-                Text::new(label.to_string(), ui, text_size(12.0))
+                Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                     .with_color(color)
                     .finish(),
             );

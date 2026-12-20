@@ -15,7 +15,7 @@ export default function JoinPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#0a0b0e]">
+        <div className="min-h-screen flex items-center justify-center bg-[#111111]">
           <Loader2 className="w-6 h-6 animate-spin text-gray-500" />
         </div>
       }
@@ -32,7 +32,7 @@ function JoinContent() {
 
   if (!session || !secret) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a0b0e] p-6">
+      <div className="min-h-screen flex items-center justify-center bg-[#111111] p-6">
         <div className="flex items-start gap-3 p-4 rounded-lg bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300 max-w-md">
           <ShieldAlert className="w-5 h-5 mt-0.5 shrink-0" />
           <div>

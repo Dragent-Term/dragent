@@ -26,6 +26,13 @@ pub struct WorkspaceTrustStore {
     project_groups: HashMap<PathBuf, Vec<String>>,
     #[serde(default)]
     workspace_groups: HashMap<PathBuf, String>,
+    /// Per-project folder colours, by group name (an accent name like
+    /// "orange"; see the provider-accounts accent swatches).
+    #[serde(default)]
+    group_colors: HashMap<PathBuf, HashMap<String, String>>,
+    /// Per-project folders hidden from the sidebar, by group name.
+    #[serde(default)]
+    hidden_groups: HashMap<PathBuf, Vec<String>>,
 }
 
 impl WorkspaceTrustStore {
@@ -108,7 +115,7 @@ impl WorkspaceTrustStore {
     }
 
     pub fn is_hidden(&self, root: &Path) -> bool {
-        self.hidden_roots.contains(&normalized(root))
+        self.hidden_roots.contains(&normalized_cached(root))
     }
 
     pub fn hide(&mut self, root: &Path) {
@@ -123,7 +130,7 @@ impl WorkspaceTrustStore {
 
     pub fn groups(&self, root: &Path) -> Vec<String> {
         self.project_groups
-            .get(&normalized(root))
+            .get(&normalized_cached(root))
             .cloned()
             .unwrap_or_default()
     }
@@ -142,16 +149,141 @@ impl WorkspaceTrustStore {
         true
     }
 
+    /// The project's groups in `order` (unknown names dropped, any the
+    /// order forgot kept after, in their current order).
+    pub fn reorder_groups(&mut self, root: &Path, order: &[String]) {
+        let key = normalized(root);
+        let Some(groups) = self.project_groups.get_mut(&key) else {
+            return;
+        };
+        let mut next: Vec<String> = order
+            .iter()
+            .filter(|name| groups.iter().any(|known| known == *name))
+            .cloned()
+            .collect();
+        let missing: Vec<String> = groups.iter().filter(|name| !next.contains(name)).cloned().collect();
+        next.extend(missing);
+        *groups = next;
+        self.save();
+    }
+
     pub fn workspace_group(&self, root: &Path) -> Option<&str> {
         self.workspace_groups
-            .get(&normalized(root))
+            .get(&normalized_cached(root))
             .map(String::as_str)
+    }
+
+    /// Rename a folder everywhere it is recorded: the project's group
+    /// list, each member workspace's assignment, its colour and its
+    /// hidden state. Returns false (keeping the old name) for an empty
+    /// name or one another folder already has.
+    pub fn rename_group(&mut self, project: &Path, old: &str, new: &str) -> bool {
+        let new = new.trim();
+        if new.is_empty() || new == old {
+            return false;
+        }
+        let project = normalized(project);
+        let Some(groups) = self.project_groups.get_mut(&project) else {
+            return false;
+        };
+        if groups.iter().any(|group| group.eq_ignore_ascii_case(new)) {
+            return false;
+        }
+        for group in groups.iter_mut() {
+            if group == old {
+                *group = new.to_string();
+            }
+        }
+        for (root, name) in self.workspace_groups.iter_mut() {
+            if name == old && super::project_naming::belongs_to_project(root, &project) {
+                *name = new.to_string();
+            }
+        }
+        if let Some(colors) = self.group_colors.get_mut(&project) {
+            if let Some(color) = colors.remove(old) {
+                colors.insert(new.to_string(), color);
+            }
+        }
+        if let Some(hidden) = self.hidden_groups.get_mut(&project) {
+            for name in hidden.iter_mut() {
+                if name == old {
+                    *name = new.to_string();
+                }
+            }
+        }
+        self.save();
+        true
+    }
+
+    /// All colour names recorded for this project's folders.
+    pub fn group_colors(&self, project: &Path) -> HashMap<String, String> {
+        self.group_colors
+            .get(&normalized_cached(project))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The folder's colour name ("orange", …), if one was picked.
+    pub fn group_color(&self, project: &Path, group: &str) -> Option<&str> {
+        self.group_colors
+            .get(&normalized_cached(project))
+            .and_then(|colors| colors.get(group))
+            .map(String::as_str)
+    }
+
+    pub fn set_group_color(&mut self, project: &Path, group: &str, color: Option<&str>) {
+        let project = normalized(project);
+        let colors = self.group_colors.entry(project).or_default();
+        match color {
+            Some(color) => {
+                colors.insert(group.to_string(), color.to_string());
+            }
+            None => {
+                colors.remove(group);
+            }
+        }
+        self.save();
+    }
+
+    /// Folders hidden from the sidebar for this project, in hide order.
+    pub fn hidden_groups(&self, project: &Path) -> Vec<String> {
+        self.hidden_groups
+            .get(&normalized_cached(project))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn is_group_hidden(&self, project: &Path, group: &str) -> bool {
+        self.hidden_groups
+            .get(&normalized_cached(project))
+            .is_some_and(|hidden| hidden.iter().any(|name| name == group))
+    }
+
+    pub fn hide_group(&mut self, project: &Path, group: &str) {
+        let hidden = self.hidden_groups.entry(normalized(project)).or_default();
+        if !hidden.iter().any(|name| name == group) {
+            hidden.push(group.to_string());
+        }
+        self.save();
+    }
+
+    pub fn show_group(&mut self, project: &Path, group: &str) {
+        if let Some(hidden) = self.hidden_groups.get_mut(&normalized(project)) {
+            hidden.retain(|name| name != group);
+        }
+        self.save();
     }
 
     pub fn remove_group(&mut self, project: &Path, group: &str) {
         let project = normalized(project);
         if let Some(groups) = self.project_groups.get_mut(&project) {
             groups.retain(|name| name != group);
+        }
+        if let Some(colors) = self.group_colors.get_mut(&project) {
+            colors.remove(group);
+        }
+        if let Some(hidden) = self.hidden_groups.get_mut(&project) {
+            hidden.retain(|name| name != group);
         }
         self.workspace_groups.retain(|workspace, name| {
             name != group || !super::project_naming::belongs_to_project(workspace, &project)
@@ -183,6 +315,8 @@ impl WorkspaceTrustStore {
         self.recent_roots.retain(|recent| !super::project_naming::belongs_to_project(recent, &root));
         self.hidden_roots.remove(&root);
         self.project_groups.remove(&root);
+        self.group_colors.remove(&root);
+        self.hidden_groups.remove(&root);
         self.workspace_groups.retain(|workspace, _| {
             !super::project_naming::belongs_to_project(workspace, &root)
         });
@@ -260,6 +394,11 @@ fn normalized(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// [`normalized`] for read-only lookups on render and sidebar-sync paths.
+fn normalized_cached(path: &Path) -> PathBuf {
+    super::canonical_memo::canonical_or_same(path)
+}
+
 fn store_path() -> PathBuf {
     dragent_paths::organisation_dir().join("workspace-trust.json")
 }
@@ -267,6 +406,31 @@ fn store_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_rename_color_and_hide_round_trip() {
+        let mut store = WorkspaceTrustStore::default();
+        let project = Path::new("/work/project");
+        assert!(store.add_group(project, "Subgroup"));
+        store.set_workspace_group(project, Some("Subgroup".into()));
+        store.set_group_color(project, "Subgroup", Some("orange"));
+        store.hide_group(project, "Subgroup");
+        assert_eq!(store.group_color(project, "Subgroup"), Some("orange"));
+        assert!(store.is_group_hidden(project, "Subgroup"));
+        assert!(store.rename_group(project, "Subgroup", "Renamed"));
+        assert_eq!(store.groups(project), vec!["Renamed".to_string()]);
+        assert_eq!(
+            store.workspace_group(project),
+            Some("Renamed")
+        );
+        assert_eq!(store.group_color(project, "Renamed"), Some("orange"));
+        assert!(store.is_group_hidden(project, "Renamed"));
+        assert!(!store.rename_group(project, "Renamed", "Renamed"));
+        store.show_group(project, "Renamed");
+        assert!(!store.is_group_hidden(project, "Renamed"));
+        store.set_group_color(project, "Renamed", None);
+        assert_eq!(store.group_color(project, "Renamed"), None);
+    }
 
     #[test]
     fn disabling_trust_allows_tooling_without_persisting_a_grant() {

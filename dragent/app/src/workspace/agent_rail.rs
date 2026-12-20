@@ -1,21 +1,22 @@
-//! Agent quick-access rail: a narrow sidebar beside the right sidebar,
-//! visible only inside an open workspace.
+//! Agent quick-access row: a horizontal row at the foot of the
+//! Environment card, under the servers, visible only inside an open
+//! workspace.
 //!
-//! Collapsed it shows one icon per supported agent (real provider artwork,
-//! dimmed with a download badge when not installed) with name tooltips;
-//! clicking an installed agent opens it immediately on a brand-new
-//! workspace tab, while clicking an uninstalled one opens its installer.
-//! Expanded it shows icon + name + an install action per agent.
-//! Installation reuses the existing project-prompt modal/flow
-//! (`OpenPromptAgentInstall`) and its completion already refreshes
-//! `prompt_installed_agents`, so the rail follows with no restart.
-//! Launching reuses the workspace-tab system plus the same command
+//! It shows only the installed agents (real provider artwork) with name
+//! tooltips, scrolling sideways when there are more than fit; clicking one
+//! opens it on a brand-new workspace tab. A + pinned at the row's right end
+//! opens the install menu, which lists only the agents not installed yet, each with
+//! its install action. Installation reuses the existing project-prompt
+//! modal/flow (`OpenPromptAgentInstall`) and its completion already
+//! refreshes `prompt_installed_agents`, so the strip follows with no
+//! restart. Launching reuses the workspace-tab system plus the same command
 //! resolution as the project prompt — no parallel agent session logic.
 
 use warpui::elements::{
-    Align, ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment,
-    DispatchEventResult, Element, Empty, EventHandler, Expanded, Flex, Image, MainAxisSize,
-    ParentElement, ScrollbarWidth, Stack, Text,
+    Align, ChildAnchor, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
+    CrossAxisAlignment, DispatchEventResult, Element, Empty, EventHandler, Expanded, Flex, Image,
+    MainAxisSize, OffsetPositioning, ParentElement, PositionedElementAnchor,
+    PositionedElementOffsetBounds, SavePosition, ScrollbarWidth, Stack, Text,
 };
 use warpui::fonts::FamilyId;
 use warpui::geometry::vector::vec2f;
@@ -29,32 +30,20 @@ use warpui_core::ui_components::components::{Coords, UiComponent, UiComponentSty
 use warpui_core::ui_components::tool_tip::Tooltip;
 
 use crate::icons::{render_icon, AppIcon};
-use crate::theme::{scaled, Theme, HEADER_BAR_HEIGHT};
+use crate::theme::{scaled, Theme};
 
-use super::view::WorkspaceView;
 use super::agent_definition::{AgentDefinition, AgentImage};
-use super::{WorkspaceAction};
+use super::view::WorkspaceView;
+use super::WorkspaceAction;
 
-pub(crate) const AGENT_RAIL_COLLAPSED_WIDTH: f32 = 41.6;
-pub(crate) const AGENT_RAIL_EXPANDED_WIDTH: f32 = 182.4;
+/// Side of one cell in the agent row.
+const AGENT_CELL: f32 = 34.0;
+/// The strip's + button, which the install menu opens beside.
+const AGENT_INSTALL_MENU_TAG: &str = "agent_strip_plus";
 const AGENT_RAIL_ICON: f32 = 15.4;
 
-/// Show the login picker only when choosing matters: an isolated provider
-/// (claude/codex) with ≥1 saved extra profile. Single-identity System-only
-/// agents and non-isolated agents (opencode, … — like Dragent, which never
-/// has profiles) open directly with the default account and never see the
-/// modal.
-pub(crate) fn should_show_account_picker(agent_id: &str) -> bool {
-    if !dragent_host::agent_accounts::capability(agent_id).isolated {
-        return false;
-    }
-    super::workspace_tab_strip::provider_has_multiple_identities(agent_id)
-}
-
-/// Tooltip opening to the LEFT of a rail icon, clear of the rail itself:
-/// the tooltip's right edge anchors to the icon's left edge so it floats
-/// over the workspace content and never covers (or steals clicks from) the
-/// neighboring rail icons.
+/// Tooltip opening ABOVE an icon in the agent row, so it never covers (or
+/// steals clicks from) the neighbouring icons.
 fn rail_tooltip(
     child: Box<dyn Element>,
     hovered: bool,
@@ -67,7 +56,7 @@ fn rail_tooltip(
     }
     let styles = UiComponentStyles {
         font_family_id: Some(font),
-        font_size: Some(crate::theme::text_size(10.5)),
+        font_size: Some(crate::theme::type_scale::caption()),
         font_color: Some(theme.main_text()),
         background: Some(Fill::Solid(theme.surface_2())),
         border_color: Some(Fill::Solid(theme.outline())),
@@ -87,10 +76,10 @@ fn rail_tooltip(
         .with_positioned_overlay_child(
             tooltip,
             warpui::elements::OffsetPositioning::offset_from_parent(
-                vec2f(-8.0, 0.0),
+                vec2f(0.0, -6.0),
                 warpui::elements::ParentOffsetBounds::WindowByPosition,
-                warpui::elements::ParentAnchor::MiddleLeft,
-                warpui::elements::ChildAnchor::MiddleRight,
+                warpui::elements::ParentAnchor::TopMiddle,
+                warpui::elements::ChildAnchor::BottomMiddle,
             ),
         )
         .finish()
@@ -108,7 +97,7 @@ fn install_action(definition: &AgentDefinition) -> WorkspaceAction {
 
 /// Rail icon from the agent definition: bundled artwork, user-supplied
 /// file, or the generic glyph. Same resolution as every other surface.
-fn definition_icon(
+pub(crate) fn definition_icon(
     definition: &AgentDefinition,
     theme: &Theme,
     size: f32,
@@ -146,205 +135,270 @@ fn definition_icon(
     if let Some(image) = image {
         return image;
     }
-    ConstrainedBox::new(
-        render_icon(
-            AppIcon::Agent,
-            if dimmed {
-                theme.disabled_text()
-            } else {
-                theme.sub_text()
-            },
-            size,
-        )
-    )
+    ConstrainedBox::new(render_icon(
+        AppIcon::Agent,
+        if dimmed {
+            theme.disabled_text()
+        } else {
+            theme.sub_text()
+        },
+        size,
+    ))
     .with_width(size)
     .with_height(size)
     .finish()
 }
 
+/// One square cell of the agent row (an agent's icon button, or the +).
+pub(crate) fn agent_icon_cell(content: Box<dyn Element>) -> Box<dyn Element> {
+    // Align fills the box, so the cell holds its size and the content
+    // centres in it.
+    ConstrainedBox::new(Align::new(content).finish())
+        .with_width(AGENT_CELL)
+        .with_height(AGENT_CELL)
+        .finish()
+}
+
+/// The agent row's frame: the installed icons scrolling sideways, then the
+/// + pinned at the right end. Free of the view so the preview tool draws
+/// the same thing.
+pub(crate) fn agent_strip_layout(
+    scroll: &ClippedScrollStateHandle,
+    icons: Box<dyn Element>,
+    plus: Box<dyn Element>,
+) -> Box<dyn Element> {
+    let clear = warpui::color::ColorU::new(0, 0, 0, 0);
+    let scroller = ClippedScrollable::horizontal(
+        scroll.clone(),
+        icons,
+        ScrollbarWidth::None,
+        clear.into(),
+        clear.into(),
+        clear.into(),
+    )
+    .finish();
+    Container::new(
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_spacing(4.0)
+            .with_child(Expanded::new(1.0, scroller).finish())
+            .with_child(plus)
+            .finish(),
+    )
+    .with_padding_left(4.0)
+    .with_padding_right(4.0)
+    .with_padding_top(4.0)
+    .finish()
+}
+
 impl WorkspaceView {
-    /// The agent rail column. The caller gates workspace-only visibility;
-    /// this only lays out the fixed-width column.
-    pub(crate) fn render_agent_rail(&self, app: &AppContext, theme: &Theme) -> Box<dyn Element> {
-        // A remote project's rail shows what's installed on its machine.
+    /// Every agent definition with whether it is installed where this
+    /// workspace runs (a remote project asks its machine).
+    fn agent_install_states(
+        &self,
+        app: &AppContext,
+        theme: &Theme,
+    ) -> Vec<(AgentDefinition, bool)> {
         let machine = self.machine_agents(self.active_project_root().as_deref(), app);
+        super::agent_definition::all_definitions(&self.cached_custom_agents, theme.is_dark)
+            .into_iter()
+            .map(|definition| {
+                let installed = match (&machine, definition.builtin) {
+                    (_, Some(super::action::PromptAgent::Dragent)) => true,
+                    (Some(machine), Some(agent)) => agent.cli().is_some_and(|cli| machine.has(cli)),
+                    (Some(machine), None) => self
+                        .cached_custom_agents
+                        .iter()
+                        .find(|custom| {
+                            super::agent_definition::custom_id(&custom.id) == definition.id
+                        })
+                        .and_then(|custom| {
+                            custom.cli.clone().or_else(|| {
+                                custom
+                                    .launch
+                                    .command
+                                    .split_whitespace()
+                                    .next()
+                                    .map(str::to_string)
+                            })
+                        })
+                        .is_some_and(|cli| machine.has(&cli)),
+                    (None, Some(agent)) => self.prompt_installed_agents.contains(&agent),
+                    (None, None) => self.custom_installed_agents.contains(&definition.id),
+                };
+                (definition, installed)
+            })
+            .collect()
+    }
+
+    /// The agent row at the foot of the Environment card: installed agents
+    /// only, scrolling sideways when there are more than fit, and a + pinned
+    /// at the right that opens the install menu (the uninstalled ones).
+    pub(crate) fn render_agent_strip(&self, app: &AppContext, theme: &Theme) -> Box<dyn Element> {
         let ui_font: FamilyId = self.ui_font;
         let view_id: EntityId = self.workspace_view_id;
         let theme_owned = *theme;
-        let expanded = self.agent_rail_expanded;
-        let width = if expanded {
-            AGENT_RAIL_EXPANDED_WIDTH
-        } else {
-            AGENT_RAIL_COLLAPSED_WIDTH
-        };
+        let menu_open = self.agent_rail_expanded;
 
-        let toggle_mouse = self
+        let mut icons = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(2.0);
+        for (definition, installed) in self.agent_install_states(app, theme) {
+            if installed {
+                icons = icons.with_child(agent_icon_cell(self.render_agent_icon_collapsed(
+                    &definition,
+                    true,
+                    &theme_owned,
+                    ui_font,
+                    view_id,
+                )));
+            }
+        }
+
+        let plus_mouse = self
             .header_mouse_states
             .borrow_mut()
-            .entry("agent_rail_toggle".to_string())
+            .entry("agent_strip_plus".to_string())
             .or_default()
             .clone();
-        let toggle = Hoverable::new(toggle_mouse, move |state| {
-            let hovered = state.is_hovered();
-            Container::new(Align::new(render_icon(
-                if expanded {
-                    AppIcon::ArrowRight
-                } else {
-                    AppIcon::ArrowLeft
-                },
-                if hovered {
-                    theme_owned.main_text()
-                } else {
-                    theme_owned.sub_text()
-                },
-                13.0,
-            )).finish())
-            .with_padding_top(8.0)
-            .with_padding_bottom(8.0)
-            .with_background_color(if hovered {
+        let plus_hovered = plus_mouse
+            .lock()
+            .ok()
+            .is_some_and(|state| state.is_hovered());
+        let plus = Hoverable::new(plus_mouse, move |state| {
+            let hot = state.is_hovered() || menu_open;
+            Container::new(
+                Align::new(render_icon(
+                    AppIcon::Plus,
+                    if hot {
+                        theme_owned.main_text()
+                    } else {
+                        theme_owned.sub_text()
+                    },
+                    14.0,
+                ))
+                .finish(),
+            )
+            .with_background_color(if hot {
                 theme_owned.surface_1()
             } else {
                 warpui::color::ColorU::new(0, 0, 0, 0)
             })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| {
             ctx.dispatch_typed_action_for(
                 view_id,
-                WorkspaceAction::SetAgentRailExpanded { expanded: !expanded },
-            )
-        });
-        let toggle: Box<dyn Element> = if expanded {
-            // Expanded rows carry their own tooltips only on the install
-            // action; the toggle keeps one so its chevron stays guessable.
-            rail_tooltip(
-                Box::new(toggle),
-                // Re-read hover: the toggle's own Hoverable already gates
-                // paint, but the tooltip needs the same live state.
-                self.header_mouse_states
-                    .borrow_mut()
-                    .entry("agent_rail_toggle".to_string())
-                    .or_default()
-                    .lock()
-                    .ok()
-                    .is_some_and(|state| state.is_hovered()),
-                if expanded {
-                    "Collapse agents".to_string()
-                } else {
-                    "Expand agents".to_string()
+                WorkspaceAction::SetAgentRailExpanded {
+                    expanded: !menu_open,
                 },
+            )
+        })
+        .finish();
+        let plus = SavePosition::new(
+            rail_tooltip(
+                agent_icon_cell(plus),
+                plus_hovered && !menu_open,
+                "Add agents".to_string(),
                 theme,
                 ui_font,
-            )
-        } else {
-            Box::new(toggle)
-        };
-
-        let mut list = Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_main_axis_size(MainAxisSize::Min)
-            .with_spacing(2.0);
-        // Every definition — built-ins plus user customs — from the agent
-        // registry. Customs render from the cached settings snapshot so the
-        // rail never hits the settings file per frame.
-        for definition in super::agent_definition::all_definitions(
-            &self.cached_custom_agents,
-            theme.is_dark,
-        ) {
-            let installed = match (&machine, definition.builtin) {
-                (_, Some(super::action::PromptAgent::Dragent)) => true,
-                (Some(machine), Some(agent)) => agent.cli().is_some_and(|cli| machine.has(cli)),
-                (Some(machine), None) => self
-                    .cached_custom_agents
-                    .iter()
-                    .find(|custom| super::agent_definition::custom_id(&custom.id) == definition.id)
-                    .and_then(|custom| {
-                        custom
-                            .cli
-                            .clone()
-                            .or_else(|| custom.launch.command.split_whitespace().next().map(str::to_string))
-                    })
-                    .is_some_and(|cli| machine.has(&cli)),
-                (None, Some(agent)) => self.prompt_installed_agents.contains(&agent),
-                (None, None) => self.custom_installed_agents.contains(&definition.id),
-            };
-            if expanded {
-                list = list.with_child(self.render_agent_row_expanded(
-                    &definition,
-                    installed,
-                    &theme_owned,
-                    ui_font,
-                    view_id,
-                ));
-            } else {
-                list = list.with_child(self.render_agent_icon_collapsed(
-                    &definition,
-                    installed,
-                    &theme_owned,
-                    ui_font,
-                    view_id,
-                ));
-            }
-        }
-        let clear = warpui::color::ColorU::new(0, 0, 0, 0);
-        let scroller = ClippedScrollable::vertical(
-            self.agent_rail_scroll.clone(),
-            list.finish(),
-            ScrollbarWidth::None,
-            clear.into(),
-            clear.into(),
-            clear.into(),
+            ),
+            AGENT_INSTALL_MENU_TAG,
         )
         .finish();
 
-        let column = Flex::column()
+        agent_strip_layout(&self.agent_rail_scroll, icons.finish(), plus)
+    }
+
+    /// The + menu: the agents not installed yet, each with its install
+    /// action. Anchored under the row's + and closed by a click outside.
+    pub(crate) fn render_agent_install_menu(
+        &self,
+        app: &AppContext,
+        theme: &Theme,
+    ) -> (Box<dyn Element>, Box<dyn Element>, OffsetPositioning) {
+        let ui_font: FamilyId = self.ui_font;
+        let view_id: EntityId = self.workspace_view_id;
+        let mut list = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_child(
-                // Header row: fixed HEADER_BAR_HEIGHT with the same
-                // sidebar background + bottom border as the main and right
-                // headers, so the divider reads as one straight line.
-                Container::new(
-                    Flex::column()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                        .with_child(
-                            ConstrainedBox::new(
-                                Container::new(Align::new(toggle).finish())
-                                    .with_padding_left(6.0)
-                                    .with_padding_right(6.0)
-                                    .finish(),
-                            )
-                            .with_height(HEADER_BAR_HEIGHT)
-                            .finish(),
-                        )
-                        .finish(),
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_spacing(4.0);
+        let missing: Vec<AgentDefinition> = self
+            .agent_install_states(app, theme)
+            .into_iter()
+            .filter(|(_, installed)| !installed)
+            .map(|(definition, _)| definition)
+            .collect();
+        let title = if self.prompt_agent_checking {
+            "Checking installed agents…"
+        } else if missing.is_empty() {
+            "Every agent is installed"
+        } else {
+            "Install an agent"
+        };
+        list = list.with_child(
+            Container::new(
+                Text::new(title.to_string(), ui_font, crate::theme::type_scale::small())
+                    .with_color(theme.sub_text())
+                    .finish(),
+            )
+            .with_padding_left(4.0)
+            .with_padding_top(2.0)
+            .with_padding_bottom(4.0)
+            .finish(),
+        );
+        for definition in &missing {
+            list = list.with_child(
+                self.render_agent_row_expanded(definition, false, theme, ui_font, view_id),
+            );
+        }
+        let clear = warpui::color::ColorU::new(0, 0, 0, 0);
+        let menu = ConstrainedBox::new(
+            Container::new(
+                ClippedScrollable::vertical(
+                    self.agent_install_menu_scroll.clone(),
+                    list.finish(),
+                    ScrollbarWidth::Auto,
+                    theme.disabled_text().into(),
+                    theme.sub_text().into(),
+                    clear.into(),
                 )
-                .with_background_color(theme.sidebar_background())
-                .with_border(Border::bottom(1.0).with_border_color(theme.border()))
+                .with_overlayed_scrollbar()
                 .finish(),
             )
-            .with_child(
-                Expanded::new(
-                    1.0,
-                    Container::new(scroller)
-                        .with_padding_left(6.0)
-                        .with_padding_right(6.0)
-                        .with_padding_top(6.0)
-                        .finish(),
-                )
-                .finish(),
-            )
-            .finish();
-        ConstrainedBox::new(
-            Container::new(column)
-                .with_background_color(theme.sidebar_background())
-                .with_border(Border::left(1.0).with_border_color(theme.outline()))
+            .with_uniform_padding(8.0)
+            .with_background_color(theme.popover_background())
+            .with_border(Border::all(1.0).with_border_color(theme.outline()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+            .finish(),
+        )
+        .with_width(240.0)
+        .with_max_height(420.0)
+        .finish();
+        let catcher = EventHandler::new(
+            Container::new(Empty::new().finish())
+                .with_background_color(clear)
                 .finish(),
         )
-        .with_width(width)
-        .finish()
+        .on_left_mouse_down(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(
+                view_id,
+                WorkspaceAction::SetAgentRailExpanded { expanded: false },
+            );
+            DispatchEventResult::StopPropagation
+        })
+        .finish();
+        let offset = OffsetPositioning::offset_from_save_position_element(
+            AGENT_INSTALL_MENU_TAG,
+            vec2f(0.0, 6.0),
+            PositionedElementOffsetBounds::WindowByPosition,
+            PositionedElementAnchor::BottomRight,
+            ChildAnchor::TopRight,
+        );
+        (menu, catcher, offset)
     }
 
     /// Collapsed icon button with a name tooltip. Installed launches
@@ -406,10 +460,8 @@ impl WorkspaceView {
                     install_action.clone()
                 } else if !installed {
                     WorkspaceAction::SetAgentRailExpanded { expanded: true }
-                } else if should_show_account_picker(&agent_id) {
-                    WorkspaceAction::OpenAgentAccountPicker { agent_id: agent_id.clone() }
                 } else {
-                    WorkspaceAction::OpenAgentInNewWorkspaceTab {
+                    WorkspaceAction::OpenAgentAccountPicker {
                         agent_id: agent_id.clone(),
                     }
                 },
@@ -499,7 +551,7 @@ impl WorkspaceView {
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(name.clone(), ui_font, crate::theme::text_size(12.0))
+                        Text::new(name.clone(), ui_font, crate::theme::type_scale::body())
                             .with_color(if hovered || installed {
                                 theme_owned.main_text()
                             } else {
@@ -519,17 +571,18 @@ impl WorkspaceView {
             if installed {
                 ctx.dispatch_typed_action_for(
                     view_id,
-                    if should_show_account_picker(&agent_id) {
-                        WorkspaceAction::OpenAgentAccountPicker { agent_id: agent_id.clone() }
-                    } else {
-                        WorkspaceAction::OpenAgentInNewWorkspaceTab { agent_id: agent_id.clone() }
+                    WorkspaceAction::OpenAgentAccountPicker {
+                        agent_id: agent_id.clone(),
                     },
                 );
             } else if installable {
                 ctx.dispatch_typed_action_for(view_id, row_install_action.clone());
             }
         });
-        let content = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(3.0).with_child(row.finish());
+        let content = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(3.0)
+            .with_child(row.finish());
         Container::new(content.finish())
             .with_padding_left(8.0)
             .with_padding_right(4.0)

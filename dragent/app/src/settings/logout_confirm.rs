@@ -96,7 +96,7 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
                     .with_spacing(9.0)
                     .with_child(inner.finish())
                     .with_child(
-                        Text::new("Don't ask again".to_string(), ui, crate::theme::text_size(13.0))
+                        Text::new("Don't ask again".to_string(), ui, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .finish(),
                     )
@@ -107,23 +107,17 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
         .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, toggle_dont_ask.clone())),
     );
 
-    // "Yes, log out" — a filled purple confirm button.
-    let purple = ColorU::new(168, 85, 200, 255);
+    // "Yes, log out" — the filled primary button.
     let confirm = Box::new(
         Hoverable::new(hover("logout_confirm"), move |st| {
             let bg = if st.is_hovered() {
-                ColorU::new(
-                    purple.r.saturating_add(15),
-                    purple.g.saturating_add(15),
-                    purple.b.saturating_add(15),
-                    255,
-                )
+                theme.accent_hover()
             } else {
-                purple
+                theme.accent
             };
             Container::new(
-                Text::new("Yes, log out".to_string(), ui, crate::theme::text_size(13.0))
-                    .with_color(ColorU::new(255, 255, 255, 255))
+                Text::new("Yes, log out".to_string(), ui, crate::theme::type_scale::body())
+                    .with_color(theme.accent_text())
                     .finish(),
             )
             .with_padding_left(16.0)
@@ -143,12 +137,12 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
             .with_spacing(14.0)
             .with_child(icon)
             .with_child(
-                Text::new("Log out?".to_string(), ui, crate::theme::text_size(17.0))
+                Text::new("Log out?".to_string(), ui, crate::theme::type_scale::title())
                     .with_color(theme.main_text())
                     .finish(),
             )
             .with_child(
-                Text::new(subtitle, ui, crate::theme::text_size(13.0))
+                Text::new(subtitle, ui, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -178,6 +172,6 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
 
     let centered = ConstrainedBox::new(dialog).with_max_width(380.0).finish();
     Container::new(Align::new(centered).finish())
-        .with_background_color(ColorU::new(0, 0, 0, 160))
+        .with_background_color(theme.scrim(160))
         .finish()
 }

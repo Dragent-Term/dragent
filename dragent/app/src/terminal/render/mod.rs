@@ -12,6 +12,7 @@ pub mod agent_block_message;
 pub mod agent_block_steps;
 pub mod agent_presentation;
 pub mod block_card_element;
+pub mod block_divider;
 pub mod block_list_element;
 pub mod block_list_geom;
 pub mod block_list_header;
@@ -28,7 +29,8 @@ pub use dragent_viewer::terminal::render::{
 };
 // …and their re-exported items.
 pub use dragent_viewer::terminal::render::{
-    build_alt_screen_ui, char_index_at_terminal_column, line_terminal_column_count,
+    build_alt_screen_ui, build_alt_screen_ui_with_cursor_shape, char_index_at_terminal_column,
+    line_terminal_column_count,
     sample_ai_chrome, terminal_char_width, terminal_column_at_char_index, terminal_column_center_x,
     x_to_terminal_column, AiChromeColors, CellGlyphCache, CellMetrics, DiagramCanvasState,
     TerminalSizeElement,

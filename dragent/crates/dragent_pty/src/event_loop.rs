@@ -44,6 +44,11 @@ const THROTTLE_RATIO: f32 = 0.5;
 #[cfg(unix)]
 const THROTTLE_MIN_FEED: std::time::Duration = std::time::Duration::from_millis(3);
 
+/// Poll tick while synchronized output (DEC 2026) is active. The feed
+/// layer flushes held frames at its own deadline (150 ms); ticking well
+/// inside that bounds the overshoot while costing a few wakeups per frame.
+const SYNC_POLL_TICK: std::time::Duration = std::time::Duration::from_millis(5);
+
 /// Statistics returned after feeding PTY bytes into the terminal model.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PtyFeedStats {
@@ -129,8 +134,16 @@ fn unix_mio_event_loop(
         // A bounded read pass may leave an edge-triggered descriptor readable.
         // Poll without blocking in that case, so command/resize/exit events are
         // still serviced between output batches without losing the read edge.
-        let timeout =
-            (can_read && !read_paused.load(Ordering::Relaxed)).then_some(std::time::Duration::ZERO);
+        // While synchronized output holds a frame, poll with a short tick so
+        // an idle pass can drive the feed layer's deadline flush.
+        let sync_active = sync_buffer_len().is_some();
+        let timeout = if can_read && !read_paused.load(Ordering::Relaxed) {
+            Some(std::time::Duration::ZERO)
+        } else if sync_active {
+            Some(SYNC_POLL_TICK)
+        } else {
+            None
+        };
         if let Err(err) = poll.poll(&mut events, timeout) {
             match err.kind() {
                 ErrorKind::Interrupted => continue,
@@ -141,7 +154,9 @@ fn unix_mio_event_loop(
             }
         }
 
+        let mut saw_event = false;
         for event in events.iter() {
+            saw_event = true;
             match event.token() {
                 token if token == channel_token => {
                     if !drain_commands(&mut cmd_rx, &mut state, &pty, &event_tx) {
@@ -212,6 +227,14 @@ fn unix_mio_event_loop(
                     break 'event_loop;
                 }
             }
+        }
+
+        if sync_active && !saw_event {
+            // The poll tick expired with synchronized output still active:
+            // an empty feed lets the terminal flush a frame whose deadline
+            // has passed (and wakes the UI only if it emitted bytes).
+            let stats = feed(&[]);
+            maybe_wakeup(&stats, &sync_buffer_len, &on_wakeup);
         }
 
         let needs_write = state.needs_write();
@@ -291,8 +314,16 @@ fn windows_poll_event_loop(
         // strand it: the pipe fills, the console host blocks writing, and the
         // shell freezes mid-startup until some unrelated write or resize wakes
         // the loop. Poll without waiting until the reader drains, as on Unix.
-        let timeout =
-            (can_read && !read_paused.load(Ordering::Relaxed)).then_some(std::time::Duration::ZERO);
+        // While synchronized output holds a frame, poll with a short tick so
+        // an idle pass can drive the feed layer's deadline flush.
+        let sync_active = sync_buffer_len().is_some();
+        let timeout = if can_read && !read_paused.load(Ordering::Relaxed) {
+            Some(std::time::Duration::ZERO)
+        } else if sync_active {
+            Some(SYNC_POLL_TICK)
+        } else {
+            None
+        };
         if let Err(err) = poller.wait(&mut events, timeout) {
             if err.kind() == ErrorKind::Interrupted {
                 continue;
@@ -301,7 +332,9 @@ fn windows_poll_event_loop(
             break;
         }
 
+        let mut saw_event = false;
         for event in events.iter() {
+            saw_event = true;
             match event.key {
                 PTY_IO_TOKEN => {
                     if event.readable {
@@ -347,6 +380,14 @@ fn windows_poll_event_loop(
                     break 'event_loop;
                 }
             }
+        }
+
+        if sync_active && !saw_event {
+            // The poll tick expired with synchronized output still active:
+            // an empty feed lets the terminal flush a frame whose deadline
+            // has passed (and wakes the UI only if it emitted bytes).
+            let stats = feed(&[]);
+            maybe_wakeup(&stats, &sync_buffer_len, &on_wakeup);
         }
 
         let needs_write = state.needs_write();
@@ -567,14 +608,85 @@ fn pty_write_impl<W: Write>(
     Ok(())
 }
 
+/// Wake the UI only when a feed actually emitted bytes to the parser and
+/// synchronized output is not holding a frame. `stats.bytes_processed` is
+/// the emitted-byte count reported by the feed (bytes held back by DEC
+/// 2026 count as not processed), and the sync callback reports `Some`
+/// for the whole duration of a held frame — including the chunk that
+/// activates it — so no repaint is requested mid-frame. The feed that
+/// releases the frame reports inactive again and wakes normally.
 fn maybe_wakeup(
     stats: &PtyFeedStats,
     sync_buffer_len: &SyncBufferLenCallback,
     on_wakeup: &WakeupCallback,
 ) {
-    let buffered = sync_buffer_len().unwrap_or(0);
-    if stats.bytes_processed > buffered {
+    if stats.bytes_processed > 0 && sync_buffer_len().is_none() {
         on_wakeup();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    fn counting_wakeup() -> (WakeupCallback, std::sync::Arc<AtomicUsize>) {
+        let count = std::sync::Arc::new(AtomicUsize::new(0));
+        let seen = count.clone();
+        (Box::new(move || drop(seen.fetch_add(1, Ordering::Relaxed))), count)
+    }
+
+    #[test]
+    fn wakeup_suppressed_while_synchronized_output_active() {
+        let (on_wakeup, count) = counting_wakeup();
+        let stats = PtyFeedStats {
+            bytes_processed: 8,
+        };
+        // Active with bytes held: no wakeup.
+        let held: SyncBufferLenCallback = Box::new(|| Some(13));
+        maybe_wakeup(&stats, &held, &on_wakeup);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
+        // Active with nothing held yet (toggle chunk): still no wakeup.
+        let active_empty: SyncBufferLenCallback = Box::new(|| Some(0));
+        maybe_wakeup(&stats, &active_empty, &on_wakeup);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn wakeup_fires_on_release_and_for_plain_output() {
+        let (on_wakeup, count) = counting_wakeup();
+        let inactive: SyncBufferLenCallback = Box::new(|| None);
+        // The releasing feed reports the flushed frame as processed.
+        let flushed = PtyFeedStats {
+            bytes_processed: 26,
+        };
+        maybe_wakeup(&flushed, &inactive, &on_wakeup);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+        // A held (not emitted) chunk never wakes even once inactive again.
+        let none = PtyFeedStats {
+            bytes_processed: 0,
+        };
+        maybe_wakeup(&none, &inactive, &on_wakeup);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn wakeup_follows_the_sync_state_flip() {
+        // Simulate a terminal whose sync state flips when the frame ends:
+        // feeds before the flip stay silent, the releasing feed wakes.
+        let (on_wakeup, count) = counting_wakeup();
+        let active = std::sync::Arc::new(AtomicBool::new(true));
+        let seen = active.clone();
+        let sync_len: SyncBufferLenCallback =
+            Box::new(move || seen.load(Ordering::Relaxed).then_some(4));
+        let stats = PtyFeedStats {
+            bytes_processed: 4,
+        };
+        maybe_wakeup(&stats, &sync_len, &on_wakeup);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
+        active.store(false, Ordering::Relaxed);
+        maybe_wakeup(&stats, &sync_len, &on_wakeup);
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 }
 

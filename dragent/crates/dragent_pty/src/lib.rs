@@ -19,6 +19,8 @@ mod mio_channel;
 #[cfg(not(target_family = "wasm"))]
 mod session;
 #[cfg(not(target_family = "wasm"))]
+mod login_env;
+#[cfg(not(target_family = "wasm"))]
 mod shell_env;
 #[cfg(unix)]
 mod unix;
@@ -64,6 +66,8 @@ pub use session::{
     execute_command, spawn_interactive, spawn_interactive_with_args, CommandResult, PtyConfig,
     PtySessionHandle,
 };
+#[cfg(not(target_family = "wasm"))]
+pub use login_env::prewarm_login_environment;
 #[cfg(not(target_family = "wasm"))]
 pub use shell_env::{available_shells, configure_std_shell_command, resolve_shell, ShellChoice};
 #[cfg(windows)]

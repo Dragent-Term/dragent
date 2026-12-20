@@ -39,7 +39,7 @@ type States = RefCell<HashMap<String, MouseStateHandle>>;
 
 /// SavePosition of the organisation trigger (the menu opens above it).
 pub const ORG_MENU_TAG: &str = "sidebar_org_menu";
-const HELP_MENU_TAG: &str = "sidebar_help_menu";
+pub(crate) const HELP_MENU_TAG: &str = "sidebar_help_menu";
 const SWITCH_ROW_TAG: &str = "org_menu_switch_row";
 const CONTACT_ROW_TAG: &str = "org_menu_contact_row";
 
@@ -57,14 +57,16 @@ pub enum OrgSubmenu {
 
 /// What the footer and menus show about the account and its organisations.
 pub(crate) struct OrgSummary {
-    signed_in: bool,
-    name: String,
+    pub(crate) signed_in: bool,
+    pub(crate) name: String,
     /// Plan badge for a paid organisation ("PRO").
-    plan: Option<String>,
-    email: String,
-    organisations: Vec<(String, String)>,
-    active_id: Option<String>,
-    switching: bool,
+    pub(crate) plan: Option<String>,
+    pub(crate) email: String,
+    pub(crate) organisations: Vec<(String, String)>,
+    pub(crate) active_id: Option<String>,
+    pub(crate) switching: bool,
+    /// Free tier (not pro/ultra/mega): offered "Upgrade to Pro".
+    pub(crate) free_tier: bool,
 }
 
 impl OrgSummary {
@@ -108,6 +110,11 @@ impl OrgSummary {
                 .collect(),
             active_id: store.active.as_ref().map(|org| org.id.clone()),
             switching: store.is_busy("switch") || context.is_switching(),
+            free_tier: AccountStore::as_ref(app)
+                .data
+                .as_ref()
+                .map(|data| !matches!(data.user.tier.as_str(), "pro" | "ultra" | "mega"))
+                .unwrap_or(true),
         }
     }
 }
@@ -125,7 +132,7 @@ fn shortcut(key: &str) -> String {
 }
 
 /// Rounded square with the organisation's initial.
-fn org_badge(theme: &Theme, ui: FamilyId, name: &str, size: f32) -> Box<dyn Element> {
+pub(crate) fn org_badge(theme: &Theme, ui: FamilyId, name: &str, size: f32) -> Box<dyn Element> {
     let initial = name
         .chars()
         .find(|c| c.is_alphanumeric())
@@ -174,7 +181,7 @@ pub(crate) fn render_org_footer(
             .with_child(
                 Expanded::new(
                     1.0,
-                    Text::new(name.clone(), ui, crate::theme::text_size(13.0))
+                    Text::new(name.clone(), ui, crate::theme::type_scale::body())
                         .with_color(if state.is_hovered() || menu_open {
                             theme_owned.main_text()
                         } else {
@@ -189,7 +196,7 @@ pub(crate) fn render_org_footer(
         if let Some(plan) = &plan {
             row = row.with_child(
                 Container::new(
-                    Text::new(plan.clone(), ui, crate::theme::text_size(9.0))
+                    Text::new(plan.clone(), ui, crate::theme::type_scale::tiny())
                         .with_color(theme_owned.background)
                         .finish(),
                 )
@@ -316,6 +323,7 @@ pub(crate) fn render_demo_org_footer(
         organisations: Vec::new(),
         active_id: None,
         switching: false,
+        free_tier: false,
     };
     render_org_footer(&summary, false, theme, ui, workspace_id, states)
 }
@@ -370,7 +378,7 @@ fn text_button(
     let theme_owned = *theme;
     Hoverable::new(mouse, move |state| {
         Container::new(
-            Text::new(label.to_string(), ui, crate::theme::text_size(12.0))
+            Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                 .with_color(if state.is_hovered() {
                     theme_owned.accent
                 } else {
@@ -463,7 +471,7 @@ fn menu_row(
         content = content.with_child(
             Expanded::new(
                 1.0,
-                Text::new(label.clone(), ui, crate::theme::text_size(12.5))
+                Text::new(label.clone(), ui, crate::theme::type_scale::body())
                     .with_color(fg)
                     .soft_wrap(false)
                     .with_clip(ClipConfig::ellipsis())
@@ -475,7 +483,7 @@ fn menu_row(
             Trailing::None => {}
             Trailing::Shortcut(text) => {
                 content = content.with_child(
-                    Text::new(text.clone(), ui, crate::theme::text_size(11.0))
+                    Text::new(text.clone(), ui, crate::theme::type_scale::small())
                         .with_color(theme_owned.disabled_text())
                         .finish(),
                 );
@@ -536,7 +544,7 @@ fn separator(theme: &Theme) -> Box<dyn Element> {
 
 fn menu_label(theme: &Theme, ui: FamilyId, text: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(text.to_string(), ui, crate::theme::text_size(11.0))
+        Text::new(text.to_string(), ui, crate::theme::type_scale::small())
             .with_color(theme.disabled_text())
             .soft_wrap(false)
             .with_clip(ClipConfig::ellipsis())
@@ -568,6 +576,74 @@ fn menu_card(theme: &Theme, rows: Vec<Box<dyn Element>>) -> Box<dyn Element> {
         .finish()
 }
 
+/// "You're in local mode" note with a full-width Sign in button.
+fn local_mode_card(theme: &Theme, ui: FamilyId, view_id: EntityId, states: &States) -> Box<dyn Element> {
+    let hover = states.borrow_mut().entry("local-mode-sign-in".to_string()).or_default().clone();
+    let t = *theme;
+    let button = Hoverable::new(hover, move |st| {
+        Container::new(
+            Align::new(
+                Text::new("Sign in".to_string(), ui, crate::theme::type_scale::body())
+                    .with_color(t.solid_button_text())
+                    .finish(),
+            )
+            .finish(),
+        )
+        .with_padding_top(7.0)
+        .with_padding_bottom(7.0)
+        .with_background_color(if st.is_hovered() {
+            t.solid_button_hover()
+        } else {
+            t.solid_button_background()
+        })
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+        .finish()
+    })
+    .with_cursor(Cursor::PointingHand)
+    .on_click(move |ectx, _, _| {
+        ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseOrgMenu);
+        ectx.dispatch_typed_action_for(view_id, WorkspaceAction::SignInFromHeader);
+    })
+    .finish();
+    let body = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_child(
+            Text::new("You\u{2019}re in local mode".to_string(), ui, crate::theme::type_scale::body())
+                .with_color(theme.main_text())
+                .finish(),
+        )
+        .with_child(
+            Container::new(
+                Text::new(
+                    "Sign in to sync your profile and workspace across devices.".to_string(),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
+            )
+            .with_padding_top(4.0)
+            .with_padding_bottom(10.0)
+            .finish(),
+        )
+        .with_child(button)
+        .finish();
+    Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_child(separator(theme))
+        .with_child(
+            Container::new(body)
+                .with_padding_left(8.0)
+                .with_padding_right(8.0)
+                .with_padding_top(4.0)
+                .with_padding_bottom(4.0)
+                .finish(),
+        )
+        .finish()
+}
+
 fn catcher(view_id: EntityId) -> Box<dyn Element> {
     EventHandler::new(
         Container::new(Empty::new().finish())
@@ -579,16 +655,6 @@ fn catcher(view_id: EntityId) -> Box<dyn Element> {
         DispatchEventResult::StopPropagation
     })
     .finish()
-}
-
-fn above(tag: &'static str) -> OffsetPositioning {
-    OffsetPositioning::offset_from_save_position_element(
-        tag,
-        vec2f(0.0, -6.0),
-        PositionedElementOffsetBounds::WindowByPosition,
-        PositionedElementAnchor::TopLeft,
-        ChildAnchor::BottomLeft,
-    )
 }
 
 fn beside(tag: &'static str) -> OffsetPositioning {
@@ -668,7 +734,44 @@ pub(crate) fn org_menu_overlays(
     };
     rows.push(SavePosition::new(row(contact), CONTACT_ROW_TAG).finish());
 
-    let mut overlays = vec![(menu_card(theme, rows), above(ORG_MENU_TAG))];
+    // Signed out: say what local mode means and offer sign-in, right under
+    // Contact us.
+    if !summary.signed_in {
+        rows.push(local_mode_card(theme, ui, view_id, states));
+    }
+
+    // Star on GitHub, until the person has starred the repository.
+    let star = crate::community::state();
+    if star.offers_star() {
+        rows.push(row(Row::new(
+            "star",
+            AppIcon::Asset(if star.starring { "icons/star-filled.svg" } else { "icons/star.svg" }),
+            if star.starring { "Starring…" } else { "Star on GitHub" },
+            WorkspaceAction::StarOnGitHub,
+        )));
+    }
+
+    // Only a free account is offered the upgrade: a paying customer being told
+    // to upgrade to what they already have reads as broken.
+    if summary.signed_in && summary.free_tier {
+        rows.push(row(Row::new(
+            "upgrade",
+            AppIcon::ArrowUp,
+            "Upgrade to Pro",
+            WorkspaceAction::OpenBillingFromHeader,
+        )));
+    }
+
+    if summary.signed_in {
+        rows.push(row(Row::new(
+            "sign-out",
+            AppIcon::Asset("icons/log-out.svg"),
+            "Sign out",
+            WorkspaceAction::SignOutFromHeader,
+        )));
+    }
+
+    let mut overlays = vec![(menu_card(theme, rows), super::app_rail::beside_rail_button(ORG_MENU_TAG))];
     match submenu {
         Some(OrgSubmenu::Switch) if summary.signed_in => {
             overlays.push((
@@ -769,12 +872,14 @@ fn contact_submenu(
 
 /// Help: documentation, keyboard shortcuts, and reporting a problem.
 pub(crate) fn help_menu_overlay(
+    update_state: crate::autoupdate::UpdateState,
     theme: &Theme,
     ui: FamilyId,
     view_id: EntityId,
     states: &States,
 ) -> (Box<dyn Element>, Box<dyn Element>, OffsetPositioning) {
     let row = |row: Row| menu_row(row, theme, ui, view_id, states);
+    let (update_label, update_action) = help_update_row(&update_state);
     let menu = menu_card(
         theme,
         vec![
@@ -784,6 +889,10 @@ pub(crate) fn help_menu_overlay(
                 "Documentation",
                 WorkspaceAction::OpenDocumentation,
             )),
+            row(Row {
+                action: update_action,
+                ..Row::new("help-update", AppIcon::ArrowUp, &update_label, WorkspaceAction::UpdateAppFromHeader)
+            }),
             row(Row::new(
                 "help-shortcuts",
                 AppIcon::Keyboard,
@@ -800,14 +909,31 @@ pub(crate) fn help_menu_overlay(
             )),
         ],
     );
-    (catcher(view_id), menu, above(HELP_MENU_TAG))
+    (catcher(view_id), menu, super::app_rail::beside_rail_button(HELP_MENU_TAG))
+}
+
+/// The Help menu's update row: its words for the update state, and its
+/// click (none while a download or install is under way).
+fn help_update_row(state: &crate::autoupdate::UpdateState) -> (String, Option<WorkspaceAction>) {
+    use crate::autoupdate::{short_version, UpdateState};
+    let click = Some(WorkspaceAction::UpdateAppFromHeader);
+    match state {
+        UpdateState::Idle | UpdateState::Updated(_) => ("Check for updates".to_string(), click),
+        UpdateState::Checking => ("Checking for updates…".to_string(), None),
+        UpdateState::Downloading { version, percent } => {
+            let progress = percent.map_or(String::new(), |p| format!(" {p}%"));
+            (format!("Downloading v{}{progress}", short_version(version)), None)
+        }
+        UpdateState::Ready(version) => (format!("Restart to update (v{})", short_version(version)), click),
+        UpdateState::Installing(_) => ("Installing update…".to_string(), None),
+        UpdateState::Error(_) => ("Retry update".to_string(), click),
+    }
 }
 
 // ── Actions ───────────────────────────────────────────────────────────────────
 
 impl WorkspaceView {
     pub(crate) fn close_org_menus(&mut self) -> bool {
-        self.account_menu_open = false;
         self.usage_menu_open = false;
         let was_open = self.org_menu_open || self.help_menu_open;
         self.org_menu_open = false;

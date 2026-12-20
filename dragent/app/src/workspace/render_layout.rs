@@ -145,21 +145,17 @@ impl WorkspaceView {
         let line = Container::new(Box::new(Empty::new()))
             .with_background_color(theme.border())
             .finish();
-        Container::new(ConstrainedBox::new(line).with_height(1.0).finish())
-            .with_padding_top(1.0)
-            .with_padding_bottom(1.0)
-            .finish()
+        // One point, no padding: crossing dividers meet edge to edge (the
+        // drag handle's slop gives the grab room).
+        ConstrainedBox::new(line).with_height(1.0).finish()
     }
-    /// A single visible separator inside a slightly wider drag target. The
-    /// divider owns the seam so adjacent panes never paint duplicate lines.
+    /// The single visible separator between side-by-side panes. The divider
+    /// owns the seam so adjacent panes never paint duplicate lines.
     pub(crate) fn vertical_split_grab_area(&self, theme: &Theme) -> Box<dyn Element> {
         let line = Container::new(Box::new(Empty::new()))
             .with_background_color(theme.border())
             .finish();
-        Container::new(ConstrainedBox::new(line).with_width(1.0).finish())
-            .with_padding_left(1.0)
-            .with_padding_right(1.0)
-            .finish()
+        ConstrainedBox::new(line).with_width(1.0).finish()
     }
 }
 

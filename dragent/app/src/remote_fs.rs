@@ -213,6 +213,8 @@ pub fn forget_cached() {
     if let Ok(mut cache) = ROOT_CACHE.lock() {
         cache.clear();
     }
+    crate::remote_probe::forget();
+    crate::settings::project_members::forget_scan_cache();
 }
 
 /// Answer for remote `path` from `cache` when under a minute old, else from
@@ -286,6 +288,9 @@ pub fn connect(machine_id: &str, client: HostClient, home: String, shell: String
 pub fn disconnect(machine_id: &str) {
     #[cfg(not(target_family = "wasm"))]
     crate::integrations::ssh_bridge::stop(machine_id);
+    // Its cached servers and port forwards go with the connection.
+    #[cfg(not(target_family = "wasm"))]
+    crate::workspace::remote_ports::forget_machine(machine_id);
     if let Ok(mut connections) = CONNECTIONS.write() {
         connections.remove(machine_id);
     }
@@ -336,6 +341,34 @@ pub fn home(machine_id: &str) -> Option<String> {
         .map(|c| c.home.clone())
 }
 
+/// A disconnected machine's registry name, remembered: render
+/// paths ask for display names constantly, and loading the
+/// registry file per frame is wasted disk. Connected machines
+/// never reach here (their live name wins in [`machine_name`]);
+/// a failed load is not remembered, so the next ask retries.
+fn cached_registry_name(machine_id: &str) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Option<HashMap<String, String>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some(names) = guard.as_ref() {
+            return names.get(machine_id).cloned();
+        }
+    }
+    let names: HashMap<String, String> = dragent_host::machine_registry::MachineRegistry::load()
+        .ok()?
+        .machines
+        .iter()
+        .map(|machine| (machine.id.clone(), machine.name()))
+        .collect();
+    let found = names.get(machine_id).cloned();
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(names);
+    }
+    found
+}
+
 /// Display name of the machine behind `path` ("This Mac" chips, tooltips).
 pub fn machine_name(path: &Path) -> Option<String> {
     let remote = resolve(path)?;
@@ -343,14 +376,7 @@ pub fn machine_name(path: &Path) -> Option<String> {
         .read()
         .ok()
         .and_then(|connections| connections.get(&remote.machine_id).map(|c| c.name.clone()));
-    connected.or_else(|| {
-        dragent_host::machine_registry::MachineRegistry::load()
-            .ok()?
-            .machines
-            .into_iter()
-            .find(|m| m.id == remote.machine_id)
-            .map(|m| m.name())
-    })
+    connected.or_else(|| cached_registry_name(&remote.machine_id))
 }
 
 /// The host that owns `path` and the path as that host sees it: the

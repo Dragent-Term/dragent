@@ -202,6 +202,9 @@ impl TerminalView {
             // Dragent's own tab: `@` opens the chat's file menu.
             editor.set_mention_sources(bar.is_some());
         });
+        // The input type is one of the agent-mode signals: entering or leaving
+        // it re-plans the input position (never the saved preference).
+        self.sync_agent_input_position(ctx);
     }
 
     /// Make this an agent or a terminal tab, and set its input up to match

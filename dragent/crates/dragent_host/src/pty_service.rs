@@ -118,7 +118,8 @@ fn handle_request(daemon: &Daemon, request: DaemonRequest) -> Result<DaemonRespo
             cwd,
             cols,
             rows,
-        } => match daemon.registry.create_with_shell(
+            env,
+        } => match daemon.registry.create_with_env(
             &home,
             &workspace_id,
             command.as_deref(),
@@ -126,6 +127,7 @@ fn handle_request(daemon: &Daemon, request: DaemonRequest) -> Result<DaemonRespo
             cols,
             rows,
             shell.as_deref(),
+            env.as_ref(),
         ) {
             Ok(session) => {
                 daemon
@@ -1057,6 +1059,9 @@ pub fn run_service() -> anyhow::Result<()> {
         log::error!("PTY handoff adoption failed: {error}");
         unsafe { libc::_exit(1) };
     }
+    // Capture the login environment now, on a background thread, so the
+    // first terminal never pays the probe (see `login_env`).
+    dragent_pty::prewarm_login_environment();
     // Before the first terminal, which is told about it.
     match super::build_slots::Pool::open(&org_dir, super::build_slots::machine_slots()) {
         Ok(mut pool) => {

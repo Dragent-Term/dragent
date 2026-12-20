@@ -73,20 +73,43 @@ pub(crate) fn scan() -> Scan {
 }
 
 /// (free, total) bytes on the drive holding the home folder.
+///
+/// Called from render. Asking the system for free space can take tens of
+/// milliseconds (it consults purgeable space), so after the first answer a
+/// stale value is refreshed on a background thread and the last value is
+/// shown meanwhile; the next frame picks up the new one.
 pub(crate) fn free_space() -> (u64, u64) {
+    use std::sync::atomic::{AtomicBool, Ordering};
     static LAST: Mutex<Option<(Instant, (u64, u64))>> = Mutex::new(None);
-    if let Ok(last) = LAST.lock() {
-        if let Some((at, value)) = *last {
-            if at.elapsed() < std::time::Duration::from_secs(30) {
-                return value;
+    static REFRESHING: AtomicBool = AtomicBool::new(false);
+    let last = LAST.lock().ok().and_then(|last| *last);
+    match last {
+        Some((at, value)) if at.elapsed() < std::time::Duration::from_secs(30) => value,
+        Some((_, value)) => {
+            if !REFRESHING.swap(true, Ordering::AcqRel) {
+                let spawned = std::thread::Builder::new()
+                    .name("disk-free".into())
+                    .spawn(|| {
+                        let value = measure_free_space();
+                        if let Ok(mut last) = LAST.lock() {
+                            *last = Some((Instant::now(), value));
+                        }
+                        REFRESHING.store(false, Ordering::Release);
+                    });
+                if spawned.is_err() {
+                    REFRESHING.store(false, Ordering::Release);
+                }
             }
+            value
+        }
+        None => {
+            let value = measure_free_space();
+            if let Ok(mut last) = LAST.lock() {
+                *last = Some((Instant::now(), value));
+            }
+            value
         }
     }
-    let value = measure_free_space();
-    if let Ok(mut last) = LAST.lock() {
-        *last = Some((Instant::now(), value));
-    }
-    value
 }
 
 fn measure_free_space() -> (u64, u64) {
@@ -228,7 +251,7 @@ pub(crate) fn render_disk_button(
             .with_spacing(5.0)
             .with_child(render_icon(AppIcon::HardDrive, color, 12.5));
         if low {
-            row = row.with_child(Text::new(label.clone(), mono, text_size(10.5)).with_color(color).finish());
+            row = row.with_child(Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption()).with_color(color).finish());
         }
         let chip = Container::new(row.finish())
             .with_padding_left(7.0)
@@ -276,7 +299,7 @@ fn clear_button(
         } else {
             (theme.surface_2(), theme.main_text())
         };
-        Container::new(Text::new(label.clone(), font, text_size(10.5)).with_color(fg).with_style(Properties::default().weight(Weight::Medium)).finish())
+        Container::new(Text::new(label.clone(), font, crate::theme::type_scale::caption()).with_color(fg).with_style(Properties::default().weight(Weight::Medium)).finish())
             .with_padding_left(9.0)
             .with_padding_right(9.0)
             .with_padding_top(4.0)
@@ -321,9 +344,9 @@ pub(crate) fn disk_menu_overlay(
                     .with_cross_axis_alignment(CrossAxisAlignment::End)
                     .with_child(Box::new(Expanded::new(
                         1.0,
-                        Text::new("Disk space".to_string(), font, text_size(13.5)).with_color(theme.main_text()).with_style(semibold).finish(),
+                        Text::new("Disk space".to_string(), font, crate::theme::type_scale::large()).with_color(theme.main_text()).with_style(semibold).finish(),
                     )))
-                    .with_child(Text::new(format!("{} free of {}", size(free), size(total)), mono, text_size(11.0)).with_color(if free < LOW { color } else { theme.sub_text() }).finish())
+                    .with_child(Text::new(format!("{} free of {}", size(free), size(total)), crate::fonts::ui_role(mono), crate::theme::type_scale::small()).with_color(if free < LOW { color } else { theme.sub_text() }).finish())
                     .finish(),
             )
             .with_child(
@@ -353,7 +376,7 @@ pub(crate) fn disk_menu_overlay(
     let mut body = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_child(header);
     if let Some(notice) = notice {
         body = body.with_child(
-            Container::new(Text::new(notice.to_string(), font, text_size(11.0)).with_color(theme.ui_green()).finish())
+            Container::new(Text::new(notice.to_string(), font, crate::theme::type_scale::small()).with_color(theme.ui_green()).finish())
                 .with_padding_left(14.0)
                 .with_padding_bottom(6.0)
                 .finish(),
@@ -366,8 +389,8 @@ pub(crate) fn disk_menu_overlay(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(1.0)
-                .with_child(Text::new(title.to_string(), font, text_size(11.5)).with_color(theme.main_text()).with_style(medium).finish())
-                .with_child(Text::new(about.to_string(), font, text_size(10.5)).with_color(theme.disabled_text()).finish())
+                .with_child(Text::new(title.to_string(), font, crate::theme::type_scale::small()).with_color(theme.main_text()).with_style(medium).finish())
+                .with_child(Text::new(about.to_string(), font, crate::theme::type_scale::caption()).with_color(theme.disabled_text()).finish())
                 .finish(),
         )));
         if let Some(action) = action {
@@ -387,7 +410,7 @@ pub(crate) fn disk_menu_overlay(
         let label = if is_armed { format!("Clear {}?", size(entry.bytes)) } else { "Clear".to_string() };
         let tag: Box<dyn Element> = if entry.safe && entry.kind == Kind::Build {
             let g = theme.ui_green();
-            Container::new(Text::new("Safe".to_string(), font, text_size(9.5)).with_color(g).finish())
+            Container::new(Text::new("Safe".to_string(), font, crate::theme::type_scale::tiny()).with_color(g).finish())
                 .with_background_color(ColorU::new(g.r, g.g, g.b, 30))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
                 .with_padding_left(5.0)
@@ -412,14 +435,14 @@ pub(crate) fn disk_menu_overlay(
                             Flex::row()
                                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                                 .with_spacing(6.0)
-                                .with_child(Text::new(entry.title.clone(), font, text_size(12.0)).with_color(theme.main_text()).finish())
+                                .with_child(Text::new(entry.title.clone(), font, crate::theme::type_scale::body()).with_color(theme.main_text()).finish())
                                 .with_child(tag)
                                 .finish(),
                         )
-                        .with_child(Text::new(entry.detail.clone(), font, text_size(10.5)).with_color(theme.sub_text()).finish())
+                        .with_child(Text::new(entry.detail.clone(), font, crate::theme::type_scale::caption()).with_color(theme.sub_text()).finish())
                         .finish(),
                 )))
-                .with_child(Text::new(size(entry.bytes), mono, text_size(10.5)).with_color(theme.main_text()).finish())
+                .with_child(Text::new(size(entry.bytes), crate::fonts::ui_role(mono), crate::theme::type_scale::caption()).with_color(theme.main_text()).finish())
                 .with_child(clear_button(
                     label,
                     is_armed,
@@ -443,7 +466,7 @@ pub(crate) fn disk_menu_overlay(
     let downloads: Vec<&Entry> = scan.entries.iter().filter(|e| e.kind == Kind::Cache).collect();
     if scan.measuring && scan.entries.is_empty() {
         body = body.with_child(
-            Container::new(Text::new("Measuring…".to_string(), font, text_size(11.5)).with_color(theme.sub_text()).finish())
+            Container::new(Text::new("Measuring…".to_string(), font, crate::theme::type_scale::small()).with_color(theme.sub_text()).finish())
                 .with_padding_left(14.0)
                 .with_padding_top(6.0)
                 .with_padding_bottom(12.0)
@@ -477,7 +500,7 @@ pub(crate) fn disk_menu_overlay(
     }
     if !scan.measuring && scan.entries.is_empty() {
         body = body.with_child(
-            Container::new(Text::new("Nothing Dragent can safely clear right now.".to_string(), font, text_size(11.5)).with_color(theme.sub_text()).finish())
+            Container::new(Text::new("Nothing Dragent can safely clear right now.".to_string(), font, crate::theme::type_scale::small()).with_color(theme.sub_text()).finish())
                 .with_padding_left(14.0)
                 .with_padding_top(4.0)
                 .with_padding_bottom(10.0)
@@ -489,7 +512,7 @@ pub(crate) fn disk_menu_overlay(
             Text::new(
                 "Dragent only clears build output and downloads it can rebuild or fetch again. Your code and projects are never touched.".to_string(),
                 font,
-                text_size(10.5),
+                crate::theme::type_scale::caption(),
             )
             .with_color(theme.disabled_text())
             .soft_wrap(true)
@@ -509,7 +532,7 @@ pub(crate) fn disk_menu_overlay(
             .with_background_color(theme.surface_1())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
-            .with_drop_shadow(DropShadow { color: ColorU::new(0, 0, 0, 45), offset: vec2f(0.0, 6.0), blur_radius: 22.0, spread_radius: 0.0 })
+            .with_drop_shadow(DropShadow { color: theme.shadow(45), offset: vec2f(0.0, 6.0), blur_radius: 22.0, spread_radius: 0.0 })
             .finish(),
     )
     .with_width(POPOVER_WIDTH)
@@ -519,6 +542,7 @@ pub(crate) fn disk_menu_overlay(
             ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseDiskMenu);
             DispatchEventResult::StopPropagation
         })
+        .on_scroll_wheel(|_, _, _, _, _, _| DispatchEventResult::PropagateToParent)
         .finish();
     let offset = OffsetPositioning::offset_from_save_position_element(
         BUTTON_TAG,

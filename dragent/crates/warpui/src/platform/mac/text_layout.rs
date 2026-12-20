@@ -447,6 +447,36 @@ fn apply_paragraph_style_settings(
     }
 }
 
+/// Coalesces contiguous style runs with identical styling.
+///
+/// Core Text's attributed-string range bookkeeping gets costly in time and memory as the number
+/// of distinct ranges grows, even when many of them are stylistically identical. Coalescing
+/// adjacent identical runs up front bounds that range count without changing the visual output.
+/// Ported from upstream WarpUI (MIT, see crates/LICENSE-WARPUI).
+fn merge_adjacent_identical_runs(
+    style_runs: &[(Range<usize>, StyleAndFont)],
+) -> Cow<'_, [(Range<usize>, StyleAndFont)]> {
+    // Avoid allocating when the runs are already maximally coalesced, the common case.
+    let first_mergeable = style_runs
+        .windows(2)
+        .position(|pair| pair[0].0.end == pair[1].0.start && pair[0].1 == pair[1].1);
+    let Some(first_mergeable) = first_mergeable else {
+        return Cow::Borrowed(style_runs);
+    };
+
+    let mut merged: Vec<(Range<usize>, StyleAndFont)> = Vec::with_capacity(style_runs.len());
+    merged.extend_from_slice(&style_runs[..first_mergeable]);
+    for (range, style) in &style_runs[first_mergeable..] {
+        match merged.last_mut() {
+            Some(last) if last.0.end == range.start && last.1 == *style => {
+                last.0.end = range.end;
+            }
+            _ => merged.push((range.clone(), *style)),
+        }
+    }
+    Cow::Owned(merged)
+}
+
 /// Creates a `CFAttributedString` out of `text` with the correct font ranges based on `runs`.
 fn create_attributed_string(
     text: &str,
@@ -464,6 +494,9 @@ fn create_attributed_string(
     unsafe {
         CFAttributedStringBeginEditing(attributed_string.as_concrete_TypeRef());
     }
+
+    let style_runs = merge_adjacent_identical_runs(style_runs);
+    let style_runs = style_runs.as_ref();
 
     let mut utf16_lens = text.chars().map(|c| c.len_utf16());
     let mut prev_char_ix: usize = 0;

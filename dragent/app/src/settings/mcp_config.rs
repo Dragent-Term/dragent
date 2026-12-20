@@ -47,6 +47,10 @@ pub struct McpFileDef {
     /// Other coding agents Dragent also writes this server into.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<String>,
+
+    /// Tool names hidden from the agent for this server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_tools: Vec<String>,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -133,6 +137,7 @@ fn def_to_entry(name: String, def: McpFileDef) -> McpServerEntry {
             token_url: None,
             oauth_scope: None,
             sync_agents: def.agents,
+            disabled_tools: def.disabled_tools,
         }
     } else {
         McpServerEntry {
@@ -147,6 +152,7 @@ fn def_to_entry(name: String, def: McpFileDef) -> McpServerEntry {
             token_url: None,
             oauth_scope: None,
             sync_agents: def.agents,
+            disabled_tools: def.disabled_tools,
         }
     }
 }
@@ -161,6 +167,7 @@ fn entry_to_def(entry: &McpServerEntry) -> McpFileDef {
             bearer_token: entry.bearer_token.clone(),
             disabled: !entry.enabled,
             agents: entry.sync_agents.clone(),
+            disabled_tools: entry.disabled_tools.clone(),
         },
         McpTransport::Stdio => McpFileDef {
             url: None,
@@ -174,6 +181,35 @@ fn entry_to_def(entry: &McpServerEntry) -> McpFileDef {
             bearer_token: None,
             disabled: !entry.enabled,
             agents: entry.sync_agents.clone(),
+            disabled_tools: entry.disabled_tools.clone(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disabled_tools_survive_the_file_format_and_old_files_load() {
+        let old: McpFile = serde_json::from_str(r#"{"mcpServers":{"linear":{"command":"npx"}}}"#)
+            .unwrap();
+        assert!(old.mcp_servers["linear"].disabled_tools.is_empty());
+
+        let with: McpFile = serde_json::from_str(
+            r#"{"mcpServers":{"linear":{"command":"npx","disabled_tools":["get_or_create_issue"]}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            with.mcp_servers["linear"].disabled_tools,
+            vec!["get_or_create_issue"]
+        );
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains("disabled_tools"));
+        let back: McpFile = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            back.mcp_servers["linear"].disabled_tools,
+            with.mcp_servers["linear"].disabled_tools
+        );
     }
 }

@@ -9,11 +9,88 @@ use rmcp::{Peer, RoleClient, ServiceExt};
 use std::sync::Arc;
 
 pub struct McpRuntimeManager {
-    pub(crate) rt: Arc<tokio::runtime::Runtime>,
+    pub(crate) rt: McpRuntime,
     pub(crate) servers: Vec<ConnectedServer>,
     /// Servers that failed to connect at startup: (name, error_message).
     /// Exposed so the settings UI can show per-server connection status.
     pub(crate) failed_servers: Vec<(String, String)>,
+    /// The latest known state of each server, connected or not.
+    pub(crate) server_states: std::collections::HashMap<String, McpServerState>,
+}
+
+/// How a server is doing, as the settings row reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpServerState {
+    Connected,
+    Connecting,
+    /// The server wants OAuth (or the stored token expired).
+    NeedsSignIn,
+    /// A stdio server's command could not be spawned (ENOENT).
+    CommandNotFound,
+    /// A URL server could not be reached (connect error or timeout).
+    Unreachable,
+    /// Anything else, with a short reason.
+    Failed(String),
+}
+
+impl McpServerState {
+    /// Short plain label for the settings row.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Connected => "Connected".to_string(),
+            Self::Connecting => "Connecting…".to_string(),
+            Self::NeedsSignIn => "Needs sign-in".to_string(),
+            Self::CommandNotFound => "Command not found".to_string(),
+            Self::Unreachable => "Can't reach".to_string(),
+            Self::Failed(reason) if reason.is_empty() => "Failed".to_string(),
+            Self::Failed(reason) => format!("Failed: {reason}"),
+        }
+    }
+}
+
+/// Classify a failed connection attempt from what the server is and the
+/// error text. Pure so the mapping is unit-tested without a live server.
+pub(crate) fn classify_connect_error(is_url_server: bool, message: &str) -> McpServerState {
+    let lower = message.to_ascii_lowercase();
+    let needs_sign_in = lower.contains("__mcp_oauth_pending__")
+        || lower.contains("oauth")
+        || lower.contains("authoriz")
+        || lower.contains("unauthorized")
+        || lower.contains("401");
+    if needs_sign_in {
+        return McpServerState::NeedsSignIn;
+    }
+    if !is_url_server
+        && (lower.contains("no such file or directory")
+            || lower.contains("os error 2")
+            || lower.contains("not found"))
+    {
+        return McpServerState::CommandNotFound;
+    }
+    if is_url_server
+        && (lower.contains("connect")
+            || lower.contains("timed out")
+            || lower.contains("timeout")
+            || lower.contains("dns")
+            || lower.contains("unreachable")
+            || lower.contains("refused")
+            || lower.contains("error sending request"))
+    {
+        return McpServerState::Unreachable;
+    }
+    McpServerState::Failed(short_reason(message))
+}
+
+/// First line of a long error, trimmed to a length a row can show.
+fn short_reason(message: &str) -> String {
+    let line = message.lines().next().unwrap_or("").trim();
+    let mut chars = line.chars();
+    let short: String = chars.by_ref().take(80).collect();
+    if chars.next().is_some() {
+        format!("{short}…")
+    } else {
+        short
+    }
 }
 
 pub(crate) struct ConnectedServer {
@@ -26,67 +103,124 @@ pub(crate) struct ConnectedServer {
     _service: rmcp::service::RunningService<RoleClient, ()>,
 }
 
-impl McpRuntimeManager {
-    pub fn connect(configs: Vec<McpServerConfig>) -> Self {
-        let rt = Arc::new(
+/// Where MCP clients run: the app's shared background runtime when there is
+/// one (one thread pool for the whole process), else a small runtime of
+/// their own (command-line tools, tests).
+#[derive(Clone)]
+pub(crate) struct McpRuntime {
+    handle: tokio::runtime::Handle,
+    /// Keeps an own runtime alive; `None` on the shared one.
+    _own: Option<Arc<tokio::runtime::Runtime>>,
+}
+
+impl McpRuntime {
+    fn new() -> Self {
+        if let Some(handle) = warpui::r#async::executor::shared_runtime_handle() {
+            return Self { handle, _own: None };
+        }
+        let own = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
                 .enable_all()
                 .thread_name("mcp-runtime")
                 .build()
                 .expect("MCP tokio runtime"),
         );
+        Self { handle: own.handle().clone(), _own: Some(own) }
+    }
 
-        let (servers, failed_servers) = rt.block_on(async {
+    pub(crate) fn block_on<F: std::future::Future>(&self, future: F) -> F::Output {
+        self.handle.block_on(future)
+    }
+}
+
+impl McpRuntimeManager {
+    pub fn connect(configs: Vec<McpServerConfig>) -> Self {
+        let rt = McpRuntime::new();
+
+        let (servers, failed_servers, server_states) = rt.block_on(async {
             let mut connected = Vec::new();
             let mut failed = Vec::new();
+            let mut states = std::collections::HashMap::new();
             for cfg in configs {
+                let is_url = matches!(cfg.transport, TransportType::ServerSentEvents(_));
                 match connect_server(&cfg, false).await {
                     Ok(s) => {
                         log::info!("[mcp] connected to '{}' ({} tools)", s.name, s.tools.len());
+                        states.insert(s.name.clone(), McpServerState::Connected);
                         connected.push(s);
                     }
                     Err(e) => {
                         log::warn!("[mcp] '{}' failed to connect: {e}", cfg.name);
-                        failed.push((cfg.name.clone(), e.to_string()));
+                        let message = e.to_string();
+                        states.insert(
+                            cfg.name.clone(),
+                            classify_connect_error(is_url, &message),
+                        );
+                        failed.push((cfg.name.clone(), message));
                     }
                 }
             }
-            (connected, failed)
+            (connected, failed, states)
         });
 
         Self {
             rt,
             servers,
             failed_servers,
+            server_states,
         }
     }
 
     /// Create a manager with a runtime but no connected servers yet.
     /// Used by `reinit_server` when no manager exists and we need a runtime to connect on.
     pub(crate) fn new_empty() -> Self {
-        let rt = Arc::new(
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .thread_name("mcp-runtime")
-                .build()
-                .expect("MCP tokio runtime"),
-        );
+        let rt = McpRuntime::new();
         Self {
             rt,
             servers: Vec::new(),
             failed_servers: Vec::new(),
+            server_states: std::collections::HashMap::new(),
         }
     }
 
     /// Clone the tokio runtime handle so callers can drive async work
     /// from a thread that does NOT hold `MCP_MANAGER` write lock.
-    pub(crate) fn rt_handle(&self) -> Arc<tokio::runtime::Runtime> {
-        Arc::clone(&self.rt)
+    pub(crate) fn rt_handle(&self) -> McpRuntime {
+        self.rt.clone()
     }
 
     /// Remove a server entry by name. Fast — no network I/O.
     pub(crate) fn remove_server(&mut self, name: &str) {
         self.servers.retain(|s| s.name != name);
+        self.server_states.remove(name);
+        self.failed_servers.retain(|(n, _)| n != name);
+    }
+
+    /// Record what a server is doing now, dropping any earlier failure.
+    pub(crate) fn set_server_state(&mut self, name: &str, state: McpServerState) {
+        if !matches!(state, McpServerState::Failed(_)) {
+            self.failed_servers.retain(|(n, _)| n != name);
+        }
+        self.server_states.insert(name.to_string(), state);
+    }
+
+    /// Record why a server could not connect: its state and the error text the
+    /// command-line tools still read.
+    pub(crate) fn set_server_failure(
+        &mut self,
+        name: &str,
+        state: McpServerState,
+        message: String,
+    ) {
+        self.server_states.insert(name.to_string(), state);
+        self.failed_servers.retain(|(n, _)| n != name);
+        self.failed_servers.push((name.to_string(), message));
+    }
+
+    /// The latest known state of one server.
+    pub fn server_state(&self, name: &str) -> Option<McpServerState> {
+        self.server_states.get(name).cloned()
     }
 
     /// Insert a freshly-connected server. Fast — no network I/O.
@@ -101,6 +235,34 @@ impl McpRuntimeManager {
             .find(|s| s.name == server_name)
             .map(|s| s.tools.len())
             .unwrap_or(0)
+    }
+
+    /// The annotations a server published for one tool, addressed by its
+    /// prefixed name (`mcp__server__tool`). `None` when the tool is unknown or
+    /// published none.
+    pub fn tool_annotations(
+        &self,
+        prefixed_name: &str,
+    ) -> Option<dragent_agent::approval_policy::McpToolAnnotations> {
+        let rest = prefixed_name.strip_prefix("mcp__")?;
+        let sep = rest.find("__")?;
+        let server_name = &rest[..sep];
+        let tool_name = &rest[sep + 2..];
+        let server = self
+            .servers
+            .iter()
+            .find(|s| s.name.replace('-', "_") == server_name)?;
+        let tool = server
+            .tools
+            .iter()
+            .find(|t| t.name.replace('-', "_") == tool_name)?;
+        let annotations = tool.annotations.as_ref()?;
+        Some(dragent_agent::approval_policy::McpToolAnnotations {
+            read_only: annotations.read_only_hint,
+            destructive: annotations.destructive_hint,
+            idempotent: annotations.idempotent_hint,
+            open_world: annotations.open_world_hint,
+        })
     }
 
     /// Number of prompts exposed by a single server.
@@ -843,4 +1005,72 @@ pub(crate) async fn connect_server(
         resources,
         _service: service,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connect_errors_map_to_a_specific_state() {
+        // OAuth wanted or a token that no longer works.
+        assert_eq!(
+            classify_connect_error(true, "__mcp_oauth_pending__"),
+            McpServerState::NeedsSignIn
+        );
+        assert_eq!(
+            classify_connect_error(
+                true,
+                "stored token rejected by 'notion' — click Connect to re-authorize"
+            ),
+            McpServerState::NeedsSignIn
+        );
+        assert_eq!(
+            classify_connect_error(true, "connection failed: 401 Unauthorized"),
+            McpServerState::NeedsSignIn
+        );
+        // A stdio command that isn't installed.
+        assert_eq!(
+            classify_connect_error(false, "No such file or directory (os error 2)"),
+            McpServerState::CommandNotFound
+        );
+        // A URL server that can't be reached.
+        assert_eq!(
+            classify_connect_error(
+                true,
+                "connection to 'linear' failed: error sending request for url"
+            ),
+            McpServerState::Unreachable
+        );
+        assert_eq!(
+            classify_connect_error(true, "request timed out"),
+            McpServerState::Unreachable
+        );
+        assert_eq!(
+            classify_connect_error(true, "dns error: failed to lookup address"),
+            McpServerState::Unreachable
+        );
+        // Anything else keeps a short reason.
+        assert_eq!(
+            classify_connect_error(false, "the server exited with status 1"),
+            McpServerState::Failed("the server exited with status 1".into())
+        );
+    }
+
+    #[test]
+    fn states_have_short_plain_labels() {
+        assert_eq!(McpServerState::Connected.label(), "Connected");
+        assert_eq!(McpServerState::Connecting.label(), "Connecting…");
+        assert_eq!(McpServerState::NeedsSignIn.label(), "Needs sign-in");
+        assert_eq!(
+            McpServerState::CommandNotFound.label(),
+            "Command not found"
+        );
+        assert_eq!(McpServerState::Unreachable.label(), "Can't reach");
+        assert_eq!(
+            McpServerState::Failed("boom".into()).label(),
+            "Failed: boom"
+        );
+        assert_eq!(McpServerState::Failed(String::new()).label(), "Failed");
+    }
 }

@@ -21,7 +21,7 @@ pub fn render_git_status_bar(
         Text::new(
             format!("{} {} {}/{}", branch, ahead, behind, changed),
             font,
-            crate::theme::text_size(10.0),
+            crate::theme::type_scale::caption(),
         )
         .with_color(theme.sub_text())
         .finish(),

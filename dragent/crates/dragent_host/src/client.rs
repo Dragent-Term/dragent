@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 use super::discovery;
 use super::protocol::*;
 
+mod terminals;
+
 fn client_id() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -241,6 +243,28 @@ impl HostClient {
             forget_healthy(&endpoint.token);
         }
         result
+    }
+
+    /// One waited RPC. For a remote machine it rides a connection the
+    /// tunnel has already opened (see `remote::input_pool`), saving the
+    /// fresh-channel round trip a new connection would pay; the wire
+    /// exchange itself is the ordinary one-request-per-connection RPC.
+    /// Local clients keep the ordinary path.
+    pub fn rpc_pooled(
+        &self,
+        request: Request,
+        timeout: Duration,
+    ) -> Result<Response, String> {
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(remote) = &self.remote {
+            let endpoint = self.current_endpoint()?;
+            let result = remote.input_pool().rpc(&endpoint, &self.client_id, request, timeout);
+            if result.as_ref().is_err_and(|e| e.starts_with("connect:")) {
+                forget_healthy(&endpoint.token);
+            }
+            return result;
+        }
+        self.rpc_with_timeout(request, timeout)
     }
 
     pub fn development(
@@ -746,6 +770,20 @@ impl HostClient {
         project_root: &str,
         cwd: &str,
     ) -> Result<super::protocol::WorktreeHome, String> {
+        // A remote machine's paths don't exist on this computer: pick the
+        // home lexically and let the machine's own host check it when it
+        // registers the home.
+        if self.remote_connection().is_some() {
+            let root = std::path::Path::new(project_root);
+            let requested = std::path::Path::new(cwd);
+            let directory = if requested.is_absolute() {
+                requested.to_path_buf()
+            } else {
+                root.join(requested)
+            };
+            let home = if directory.starts_with(root) { root } else { directory.as_path() };
+            return self.ensure_home(workspace_id, &home.to_string_lossy());
+        }
         let root = std::path::Path::new(project_root)
             .canonicalize()
             .map_err(|e| format!("project root unavailable: {e}"))?;
@@ -905,233 +943,6 @@ impl HostClient {
         }
     }
 
-    // ── Phase 6.2: terminal sessions owned per home ──
-
-    pub fn create_terminal(
-        &self,
-        workspace_id: &str,
-        worktree_id: &str,
-        command: Option<&str>,
-        cwd: Option<&str>,
-        cols: u16,
-        rows: u16,
-    ) -> Result<super::protocol::TerminalSession, String> {
-        self.create_terminal_with_shell(workspace_id, worktree_id, command, cwd, cols, rows, None)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn create_terminal_with_shell(
-        &self,
-        workspace_id: &str,
-        worktree_id: &str,
-        command: Option<&str>,
-        cwd: Option<&str>,
-        cols: u16,
-        rows: u16,
-        shell: Option<&str>,
-    ) -> Result<super::protocol::TerminalSession, String> {
-        match self.rpc_with_timeout(
-            Request::CreateTerminal {
-                workspace_id: workspace_id.to_string(),
-                worktree_id: worktree_id.to_string(),
-                command: command.map(|s| s.to_string()),
-                shell: shell.map(str::to_string),
-                cwd: cwd.map(|s| s.to_string()),
-                cols,
-                rows,
-            },
-            Duration::from_secs(60),
-        )? {
-            Response::TerminalOpened { session } => Ok(session),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn list_terminals(
-        &self,
-        workspace_id: &str,
-    ) -> Result<Vec<super::protocol::TerminalSession>, String> {
-        match self.rpc(Request::ListTerminals {
-            workspace_id: workspace_id.to_string(),
-        })? {
-            Response::TerminalList { sessions } => Ok(sessions),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn terminal(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-    ) -> Result<super::protocol::TerminalSession, String> {
-        match self.rpc(Request::GetTerminal {
-            workspace_id: workspace_id.to_string(),
-            session_id: session_id.to_string(),
-        })? {
-            Response::TerminalSnapshot(session) => Ok(session),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn send_terminal_input(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-        data: &[u8],
-    ) -> Result<(), String> {
-        match self.rpc(Request::SendTerminalInput {
-            workspace_id: workspace_id.to_string(),
-            session_id: session_id.to_string(),
-            data: data.to_vec(),
-        })? {
-            Response::Ack => Ok(()),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn read_terminal(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-        max_lines: Option<usize>,
-    ) -> Result<(String, bool, Option<i32>), String> {
-        match self.rpc(Request::ReadTerminal {
-            workspace_id: workspace_id.to_string(),
-            session_id: session_id.to_string(),
-            max_lines,
-        })? {
-            Response::TerminalOutput {
-                text,
-                alive,
-                exit_code,
-            } => Ok((text, alive, exit_code)),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn read_terminal_screen(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-    ) -> Result<super::screen_protocol::TerminalScreen, String> {
-        match self.rpc(Request::ReadTerminalScreen {
-            workspace_id: workspace_id.to_string(),
-            session_id: session_id.to_string(),
-        })? {
-            Response::TerminalScreen(screen) => Ok(screen),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    /// Like [`Self::read_terminal_screen`], but gives up after `timeout`:
-    /// for callers that serve others on the same thread (a phone's requests).
-    pub fn read_terminal_screen_within(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-        timeout: Duration,
-    ) -> Result<super::screen_protocol::TerminalScreen, String> {
-        match self.rpc_with_timeout(
-            Request::ReadTerminalScreen {
-                workspace_id: workspace_id.to_string(),
-                session_id: session_id.to_string(),
-            },
-            timeout,
-        )? {
-            Response::TerminalScreen(screen) => Ok(screen),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn read_terminal_since(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-        offset: u64,
-        max_bytes: usize,
-    ) -> Result<(Vec<u8>, u64, u64), String> {
-        self.read_terminal_chunk(workspace_id, session_id, offset, max_bytes)
-            .map(|chunk| (chunk.data, chunk.base, chunk.total))
-    }
-
-    /// Delta read plus the shell's exit status (`None` while running).
-    pub fn read_terminal_chunk(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-        offset: u64,
-        max_bytes: usize,
-    ) -> Result<TerminalChunk, String> {
-        match self.rpc(Request::ReadTerminalSince {
-            workspace_id: workspace_id.to_string(),
-            session_id: session_id.to_string(),
-            offset,
-            max_bytes,
-        })? {
-            Response::TerminalData {
-                data,
-                base,
-                total,
-                exit_code,
-            } => Ok(TerminalChunk {
-                resume: None,
-                operations: None,
-                data,
-                base,
-                total,
-                exit_code,
-            }),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn resize_terminal(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-        cols: u16,
-        rows: u16,
-    ) -> Result<super::protocol::TerminalSession, String> {
-        match self.rpc(Request::ResizeTerminal {
-            workspace_id: workspace_id.to_string(),
-            session_id: session_id.to_string(),
-            cols,
-            rows,
-        })? {
-            Response::TerminalSnapshot(session) => Ok(session),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn set_terminal_colors(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-        colors: super::screen_protocol::TerminalColors,
-    ) -> Result<(), String> {
-        match self.rpc(Request::SetTerminalColors {
-            workspace_id: workspace_id.to_string(),
-            session_id: session_id.to_string(),
-            colors,
-        })? {
-            Response::Ack => Ok(()),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
-
-    pub fn close_terminal(
-        &self,
-        workspace_id: &str,
-        session_id: &str,
-    ) -> Result<super::protocol::TerminalSession, String> {
-        match self.rpc(Request::CloseTerminal {
-            workspace_id: workspace_id.to_string(),
-            session_id: session_id.to_string(),
-        })? {
-            Response::TerminalSnapshot(session) => Ok(session),
-            other => Err(format!("unexpected response: {other:?}")),
-        }
-    }
 
     // ── Phase 6.3: agent runs in terminal sessions ──
 
@@ -1402,9 +1213,23 @@ impl HostClient {
         mut on_chunk: impl FnMut(TerminalChunk) -> bool,
     ) -> Result<(), String> {
         let endpoint = self.current_endpoint()?;
-        let stream =
-            super::transport::Stream::connect(&endpoint.address(), Duration::from_millis(350))
-                .map_err(|e| format!("connect: {e}"))?;
+        // On a remote machine, prefer a connection the input pool already
+        // opened: subscribing then skips the fresh SSH channel round trip.
+        #[cfg(not(target_family = "wasm"))]
+        let pooled = self
+            .remote
+            .as_ref()
+            .and_then(|remote| remote.input_pool().take_stream(&endpoint));
+        #[cfg(target_family = "wasm")]
+        let pooled: Option<super::transport::Stream> = None;
+        let stream = match pooled {
+            Some(stream) => stream,
+            None => super::transport::Stream::connect(
+                &endpoint.address(),
+                Duration::from_millis(350),
+            )
+            .map_err(|e| format!("connect: {e}"))?,
+        };
         // Keepalives arrive every 15 s; three missed means the host is gone.
         stream
             .set_read_timeout(Some(Duration::from_secs(45)))
@@ -1450,6 +1275,7 @@ impl HostClient {
                     let exited = exit_code.is_some();
                     let keep_going = on_chunk(TerminalChunk {
                         resume: None,
+                        snapshot: None,
                         operations: None,
                         data,
                         base,
@@ -1464,6 +1290,7 @@ impl HostClient {
                     let total = frame.end();
                     if !on_chunk(TerminalChunk {
                         resume: frame.resume,
+                        snapshot: None,
                         base: frame.base,
                         total,
                         data: frame.data,
@@ -1537,6 +1364,10 @@ impl HostClient {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalChunk {
     pub resume: Option<crate::screen_protocol::TerminalResume>,
+    /// Version-independent screen snapshot fetched for a resume whose display
+    /// checkpoint came from another build. Set by the streaming caller (never
+    /// by the daemon frames above); `None` on ordinary frames.
+    pub snapshot: Option<crate::screen_protocol::TerminalScreen>,
     pub operations: Option<std::sync::Arc<Vec<dragent_terminal::operations::Operation>>>,
     pub data: Vec<u8>,
     /// Offset of `data[0]` in the session's output stream.

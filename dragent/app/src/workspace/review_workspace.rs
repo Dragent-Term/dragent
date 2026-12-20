@@ -360,7 +360,7 @@ fn waive_button(
             .with_background_color(if state.is_hovered() {
                 with_alpha(theme_copy.ui_yellow(), 0.10)
             } else {
-                theme_copy.background
+                theme_copy.content_background()
             })
             .with_border(Border::all(1.0).with_border_color(theme_copy.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))

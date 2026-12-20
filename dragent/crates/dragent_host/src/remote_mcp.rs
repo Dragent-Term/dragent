@@ -10,6 +10,14 @@ use std::path::{Path, PathBuf};
 fn root(home: &Path) -> PathBuf {
     home.join(".dragent/remote")
 }
+
+/// This machine's gateway, if one is live. A remote SSH host can't reach the
+/// desktop's loopback gateway, but it runs its own dragent-host and may have
+/// one of its own. The dispatcher entry is stdio, so either way it keeps its
+/// shape and carries no server secret: the remote `dragent mcp` serves them.
+fn gateway() -> Option<crate::mcp_gateway::GatewayEndpoint> {
+    crate::mcp_gateway::live_endpoint()
+}
 fn dispatcher(home: &Path) -> PathBuf {
     root(home).join("bin/dragent-mcp")
 }
@@ -85,12 +93,14 @@ pub fn register_account(binding: &crate::agent_accounts::Binding) -> Result<Sync
         "config.toml"
     });
     let entry = entry_at(&home, vec![agent.key().into()]);
-    let report = crate::mcp_sync::sync_paths(
+    let report = crate::mcp_sync::sync_paths_routed(
         &[entry],
         &home,
         &directory.join("dragent-mcp-sync.json"),
         &[agent],
         &[(agent.key().to_string(), path)].into_iter().collect(),
+        gateway().as_ref(),
+        None,
     );
     if !report.problems.is_empty() {
         return Err(report.problems.join("\n"));
@@ -112,6 +122,7 @@ fn entry_at(home: &Path, agents: Vec<String>) -> McpServerEntry {
         token_url: None,
         oauth_scope: None,
         sync_agents: agents,
+        disabled_tools: Vec::new(),
     }
 }
 
@@ -134,11 +145,13 @@ fn register_at(home: &Path, selected: &[String]) -> Result<SyncReport, String> {
         .map(|agent| agent.key().to_string())
         .collect();
     let entry = entry_at(home, agents);
-    let report = crate::mcp_sync::sync_selected(
+    let report = crate::mcp_sync::sync_selected_routed(
         &[entry],
         home,
         &root(home).join("mcp-agent-sync.json"),
         &selected_agents,
+        gateway().as_ref(),
+        None,
     );
     if !report.problems.is_empty() {
         return Err(report.problems.join("\n"));

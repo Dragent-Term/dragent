@@ -188,6 +188,46 @@ impl WorkspaceView {
             root_inner
         };
 
+        // The sidebar strip's add-tab menu, anchored under its `+` button —
+        // same overlay mechanics as the new-tab picker above.
+        let root: Box<dyn Element> = if self.sidebar_tab_menu_open {
+            let menu = super::project_sidebar::render_sidebar_tab_menu(
+                self.workspace_view_id,
+                &theme,
+                self.ui_font,
+                &self.new_tab_picker_mouse_states,
+                &self.sidebar_open_tabs,
+            );
+            let menu = EventHandler::new(menu)
+                .on_left_mouse_down(|_event_ctx, _app, _pos| DispatchEventResult::StopPropagation)
+                .finish();
+            let workspace_view_id = self.workspace_view_id;
+            let scrim = Container::new(Align::new(Empty::new().finish()).finish())
+                .with_background_color(ColorU::new(0, 0, 0, 0))
+                .finish();
+            let scrim = EventHandler::new(scrim)
+                .on_left_mouse_down(move |event_ctx, _app, _pos| {
+                    event_ctx.dispatch_typed_action_for(
+                        workspace_view_id,
+                        WorkspaceAction::CloseSidebarTabMenu,
+                    );
+                    DispatchEventResult::StopPropagation
+                })
+                .finish();
+            let offset = OffsetPositioning::offset_from_save_position_element(
+                super::project_sidebar::SIDEBAR_ADD_TAB_POSITION,
+                warpui::geometry::vector::vec2f(0.0, 4.0),
+                PositionedElementOffsetBounds::WindowByPosition,
+                PositionedElementAnchor::BottomLeft,
+                ChildAnchor::TopLeft,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(scrim);
+            Box::new(stack.with_positioned_overlay_child(menu, offset))
+        } else {
+            root
+        };
+
         // Add-project popover, anchored under the sidebar add button —
         // same overlay mechanics as the new-tab picker above.
         let root: Box<dyn Element> = match self.add_project_menu {
@@ -276,12 +316,30 @@ impl WorkspaceView {
 
         let root: Box<dyn Element> = if let Some(project) = self.project_context_menu_root.as_ref()
         {
+            let pinned = self.left_panel_view.read(app, |panel, _| {
+                panel.project_is_pinned(&project.to_string_lossy())
+            });
+            let dev_run = self.dev_runs.get(project);
+            let hidden_groups = self.left_panel_view.read(app, |panel, _| {
+                panel
+                    .projects
+                    .iter()
+                    .find(|p| p.key == project.to_string_lossy().as_ref())
+                    .map(|p| p.hidden_groups.clone())
+                    .unwrap_or_default()
+            });
+            let machine = super::machine_sidebar::menu_machine(app, project);
             let menu = super::project_context::render_project_context_menu(
                 self.workspace_view_id,
                 theme,
                 ui,
                 project,
                 &self.new_tab_picker_mouse_states,
+                &hidden_groups,
+                pinned,
+                dev_run.is_some(),
+                dev_run.and_then(|run| run.url.as_deref()),
+                machine.as_ref(),
             );
             let menu = ConstrainedBox::new(menu).with_width(240.0).finish();
             let menu = EventHandler::new(menu)
@@ -299,11 +357,14 @@ impl WorkspaceView {
                 DispatchEventResult::StopPropagation
             })
             .finish();
+            // Beside the project row, not under it: the menu's top-left
+            // sits at the header's top-right, like a workspace's hover
+            // card opens to the side.
             let offset = OffsetPositioning::offset_from_save_position_element(
                 &format!("project_header_{}", project.display()),
-                warpui::geometry::vector::vec2f(8.0, 2.0),
+                warpui::geometry::vector::vec2f(6.0, 0.0),
                 PositionedElementOffsetBounds::WindowByPosition,
-                PositionedElementAnchor::BottomLeft,
+                PositionedElementAnchor::TopRight,
                 ChildAnchor::TopLeft,
             );
             let mut stack = Stack::new().with_child(root);
@@ -321,6 +382,57 @@ impl WorkspaceView {
                     .finish(),
             );
             Box::new(stack)
+        } else {
+            root
+        };
+        let root: Box<dyn Element> = if self.project_rename_root.is_some() {
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(
+                EventHandler::new(self.render_project_rename_dialog(theme, ui))
+                    .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+                    .finish(),
+            );
+            Box::new(stack)
+        } else {
+            root
+        };
+        let root: Box<dyn Element> = if self.project_dev_root.is_some() {
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(
+                EventHandler::new(self.render_project_dev_dialog(theme, ui))
+                    .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+                    .finish(),
+            );
+            Box::new(stack)
+        } else {
+            root
+        };
+        // Setup-script review dialog: a click outside just closes it
+        // (the sidebar card stays for a later decision).
+        let root: Box<dyn Element> = if self.setup_review.is_some() {
+            let workspace_view_id = self.workspace_view_id;
+            let modal = self.render_setup_review_dialog(theme, ui);
+            let scrim = Container::new(Align::new(Empty::new().finish()).finish())
+                .with_background_color(theme.scrim(140))
+                .finish();
+            let scrim = EventHandler::new(scrim)
+                .on_left_mouse_down(move |event_ctx, _app, _pos| {
+                    event_ctx.dispatch_typed_action_for(
+                        workspace_view_id,
+                        WorkspaceAction::CloseSetupReview,
+                    );
+                    DispatchEventResult::StopPropagation
+                })
+                .finish();
+            let offset = OffsetPositioning::offset_from_parent(
+                warpui::geometry::vector::vec2f(0.0, 0.0),
+                ParentOffsetBounds::WindowByPosition,
+                ParentAnchor::Center,
+                ChildAnchor::Center,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(scrim);
+            Box::new(stack.with_positioned_overlay_child(modal, offset))
         } else {
             root
         };
@@ -352,7 +464,7 @@ impl WorkspaceView {
             let modal = self.render_create_project_modal(&theme, ui);
             let workspace_view_id = self.workspace_view_id;
             let scrim = Container::new(Align::new(Empty::new().finish()).finish())
-                .with_background_color(ColorU::new(0, 0, 0, 140))
+                .with_background_color(theme.scrim(140))
                 .finish();
             let scrim = EventHandler::new(scrim)
                 .on_left_mouse_down(move |event_ctx, _app, _pos| {
@@ -376,392 +488,49 @@ impl WorkspaceView {
             root
         };
 
-        // Account picker modal for rail launches — same modal language as
-        // create-project (19px title + X, dimmed scrim, centered card).
-        // Picking an option launches with that account. Closing without a
-        // pick launches nothing; the shared resolver falls back to System
-        // login, and typing the command by hand always uses System login.
-        let root: Box<dyn Element> = if let Some(agent_id) = self.agent_account_picker.clone() {
-            let definition = super::agent_definition::definition_by_id(
-                &agent_id,
-                &self.cached_custom_agents,
-                theme.is_dark,
-            );
-            let agent_name = definition
-                .as_ref()
-                .map(|d| d.name.clone())
-                .unwrap_or_else(|| agent_id.clone());
-            let project_root = self.active_project_root();
-            let project_name = project_root
-                .as_ref()
-                .and_then(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_string));
-            // A remote project lists the accounts stored on its machine
-            // (cached per machine, refreshed when the picker opens).
-            let remote = project_root.as_deref().and_then(crate::remote_fs::resolve);
-            let registry = if remote.is_none() {
-                dragent_host::agent_accounts::Registry::load().ok()
-            } else {
-                None
-            };
-            let effective = match remote.as_ref() {
-                Some(resolved) => {
-                    let cache = self.machine_account_caches.get(&resolved.machine_id);
-                    cache
-                        .and_then(|c| c.defaults.get(&agent_id))
-                        .map(|selection| match selection {
-                            dragent_host::agent_accounts::Selection::Profile(id) => cache
-                                .and_then(|c| c.profiles.iter().find(|p| &p.id == id))
-                                .map(|p| p.label.clone())
-                                .unwrap_or_else(|| "System login".to_string()),
-                            _ => "System login".to_string(),
-                        })
-                        .unwrap_or_else(|| "System login".to_string())
-                }
-                None => registry
-                    .as_ref()
-                    .and_then(|r| {
-                        let project = project_root.as_deref().and_then(|p| {
-                            dragent_host::agent_accounts::project_for(p, r)
-                                .or_else(|| Some(p.to_path_buf()))
-                        });
-                        r.resolve(
-                            &agent_id,
-                            project.as_deref(),
-                            &dragent_host::agent_accounts::Selection::Inherit,
-                        )
-                        .ok()
-                        .map(|b| b.label)
-                    })
-                    .unwrap_or_else(|| "System login".to_string()),
-            };
+        // Launch picker modal for rail agents: accounts (when there are
+        // several), searchable models, effort slider, Chat/Terminal.
+        let root: Box<dyn Element> = if let Some(picker) = self.agent_account_picker.clone() {
             let workspace_view_id = self.workspace_view_id;
-
-            // Header: title + close, same as the create-project modal.
-            let header = Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(
-                    Expanded::new(
-                        1.0,
-                        Text::new(
-                            format!("Start {agent_name}"),
-                            ui,
-                            crate::theme::text_size(19.0),
-                        )
-                        .with_color(theme.main_text())
-                        .finish(),
-                    )
-                    .finish(),
-                )
-                .with_child(
-                    Hoverable::new(
-                        picker_mouse(
-                            &self.new_tab_picker_mouse_states,
-                            "account-pick-close".to_string(),
-                        ),
-                        move |state| {
-                            Container::new(render_icon(
-                                AppIcon::XClose,
-                                if state.is_hovered() {
-                                    theme.main_text()
-                                } else {
-                                    theme.sub_text()
-                                },
-                                14.0,
-                            ))
-                            .with_padding_left(8.0)
-                            .with_padding_right(8.0)
-                            .with_padding_top(8.0)
-                            .with_padding_bottom(8.0)
-                            .finish()
-                        },
-                    )
-                    .with_cursor(Cursor::PointingHand)
-                    .on_click(move |event_ctx, _app, _pos| {
-                        event_ctx.dispatch_typed_action_for(
-                            workspace_view_id,
-                            WorkspaceAction::CloseAgentAccountPicker,
-                        );
-                    })
-                    .finish(),
-                )
-                .finish();
-            let subtitle = match project_name {
-                Some(name) => format!("New session in {name} — pick which login it uses. Tabs already running keep theirs."),
-                None => "Pick which login the new session uses. Tabs already running keep theirs.".to_string(),
-            };
-
-            // Options: project default (shows what it resolves to), System,
-            // then each saved profile. Click launches immediately.
-            let mut options: Vec<(
-                String,
-                String,
-                bool,
-                dragent_host::agent_accounts::Selection,
-            )> = vec![
-                (
-                    "Project default".to_string(),
-                    format!("Currently {effective}"),
-                    true,
-                    dragent_host::agent_accounts::Selection::Inherit,
-                ),
-                (
-                    "System login".to_string(),
-                    "Your current CLI sign-in — nothing to set up".to_string(),
-                    false,
-                    dragent_host::agent_accounts::Selection::System,
-                ),
-            ];
-            if let Some(resolved) = remote.as_ref() {
-                if let Some(cache) = self.machine_account_caches.get(&resolved.machine_id) {
-                    let mut profiles: Vec<_> = cache
-                        .profiles
-                        .iter()
-                        .filter(|p| p.provider == agent_id)
-                        .collect();
-                    profiles.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
-                    for p in profiles {
-                        let desc = if p.kind == dragent_host::agent_accounts::CredentialKind::ApiKey
-                        {
-                            "API key · Saved login for this agent".to_string()
-                        } else {
-                            "Saved login for this agent".to_string()
-                        };
-                        options.push((
-                            p.label.clone(),
-                            desc,
-                            false,
-                            dragent_host::agent_accounts::Selection::Profile(p.id),
-                        ));
-                    }
-                }
-            } else if let Some(r) = registry.as_ref() {
-                let mut profiles: Vec<_> = r
-                    .profiles
-                    .iter()
-                    .filter(|p| p.provider == agent_id)
-                    .collect();
-                profiles.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
-                for p in profiles {
-                    options.push((
-                        p.label.clone(),
-                        "Saved login for this agent".to_string(),
-                        false,
-                        dragent_host::agent_accounts::Selection::Profile(p.id),
-                    ));
-                }
-            }
-            let mut list = Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_main_axis_size(MainAxisSize::Min);
-            for (i, (label, desc, is_default, selection)) in options.into_iter().enumerate() {
-                if i > 0 {
-                    list = list.with_child(
-                        Container::new(Empty::new().finish())
-                            .with_border(Border::top(1.0).with_border_color(theme.outline()))
-                            .finish(),
-                    );
-                }
-                let ms = picker_mouse(
-                    &self.new_tab_picker_mouse_states,
-                    format!("account-pick-{agent_id}-{i}"),
-                );
-                list = list.with_child(account_option_row(
-                    theme,
-                    ui,
-                    self.workspace_view_id,
-                    ms,
-                    &agent_id,
-                    &label,
-                    &desc,
-                    is_default,
-                    selection,
-                ));
-            }
-            let options_card = Container::new(list.finish())
-                .with_border(Border::all(1.0).with_border_color(theme.outline()))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
-                .finish();
-            // Remote fetch state: loading text while empty, error text on
-            // failure. The System login option above still works.
-            let remote_status: Option<String> = remote.as_ref().and_then(|resolved| {
-                let cache = self.machine_account_caches.get(&resolved.machine_id);
-                match cache {
-                    Some(c) if c.loading && c.profiles.is_empty() => {
-                        Some("Loading accounts…".to_string())
-                    }
-                    Some(c) if c.error.is_some() => {
-                        let name = if c.machine_name.is_empty() {
-                            resolved.machine_id.clone()
-                        } else {
-                            c.machine_name.clone()
-                        };
-                        Some(format!("Couldn't read accounts on {name}"))
-                    }
-                    None => Some("Loading accounts…".to_string()),
-                    _ => None,
-                }
-            });
-
-            // Footer: hand-typed note left, Cancel + Manage right.
-            let footer_view = self.workspace_view_id;
-            let footer = Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-                .with_child(
-                    Shrinkable::new(
-                        1.0,
-                        Text::new(
-                            "Typing the command by hand always uses System login.".to_string(),
-                            ui,
-                            crate::theme::text_size(11.0),
-                        )
-                        .with_color(theme.disabled_text())
-                        .finish(),
-                    )
-                    .finish(),
-                )
-                .with_child(
-                    Flex::row()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(10.0)
-                        .with_child(
-                            Hoverable::new(
-                                picker_mouse(
-                                    &self.new_tab_picker_mouse_states,
-                                    "account-pick-cancel".to_string(),
-                                ),
-                                move |state| {
-                                    Container::new(
-                                        Text::new(
-                                            "Cancel".to_string(),
-                                            ui,
-                                            crate::theme::text_size(13.0),
-                                        )
-                                        .with_color(if state.is_hovered() {
-                                            theme.main_text()
-                                        } else {
-                                            theme.sub_text()
-                                        })
-                                        .finish(),
-                                    )
-                                    .with_padding_left(12.0)
-                                    .with_padding_right(12.0)
-                                    .with_padding_top(9.0)
-                                    .with_padding_bottom(9.0)
-                                    .finish()
-                                },
-                            )
-                            .with_cursor(Cursor::PointingHand)
-                            .on_click(move |event_ctx, _app, _pos| {
-                                event_ctx.dispatch_typed_action_for(
-                                    footer_view,
-                                    WorkspaceAction::CloseAgentAccountPicker,
-                                );
-                            })
-                            .finish(),
-                        )
-                        .with_child({
-                            let footer_view = self.workspace_view_id;
-                            Hoverable::new(
-                                picker_mouse(
-                                    &self.new_tab_picker_mouse_states,
-                                    "account-pick-manage".to_string(),
-                                ),
-                                move |state| {
-                                    Container::new(
-                                        Flex::row()
-                                            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                                            .with_spacing(8.0)
-                                            .with_child(render_icon(
-                                                AppIcon::Settings,
-                                                theme.main_text(),
-                                                14.0,
-                                            ))
-                                            .with_child(
-                                                Text::new(
-                                                    "Manage accounts".to_string(),
-                                                    ui,
-                                                    crate::theme::text_size(13.0),
-                                                )
-                                                .with_color(theme.main_text())
-                                                .finish(),
-                                            )
-                                            .finish(),
-                                    )
-                                    .with_background_color(if state.is_hovered() {
-                                        theme.surface_3()
-                                    } else {
-                                        theme.surface_2()
-                                    })
-                                    .with_border(
-                                        Border::all(1.0).with_border_color(theme.outline()),
-                                    )
-                                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-                                    .with_padding_left(12.0)
-                                    .with_padding_right(12.0)
-                                    .with_padding_top(9.0)
-                                    .with_padding_bottom(9.0)
-                                    .finish()
-                                },
-                            )
-                            .with_cursor(Cursor::PointingHand)
-                            .on_click(move |event_ctx, _app, _pos| {
-                                // Single dispatch: `OpenSettingsSection` also
-                                // clears `agent_account_picker` (see
-                                // `handle_org_menu_action`), so Settings opens
-                                // on top with Agent Accounts selected. The old
-                                // Close+Open double dispatch could drop the
-                                // second action and leave Settings closed.
-                                event_ctx.dispatch_typed_action_for(
-                                    footer_view,
-                                    WorkspaceAction::OpenSettingsSection(
-                                        crate::settings::SettingsSection::AgentAccounts,
-                                    ),
-                                );
-                            })
-                            .finish()
-                        })
-                        .finish(),
-                )
-                .finish();
-
-            let mut picker_column = Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_spacing(12.0)
-                .with_child(header)
-                .with_child(
-                    Text::new(subtitle, ui, crate::theme::text_size(13.0))
-                        .with_color(theme.sub_text())
-                        .finish(),
-                )
-                .with_child(options_card);
-            if let Some(status) = remote_status {
-                picker_column = picker_column.with_child(
-                    Text::new(status, ui, crate::theme::text_size(12.0))
-                        .with_color(theme.sub_text())
-                        .finish(),
-                );
-            }
-            picker_column = picker_column.with_child(footer);
             let modal = ConstrainedBox::new(
-                Container::new(picker_column.finish())
-                    .with_padding_left(24.0)
-                    .with_padding_right(24.0)
-                    .with_padding_top(20.0)
-                    .with_padding_bottom(20.0)
+                Container::new(self.render_agent_launch_picker(app, theme, ui, &picker))
                     .with_background_color(theme.surface_1())
                     .with_border(Border::all(1.0).with_border_color(theme.outline()))
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
                     .finish(),
             )
-            .with_width(480.0)
+            .with_width(392.0)
             .finish();
+            let key_view = workspace_view_id;
             let modal = EventHandler::new(modal)
                 .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+                .on_keydown(move |ctx, _, key| {
+                    let action = if key.key == "escape" {
+                        Some(WorkspaceAction::CloseAgentAccountPicker)
+                    } else if key.key == "enter" && (key.cmd || key.ctrl) {
+                        Some(WorkspaceAction::AgentPickerLaunch { chat: true })
+                    } else if key.key == "enter" {
+                        Some(WorkspaceAction::AgentPickerLaunch { chat: false })
+                    } else if (key.cmd || key.ctrl)
+                        && key.key.len() == 1
+                        && ('1'..='9').contains(&key.key.chars().next().unwrap_or('0'))
+                    {
+                        Some(WorkspaceAction::AgentPickerSelectModelIndex {
+                            index: key.key.chars().next().unwrap_or('1') as usize - '1' as usize,
+                        })
+                    } else {
+                        None
+                    };
+                    if let Some(action) = action {
+                        ctx.dispatch_typed_action_for(key_view, action);
+                        DispatchEventResult::StopPropagation
+                    } else {
+                        DispatchEventResult::PropagateToParent
+                    }
+                })
                 .finish();
             let scrim = Container::new(Align::new(Empty::new().finish()).finish())
-                .with_background_color(ColorU::new(0, 0, 0, 140))
+                .with_background_color(theme.scrim(140))
                 .finish();
             let scrim = EventHandler::new(scrim)
                 .on_left_mouse_down(move |event_ctx, _app, _pos| {
@@ -790,7 +559,7 @@ impl WorkspaceView {
             let modal = self.render_new_worktree_modal(&theme, ui);
             let workspace_view_id = self.workspace_view_id;
             let scrim = Container::new(Align::new(Empty::new().finish()).finish())
-                .with_background_color(ColorU::new(0, 0, 0, 140))
+                .with_background_color(theme.scrim(140))
                 .finish();
             let scrim = EventHandler::new(scrim)
                 .on_left_mouse_down(move |event_ctx, _app, _pos| {
@@ -835,7 +604,7 @@ impl WorkspaceView {
             let id = self.workspace_view_id;
             let scrim = EventHandler::new(
                 Container::new(Align::new(Empty::new().finish()).finish())
-                    .with_background_color(ColorU::new(0, 0, 0, 150))
+                    .with_background_color(theme.scrim(150))
                     .finish(),
             )
             .on_left_mouse_down(move |ctx, _, _| {
@@ -871,12 +640,53 @@ impl WorkspaceView {
                     self.prompt_agent_checking,
                 ),
             };
+            let (agent_accounts, _accounts_note) =
+                self.picker_accounts(&self.prompt_agent.command_key(), &theme);
+            let agent_definition = super::agent_definition::definition_by_id(
+                &self.prompt_agent.command_key(),
+                &self.cached_custom_agents,
+                theme.is_dark,
+            );
+            let agent_favorites = crate::settings::AppSettings::global()
+                .agent_model_favorites
+                .clone();
+            let agent_models = agent_definition
+                .as_ref()
+                .map(|def| {
+                    super::agent_launch_picker::visible_picker_models(
+                        app,
+                        def,
+                        &self.prompt_agent_search,
+                        &agent_favorites,
+                    )
+                })
+                .unwrap_or_default();
+            let prompt_provider_key = self
+                .prompt_agent
+                .cli()
+                .map(str::to_string)
+                .unwrap_or_else(|| self.prompt_agent.command_key().to_string());
+            let selected_prompt_model = self
+                .prompt_model
+                .clone()
+                .or_else(|| self.prompt_lead_model.clone());
+            let prompt_effort_stops = super::agent_launch_picker::picker_effort_stops(
+                &prompt_provider_key,
+                selected_prompt_model.as_deref(),
+            );
+            // The project the screen is working on (switched from the
+            // Project menu or picked from a project's +), not merely the
+            // last one opened: the check mark and the per-project menus
+            // (Open in, Other repositories) follow it.
+            let menu_project_root = self.selected_project_root();
+            let workspace_repos = self.workspace_repos();
             let card = super::project_prompt::render_prompt_menu(
                 self.workspace_view_id,
                 &theme,
                 ui,
                 &self.new_tab_picker_mouse_states,
                 &self.prompt_menu_scroll,
+                &self.prompt_menu_strip_scroll,
                 menu,
                 self.prompt_agent,
                 (
@@ -894,9 +704,8 @@ impl WorkspaceView {
                 )),
                 &installed_agents,
                 agent_checking,
-                &self
-                    .open_project_roots
-                    .last()
+                &menu_project_root
+                    .as_ref()
                     .and_then(|root| crate::remote_fs::machine_name(root))
                     .unwrap_or_else(super::project_prompt::device_label),
                 self.prompt_device_remote_open,
@@ -913,9 +722,10 @@ impl WorkspaceView {
                     machines
                 },
                 &self.project_start_recent_projects,
-                self.open_project_roots.last(),
+                menu_project_root.as_ref(),
                 self.prompt_selected_worktree.as_ref(),
                 &self.prompt_branches,
+                &self.prompt_busy_branches,
                 self.prompt_branch.as_deref(),
                 &self.prompt_branch_search_editor,
                 &self.prompt_branch_search,
@@ -930,6 +740,26 @@ impl WorkspaceView {
                 &super::project_links::LinkKind::items()
                     .filter(|kind| crate::integrations::is_connected(kind.provider()))
                     .collect::<Vec<_>>(),
+                &agent_accounts,
+                &self.prompt_agent_account,
+                &agent_models,
+                selected_prompt_model.as_deref(),
+                self.prompt_effort.as_deref(),
+                &prompt_effort_stops,
+                self.prompt_access,
+                self.prompt_mode_chat,
+                Some(&self.creation_commit_editor),
+                super::project_prompt::CreationReposMenu {
+                    expanded: self.creation_expanded_repository.as_deref(),
+                    statuses: &self.creation_repo_status,
+                    pinned: &self.creation_pinned_repositories,
+                    notice: self.prompt_notice.as_deref(),
+                    member_bases: &self.creation_member_bases,
+                    member_branches: self.creation_member_branches.as_ref(),
+                    workspace_repos: &workspace_repos,
+                    batch_excluded: &self.batch_excluded,
+                    batch_busy: self.batch_busy,
+                },
             );
             let workspace_view_id = self.workspace_view_id;
             let card = warpui_core::elements::Dismiss::new(card)
@@ -941,23 +771,80 @@ impl WorkspaceView {
                 })
                 .prevent_interaction_with_other_elements()
                 .finish();
-            let anchor = match menu {
-                super::action::PromptMenu::Agent => "prompt_agent_chip",
-                super::action::PromptMenu::Team => "prompt_team_chip",
-                super::action::PromptMenu::LeadModel => "prompt_lead_model",
-                super::action::PromptMenu::Device => "prompt_device",
-                super::action::PromptMenu::Project => "prompt_project",
-                super::action::PromptMenu::Worktree => "prompt_worktree",
-                super::action::PromptMenu::Branch => "prompt_branch",
-                super::action::PromptMenu::Add | super::action::PromptMenu::Links(_) => {
-                    "prompt_add"
+            // A menu opened from the Environment card anchors to that
+            // card's row; the same menu opened from the input anchors to
+            // its chip. The menu's content and the selection it writes
+            // are shared either way.
+            // The running workspace's Environment card saves its rows under
+            // `wenv_*`; the creation card under `env_*`.
+            let workspace = !self.project_start_visible;
+            let anchor = match (self.prompt_menu_from_environment, menu) {
+                (true, super::action::PromptMenu::Device) => {
+                    if workspace {
+                        "wenv_device"
+                    } else {
+                        "env_device"
+                    }
                 }
+                (true, super::action::PromptMenu::Branch) => {
+                    if workspace {
+                        "wenv_branch"
+                    } else {
+                        "env_branch"
+                    }
+                }
+                (_, super::action::PromptMenu::CreationRepositoryGit) if workspace => {
+                    super::project_prompt::WORKSPACE_REPO_ANCHOR
+                }
+                _ => match menu {
+                    super::action::PromptMenu::Agent => "prompt_agent_chip",
+                    super::action::PromptMenu::Access => "prompt_access_chip",
+                    super::action::PromptMenu::Team => "prompt_team_chip",
+                    super::action::PromptMenu::LeadModel => "prompt_lead_model",
+                    super::action::PromptMenu::Device => "prompt_device",
+                    super::action::PromptMenu::Project => "prompt_project",
+                    super::action::PromptMenu::Worktree => "prompt_worktree",
+                    super::action::PromptMenu::Branch => "prompt_branch",
+                    super::action::PromptMenu::CreationOpenIn => {
+                        if workspace {
+                            "wenv_open_in"
+                        } else {
+                            "env_open_in"
+                        }
+                    }
+                    super::action::PromptMenu::CreationGitActions => {
+                        if workspace {
+                            "wenv_git_actions"
+                        } else {
+                            "env_git_actions"
+                        }
+                    }
+                    super::action::PromptMenu::CreationOtherRepositories => {
+                        "env_other_repositories"
+                    }
+                    super::action::PromptMenu::CreationRepositoryGit => {
+                        super::project_prompt::CREATION_REPO_ANCHOR
+                    }
+                    super::action::PromptMenu::CreationMemberBase => "env_member_base",
+                    super::action::PromptMenu::WorkspaceRepositoriesBatch => {
+                        "wenv_repositories_batch"
+                    }
+                    super::action::PromptMenu::Add | super::action::PromptMenu::Links(_) => {
+                        "prompt_add"
+                    }
+                },
             };
             let offset = OffsetPositioning::offset_from_save_position_element(
                 anchor,
                 warpui::geometry::vector::vec2f(
                     0.0,
-                    if menu == super::action::PromptMenu::LeadModel {
+                    if matches!(
+                        menu,
+                        super::action::PromptMenu::LeadModel
+                            | super::action::PromptMenu::Agent
+                            | super::action::PromptMenu::Team
+                            | super::action::PromptMenu::Access
+                    ) {
                         -6.0
                     } else {
                         6.0
@@ -966,11 +853,26 @@ impl WorkspaceView {
                 PositionedElementOffsetBounds::WindowByPosition,
                 if menu == super::action::PromptMenu::LeadModel {
                     PositionedElementAnchor::TopRight
+                } else if matches!(
+                    menu,
+                    super::action::PromptMenu::Agent
+                        | super::action::PromptMenu::Team
+                        | super::action::PromptMenu::Access
+                ) {
+                    // Footer chips sit near the bottom: open upward.
+                    PositionedElementAnchor::TopLeft
                 } else {
                     PositionedElementAnchor::BottomLeft
                 },
                 if menu == super::action::PromptMenu::LeadModel {
                     ChildAnchor::BottomRight
+                } else if matches!(
+                    menu,
+                    super::action::PromptMenu::Agent
+                        | super::action::PromptMenu::Team
+                        | super::action::PromptMenu::Access
+                ) {
+                    ChildAnchor::BottomLeft
                 } else {
                     ChildAnchor::TopLeft
                 },
@@ -980,6 +882,46 @@ impl WorkspaceView {
                     .with_child(root)
                     .with_positioned_overlay_child(card, offset),
             )
+        } else {
+            root
+        };
+
+        // Publish repository: a centered wizard over a dimmed backdrop,
+        // above the creation overlay and its menus.
+        let root: Box<dyn Element> = if let Some(dialog) = &self.creation_publish {
+            let repository = self.publish_repository_editor.as_ref(app).get_text();
+            let modal = super::publish_dialog::render(
+                self.workspace_view_id,
+                &theme,
+                ui,
+                &self.new_tab_picker_mouse_states,
+                dialog,
+                repository.trim(),
+                &self.publish_repository_editor,
+                &self.publish_remote_editor,
+            );
+            let workspace_view_id = self.workspace_view_id;
+            let scrim = Container::new(Align::new(Empty::new().finish()).finish())
+                .with_background_color(theme.modal_scrim())
+                .finish();
+            let scrim = EventHandler::new(scrim)
+                .on_left_mouse_down(move |event_ctx, _app, _pos| {
+                    event_ctx.dispatch_typed_action_for(
+                        workspace_view_id,
+                        WorkspaceAction::PublishRepository(super::action::PublishAction::Close),
+                    );
+                    DispatchEventResult::StopPropagation
+                })
+                .finish();
+            let offset = OffsetPositioning::offset_from_parent(
+                warpui::geometry::vector::vec2f(0.0, 0.0),
+                ParentOffsetBounds::WindowByPosition,
+                ParentAnchor::Center,
+                ChildAnchor::Center,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(scrim);
+            Box::new(stack.with_positioned_overlay_child(modal, offset))
         } else {
             root
         };
@@ -1043,62 +985,91 @@ impl WorkspaceView {
                 )
             })
         };
-        let root: Box<dyn Element> =
-            if let Some((heading, subject, description, checking, retry)) = install {
-                let modal = super::project_prompt::render_embedded_terminal_modal(
-                    self.workspace_view_id,
-                    &theme,
-                    ui,
-                    &self.new_tab_picker_mouse_states,
-                    &heading,
-                    &subject,
-                    &description,
-                    self.prompt_install_terminal
-                        .as_ref()
-                        .map(|terminal| ChildView::new(terminal).finish()),
-                    checking,
-                    self.prompt_install_error.as_deref(),
-                    retry,
-                    self.page_command.is_none(),
-                    self.account_sign_in,
-                );
-                let workspace_view_id = self.workspace_view_id;
-                // A sign-in stays until it's done or cancelled: a stray click
-                // beside it must not throw it away.
-                let held = self.account_sign_in.is_some();
-                let scrim = Container::new(Align::new(Empty::new().finish()).finish())
-                    .with_background_color(ColorU::new(0, 0, 0, 150))
-                    .finish();
-                let scrim = EventHandler::new(scrim)
-                    .on_left_mouse_down(move |event_ctx, _app, _pos| {
-                        if !held {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::ClosePromptAgentInstall,
-                            );
-                        }
-                        DispatchEventResult::StopPropagation
-                    })
-                    .finish();
-                let offset = OffsetPositioning::offset_from_parent(
-                    warpui::geometry::vector::vec2f(0.0, 0.0),
-                    ParentOffsetBounds::WindowByPosition,
-                    ParentAnchor::Center,
-                    ChildAnchor::Center,
-                );
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(scrim);
-                Box::new(stack.with_positioned_overlay_child(modal, offset))
-            } else {
-                root
-            };
+        let root: Box<dyn Element> = if let Some(sign_in) = &self.provider_sign_in {
+            // A provider-account sign-in: the guided dialog over the same
+            // pop-up terminal. It stays until done or cancelled.
+            let modal = super::provider_sign_in::render(super::provider_sign_in::SignInProps {
+                view_id: self.workspace_view_id,
+                theme: &theme,
+                ui,
+                states: &self.new_tab_picker_mouse_states,
+                sign_in,
+                terminal: self
+                    .prompt_install_terminal
+                    .as_ref()
+                    .map(|terminal| ChildView::new(terminal).finish()),
+                code: Some(super::provider_sign_in::code_field(&theme, &sign_in.code)),
+            });
+            let scrim = Container::new(Align::new(Empty::new().finish()).finish())
+                .with_background_color(theme.modal_scrim())
+                .finish();
+            let scrim = EventHandler::new(scrim)
+                .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+                .finish();
+            let offset = OffsetPositioning::offset_from_parent(
+                warpui::geometry::vector::vec2f(0.0, 0.0),
+                ParentOffsetBounds::WindowByPosition,
+                ParentAnchor::Center,
+                ChildAnchor::Center,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(scrim);
+            Box::new(stack.with_positioned_overlay_child(modal, offset))
+        } else if let Some((heading, subject, description, checking, retry)) = install {
+            let modal = super::project_prompt::render_embedded_terminal_modal(
+                self.workspace_view_id,
+                &theme,
+                ui,
+                &self.new_tab_picker_mouse_states,
+                &heading,
+                &subject,
+                &description,
+                self.prompt_install_terminal
+                    .as_ref()
+                    .map(|terminal| ChildView::new(terminal).finish()),
+                checking,
+                self.prompt_install_error.as_deref(),
+                retry,
+                self.page_command.is_none(),
+                self.account_sign_in,
+            );
+            let workspace_view_id = self.workspace_view_id;
+            // A sign-in stays until it's done or cancelled: a stray click
+            // beside it must not throw it away.
+            let held = self.account_sign_in.is_some();
+            let scrim = Container::new(Align::new(Empty::new().finish()).finish())
+                .with_background_color(theme.scrim(150))
+                .finish();
+            let scrim = EventHandler::new(scrim)
+                .on_left_mouse_down(move |event_ctx, _app, _pos| {
+                    if !held {
+                        event_ctx.dispatch_typed_action_for(
+                            workspace_view_id,
+                            WorkspaceAction::ClosePromptAgentInstall,
+                        );
+                    }
+                    DispatchEventResult::StopPropagation
+                })
+                .finish();
+            let offset = OffsetPositioning::offset_from_parent(
+                warpui::geometry::vector::vec2f(0.0, 0.0),
+                ParentOffsetBounds::WindowByPosition,
+                ParentAnchor::Center,
+                ChildAnchor::Center,
+            );
+            let mut stack = Stack::new().with_child(root);
+            stack.add_overlay_child(scrim);
+            Box::new(stack.with_positioned_overlay_child(modal, offset))
+        } else {
+            root
+        };
 
         // Git-init confirm: the picked folder is not a checkout yet.
         let root: Box<dyn Element> = if let Some(pending) = self.pending_git_init_root.clone() {
             let modal = self.render_git_init_modal(&theme, ui, &pending);
             let workspace_view_id = self.workspace_view_id;
             let scrim = Container::new(Align::new(Empty::new().finish()).finish())
-                .with_background_color(ColorU::new(0, 0, 0, 140))
+                .with_background_color(theme.scrim(140))
                 .finish();
             let scrim = EventHandler::new(scrim)
                 .on_left_mouse_down(move |event_ctx, _app, _pos| {
@@ -1153,9 +1124,75 @@ impl WorkspaceView {
                             })
                             .map(|project| project.groups.as_slice())
                             .unwrap_or(&[]),
+                        lp_ref.workspace_is_pinned(&tab.cwd),
                         &lp_ref.sidebar_mouse_states,
                         panel_width,
                     );
+                    let mut stack = Stack::new().with_child(root);
+                    stack.add_overlay_child(scrim);
+                    Box::new(stack.with_positioned_overlay_child(menu, offset))
+                }
+                None => root,
+            }
+        };
+
+        // The Projects header's sort menu, owned by LeftPanelView and
+        // rendered here for the same reason as the tab menu.
+        let root: Box<dyn Element> = {
+            let lp_ref = self.left_panel_view.as_ref(app);
+            if lp_ref.sort_menu_open {
+                let machine_rows = super::machine_sidebar::sort_menu_machine_rows(
+                    app,
+                    lp_ref.ui_font,
+                    &lp_ref.theme,
+                    self.left_panel_view.id(),
+                    &lp_ref.projects,
+                    &lp_ref.machine_filter,
+                    &lp_ref.sidebar_mouse_states,
+                );
+                let (menu, scrim, offset) = super::panel_nav::render_sort_menu_overlay(
+                    lp_ref.ui_font,
+                    &lp_ref.theme,
+                    self.left_panel_view.id(),
+                    lp_ref.project_sort,
+                    lp_ref.sidebar_sort,
+                    lp_ref.working_on_top,
+                    machine_rows,
+                    &lp_ref.sidebar_mouse_states,
+                );
+                let mut stack = Stack::new().with_child(root);
+                stack.add_overlay_child(scrim);
+                Box::new(stack.with_positioned_overlay_child(menu, offset))
+            } else {
+                root
+            }
+        };
+
+        // The subgroup (folder) right-click menu, owned by LeftPanelView
+        // state but rendered here like the tab menu (owning the window
+        // Stack), anchored under the folder heading.
+        let root: Box<dyn Element> = {
+            let lp_ref = self.left_panel_view.as_ref(app);
+            match lp_ref.sidebar_group_menu.clone() {
+                Some((root_key, group_name)) => {
+                    let current_color = lp_ref
+                        .projects
+                        .iter()
+                        .find(|p| p.key == root_key)
+                        .and_then(|p| p.group_colors.get(&group_name))
+                        .map(String::as_str)
+                        .map(str::to_string);
+                    let (menu, scrim, offset) =
+                        super::panel_nav::render_workspace_group_menu_overlay(
+                            lp_ref.ui_font,
+                            &lp_ref.theme,
+                            self.workspace_view_id,
+                            &root_key,
+                            &group_name,
+                            lp_ref.group_color_submenu_open,
+                            current_color.as_deref(),
+                            &lp_ref.sidebar_mouse_states,
+                        );
                     let mut stack = Stack::new().with_child(root);
                     stack.add_overlay_child(scrim);
                     Box::new(stack.with_positioned_overlay_child(menu, offset))
@@ -1225,18 +1262,15 @@ impl WorkspaceView {
             root
         };
 
-        // Navbar Review chevron menu, anchored under the Review button.
-        let root = if self.review_menu_open {
-            let (menu, catcher, offset) = header::review_menu_overlay(
-                &theme,
-                ui,
-                self.workspace_view_id,
-                header_mouse_state,
-                &self.review_ship,
-                self.review_action_busy,
-                self.review_action_notice.as_deref(),
-                None,
-            );
+        // The agent strip's + menu (agents to install), beside the +. Only
+        // while the Environment summary, and so the +, is on screen.
+        let strip_visible = self.agent_rail_expanded
+            && !self.full_window_screen()
+            && self.right_panel_visible
+            && !self.project_start_visible
+            && self.environment_page == super::environment_panel::EnvironmentPage::Home;
+        let root = if strip_visible {
+            let (menu, catcher, offset) = self.render_agent_install_menu(app, theme);
             let mut stack = Stack::new().with_child(root);
             stack.add_overlay_child(catcher);
             Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
@@ -1299,39 +1333,28 @@ impl WorkspaceView {
             root
         };
 
-        // Header account menu, anchored under the avatar.
-        let root = if self.account_menu_open {
-            let is_free_tier = {
-                use crate::settings::AccountStore;
-                let store = AccountStore::handle(app);
-                app.read_model(&store, |s: &AccountStore, _| {
-                    s.data
-                        .as_ref()
-                        .map(|d| {
-                            d.user.tier.as_str() != "pro"
-                                && d.user.tier.as_str() != "ultra"
-                                && d.user.tier.as_str() != "mega"
-                        })
-                        .unwrap_or(true)
-                })
-            };
-            let (menu, catcher, offset) = header::account_menu_overlay(
-                is_free_tier,
-                crate::autoupdate::update_state(),
-                &theme,
-                ui,
-                self.workspace_view_id,
-                header_mouse_state,
-            );
+        // The search window (header magnifier, ⌘K) over everything here.
+        let root = if let Some(state) = self.search_palette.as_ref() {
             let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(catcher);
-            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
+            stack.add_overlay_child(super::search_palette_view::search_palette_overlay(
+                super::search_palette_view::SearchPaletteProps {
+                    state,
+                    editor: &self.search_palette_editor,
+                    theme: &theme,
+                    ui,
+                    view_id: self.workspace_view_id,
+                    window: app
+                        .windows()
+                        .platform_window(self.window_id)
+                        .map(|window| window.size()),
+                },
+            ));
+            stack.finish()
         } else {
             root
         };
 
-        // Usage popover, anchored to the Usage button (above it when the
-        // button sits in the bottom status bar).
+        // Usage popover, beside the rail's Usage button.
         #[cfg(not(target_family = "wasm"))]
         let root = if self.usage_menu_open {
             let agents = super::header_usage::popover_agents(
@@ -1339,7 +1362,8 @@ impl WorkspaceView {
                 &self.agent_usage,
             );
             let (menu, catcher, offset) = super::header_usage::usage_menu_overlay(
-                self.usage_in_status_bar.get(),
+                false,
+                Some(super::app_rail::RAIL_USAGE_TAG),
                 &agents,
                 self.usage_menu_agent,
                 &self.agent_usage,
@@ -1357,712 +1381,49 @@ impl WorkspaceView {
             root
         };
 
+        // A rail usage ring's card, beside the ring while it or the card is
+        // hovered (no click-catcher: leaving closes it).
+        #[cfg(not(target_family = "wasm"))]
+        let root = match self.rail_usage_card_tag() {
+            Some(tag) => {
+                let now = super::rail_usage_card::now();
+                let rings = super::app_rail::usage_rings_memo(
+                    self.workspace_view_id,
+                    &self.agent_usage,
+                    &self.prompt_installed_agents,
+                    now,
+                );
+                match rings.iter().find(|ring| ring.tag() == tag) {
+                    Some(ring) => {
+                        let (card, offset) = super::rail_usage_card::usage_card_overlay(
+                            super::rail_usage_card::CardProps {
+                                theme: &theme,
+                                ui,
+                                view_id: self.workspace_view_id,
+                                states: &self.new_tab_picker_mouse_states,
+                                ring,
+                                recent: self
+                                    .rail_token_recent
+                                    .get(ring.agent.command_key())
+                                    .copied(),
+                                details_open: self.rail_usage_details,
+                                now,
+                            },
+                        );
+                        Box::new(
+                            Stack::new()
+                                .with_child(root)
+                                .with_positioned_overlay_child(card, offset),
+                        ) as Box<dyn Element>
+                    }
+                    None => root,
+                }
+            }
+            None => root,
+        };
+
         // Disk space panel, above its status bar drive.
         #[cfg(not(target_family = "wasm"))]
-        let root = if self.disk_menu_open {
-            let (free, total) = super::status_disk::free_space();
-            let (menu, catcher, offset) = super::status_disk::disk_menu_overlay(
-                free,
-                total,
-                &super::status_disk::scan(),
-                self.disk_clear_armed.as_deref(),
-                self.disk_notice.as_deref(),
-                &theme,
-                ui,
-                self.mono_font,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            );
-            let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(catcher);
-            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        // Load panel, above its status bar graph.
-        #[cfg(not(target_family = "wasm"))]
-        let root = if self.load_menu_open {
-            let (menu, catcher, offset) = super::status_load::load_menu_overlay(
-                &super::status_load::measured(),
-                &self.load_agents(app),
-                &self.load_agents_scroll,
-                &theme,
-                ui,
-                self.mono_font,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            );
-            let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(catcher);
-            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        // Updates popover, above its status bar pill.
-        #[cfg(not(target_family = "wasm"))]
-        let root = if self.updates_menu_open {
-            let (tools, _, checking) = super::status_updates::tool_updates();
-            let (menu, catcher, offset) = super::status_updates::updates_menu_overlay(
-                &crate::autoupdate::update_state(),
-                &tools,
-                checking,
-                &theme,
-                ui,
-                self.mono_font,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            );
-            let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(catcher);
-            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        // Stay awake popover, above its status bar button.
-        let root = if self.awake_menu_open {
-            use crate::settings::shortcut_settings as wake;
-            let dev = crate::settings::AppSettings::global().dev_permissions.clone();
-            let (menu, catcher, offset) = super::status_awake::awake_menu_overlay(
-                wake::awake_status(&dev),
-                wake::current_awake_choice(&dev),
-                wake::wake_lock_supported(),
-                &theme,
-                ui,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            );
-            let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(catcher);
-            Box::new(stack.with_positioned_overlay_child(menu, offset)) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        // Sidebar organisation area: the organisation menu (with its open
-        // submenu) or the Help menu, anchored above their footer controls.
-        let root = if self.org_menu_open || self.help_menu_open {
-            let states = &self.new_tab_picker_mouse_states;
-            let mut stack = Stack::new().with_child(root);
-            if self.org_menu_open {
-                let summary = super::org_menu::OrgSummary::read(app);
-                let (catcher, menus) = super::org_menu::org_menu_overlays(
-                    &summary,
-                    self.org_submenu,
-                    &theme,
-                    ui,
-                    self.workspace_view_id,
-                    states,
-                );
-                stack.add_overlay_child(catcher);
-                for (menu, offset) in menus {
-                    stack = stack.with_positioned_overlay_child(menu, offset);
-                }
-            } else {
-                let (catcher, menu, offset) =
-                    super::org_menu::help_menu_overlay(&theme, ui, self.workspace_view_id, states);
-                stack.add_overlay_child(catcher);
-                stack = stack.with_positioned_overlay_child(menu, offset);
-            }
-            Box::new(stack) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        // Host: participants popover (from the presence stack) + per-participant
-        // access sub-menu. Both anchor to SavePosition tags in the content header.
-        let root = if self.participants_menu_open {
-            let (menu, catcher, offset) = content_header::participants_menu_overlay(
-                &self.share_snapshot.participants,
-                &theme,
-                ui,
-                self.workspace_view_id,
-                &self.header_mouse_states,
-            );
-            let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(catcher);
-            stack = stack.with_positioned_overlay_child(menu, offset);
-            if let Some(pid) = self.participant_access_open.clone() {
-                if let Some(p) = self
-                    .share_snapshot
-                    .participants
-                    .iter()
-                    .find(|p| p.id == pid)
-                {
-                    let (amenu, acatcher, aoffset) = content_header::participant_access_overlay(
-                        p,
-                        &theme,
-                        ui,
-                        self.workspace_view_id,
-                        &self.header_mouse_states,
-                    );
-                    stack.add_overlay_child(acatcher);
-                    stack = stack.with_positioned_overlay_child(amenu, aoffset);
-                }
-            }
-            Box::new(stack) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        root
+        self.render_header_menu_overlays(app, theme, ui, root)
     }
-}
-
-impl WorkspaceView {
-    pub(crate) fn render_sheet_overlays(
-        &self,
-        app: &AppContext,
-        theme: &Theme,
-        ui: FamilyId,
-        root: Box<dyn Element>,
-    ) -> (Box<dyn Element>, Option<&std::path::PathBuf>) {
-        let root = if let Some((tab_id, cmd)) = self.pending_close_tab.clone() {
-            let modal = self.render_close_tab_modal(&theme, tab_id, &cmd);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if let Some((surface_id, summary)) = self.pending_close_workspace_tab.clone() {
-            let display_name = self
-                .pending_close_project_workspace
-                .and_then(|id| self.workspaces.iter().find(|workspace| workspace.id == id))
-                .map(|workspace| workspace.title.clone())
-                .unwrap_or_else(|| self.surface_chip(app, surface_id).label);
-            let modal =
-                self.render_close_workspace_tab_modal(&theme, surface_id, &summary, &display_name);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if self.agents_panel_open {
-            let modal = self.render_agents_modal(&theme);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        // Terminal-owned confirms only paint inside their pane's tree, so a
-        // discard raised from the git sidebar (or the quit guard) while any
-        // other screen is frontmost would otherwise sit invisibly in a
-        // background tab. Mirror the first background tab's pending confirm
-        // — or the quit guard when no terminal tab is active — at window
-        // level. The owning pane still clears the request on resolve, and
-        // the mirror hides for the active tab, so the two never double.
-        let terminal_confirm_mirror: Option<(
-            EntityId,
-            String,
-            String,
-            String,
-            bool,
-            crate::terminal::view::actions::TerminalAction,
-            crate::terminal::view::actions::TerminalAction,
-        )> = {
-            use crate::terminal::view::actions::TerminalAction;
-            // The window mirror is the single renderer for terminal-owned
-            // confirms (in-pane rendering is disabled): first pending
-            // request across tab panes, then docked terminals.
-            let background = self
-                .tabs
-                .iter()
-                .find_map(|tab| match &tab.pane {
-                    WorkspacePane::Terminal(handle) => handle
-                        .read(app, |view, _| view.pending_confirm_request())
-                        .map(|req| (handle.id(), req)),
-                    _ => None,
-                })
-                .or_else(|| {
-                    self.document_terminals
-                        .iter()
-                        .find_map(|tab| match &tab.pane {
-                            WorkspacePane::Terminal(handle) => handle
-                                .read(app, |view, _| view.pending_confirm_request())
-                                .map(|req| (handle.id(), req)),
-                            _ => None,
-                        })
-                });
-            if let Some((pane_entity, req)) = background {
-                let confirm = req
-                    .on_confirm
-                    .clone()
-                    .map(|action| TerminalAction::ResolveConfirm {
-                        confirm: true,
-                        action: Box::new(action),
-                    })
-                    .unwrap_or(TerminalAction::DismissConfirm);
-                Some((
-                    pane_entity,
-                    req.title,
-                    req.body,
-                    req.confirm_label,
-                    req.danger,
-                    confirm,
-                    TerminalAction::DismissConfirm,
-                ))
-            } else {
-                None
-            }
-        };
-        let root = if let Some((
-            pane_entity,
-            title,
-            body,
-            confirm_label,
-            danger,
-            confirm_action,
-            cancel_action,
-        )) = terminal_confirm_mirror
-        {
-            let modal = self.render_terminal_confirm_window(
-                &theme,
-                &title,
-                &body,
-                &confirm_label,
-                danger,
-                confirm_action,
-                cancel_action,
-                pane_entity,
-            );
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let pending_document_ready = self.pending_close_document.as_ref().filter(|pending| {
-            self.project_sidebar_model.read(app, |model, _| {
-                model.active_relative_path().as_ref() == Some(pending)
-            })
-        });
-        let root = if let Some(pending_path) = pending_document_ready {
-            let file_name = pending_path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("this file")
-                .to_string();
-            let modal = self.render_close_document_modal(&theme, &file_name);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if let Some((rel_path, hunk_index, _, _)) = self.pending_discard_hunk.clone() {
-            let modal = self.render_discard_hunk_modal(&theme, &rel_path, hunk_index);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if matches!(self.explorer_prompt, Some(ExplorerPrompt::Rename { .. })) {
-            let modal = self.render_explorer_prompt_modal(&theme);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if self.pending_explorer_delete.is_some() {
-            let modal = self.render_explorer_delete_modal(&theme);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if let Some((pid, name)) = self.pending_access_request.clone() {
-            let modal = self.render_access_request_modal(&theme, &pid, &name);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        // Share-scope chooser: shown before a session starts, so it must sit above
-        // the workspace but below the share sheet it leads into.
-        let root = if let Some(tab_id) = self.share_scope_tab {
-            let modal = self.render_share_scope_modal(&theme, tab_id);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if self.stop_confirm_open {
-            let count = {
-                let sm = SessionManager::handle(app);
-                sm.read(app, |m, _| m.participants().len())
-            };
-            let modal = self.render_stop_sharing_modal(&theme, count);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = self.overlay_agent_resources(root, &theme);
-        let root = if self.agent_sleep_notice.is_some() {
-            self.overlay_agent_sleep(root, &theme)
-        } else {
-            root
-        };
-        let root = self.overlay_sleep_prompt(root, &theme);
-
-        let root = if self.idle_warning_open {
-            let modal = self.render_idle_warning_modal(&theme);
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(modal);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if self.share_open {
-            let sheet = share_sheet::render_share_sheet(
-                &self.share_snapshot,
-                &theme,
-                self.ui_font,
-                self.mono_font,
-                &self.share_email_editor,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            );
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(sheet);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if self.share_open && self.share_qr_open {
-            let qr = share_sheet::render_qr_sheet(
-                &self.share_snapshot,
-                &theme,
-                self.ui_font,
-                self.share_qr_asset.as_deref(),
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            );
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(qr);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if let Some(draft) = &self.feedback {
-            let dialog = super::feedback::render_feedback_modal(
-                draft,
-                &theme,
-                self.ui_font,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            );
-            let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(dialog);
-            Box::new(stack) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        #[cfg(not(target_family = "wasm"))]
-        let root = if let Some(ask) = self.computer_asks.front() {
-            let states = &self.new_tab_picker_mouse_states;
-            let modal = super::computer_tools::render_computer_ask(
-                ask,
-                self.computer_asks.len(),
-                &theme,
-                self.ui_font,
-                self.workspace_view_id,
-                &|key| {
-                    states
-                        .borrow_mut()
-                        .entry(key.to_string())
-                        .or_default()
-                        .clone()
-                },
-                &self.computer_ask_scroll,
-            );
-            let modal = EventHandler::new(modal)
-                .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
-                .finish();
-            let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(modal);
-            Box::new(stack) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        let root = if self.logout_confirm_open {
-            let states = &self.new_tab_picker_mouse_states;
-            let modal = crate::settings::logout_confirm::logout_confirm_modal(
-                &theme,
-                self.ui_font,
-                self.workspace_view_id,
-                app,
-                self.logout_dont_ask,
-                |key| {
-                    states
-                        .borrow_mut()
-                        .entry(format!("workspace-{key}"))
-                        .or_default()
-                        .clone()
-                },
-                crate::settings::logout_confirm::LogoutConfirmActions {
-                    toggle_dont_ask: WorkspaceAction::ToggleLogoutDontAsk,
-                    cancel: WorkspaceAction::CancelSignOut,
-                    confirm: WorkspaceAction::ConfirmSignOut,
-                },
-            );
-            // Nothing behind the dialog takes clicks while it is open.
-            let modal = EventHandler::new(modal)
-                .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
-                .finish();
-            let mut stack = Stack::new().with_child(root);
-            stack.add_overlay_child(modal);
-            Box::new(stack) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        let root = if self.login_prompt_open {
-            let auth = crate::auth::AuthManager::handle(app);
-            let (pending_code, problem) = app.read_model(&auth, |a, _| {
-                (
-                    a.pending_sign_in_code(),
-                    a.sign_in_problem().map(str::to_string),
-                )
-            });
-            let prompt = super::auth_modals::render_login_prompt(
-                &theme,
-                self.ui_font,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-                pending_code.as_deref(),
-                problem.as_deref(),
-            );
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(prompt);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        let root = if let Some(folder) = self.pending_workspace_trust.as_ref() {
-            let prompt = super::trust_prompt::render(
-                folder,
-                &theme,
-                self.ui_font,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            );
-            {
-                let mut stack = Stack::new().with_child(root);
-                stack.add_overlay_child(prompt);
-                Box::new(stack) as Box<dyn Element>
-            }
-        } else {
-            root
-        };
-
-        // Host collaborator presence sits above the entire shared window. Each
-        // pointer is avatar-headed with a thin stem ending at the exact remote
-        // mouse position; normalized wire coordinates are mapped to this window.
-        let root: Box<dyn Element> = if self.remote_pointers.is_empty() {
-            root
-        } else if let Some(bounds) = app.window_bounds(&self.window_id) {
-            let size = bounds.size();
-            let mut stack = Stack::new().with_child(root);
-            for pointer in self.remote_pointers.values() {
-                let avatar = share_sheet::avatar_sized(
-                    &pointer.display_name,
-                    "",
-                    &pointer.avatar_url,
-                    &theme,
-                    ui,
-                    18.0,
-                );
-                let stem = Container::new(
-                    ConstrainedBox::new(Empty::new().finish())
-                        .with_width(2.0)
-                        .with_height(20.0)
-                        .finish(),
-                )
-                .with_background_color(theme.accent)
-                .finish();
-                let cursor = Flex::column()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_spacing(1.0)
-                    .with_child(avatar)
-                    .with_child(stem)
-                    .finish();
-                let offset = OffsetPositioning::offset_from_parent(
-                    warpui::geometry::vector::vec2f(
-                        pointer.position.x.clamp(0.0, 1.0) * size.x(),
-                        pointer.position.y.clamp(0.0, 1.0) * size.y(),
-                    ),
-                    ParentOffsetBounds::WindowByPosition,
-                    ParentAnchor::TopLeft,
-                    ChildAnchor::BottomMiddle,
-                );
-                stack = stack.with_positioned_overlay_child(cursor, offset);
-            }
-            Box::new(stack)
-        } else {
-            root
-        };
-
-        let root = self.overlay_error_notice(root);
-        (root, pending_document_ready)
-    }
-}
-
-/// One account option in the rail launch picker: two-line label plus a
-/// Default pill on the effective choice. Click launches immediately.
-fn account_option_row(
-    theme: &Theme,
-    ui_font: FamilyId,
-    view_id: EntityId,
-    hover: MouseStateHandle,
-    agent_id: &str,
-    label: &str,
-    desc: &str,
-    is_default: bool,
-    selection: dragent_host::agent_accounts::Selection,
-) -> Box<dyn Element> {
-    let label_owned = label.to_string();
-    let desc_owned = desc.to_string();
-    let agent_owned = agent_id.to_string();
-    Box::new(
-        Hoverable::new(hover, move |state| {
-            let bg = if state.is_hovered() {
-                theme.surface_2()
-            } else {
-                ColorU::new(0, 0, 0, 0)
-            };
-            let mut row = Flex::row()
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(
-                    Shrinkable::new(
-                        1.0,
-                        Flex::column()
-                            .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                            .with_main_axis_size(MainAxisSize::Min)
-                            .with_child(
-                                Text::new(
-                                    label_owned.clone(),
-                                    ui_font,
-                                    crate::theme::text_size(13.5),
-                                )
-                                .with_color(theme.main_text())
-                                .finish(),
-                            )
-                            .with_child(
-                                Container::new(
-                                    Text::new(
-                                        desc_owned.clone(),
-                                        ui_font,
-                                        crate::theme::text_size(12.0),
-                                    )
-                                    .with_color(theme.sub_text())
-                                    .finish(),
-                                )
-                                .with_padding_top(2.0)
-                                .finish(),
-                            )
-                            .finish(),
-                    )
-                    .finish(),
-                );
-            if is_default {
-                row = row.with_child(
-                    Container::new(
-                        Text::new(
-                            "Default".to_string(),
-                            ui_font,
-                            crate::theme::text_size(11.0),
-                        )
-                        .with_color(theme.accent)
-                        .finish(),
-                    )
-                    .with_background_color(theme.accent_bg())
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
-                    .with_padding_left(8.0)
-                    .with_padding_right(8.0)
-                    .with_padding_top(3.0)
-                    .with_padding_bottom(3.0)
-                    .finish(),
-                );
-            }
-            Container::new(row.finish())
-                .with_padding_left(14.0)
-                .with_padding_right(14.0)
-                .with_padding_top(11.0)
-                .with_padding_bottom(11.0)
-                .with_background_color(bg)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-                .finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| {
-            ctx.dispatch_typed_action_for(
-                view_id,
-                WorkspaceAction::OpenAgentWithAccount {
-                    agent_id: agent_owned.clone(),
-                    account: selection.clone(),
-                },
-            );
-        }),
-    )
 }

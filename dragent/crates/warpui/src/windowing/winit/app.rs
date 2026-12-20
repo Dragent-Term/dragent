@@ -83,6 +83,13 @@ pub enum CustomEvent {
     FocusWindow {
         window_id: WindowId,
     },
+    /// A desktop notification was clicked: focus its window and deliver
+    /// the click (with the notification's data) to the app.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    NotificationClicked {
+        window_id: WindowId,
+        data: Option<String>,
+    },
     RequestNotificationPermissions(#[derivative(Debug = "ignore")] RequestPermissionsCallback),
     /// Fire a debounced drag-and-drop files event.
     DragAndDropFilesDebounced {

@@ -577,6 +577,18 @@ impl<M> UpdateView for ModelContext<'_, M> {
     {
         self.app.update_view(handle, update)
     }
+
+    fn try_update_view<T, F, S>(
+        &mut self,
+        handle: &ViewHandle<T>,
+        update: F,
+    ) -> Result<S, crate::ViewUpdateError>
+    where
+        T: View,
+        F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
+    {
+        self.app.try_update_view(handle, update)
+    }
 }
 
 impl<M> ModelAsRef for ModelContext<'_, M> {

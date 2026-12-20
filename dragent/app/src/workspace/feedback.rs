@@ -163,7 +163,7 @@ impl WorkspaceView {
             InputEditor::new(
                 "Tell us what's working well and what we should fix…",
                 ui_font,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -179,7 +179,7 @@ impl WorkspaceView {
             InputEditor::new(
                 "Email for follow-up (optional)",
                 ui_font,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -400,12 +400,12 @@ pub(crate) fn render_feedback_modal(
                 .with_spacing(10.0)
                 .with_child(render_icon(AppIcon::Check, theme.ui_green(), 22.0))
                 .with_child(
-                    Text::new("Thank you!".to_string(), ui, crate::theme::text_size(16.0))
+                    Text::new("Thank you!".to_string(), ui, crate::theme::type_scale::title())
                         .with_color(theme.main_text())
                         .finish(),
                 )
                 .with_child(
-                    Text::new("Your feedback is on its way to the team.".to_string(), ui, crate::theme::text_size(12.5))
+                    Text::new("Your feedback is on its way to the team.".to_string(), ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -440,7 +440,7 @@ pub(crate) fn render_feedback_modal(
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(12.0)
         .with_child(
-            Text::new("Share feedback".to_string(), ui, crate::theme::text_size(17.0))
+            Text::new("Share feedback".to_string(), ui, crate::theme::type_scale::title())
                 .with_color(theme.main_text())
                 .finish(),
         )
@@ -473,7 +473,7 @@ pub(crate) fn render_feedback_modal(
         ));
     if let Some(error) = &draft.contact_error {
         body = body.with_child(
-            Text::new(error.clone(), ui, crate::theme::text_size(11.5))
+            Text::new(error.clone(), ui, crate::theme::type_scale::small())
                 .with_color(theme.ui_red())
                 .finish(),
         );
@@ -506,7 +506,7 @@ pub(crate) fn render_feedback_modal(
             .with_spacing(8.0)
             .with_child(ConstrainedBox::new(bx).with_width(15.0).with_height(15.0).finish())
             .with_child(
-                Text::new("Attach recent app logs".to_string(), ui, crate::theme::text_size(12.5))
+                Text::new("Attach recent app logs".to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme_owned.main_text())
                     .finish(),
             )
@@ -527,7 +527,7 @@ pub(crate) fn render_feedback_modal(
                     Text::new(
                         "Attaches recent app logs with sensitive details stripped out.".to_string(),
                         ui,
-                        crate::theme::text_size(11.0),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(theme.disabled_text())
                     .finish(),
@@ -544,7 +544,7 @@ pub(crate) fn render_feedback_modal(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.0)
             .with_child(
-                Text::new("Report it on GitHub instead".to_string(), ui, crate::theme::text_size(11.5))
+                Text::new("Report it on GitHub instead".to_string(), ui, crate::theme::type_scale::small())
                     .with_color(if state.is_hovered() {
                         theme_owned.main_text()
                     } else {
@@ -589,7 +589,7 @@ pub(crate) fn render_feedback_modal(
                             ))
                             .with_child(
                                 ConstrainedBox::new(
-                                    Text::new(name.clone(), ui, crate::theme::text_size(11.5))
+                                    Text::new(name.clone(), ui, crate::theme::type_scale::small())
                                         .with_color(theme_owned.main_text())
                                         .soft_wrap(false)
                                         .with_clip(ClipConfig::ellipsis())
@@ -633,7 +633,7 @@ pub(crate) fn render_feedback_modal(
 
     if let Some(error) = &draft.error {
         body = body.with_child(
-            Text::new(error.clone(), ui, crate::theme::text_size(12.0))
+            Text::new(error.clone(), ui, crate::theme::type_scale::body())
                 .with_color(theme.ui_red())
                 .finish(),
         );
@@ -701,12 +701,7 @@ fn footer_button(
         let (bg, fg, border) = if primary {
             (
                 if hovered {
-                    ColorU::new(
-                        theme_owned.accent.r.saturating_add(15),
-                        theme_owned.accent.g.saturating_add(15),
-                        theme_owned.accent.b.saturating_add(15),
-                        theme_owned.accent.a,
-                    )
+                    theme_owned.accent_hover()
                 } else {
                     theme_owned.accent
                 },
@@ -734,7 +729,7 @@ fn footer_button(
         if let Some(icon) = icon {
             row = row.with_child(render_icon(icon, fg, 13.0));
         }
-        row = row.with_child(Text::new(label.to_string(), ui, crate::theme::text_size(12.5)).with_color(fg).finish());
+        row = row.with_child(Text::new(label.to_string(), ui, crate::theme::type_scale::body()).with_color(fg).finish());
         Container::new(row.finish())
             .with_background_color(bg)
             .with_border(Border::all(1.0).with_border_color(border))

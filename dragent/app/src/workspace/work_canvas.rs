@@ -70,7 +70,7 @@ pub(super) fn render(
         },
         theme.disabled_text().into(),
         theme.sub_text().into(),
-        theme.background.into(),
+        theme.content_background().into(),
     )
     .with_horizontal_scrollbar(ScrollableAppearance::new(ScrollbarWidth::Custom(6.0), true))
     .with_vertical_scrollbar(ScrollableAppearance::new(ScrollbarWidth::Custom(6.0), true))

@@ -128,6 +128,8 @@ use super::view::WorkspaceView;
 use super::view::{PaneTab, NEW_WORK_LABEL};
 use super::view_tabs::{apply_sidebar_visibility, refresh_sidebar_projects};
 
+mod view_projects_tail;
+
 impl WorkspaceView {
     /// The worktree already runs under a name made from the request. Ask an
     /// agent for a proper one and adopt it: on the branch while that's safe, and
@@ -145,8 +147,7 @@ impl WorkspaceView {
         let worktree = root.clone();
         ctx.spawn(
             async move {
-                let names =
-                    super::project_workspace_creation::agent_names(&prompt, agent).await?;
+                let names = super::project_workspace_creation::agent_names(&prompt, agent).await?;
                 let title = names.title.clone();
                 let desired = crate::settings::git_consumers::final_branch_name(&names.branch);
                 let _ = tokio::task::spawn_blocking(move || {
@@ -193,8 +194,9 @@ impl WorkspaceView {
                 }
                 workspace.title = title;
                 let record = workspace.clone();
-                view.persistence_writer
-                    .send(dragent_persistence::ModelEvent::RecordLocalWorkspace(record));
+                view.persistence_writer.send(
+                    dragent_persistence::ModelEvent::RecordLocalWorkspace(record),
+                );
                 view.sync_window_title(ctx);
                 view.save_session(ctx);
                 ctx.notify();
@@ -213,9 +215,14 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) {
         let agent = self.prompt_agent;
-        let lead_model = self.prompt_lead_model.clone().or_else(||
-            (lead_of.is_some() && agent == super::action::PromptAgent::Dragent)
-                .then(|| crate::settings::AppSettings::load().selected_model));
+        let lead_model = self
+            .prompt_lead_model
+            .clone()
+            .or_else(|| self.prompt_model.clone())
+            .or_else(|| {
+                (lead_of.is_some() && agent == super::action::PromptAgent::Dragent)
+                    .then(|| crate::settings::AppSettings::load().selected_model)
+            });
         let machine = self.machine_agents(Some(&root), ctx);
         let remote_team_lead = lead_of.is_some() && machine.is_some();
         // A shell on another machine can't read a prompt file written here.
@@ -225,12 +232,20 @@ impl WorkspaceView {
         } else if let Some(machine) = &machine {
             // On a machine: the user's launch settings, running the copy
             // chosen there.
-            if let Some(problem) = self.machine_agent_problem(machine, agent.cli().unwrap_or_default(), agent.label(), ctx) {
+            if let Some(problem) = self.machine_agent_problem(
+                machine,
+                agent.cli().unwrap_or_default(),
+                agent.label(),
+                ctx,
+            ) {
                 self.project_start_error = Some(problem);
                 ctx.notify();
                 return;
             }
-            Some(super::action_projects::agent_command_config(agent, &crate::setup::UiSettings::load()))
+            Some(super::action_projects::agent_command_config(
+                agent,
+                &crate::setup::UiSettings::load(),
+            ))
         } else {
             let Some(command) = super::action_projects::prompt_agent_interactive_command(agent)
             else {
@@ -246,13 +261,37 @@ impl WorkspaceView {
         };
         let mut launch_command = launch_command;
         if let (Some(config), Some(model)) = (&mut launch_command, &lead_model) {
-            let result = crate::cli::model::apply(&config.command, agent, model)
-                .and_then(|command| crate::cli::model::apply(&config.prompt_command, agent, model)
-                    .map(|prompt_command| (command, prompt_command)));
+            let result =
+                crate::cli::model::apply(&config.command, agent, model).and_then(|command| {
+                    crate::cli::model::apply(&config.prompt_command, agent, model)
+                        .map(|prompt_command| (command, prompt_command))
+                });
             match result {
-                Ok((command, prompt_command)) => { config.command = command; config.prompt_command = prompt_command; }
-                Err(error) => { self.project_start_error = Some(error); ctx.notify(); return; }
+                Ok((command, prompt_command)) => {
+                    config.command = command;
+                    config.prompt_command = prompt_command;
+                }
+                Err(error) => {
+                    self.project_start_error = Some(error);
+                    ctx.notify();
+                    return;
+                }
             }
+        }
+        if let (Some(config), Some(effort)) = (&mut launch_command, &self.prompt_effort) {
+            let provider_key = agent
+                .cli()
+                .map(str::to_string)
+                .unwrap_or_else(|| agent.command_key().to_string());
+            config.command = super::action_workspace_tabs::apply_picker_launch_flags(
+                &config.command,
+                &provider_key,
+                &super::agent_launch_picker::AgentLaunchExtras {
+                    chat: false,
+                    model: None,
+                    effort: Some(effort.clone()),
+                },
+            );
         }
         if let (Some(machine), Some(config)) = (&machine, &mut launch_command) {
             config.command = machine.launch_line(&config.command);
@@ -265,9 +304,13 @@ impl WorkspaceView {
         }
         let workspace_name = workspace_name.unwrap_or_else(|| branch.clone());
         self.assign_surface_to_workspace(root.clone(), workspace_name.clone());
-        #[cfg(not(target_family="wasm"))]
-        let attachments = if self.review_setup.is_some() { Vec::new() } else { std::mem::take(&mut self.prompt_attachments) };
-        #[cfg(target_family="wasm")]
+        #[cfg(not(target_family = "wasm"))]
+        let attachments = if self.review_setup.is_some() {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.prompt_attachments)
+        };
+        #[cfg(target_family = "wasm")]
         let attachments = std::mem::take(&mut self.prompt_attachments);
         let file_paths = attachments
             .iter()
@@ -280,6 +323,18 @@ impl WorkspaceView {
         self.prompt_voice_ui = crate::voice::VoiceUiState::Idle;
         self.prompt_voice_gen = self.prompt_voice_gen.wrapping_add(1);
 
+        if agent == super::action::PromptAgent::Dragent {
+            if let Some(effort) = &self.prompt_effort {
+                let mut settings = crate::settings::AppSettings::load();
+                settings.selected_effort = match effort.as_str() {
+                    "low" => crate::settings::AgentEffort::Low,
+                    "high" => crate::settings::AgentEffort::High,
+                    "medium" => crate::settings::AgentEffort::Medium,
+                    _ => settings.selected_effort,
+                };
+                settings.save();
+            }
+        }
         let tab = if agent == super::action::PromptAgent::Dragent {
             self.create_agent_tab_at(ctx, Some(root.clone()))
         } else {
@@ -298,7 +353,9 @@ impl WorkspaceView {
         };
         // Register the lead and its model before delivering its first prompt.
         let team_lead = lead_of.map(|team| (team, tab.pane.pane_uuid(ctx).to_string()));
-        if team_lead.is_some() { self.prompt_team = false; }
+        if team_lead.is_some() {
+            self.prompt_team = false;
+        }
         let mut tab = tab;
         tab.custom_label = Some(workspace_name);
         // Bind the session to the launched agent's registry identity so
@@ -306,6 +363,52 @@ impl WorkspaceView {
         // and so restores keep it after restart.
         tab.pane
             .set_agent_id(ctx, Some(agent.command_key().to_string()));
+        // Stage the picked account (system login unless a profile was
+        // chosen in the composer) so the session starts signed in as
+        // that account; an inherited default that no longer resolves
+        // falls back to system login instead of erroring.
+        if machine.is_none() && agent != super::action::PromptAgent::Dragent {
+            let resolve_with = |choice: &dragent_host::agent_accounts::Selection| {
+                dragent_host::agent_accounts::Registry::load_cached().and_then(|r| {
+                    let project = dragent_host::agent_accounts::project_for(&root, &r)
+                        .or_else(|| Some(root.clone()));
+                    r.resolve(agent.command_key(), project.as_deref(), choice)
+                })
+            };
+            let binding = match resolve_with(&self.prompt_agent_account) {
+                Ok(binding) => Some(binding),
+                Err(error) => {
+                    if matches!(
+                        self.prompt_agent_account,
+                        dragent_host::agent_accounts::Selection::Inherit
+                    ) {
+                        match resolve_with(&dragent_host::agent_accounts::Selection::System) {
+                            Ok(binding) => Some(binding),
+                            Err(_) => {
+                                self.show_error_notice("Provider accounts", error, ctx);
+                                return;
+                            }
+                        }
+                    } else {
+                        self.show_error_notice("Provider accounts", error, ctx);
+                        return;
+                    }
+                }
+            };
+            if let Some(binding) = binding {
+                if let Err(error) =
+                    dragent_host::agent_sessions::stage_account(tab.pane.pane_uuid(ctx), &binding)
+                {
+                    self.show_error_notice("Provider accounts", error, ctx);
+                    return;
+                }
+                crate::remote_agent_sync::push_state_file(
+                    tab.pane.pane_uuid(ctx),
+                    "account.json",
+                    Some(&root),
+                );
+            }
+        }
         self.tabs.push(tab);
         self.active_tab_id = tab_id;
         self.split_tree = None;
@@ -320,43 +423,142 @@ impl WorkspaceView {
         self.update_active_pane(ctx);
         if let Some(terminal) = terminal {
             let selected_model = lead_model.clone();
-            let submit = move |terminal: &mut TerminalView, terminal_ctx: &mut ViewContext<TerminalView>| {
-                match agent {
-                    super::action::PromptAgent::Dragent => {
-                        terminal.agent_model_override = selected_model;
-                        terminal.pending_attachments = attachments;
-                        terminal.submit_agent_query(prompt, terminal_ctx);
-                    }
-                    _ => {
-                        if let Some(config) = launch_command.as_ref() {
-                            let message = if file_paths.is_empty() { prompt } else {
-                                format!("{prompt}\n\nAttached files:\n{}", file_paths.join("\n"))
-                            };
-                            let shell = terminal.launch_shell.as_deref().unwrap_or("/bin/sh");
-                            let command = if message.trim().is_empty() { Ok(config.command.trim().to_string()) }
-                                else { config.build_prompt_command(&message, shell, local) };
-                            match command {
-                                Ok(command) => {
-                                    let command = if remote_team_lead {
-                                        dragent_host::agent_sessions::wrap_remote_provider_command(terminal.pane_uuid, shell, &command, agent.command_key())
-                                    } else { command };
-                                    terminal.submit_shell_command(&command, terminal_ctx)
-                                },
-                                Err(error) => log::error!("Cannot launch {}: {error}", agent.label()),
+            let remote_account = machine.is_some()
+                && agent != super::action::PromptAgent::Dragent
+                && !matches!(
+                    self.prompt_agent_account,
+                    dragent_host::agent_accounts::Selection::System
+                );
+            // Build the submit action for a given account environment
+            // (remote launches prefix it; local ones stage instead).
+            let make_submit = move |env: Option<dragent_host::agent_accounts::LaunchEnv>| {
+                let selected_model = selected_model.clone();
+                let prompt = prompt.clone();
+
+                let file_paths = file_paths.clone();
+                let launch_command = launch_command.clone();
+                move |terminal: &mut TerminalView, terminal_ctx: &mut ViewContext<TerminalView>| {
+                    match agent {
+                        super::action::PromptAgent::Dragent => {
+                            terminal.agent_model_override = selected_model;
+                            terminal.pending_attachments = attachments;
+                            terminal.submit_agent_query(prompt, terminal_ctx);
+                        }
+                        _ => {
+                            if let Some(config) = launch_command.as_ref() {
+                                let message = if file_paths.is_empty() {
+                                    prompt
+                                } else {
+                                    format!(
+                                        "{prompt}\n\nAttached files:\n{}",
+                                        file_paths.join("\n")
+                                    )
+                                };
+                                let shell = terminal.launch_shell.as_deref().unwrap_or("/bin/sh");
+                                let command = if message.trim().is_empty() {
+                                    Ok(config.command.trim().to_string())
+                                } else {
+                                    config.build_prompt_command(&message, shell, local)
+                                };
+                                match command {
+                                    Ok(command) => {
+                                        let command = if remote_team_lead {
+                                            dragent_host::agent_sessions::wrap_remote_provider_command(terminal.pane_uuid, shell, &command, agent.command_key())
+                                        } else {
+                                            command
+                                        };
+                                        let command = match &env {
+                                            Some(env) => super::action_workspace_tabs::prefix_remote_launch_line(&command, env),
+                                            None => command,
+                                        };
+                                        terminal.submit_shell_command(&command, terminal_ctx)
+                                    }
+                                    Err(error) => {
+                                        log::error!("Cannot launch {}: {error}", agent.label())
+                                    }
+                                }
                             }
                         }
                     }
                 }
             };
-            if let Some((team, pane)) = team_lead {
+            let run_submit =
+                move |view: &mut WorkspaceView,
+                      ctx: &mut ViewContext<WorkspaceView>,
+                      env: Option<dragent_host::agent_accounts::LaunchEnv>| {
+                    let submit = make_submit(env);
+                    if let Some((team, pane)) = team_lead.clone() {
+                        ctx.spawn(
+                            async move {
+                                crate::cli::team::set_lead(
+                                    &team,
+                                    &pane,
+                                    agent.command_key(),
+                                    lead_model.as_deref(),
+                                )
+                            },
+                            move |view, registered, ctx| match registered {
+                                Ok(()) => ctx.update_view(&terminal, submit),
+                                Err(error) => view.show_error_notice(
+                                    "Couldn't start coordination lead",
+                                    error,
+                                    ctx,
+                                ),
+                            },
+                        );
+                    } else {
+                        ctx.update_view(&terminal, submit);
+                    }
+                };
+            if remote_account {
+                let machine_id = machine
+                    .as_ref()
+                    .map(|m| m.machine_id.clone())
+                    .unwrap_or_default();
+                let provider = agent.command_key().to_string();
+                let account = self.prompt_agent_account.clone();
+                let was_inherit =
+                    matches!(account, dragent_host::agent_accounts::Selection::Inherit);
                 ctx.spawn(
-                    async move { crate::cli::team::set_lead(&team, &pane, agent.command_key(), lead_model.as_deref()) },
-                    move |view, registered, ctx| match registered {
-                        Ok(()) => ctx.update_view(&terminal, submit),
-                        Err(error) => view.show_error_notice("Couldn't start coordination lead", error, ctx),
+                    async move {
+                        use dragent_host::development::{
+                            AccountsRequest, AccountsResponse, DevelopmentRequest,
+                            DevelopmentResponse,
+                        };
+                        let client = crate::remote_fs::client(&machine_id)?;
+                        match client.development(DevelopmentRequest::Accounts(
+                            AccountsRequest::LaunchEnv {
+                                provider,
+                                selection: account,
+                            },
+                        )) {
+                            Ok(DevelopmentResponse::Accounts(AccountsResponse::LaunchEnv(env))) => {
+                                Ok(env)
+                            }
+                            Ok(other) => Err(format!("unexpected development response: {other:?}")),
+                            Err(error) => Err(error),
+                        }
+                    },
+                    move |view, result, ctx| {
+                        match result {
+                            Ok(env) => run_submit(view, ctx, Some(env)),
+                            Err(error) => {
+                                if was_inherit {
+                                    // Inherited default no longer resolves on
+                                    // the machine: fall back to its system
+                                    // login (direct submit, no env prefix).
+                                    run_submit(view, ctx, None);
+                                } else {
+                                    view.show_error_notice("Provider accounts", error, ctx);
+                                }
+                            }
+                        }
+                        ctx.notify();
                     },
                 );
-            } else { ctx.update_view(&terminal, submit); }
+            } else {
+                run_submit(self, ctx, None);
+            }
         }
         // A review has its own editor; leave an unrelated project draft intact.
         #[cfg(not(target_family = "wasm"))]
@@ -364,25 +566,25 @@ impl WorkspaceView {
         #[cfg(target_family = "wasm")]
         let keep_project_draft = false;
         if !keep_project_draft {
-        // The new workspace is visible and the context has been handed to its
-        // agent. Clear the project composer now, so returning to it starts fresh.
-        self.prompt_text.clear();
-        self.prompt_links.clear();
-        self.prompt_notice = None;
-        self.prompt_menu = None;
-        self.prompt_link_query.clear();
-        self.prompt_link_results.clear();
-        self.prompt_link_error = None;
-        self.prompt_link_generation = self.prompt_link_generation.wrapping_add(1);
-        self.prompt_attachment_scroll = ClippedScrollStateHandle::new();
-        self.prompt_selected_worktree = None;
-        self.prompt_branch = self
-            .selected_project_root()
-            .and_then(|root| super::project_naming::local_branch_name(&root));
-        let editor = self.prompt_editor.clone();
-        ctx.update_view(&editor, |editor, editor_ctx| {
-            editor.set_text("", editor_ctx)
-        });
+            // The new workspace is visible and the context has been handed to its
+            // agent. Clear the project composer now, so returning to it starts fresh.
+            self.prompt_text.clear();
+            self.prompt_links.clear();
+            self.prompt_notice = None;
+            self.prompt_menu = None;
+            self.prompt_link_query.clear();
+            self.prompt_link_results.clear();
+            self.prompt_link_error = None;
+            self.prompt_link_generation = self.prompt_link_generation.wrapping_add(1);
+            self.prompt_attachment_scroll = ClippedScrollStateHandle::new();
+            self.prompt_selected_worktree = None;
+            self.prompt_branch = self
+                .selected_project_root()
+                .and_then(|root| super::project_naming::local_branch_name(&root));
+            let editor = self.prompt_editor.clone();
+            ctx.update_view(&editor, |editor, editor_ctx| {
+                editor.set_text("", editor_ctx)
+            });
         }
         self.refresh_all_tab_titles(ctx);
         self.sync_left_panel(ctx);
@@ -434,26 +636,29 @@ impl WorkspaceView {
     /// selected.
     pub(crate) fn prompt_worktree_available(&self) -> bool {
         self.selected_project_root()
-            .is_some_and(|root| super::project_naming::worktree_available(&root))
+            .is_some_and(|root| super::task_folder::worktree_creation_available(&root))
     }
 
     pub(crate) fn active_project_root(&self) -> Option<PathBuf> {
+        // A remote stand-in may have no local folder yet; its machine
+        // decides, so remote roots count without a local `is_dir`.
+        let usable = |root: &PathBuf| crate::remote_fs::is_remote(root) || root.is_dir();
         if self.project_start_visible {
-            return self.selected_project_root().filter(|root| root.is_dir());
+            return self.selected_project_root().filter(|root| usable(root));
         }
         if self.settings_open {
             return self
                 .settings_project_root
                 .clone()
                 .or_else(|| self.selected_project_root())
-                .filter(|root| root.is_dir());
+                .filter(|root| usable(root));
         }
         // A standalone terminal has no project association. Recently opened
         // folders must not turn it into a project workspace.
         if !self.document_center_open {
             if let Some(tab) = self.tabs.iter().find(|tab| tab.id == self.active_tab_id) {
                 if !tab.pane.is_settings() {
-                    return tab.project_root.clone().filter(|root| root.is_dir());
+                    return tab.project_root.clone().filter(|root| usable(root));
                 }
             }
         }
@@ -467,7 +672,7 @@ impl WorkspaceView {
                     .flatten()
             })
             .or_else(|| self.selected_project_root())
-            .filter(|root| root.is_dir())
+            .filter(|root| usable(root))
     }
 
     pub(crate) fn active_review_git_root(&self) -> Option<PathBuf> {
@@ -816,16 +1021,60 @@ impl WorkspaceView {
     }
 
     pub(crate) fn refresh_prompt_branches(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(root)=self.selected_project_root().filter(|root|root.is_dir()) else{return;};
-        let requested=root.clone();
-        ctx.spawn(async move {
-            crate::terminal::view::terminal_helpers::list_local_branches(&requested)
-        },move |view,branches,ctx| {
-            if view.selected_project_root().as_ref()!=Some(&root){return;}
-            // Refresh choices only. Opening the menu is not a selection.
-            view.prompt_branches=branches;
-            ctx.notify();
-        });
+        let Some(root) = self.selected_project_root().filter(|root| root.is_dir()) else {
+            return;
+        };
+        // An anchor isn't itself a checkout: its first git member lends
+        // the branch list (each member still falls back to its own branch
+        // when the picked one doesn't exist there).
+        let repo = if crate::console::dir_context::is_git_repo(&root) {
+            root.clone()
+        } else {
+            crate::settings::project_members::scan_anchor(&root)
+                .into_iter()
+                .find(|member| member.kind.is_git())
+                .map(|member| PathBuf::from(member.source_path))
+                .unwrap_or_else(|| root.clone())
+        };
+        let requested = repo.clone();
+        ctx.spawn(
+            async move {
+                // Local first, then remote-tracking: any of them can start a
+                // new worktree.
+                let mut branches =
+                    crate::terminal::view::terminal_helpers::list_local_branches(&requested);
+                branches.extend(
+                    crate::terminal::view::terminal_helpers::list_remote_branches(&requested),
+                );
+                // Branches held by a worktree already: git keeps one branch
+                // per worktree, so the menu tags them.
+                let busy: std::collections::HashSet<String> = crate::git_cmd::GitCommand::new()
+                    .no_window()
+                    .current_dir(&requested)
+                    .args(["worktree", "list", "--porcelain"])
+                    .output()
+                    .ok()
+                    .filter(|output| output.status.success())
+                    .map(|output| {
+                        String::from_utf8_lossy(&output.stdout)
+                            .lines()
+                            .filter_map(|line| line.strip_prefix("branch refs/heads/"))
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (branches, busy)
+            },
+            move |view, (branches, busy), ctx| {
+                if view.selected_project_root().as_ref() != Some(&root) {
+                    return;
+                }
+                // Refresh choices only. Opening the menu is not a selection.
+                view.prompt_branches = branches;
+                view.prompt_busy_branches = busy;
+                ctx.notify();
+            },
+        );
     }
 
     pub(crate) fn refresh_prompt_links(&mut self, ctx: &mut ViewContext<Self>) {
@@ -887,424 +1136,4 @@ impl WorkspaceView {
         ctx.notify();
     }
 
-    pub(crate) fn refresh_prompt_worktrees(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(root) = self.selected_project_root().filter(|root| root.is_dir()) else {
-            return;
-        };
-        let requested=root.clone();
-        ctx.spawn(
-            async move {
-                let output = crate::git_cmd::GitCommand::new()
-                    .args(["worktree", "list", "--porcelain"])
-                    .current_dir(&requested)
-                    .env("GIT_TERMINAL_PROMPT", "0")
-                    .no_window()
-                    .output()
-                    .ok()
-                    .filter(|output| output.status.success())?;
-                Some(
-                    super::project_naming::parse_worktree_list(&String::from_utf8_lossy(
-                        &output.stdout,
-                    ))
-                    .into_iter()
-                    .map(|(path, branch)| super::action::PromptWorktree { path, branch })
-                    .collect::<Vec<_>>()
-                )
-            },
-            move |view, result, ctx| {
-                if view.selected_project_root().as_ref()!=Some(&root){return;}
-                if let Some(worktrees) = result {
-                    view.prompt_worktrees = worktrees;
-                    ctx.notify();
-                }
-            },
-        );
-    }
-
-    /// Open an interactive remote shell for an already-parsed SSH destination.
-    /// The command is generated from typed fields only — raw user input never
-    /// reaches the shell — and the destination is recorded in recents.
-    /// When the target skips workspace routing (Hosts settings), fall back to
-    /// a plain SSH terminal instead of the workspace-runtime path.
-    pub(crate) fn connect_ssh_destination(
-        &mut self,
-        destination: super::ssh::SshDestination,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let target = destination.display();
-        if !crate::settings::settings_tasks_hosts::routing_enabled_for(&target)
-            || !crate::settings::settings_tasks_hosts::probe_allowed_for(&target)
-        {
-            self.open_new_workspace_tab(
-                Some(&format!("SSH: {target}")),
-                Some(&destination.shell_command()),
-                ctx,
-            );
-            return;
-        }
-        self.add_remote_project(Some(destination), ctx);
-    }
-
-    pub(crate) fn add_project_mouse(
-        states: &RefCell<HashMap<String, MouseStateHandle>>,
-        key: &str,
-    ) -> MouseStateHandle {
-        states
-            .borrow_mut()
-            .entry(key.to_string())
-            .or_insert_with(MouseStateHandle::default)
-            .clone()
-    }
-
-    pub(crate) fn primary_button(
-        theme: &Theme,
-        ui_font: FamilyId,
-        workspace_view_id: EntityId,
-        mouse_states: &RefCell<HashMap<String, MouseStateHandle>>,
-        key: &str,
-        label: &'static str,
-        action: WorkspaceAction,
-    ) -> Box<dyn Element> {
-        let theme_owned = *theme;
-        Hoverable::new(Self::add_project_mouse(mouse_states, key), move |state| {
-            Container::new(
-                Text::new(label.to_string(), ui_font, crate::theme::text_size(13.0))
-                    .with_color(if state.is_hovered() {
-                        theme_owned.background
-                    } else {
-                        theme_owned.main_text()
-                    })
-                    .finish(),
-            )
-            .with_background_color(if state.is_hovered() {
-                theme_owned.accent
-            } else {
-                theme_owned.surface_3()
-            })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-            .with_padding_left(16.0)
-            .with_padding_right(16.0)
-            .with_padding_top(9.0)
-            .with_padding_bottom(9.0)
-            .finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(move |event_ctx, _app, _pos| {
-            event_ctx.dispatch_typed_action_for(workspace_view_id, action.clone());
-        })
-        .finish()
-    }
-
-    pub(crate) fn receive_project_folder(
-        &mut self,
-        root: PathBuf,
-        intent: ProjectFolderIntent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        // A remote project folder: the machine validated it when the project
-        // was added (and offered to initialise Git), and adding it is the
-        // user's trust decision. Open it like any other folder.
-        if crate::remote_fs::is_remote(&root) {
-            crate::remote_fs::ensure_stand_in(&root);
-            self.workspace_trust.trust(&root);
-            self.continue_project_folder_intent(root, intent, ctx);
-            self.refresh_review_ship_state(ctx);
-            return;
-        }
-        let root = root.canonicalize().unwrap_or(root);
-        if !root.is_dir() {
-            log::warn!(
-                "[workspace-folder] selected path is not a directory: {}",
-                root.display()
-            );
-            return;
-        }
-        // A project must be a git checkout for branches, worktrees, and
-        // source control. Offer to initialize instead of refusing outright.
-        // Standalone terminals stay git-free; only folder opens gate here.
-        if intent == ProjectFolderIntent::OpenFolder
-            && !crate::console::dir_context::is_git_repo(&root)
-        {
-            self.pending_git_init_root = Some(root);
-            ctx.notify();
-            return;
-        }
-        if !self.workspace_trust.is_trusted(&root)
-            && super::action_projects::workspace_trust_enforced()
-        {
-            self.pending_workspace_trust_document = None;
-            self.pending_project_folder_intent = Some(intent);
-            self.pending_workspace_trust = Some(root);
-            ctx.notify();
-            return;
-        }
-        self.continue_project_folder_intent(root, intent, ctx);
-        self.refresh_review_ship_state(ctx);
-    }
-
-    /// Find a tab on `root` whose work is pristine: no work item yet, or a
-    /// Draft work item with no work-scoped activity beyond its creation.
-    pub(crate) fn pristine_work_tab_for_root(&self, root: &Path) -> Option<usize> {
-        let pristine_tab_id = |tab: &PaneTab| {
-            if tab.project_root.as_deref() != Some(root) {
-                return None;
-            }
-            let work_item_id = tab.work_item_id?;
-            let pristine = if work_item_id == self.workspace_work_item_id {
-                Self::is_pristine_work_state(&self.workspace_state)
-            } else {
-                self.parked_workspace_work
-                    .get(&work_item_id)
-                    .is_some_and(|parked| Self::is_pristine_work_state(&parked.state))
-            };
-            pristine.then_some(tab.id)
-        };
-
-        // Prefer the work already in front of the user. If an older build left
-        // more than one empty draft behind, resume the newest remaining tab.
-        self.tabs
-            .iter()
-            .find(|tab| tab.id == self.active_tab_id)
-            .and_then(pristine_tab_id)
-            .or_else(|| self.tabs.iter().rev().find_map(pristine_tab_id))
-    }
-
-    /// Project-level terminal/UI events do not start a work item. A Draft is
-    /// reusable until its first work-scoped event after creation; that includes
-    /// the first user/Principal message, shaping, planning, file, or execution
-    /// activity.
-    pub(crate) fn is_pristine_work_state(state: &WorkspaceState) -> bool {
-        let Some(work) = state.active_work() else {
-            return true;
-        };
-        work.status == WorkStatus::Draft
-            && !state.events().iter().any(|event| {
-                event.work_item_id == Some(work.id)
-                    && !matches!(&event.kind, WorkspaceEventKind::WorkCreated { .. })
-            })
-    }
-
-    pub(crate) fn continue_project_folder_intent(
-        &mut self,
-        root: PathBuf,
-        intent: ProjectFolderIntent,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.selected_project_root = Some(root.clone());
-        if !self.open_project_roots.contains(&root) {
-            self.open_project_roots.push(root.clone());
-        }
-        // New Work on a folder that already holds one untouched Draft must
-        // resume it instead of stacking another blank tab. Work that started
-        // (non-Draft status or any Principal conversation) falls through and
-        // creates a new tab as before.
-        if intent == ProjectFolderIntent::NewWork {
-            if let Some(tab_id) = self.pristine_work_tab_for_root(&root) {
-                self.new_tab_picker_open = false;
-                self.exit_split_unless_contains(tab_id);
-                self.switch_workspace_work_for_tab(tab_id, ctx);
-                self.active_tab_id = tab_id;
-                self.restore_document_owner_tab(tab_id, ctx);
-                self.open_work_item_tab(WorkItemView::Conversation, ctx);
-                self.set_active_terminal_sticky_headers(true, ctx);
-                self.update_active_pane(ctx);
-                self.refresh_all_tab_titles(ctx);
-                self.sync_left_panel(ctx);
-                self.save_session(ctx);
-                ctx.update_view(&self.shape_composer_editor, |editor, editor_ctx| {
-                    editor.request_focus(editor_ctx);
-                });
-                ctx.notify();
-                return;
-            }
-        }
-        let label = match intent {
-            ProjectFolderIntent::OpenFolder => "Develop".to_string(),
-            ProjectFolderIntent::NewWork => NEW_WORK_LABEL.to_string(),
-        };
-        // Opening a folder enters the selected-project launcher. It does not
-        // create a terminal, Work Item, or editor surface. The file explorer
-        // remains hidden until Browse files (or a real surface) is chosen.
-        // Existing tabs keep their own cwd untouched; future terminals inherit
-        // this folder via `create_tab`.
-        if intent == ProjectFolderIntent::OpenFolder {
-            self.project_start_visible = true;
-            self.project_start_mode = None;
-            self.project_start_error = None;
-            // Do NOT pre-set `document_index_root` here: `refresh_sidebar_projects`
-            // owns the root transition (clear + rescan). Pre-setting it makes
-            // the `root != document_index_root` check below false, so the new
-            // folder's tree is never discovered and the explorer keeps showing
-            // the stale root.
-            self.workspace_trust.touch_recent(&root);
-            self.project_start_recent_projects = self.workspace_trust.recent_roots();
-            self.left_panel_visible = true;
-            // The project prompt masks the file sidebar while preserving its
-            // prior visibility for a workspace the user selects afterward.
-            // The checkout is the worktree: record its branch for the prompt
-            // screen's worktree/branch chips and tab titles.
-            self.prompt_branch = super::project_naming::local_branch_name(&root);
-            // A project starts in its own folder; a worktree is the user's
-            // choice from there.
-            self.prompt_selected_worktree = Some(root.clone());
-            // Opening a folder replaces the center surface (matching the
-            // previous terminal-landing behavior): the explorer below must
-            // switch roots instead of early-returning on editor ownership.
-            self.document_center_open = false;
-            // No active tab yet (or tabs belong to other roots), so
-            // `update_active_pane` would early-return — refresh the
-            // explorer explicitly for the new root.
-            refresh_sidebar_projects(self, ctx);
-            apply_sidebar_visibility(self, ctx);
-            self.refresh_all_tab_titles(ctx);
-            self.sync_left_panel(ctx);
-            // The sidebar view caches its search/git context root from tab
-            // switches; with no tab switch happening, point it at the new
-            // folder explicitly so Files and Source Control populate.
-            let sidebar_view = self.project_sidebar_view.clone();
-            let context_root = Some(root.clone());
-            ctx.update_view(&sidebar_view, |sidebar, sidebar_ctx| {
-                sidebar.refresh_workspace_context(context_root, sidebar_ctx);
-            });
-            self.refresh_all_tab_titles(ctx);
-            self.sync_left_panel(ctx);
-            self.workspace_active_agent_tab = None;
-            self.work_item_tab_open = false;
-            self.work_item_tab_active = false;
-            ctx.update_view(&self.prompt_editor, |editor, editor_ctx| {
-                editor.request_focus(editor_ctx);
-            });
-            self.save_session(ctx);
-            self.persistence_writer.flush();
-            self.maybe_resume_pending_start(ctx);
-            ctx.notify();
-            return;
-        }
-        let new_tab =
-            self.create_tab_with_cwd(ctx, Some(label), None, root.clone(), Some(root.clone()));
-        self.active_tab_id = new_tab.id;
-        self.split_tree = None;
-        self.tabs.push(new_tab);
-        self.project_start_visible = false;
-        self.project_start_mode = None;
-        self.project_start_error = None;
-        self.workspace_trust.touch_recent(&root);
-        self.project_start_recent_projects = self.workspace_trust.recent_roots();
-        self.switch_workspace_work_for_tab(self.active_tab_id, ctx);
-        self.left_panel_visible = true;
-        self.right_panel_visible = true;
-        self.right_panel_user_closed = false;
-        self.set_active_terminal_sticky_headers(true, ctx);
-        self.update_active_pane(ctx);
-        self.refresh_all_tab_titles(ctx);
-        self.sync_left_panel(ctx);
-        // New Work is an explicit request for its own workspace pane. The
-        // terminal remains the current runtime owner, but the pane presents
-        // the Work Item surface instead of appearing as an editor tab.
-        self.workspace_active_agent_tab = None;
-        self.document_center_open = false;
-        self.document_terminal_visible = false;
-        self.document_terminal_maximized = false;
-        self.set_document_terminal_backdrops(false, ctx);
-        self.sync_pane_activity(ctx);
-        self.open_work_item_tab(WorkItemView::Conversation, ctx);
-        self.save_session(ctx);
-        self.maybe_resume_pending_start(ctx);
-        ctx.notify();
-    }
-}
-
-impl WorkspaceView {
-    pub(crate) fn select_workspace_layout(
-        &mut self,
-        layout: BuiltInLayout,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        if layout == BuiltInLayout::Shape && self.agentic_workspace_enabled {
-            self.open_work_item_tab(WorkItemView::Conversation, ctx);
-            return;
-        }
-        if !matches!(
-            layout,
-            BuiltInLayout::Shape
-                | BuiltInLayout::Coordinate
-                | BuiltInLayout::Develop
-                | BuiltInLayout::Review
-        ) {
-            return;
-        }
-        if layout != BuiltInLayout::Develop && !self.agentic_workspace_enabled {
-            self.layout_menu_open = false;
-            log::info!(
-                "[agentic-workspace] ignored {:?} layout selection while experimental flag is disabled",
-                layout
-            );
-            ctx.notify();
-            return;
-        }
-
-        // Snapshot Develop before changing the active presentation. This only
-        // records placement metadata; every registered view/process remains
-        // alive and is rendered again when Develop is selected.
-        self.layout_collection = self.capture_layout_collection(ctx);
-        let result = match layout {
-            BuiltInLayout::Shape => self
-                .layout_collection
-                .instance_for(
-                    LayoutScope::WorkItem {
-                        project_id: self.workspace_state.project().id,
-                        work_item_id: self.workspace_work_item_id,
-                    },
-                    BuiltInLayout::Shape,
-                )
-                .cloned()
-                .map(Ok)
-                .unwrap_or_else(|| self.shape_layout_instance()),
-            BuiltInLayout::Coordinate => self
-                .layout_collection
-                .instance_for(
-                    LayoutScope::WorkItem {
-                        project_id: self.workspace_state.project().id,
-                        work_item_id: self.workspace_work_item_id,
-                    },
-                    BuiltInLayout::Coordinate,
-                )
-                .cloned()
-                .map(Ok)
-                .unwrap_or_else(|| self.coordinate_layout_instance()),
-            BuiltInLayout::Review => self
-                .layout_collection
-                .instance_for(
-                    LayoutScope::WorkItem {
-                        project_id: self.workspace_state.project().id,
-                        work_item_id: self.workspace_work_item_id,
-                    },
-                    BuiltInLayout::Review,
-                )
-                .cloned()
-                .map(Ok)
-                .unwrap_or_else(|| self.review_layout_instance()),
-            BuiltInLayout::Develop => self
-                .layout_collection
-                .instance_for(
-                    LayoutScope::Project {
-                        project_id: self.workspace_state.project().id,
-                    },
-                    BuiltInLayout::Develop,
-                )
-                .cloned()
-                .ok_or(dragent_workspace_model::LayoutValidationError::UnknownActiveLayout),
-            _ => return,
-        };
-        match result.and_then(|instance| self.layout_collection.upsert_and_activate(instance)) {
-            Ok(()) => {
-                self.layout_menu_open = false;
-                self.save_session(ctx);
-                ctx.notify();
-            }
-            Err(error) => {
-                log::error!("[workspace-layout] could not switch to {layout:?}: {error}");
-            }
-        }
-    }
 }

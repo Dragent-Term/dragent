@@ -13,7 +13,7 @@ use warpui::elements::{
 use warpui_core::scene::{CornerRadius, Radius};
 
 use crate::console::editor_settings::{
-    CursorStyle, CURSOR_BLINK_RATE_MAX_MS, CURSOR_BLINK_RATE_MIN_MS, FONT_SIZE_MAX, FONT_SIZE_MIN,
+    CursorStyle, CURSOR_BLINK_RATE_MAX_MS, CURSOR_BLINK_RATE_MIN_MS,
     LINE_HEIGHT_PCT_MAX, LINE_HEIGHT_PCT_MIN,
 };
 use crate::theme::Theme;
@@ -28,18 +28,16 @@ use super::super::widgets::{
 };
 use warpui_core::elements::Hoverable;
 
-/// Bundled Inter (the default) first, then the macOS system font, then every
-/// installed family (discovered when the Appearance page opens).
+/// The platform default first (the system font on macOS, bundled Inter
+/// elsewhere), then bundled Inter on macOS, then every installed family
+/// (discovered when the Appearance page opens).
 fn interface_font_options(view: &SettingsView) -> Vec<(Option<String>, String)> {
     let mut opts: Vec<(Option<String>, String)> = vec![(
         None,
         format!("{} (default)", crate::fonts::DEFAULT_UI_FONT_LABEL),
     )];
     #[cfg(target_os = "macos")]
-    opts.push((
-        Some(crate::fonts::SYSTEM_UI_FONT_LABEL.to_string()),
-        format!("{} (system)", crate::fonts::SYSTEM_UI_FONT_LABEL),
-    ));
+    opts.push((Some("Inter".to_string()), "Inter".to_string()));
     for family in &view.available_ui_fonts {
         let listed = opts.iter().any(|(value, _)| {
             value
@@ -99,7 +97,7 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         interface_font_options(view)
             .into_iter()
             .map(|(family, label)| SelectItem {
-                // Choosing Inter by name is the same as the default.
+                // Choosing the default family by name is the same as the default.
                 selected: prefs.ui_font_family == family
                     || (family.is_none()
                         && prefs.ui_font_family.as_deref()
@@ -134,48 +132,169 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         .collect(),
     );
 
-    let current_font_label = prefs
-        .font_family
-        .as_deref()
-        .unwrap_or(crate::fonts::DEFAULT_TERMINAL_FONT_LABEL)
-        .to_string();
-    let font_select = select_control_with_scroll(
-        theme,
-        ui_font,
-        id,
-        view.hover("font_btn"),
-        &current_font_label,
-        200.0,
-        view.picker_open("font"),
-        SettingsAction::TogglePicker("font".to_string()),
-        font_options(view)
-            .into_iter()
-            .map(|(family, label)| SelectItem {
-                selected: prefs.font_family == family
-                    || (family.is_none()
-                        && prefs.font_family.as_deref()
-                            == Some(crate::fonts::DEFAULT_TERMINAL_FONT_LABEL)),
-                enabled: true,
-                hover: view.hover(&format!("font_{label}")),
-                action: SettingsAction::SelectTerminalFont(family),
-                label,
-            })
-            .collect(),
-        Some(view.font_picker_scroll.clone()),
+    let settings = &view.editor_settings;
+    let separate = settings.typography.separate;
+    let mono_select = |key: &str,
+                       current: Option<&str>,
+                       scroll: &warpui::elements::ClippedScrollStateHandle,
+                       pick: fn(Option<String>) -> SettingsAction|
+     -> Box<dyn Element> {
+        let label = current.unwrap_or(crate::fonts::DEFAULT_TERMINAL_FONT_LABEL).to_string();
+        select_control_with_scroll(
+            theme,
+            ui_font,
+            id,
+            view.hover(&format!("{key}_btn")),
+            &label,
+            200.0,
+            view.picker_open(key),
+            SettingsAction::TogglePicker(key.to_string()),
+            font_options(view)
+                .into_iter()
+                .map(|(family, label)| SelectItem {
+                    selected: current.map(str::to_string) == family
+                        || (family.is_none()
+                            && current == Some(crate::fonts::DEFAULT_TERMINAL_FONT_LABEL)),
+                    enabled: true,
+                    hover: view.hover(&format!("{key}_{label}")),
+                    action: pick(family),
+                    label,
+                })
+                .collect(),
+            Some(scroll.clone()),
+        )
+    };
+    let terminal_select = mono_select(
+        "font",
+        settings.terminal_family(),
+        &view.font_picker_scroll,
+        SettingsAction::SelectTerminalFont,
     );
 
-    let font_size_slider = slider_control(
+    // A family picker and a size stepper side by side.
+    let font_control = |select: Box<dyn Element>, stepper: Box<dyn Element>| -> Box<dyn Element> {
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(8.0)
+            .with_child(select)
+            .with_child(stepper)
+            .finish()
+    };
+    let stepper = |key: &str, size: f32, set: fn(f32) -> SettingsAction| -> Box<dyn Element> {
+        size_stepper(view, theme, key, size, set)
+    };
+
+    let interface_row = setting_row(
+        theme,
+        ui_font,
+        "Interface font",
+        Some("Menus, sidebars, settings and every other piece of text that isn't code or a prompt."),
+        font_control(
+            ui_font_select,
+            stepper("interface_size", settings.interface_size(), SettingsAction::SetInterfaceFontSize),
+        ),
+    );
+    let mut rows = vec![interface_row];
+    if separate {
+        let prompt_label = settings
+            .typography
+            .prompt_family
+            .clone()
+            .unwrap_or_else(|| "Same as interface".to_string());
+        let mut prompt_items = vec![SelectItem {
+            label: "Same as interface".to_string(),
+            selected: settings.typography.prompt_family.is_none(),
+            enabled: true,
+            hover: view.hover("prompt_font_same"),
+            action: SettingsAction::SelectPromptFont(None),
+        }];
+        for (family, label) in interface_font_options(view)
+            .into_iter()
+            .skip(1)
+            .chain(font_options(view).into_iter().skip(1))
+        {
+            if prompt_items.iter().any(|item| item.label == label) {
+                continue;
+            }
+            prompt_items.push(SelectItem {
+                selected: settings.typography.prompt_family == family,
+                enabled: true,
+                hover: view.hover(&format!("prompt_font_{label}")),
+                action: SettingsAction::SelectPromptFont(family),
+                label,
+            });
+        }
+        let prompt_select = select_control_with_scroll(
+            theme,
+            ui_font,
+            id,
+            view.hover("prompt_font_btn"),
+            &prompt_label,
+            200.0,
+            view.picker_open("prompt_font"),
+            SettingsAction::TogglePicker("prompt_font".to_string()),
+            prompt_items,
+            Some(view.prompt_font_picker_scroll.clone()),
+        );
+        let code_select = mono_select(
+            "code_font",
+            settings.code_family(),
+            &view.code_font_picker_scroll,
+            SettingsAction::SelectEditorFontFamily,
+        );
+        rows.push(setting_row(
+            theme,
+            ui_font,
+            "Prompt font",
+            Some("Only the boxes you write prompts in. A monospace font works well here too."),
+            font_control(
+                prompt_select,
+                stepper("prompt_size", settings.prompt_size(), SettingsAction::SetPromptFontSize),
+            ),
+        ));
+        rows.push(setting_row(
+            theme,
+            ui_font,
+            "Code font",
+            Some("Editors, diffs, code blocks, paths and commands."),
+            font_control(
+                code_select,
+                stepper("code_size", settings.code_size(), SettingsAction::SetCodeFontSize),
+            ),
+        ));
+        rows.push(setting_row(
+            theme,
+            ui_font,
+            "Terminal font",
+            Some("Terminal output and the command line. Missing fonts fall back to the platform default."),
+            font_control(
+                terminal_select,
+                stepper("terminal_size", settings.terminal_size(), SettingsAction::SetTerminalFontSize),
+            ),
+        ));
+    } else {
+        rows.push(setting_row(
+            theme,
+            ui_font,
+            "Monospace font",
+            Some("Code, diffs, file previews and the terminal. Missing fonts fall back to the platform default."),
+            font_control(
+                terminal_select,
+                stepper("terminal_size", settings.terminal_size(), SettingsAction::SetTerminalFontSize),
+            ),
+        ));
+    }
+    rows.push(toggle_row(
         theme,
         ui_font,
         id,
-        view.slider("font_size"),
-        prefs.clamped_font_size(),
-        FONT_SIZE_MIN..FONT_SIZE_MAX,
-        1.0,
-        format!("{}px", prefs.clamped_font_size() as u32),
-        170.0,
-        SettingsAction::SetTerminalFontSize,
-    );
+        view.hover("separate_fonts"),
+        "Separate fonts",
+        Some("Set the prompt, code and terminal fonts on their own instead of one interface and one monospace font."),
+        separate,
+        SettingsAction::SetSeparateFonts(!separate),
+    ));
+    let text_card = card_rows(theme, rows);
 
     let line_height_slider = slider_control(
         theme,
@@ -191,41 +310,26 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         170.0,
         |v| SettingsAction::SetTerminalLineHeight(v.round() as u32),
     );
-
-    let text_card = card_rows(
+    let mono_card = card_rows(
         theme,
         vec![
             setting_row(
                 theme,
                 ui_font,
-                "Interface font",
-                Some("Menus, sidebars, settings and every other piece of text that isn't code."),
-                ui_font_select,
-            ),
-            setting_row(
-                theme,
-                ui_font,
-                "Code font",
-                Some("Terminals, editors, diffs and code everywhere. Missing fonts fall back to the platform default."),
-                font_select,
-            ),
-            setting_row(
-                theme,
-                ui_font,
-                "Font size",
-                Some("Sizes all text in the app; 14px matches the default."),
-                font_size_slider,
-            ),
-            setting_row(
-                theme,
-                ui_font,
-                "Font weight",
-                Some("Applies to all text; headings stay heavier than body text."),
+                "Monospace weight",
+                Some("How heavy code and terminal text draws. Interface text keeps its own weights."),
                 weight_segmented,
             ),
-            setting_row(theme, ui_font, "Line height", None, line_height_slider),
+            setting_row(
+                theme,
+                ui_font,
+                "Terminal line height",
+                Some("Space between terminal lines."),
+                line_height_slider,
+            ),
         ],
     );
+    let preview_card = typography_preview(view, theme);
 
     // ── Cursor ──────────────────────────────────────────────────────────────
     let cursor_segmented = segmented_control(
@@ -286,107 +390,69 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         ],
     );
 
-    // ── Themes (Warp flow) ────────────────────────────────────────────────
-    // Hero on the page (custom-theme link, OS sync, current-theme card);
-    // the full gallery lives in the side chooser panel.
-    let catalog = Theme::all_infos();
-    let current = catalog
-        .iter()
-        .find(|t| t.id == view.theme_id)
-        .cloned()
-        .unwrap_or_else(|| catalog[0].clone());
-    let mut theme_body = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(12.0)
-        .with_child(link_button(
+    // ── Window material, for the variant on show ───────────────────────────
+    let material = if theme.is_dark {
+        view.translucency_dark
+    } else {
+        view.translucency_light
+    };
+    let mut window_rows = vec![setting_row(
+        theme,
+        ui_font,
+        "Window",
+        Some("Solid is fully opaque. Translucent lets the background image show through the shell."),
+        segmented_control(
             theme,
             ui_font,
             id,
-            view.hover("theme_import_link"),
-            "Create your own custom theme",
-            SettingsAction::ImportTheme,
-        ));
-    if let Some(status) = &view.theme_status_message {
-        theme_body = theme_body.with_child(
-            Text::new(status.clone(), ui_font, crate::theme::text_size(12.0))
-                .with_color(theme.sub_text())
-                .finish(),
-        );
-    }
-    theme_body = theme_body
-        .with_child(toggle_row(
+            vec![
+                SegmentOption {
+                    label: "Solid".to_string(),
+                    selected: material.opaque,
+                    hover: view.hover("theme_material_solid"),
+                    action: SettingsAction::ThemeMaterialOpaque(true),
+                },
+                SegmentOption {
+                    label: "Translucent".to_string(),
+                    selected: !material.opaque,
+                    hover: view.hover("theme_material_translucent"),
+                    action: SettingsAction::ThemeMaterialOpaque(false),
+                },
+            ],
+        ),
+    )];
+    if !material.opaque {
+        window_rows.push(setting_row(
             theme,
             ui_font,
-            id,
-            view.hover("theme_sync_os"),
-            "Sync with OS",
-            None,
-            view.theme_sync_os,
-            SettingsAction::ToggleThemeSyncOs,
-        ))
-        .with_child(
-            Text::new(
-                "Automatically switch between light and dark themes when your system does."
-                    .to_string(),
+            "Opacity",
+            Some("How see-through the glass fill is."),
+            slider_control(
+                theme,
                 ui_font,
-                crate::theme::text_size(12.5),
-            )
-            .with_color(theme.sub_text())
-            .finish(),
-        );
-    {
-        let current_owned = current.clone();
-        let current_name = current.name.clone();
-        let box_bg = theme.surface_1();
-        let box_border = theme.outline();
-        let box_text = theme.main_text();
-        let chrome_owned = *theme;
-        theme_body = theme_body.with_child(Box::new(
-            Hoverable::new(view.hover("theme_hero"), move |_| {
-                let hero_preview = super::super::widgets::theme_preview_card(
-                    &chrome_owned,
-                    &current_owned.theme,
-                    ui_font,
-                    false,
-                    false,
-                    current_owned
-                        .bg_image
-                        .as_ref()
-                        .map(|background| background.thumb_asset_source()),
-                );
-                Container::new(
-                    Flex::row()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(16.0)
-                        .with_child(
-                            Text::new(
-                                "Current theme".to_string(),
-                                ui_font,
-                                crate::theme::text_size(14.0),
-                            )
-                            .with_color(box_text)
-                            .finish(),
-                        )
-                        .with_child(ConstrainedBox::new(hero_preview).with_width(220.0).finish())
-                        .with_child(
-                            Text::new(current_name.clone(), ui_font, crate::theme::text_size(14.0))
-                                .with_color(box_text)
-                                .finish(),
-                        )
-                        .finish(),
-                )
-                .with_background_color(box_bg)
-                .with_border(Border::all(1.0).with_border_color(box_border))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
-                .with_uniform_padding(14.0)
-                .finish()
-            })
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action_for(id, SettingsAction::OpenThemeChooser);
-            }),
+                id,
+                view.slider("translucency_opacity"),
+                material.opacity as f32,
+                15.0..100.0,
+                1.0,
+                format!("{}%", material.opacity),
+                170.0,
+                |v| SettingsAction::ThemeTranslucencyOpacity(v.round() as u32),
+            ),
+        ));
+        window_rows.push(toggle_row(
+            theme,
+            ui_font,
+            id,
+            view.hover("theme_sidebar_only_glass"),
+            "Sidebar only",
+            Some("Glass only on the sidebar and rail; content stays opaque."),
+            material.sidebar_only,
+            SettingsAction::ToggleThemeSidebarOnlyGlass,
         ));
     }
+    let window_card = card_rows(theme, window_rows);
+    let app_icon_card = app_icon_picker(view, theme);
 
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -396,203 +462,244 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             theme,
             ui_font,
             "Appearance",
-            "Themes, text, and cursor — everything that changes how the app looks.",
+            "Colour scheme, themes, text and cursor — everything that changes how the app looks.",
         ))
-        .with_child(group_label(theme, ui_font, "Text"))
+        .with_child(super::appearance_themes::render_color_scheme(view, theme))
+        .with_child(super::appearance_themes::render_theme_library(view, theme))
+        .with_child(group_label(theme, ui_font, "Window"))
+        .with_child(window_card)
+        .with_child(group_label(theme, ui_font, "App icon"))
+        .with_child(app_icon_card)
+        .with_child(group_label(theme, ui_font, "Typography"))
+        .with_child(preview_card)
         .with_child(text_card)
+        .with_child(mono_card)
         .with_child(group_label(theme, ui_font, "Cursor"))
         .with_child(cursor_card)
-        .with_child(setting_group(
-            theme,
-            ui_font,
-            "Themes",
-            vec![theme_body.finish()],
-        ))
         .finish()
 }
 
-/// Filtered theme gallery (search + virtualized preview list), shared by the
-/// side chooser panel. Rows render lazily in-viewport (Warp speed pattern).
-pub(crate) fn theme_gallery_list(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
+
+/// A size with − and + beside it, one pixel a step.
+fn size_stepper(
+    view: &SettingsView,
+    theme: &Theme,
+    key: &str,
+    size: f32,
+    set: fn(f32) -> SettingsAction,
+) -> Box<dyn Element> {
+    use crate::machine_ui::{button, Size, Variant};
     let ui_font = view.ui_font;
     let id = view.view_id;
-    let query = view.theme_search_query.trim().to_lowercase();
-
-    let catalog = Theme::all_infos();
-    let matches: Vec<crate::theme::ThemeInfo> = catalog
-        .iter()
-        .filter(|t| {
-            query.is_empty()
-                || t.name.to_lowercase().contains(&query)
-                || t.id.to_lowercase().contains(&query)
-        })
-        .cloned()
-        .collect();
-
-    let hover_states: Vec<_> = matches
-        .iter()
-        .map(|info| view.hover(&format!("theme_{}", info.id)))
-        .collect();
-    let row_count = matches.len();
-    let chrome_theme = *theme;
-    let selected_theme_id = view.theme_id.clone();
-    let theme_list = if row_count == 0 {
-        None
-    } else {
-        let rows = UniformList::new(
-            view.theme_list_state.clone(),
-            row_count,
-            move |range, _app| {
-                range
-                    .map(|index| {
-                        let info = &matches[index];
-                        let thumb = info
-                            .bg_image
-                            .as_ref()
-                            .map(|background| background.thumb_asset_source());
-                        Container::new(theme_row(
-                            &chrome_theme,
-                            &info.theme,
-                            ui_font,
-                            id,
-                            hover_states[index].clone(),
-                            &info.name,
-                            info.id,
-                            selected_theme_id == info.id,
-                            thumb,
-                        ))
-                        .with_padding_bottom(8.0)
-                        .finish()
-                    })
-                    .collect::<Vec<_>>()
-                    .into_iter()
-            },
-        );
-        let scrollable = Scrollable::vertical(
-            view.theme_list_scroll.clone(),
-            rows.finish_scrollable(),
-            ScrollbarWidth::None,
-            theme.disabled_text().into(),
-            theme.sub_text().into(),
-            theme.background.into(),
+    let step = |label: &str, hover: &str, to: f32| {
+        button(
+            theme,
+            ui_font,
+            id,
+            view.hover(&format!("{key}_{hover}")),
+            None,
+            label,
+            Variant::Ghost,
+            Size::Xs,
+            true,
+            set(to),
         )
-        .finish();
-        Some(scrollable)
     };
+    Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(2.0)
+        .with_child(step("−", "down", size - 1.0))
+        .with_child(
+            ConstrainedBox::new(
+                warpui::elements::Align::new(
+                    Text::new(
+                        format!("{} px", size.round() as u32),
+                        ui_font,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
+                )
+                .finish(),
+            )
+            .with_width(crate::theme::scaled(44.0))
+            .finish(),
+        )
+        .with_child(step("+", "up", size + 1.0))
+        .finish()
+}
 
-    let footer: Option<Box<dyn Element>> = if row_count == 0 {
-        Some(
+/// The Dock icon choices: each style's real PNG at 64 px with its label
+/// below, the chosen one ringed in the accent. Every tile is fixed-size, so
+/// the row never needs an `Expanded` in an unbounded flex.
+fn app_icon_picker(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
+    use warpui::elements::Image;
+    use warpui_core::assets::asset_cache::AssetSource;
+    use warpui_core::image_cache::CacheOption;
+    use warpui_core::platform::Cursor;
+
+    let ui_font = view.ui_font;
+    let id = view.view_id;
+    let current = view.app_icon_style;
+    let chrome = *theme;
+
+    let mut tiles = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_spacing(12.0);
+    for style in crate::app_icon::AppIconStyle::ALL {
+        let selected = style == current;
+        let tile = Hoverable::new(view.hover(&format!("app_icon_{}", style.as_cli())), move |state| {
+            let (border_width, border) = if selected {
+                (2.0, chrome.accent)
+            } else {
+                (1.0, chrome.outline())
+            };
+            let background = if selected || state.is_hovered() {
+                chrome.surface_1()
+            } else {
+                warpui::color::ColorU::transparent_black()
+            };
+            let image = ConstrainedBox::new(
+                Image::new(
+                    AssetSource::Bundled {
+                        path: style.asset_path(),
+                    },
+                    CacheOption::BySize,
+                )
+                .contain()
+                .finish(),
+            )
+            .with_width(64.0)
+            .with_height(64.0)
+            .finish();
+            Container::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_main_axis_size(MainAxisSize::Min)
+                    .with_spacing(6.0)
+                    .with_child(image)
+                    .with_child(
+                        Text::new(
+                            style.label().to_string(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(if selected {
+                            chrome.main_text()
+                        } else {
+                            chrome.sub_text()
+                        })
+                        .finish(),
+                    )
+                    .finish(),
+            )
+            .with_background_color(background)
+            .with_border(Border::all(border_width).with_border_color(border))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
+            .with_uniform_padding(6.0)
+            .finish()
+        })
+        .with_cursor(Cursor::PointingHand)
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(id, SettingsAction::SelectAppIcon(style));
+        })
+        .finish();
+        tiles = tiles.with_child(tile);
+    }
+
+    let content = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_spacing(10.0)
+        .with_child(tiles.finish())
+        .with_child(
             Text::new(
-                format!("No themes match “{}”.", view.theme_search_query.trim()),
+                "Changes the icon in the Dock while Dragent is running.".to_string(),
                 ui_font,
-                crate::theme::text_size(12.5),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.sub_text())
             .finish(),
         )
-    } else {
-        None
-    };
-
-    let search_box = crate::shared_input::shared_input(
+        .finish();
+    card_rows(
         theme,
-        &view.theme_search_editor,
-        crate::shared_input::SharedInputOpts {
-            width: crate::shared_input::SharedInputWidth::Fill,
-            radius: 10.0,
-            background: Some(theme.surface_1()),
-            border: Some(theme.outline()),
-            pad_left: 10.0,
-            pad_right: 10.0,
-            pad_top: 10.0,
-            pad_bottom: 10.0,
-            ..Default::default()
-        },
-    );
-
-    // Capped against the captured pane height (unbounded-height ancestor
-    // above): sizes to content when short, scrolls when tall. Room reserved
-    // for the panel header, subtitle, and search box.
-    let list_max_h = (view.pane_height() - 220.0).max(200.0);
-    let mut body = Flex::column()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_main_axis_size(MainAxisSize::Min)
-        .with_spacing(12.0)
-        .with_child(search_box);
-    if let Some(theme_list) = theme_list {
-        body = body.with_child(
-            ConstrainedBox::new(theme_list)
-                .with_max_height(list_max_h)
-                .finish(),
-        );
-    }
-    if let Some(footer) = footer {
-        body = body.with_child(footer);
-    }
-    body.finish()
+        vec![Container::new(content)
+            .with_padding_left(16.0)
+            .with_padding_right(16.0)
+            .with_padding_top(14.0)
+            .with_padding_bottom(14.0)
+            .finish()],
+    )
 }
 
-/// Theme chooser side panel (Warp flow): title, subtitle, close control, and
-/// the shared filterable gallery. Selecting a theme applies it live; the
-/// panel stays open for browsing until dismissed.
-pub fn render_theme_chooser(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
+/// How each kind of text reads with the fonts and sizes chosen below: the
+/// interface, a prompt, code and terminal output, each in its own font.
+fn typography_preview(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
+    use crate::theme::type_scale;
     let ui_font = view.ui_font;
-    let id = view.view_id;
-
-    let header = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-        .with_main_axis_size(MainAxisSize::Max)
-        .with_main_axis_alignment(warpui::elements::MainAxisAlignment::SpaceBetween)
-        .with_child(
-            Text::new("Themes".to_string(), ui_font, crate::theme::text_size(17.0))
-                .with_color(theme.main_text())
-                .finish(),
-        )
-        .with_child(Box::new(
-            Hoverable::new(view.hover("theme_chooser_close"), move |state| {
-                Container::new(
-                    Text::new("✕".to_string(), ui_font, crate::theme::text_size(13.0))
-                        .with_color(if state.is_hovered() {
-                            theme.main_text()
-                        } else {
-                            theme.disabled_text()
-                        })
+    let settings = &view.editor_settings;
+    let separate = settings.typography.separate;
+    let caption = |text: &str| -> Box<dyn Element> {
+        Text::new(text.to_string(), ui_font, type_scale::caption())
+            .with_color(theme.sub_text())
+            .finish()
+    };
+    let sample = |label: &str, family, size: f32, text: &str| -> Box<dyn Element> {
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_child(
+                ConstrainedBox::new(caption(label))
+                    .with_width(crate::theme::scaled(86.0))
+                    .finish(),
+            )
+            .with_child(
+                warpui::elements::Shrinkable::new(
+                    1.0,
+                    Text::new(text.to_string(), family, size)
+                        .with_color(theme.main_text())
+                        .soft_wrap(false)
+                        .with_clip(warpui::text_layout::ClipConfig::ellipsis())
                         .finish(),
                 )
-                .with_uniform_padding(6.0)
-                .finish()
-            })
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action_for(id, SettingsAction::CloseThemeChooser);
-            }),
-        ))
-        .finish();
-
-    let panel = Container::new(
-        Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_main_axis_size(MainAxisSize::Min)
-            .with_spacing(10.0)
-            .with_child(header)
-            .with_child(
-                Text::new(
-                    "Change your current theme.".to_string(),
-                    ui_font,
-                    crate::theme::text_size(12.5),
-                )
-                .with_color(theme.sub_text())
                 .finish(),
             )
-            .with_child(theme_gallery_list(view, theme))
-            .finish(),
-    )
-    .with_background_color(theme.sidebar_background())
-    .with_border(Border::left(1.0).with_border_color(theme.border()))
-    .with_padding_left(16.0)
-    .with_padding_right(16.0)
-    .with_padding_top(16.0)
-    .with_padding_bottom(16.0)
-    .finish();
-
-    ConstrainedBox::new(panel).with_width(320.0).finish()
+            .finish()
+    };
+    let mut column = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_spacing(10.0)
+        .with_child(sample(
+            "Interface",
+            ui_font,
+            type_scale::body(),
+            "Sidebars, menus and settings read like this.",
+        ));
+    if separate {
+        column = column.with_child(sample(
+            "Prompt",
+            crate::fonts::prompt_role(ui_font),
+            crate::theme::prompt_font_size(),
+            "Add sign-in with GitHub and keep the session for a week",
+        ));
+        column = column.with_child(sample(
+            "Code",
+            crate::fonts::code_role(ui_font),
+            crate::theme::code_font_size(),
+            "fn main() { println!(\"Hello, Dragent\"); }",
+        ));
+    }
+    column = column.with_child(sample(
+        "Terminal",
+        crate::fonts::terminal_role(ui_font),
+        crate::theme::mono_font_size(),
+        "$ cargo test   test result: ok. 128 passed",
+    ));
+    Container::new(column.finish())
+        .with_uniform_padding(16.0)
+        .with_background_color(theme.surface_1())
+        .with_border(Border::all(1.0).with_border_color(theme.outline()))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+        .finish()
 }

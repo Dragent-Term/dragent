@@ -152,8 +152,25 @@ impl Default for Background {
             num_cpus::get()
         };
 
-        Self::new(num_threads, |i| format!("background-executor-{i}"))
+        let background = Self::new(num_threads, |i| format!("background-executor-{i}"));
+        if let Some(runtime) = &background.runtime {
+            // The first app executor in the process is the shared runtime.
+            let _ = SHARED_RUNTIME.set(runtime.handle().clone());
+        }
+        background
     }
+}
+
+/// The app's background runtime, shared with code that needs a Tokio
+/// runtime of its own (for example MCP clients), so the process runs one
+/// pool of worker threads instead of one per subsystem.
+static SHARED_RUNTIME: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
+
+/// A handle to the shared background runtime, once the app has created it.
+/// `Handle::block_on` works from any thread that isn't itself running async
+/// code, like `Runtime::block_on`.
+pub fn shared_runtime_handle() -> Option<tokio::runtime::Handle> {
+    SHARED_RUNTIME.get().cloned()
 }
 
 impl Background {

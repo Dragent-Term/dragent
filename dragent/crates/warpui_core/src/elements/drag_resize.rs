@@ -86,6 +86,9 @@ pub struct DragResizeElement {
     origin: Option<Point>,
     child_max_z_index: Option<ZIndex>,
     is_hovering: bool,
+    /// Extra grab distance beyond the element's own bounds, so a hairline
+    /// divider can be 1px wide and still easy to grab.
+    hit_slop: f32,
 }
 
 impl DragResizeElement {
@@ -122,7 +125,23 @@ impl DragResizeElement {
             origin: None,
             child_max_z_index: None,
             is_hovering: false,
+            hit_slop: 0.0,
         }
+    }
+
+    /// Grab the divider up to `slop` pixels beyond its painted bounds.
+    pub fn with_hit_slop(mut self, slop: f32) -> Self {
+        self.hit_slop = slop.max(0.0);
+        self
+    }
+
+    /// Whether `position` is within the element (plus its hit slop).
+    fn hit(&self, ctx: &EventContext, position: Vector2F) -> bool {
+        let (Some(origin), Some(size)) = (self.origin, self.size()) else {
+            return false;
+        };
+        ctx.visible_rect(origin, size)
+            .is_some_and(|rect| rect.dilate(Vector2F::splat(self.hit_slop)).contains_point(position))
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, DragResizeState> {
@@ -174,14 +193,10 @@ impl Element for DragResizeElement {
                 if child_handled {
                     return true;
                 }
-                // Check if the click is within our bounds.
-                if let (Some(origin), Some(size)) = (self.origin, self.size()) {
-                    if let Some(rect) = ctx.visible_rect(origin, size) {
-                        if rect.contains_point(*position) {
-                            self.state().begin(position.x(), position.y());
-                            return true;
-                        }
-                    }
+                // Check if the click is within our bounds (plus the slop).
+                if self.hit(ctx, *position) {
+                    self.state().begin(position.x(), position.y());
+                    return true;
                 }
                 false
             }
@@ -216,12 +231,7 @@ impl Element for DragResizeElement {
                     return true;
                 }
 
-                let is_hovering = if let (Some(origin), Some(size)) = (self.origin, self.size()) {
-                    ctx.visible_rect(origin, size)
-                        .is_some_and(|rect| rect.contains_point(*position))
-                } else {
-                    false
-                };
+                let is_hovering = self.hit(ctx, *position);
                 let was_hovering = mem::replace(&mut self.is_hovering, is_hovering);
 
                 if is_hovering && !was_hovering {

@@ -15,7 +15,7 @@
 //! totals are cached under Dragent's home and only changed files are read
 //! again.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -26,7 +26,7 @@ use serde_json::Value;
 /// History kept and offered: 90 days.
 pub const MAX_DAYS: i64 = 90;
 /// Bump when what a cached file row means changes.
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 
 // ── Rows ─────────────────────────────────────────────────────────────────────
 
@@ -50,6 +50,10 @@ pub struct Row {
     /// What the agent itself recorded spending, in dollars (per-token plans).
     #[serde(default)]
     pub recorded_cost: f64,
+    /// The sessions (conversations) this use came from, so a range can
+    /// count each one once however many days or models it spans.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub sessions: BTreeSet<String>,
 }
 
 impl Row {
@@ -64,6 +68,7 @@ impl Row {
         self.cache_write_1h += other.cache_write_1h;
         self.replies += other.replies;
         self.recorded_cost += other.recorded_cost;
+        self.sessions.extend(other.sessions.iter().cloned());
     }
 }
 
@@ -254,6 +259,15 @@ fn recent_files(root: &Path, extensions: &[&str], since: i64) -> Vec<PathBuf> {
     files
 }
 
+/// A file-per-session source's session key: its file name.
+fn file_session(path: &Path) -> String {
+    path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn one(session: String) -> BTreeSet<String> {
+    if session.is_empty() { BTreeSet::new() } else { BTreeSet::from([session]) }
+}
+
 fn lines(path: &Path) -> impl Iterator<Item = String> {
     std::fs::File::open(path)
         .into_iter()
@@ -305,6 +319,10 @@ fn read_claude(path: &Path) -> Vec<Row> {
         let Some(day) = value.get("timestamp").and_then(Value::as_str).and_then(parse_time).and_then(local_day) else {
             continue;
         };
+        let session = value
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .map_or_else(|| file_session(path), str::to_string);
         let written = as_u64(usage.get("cache_creation_input_tokens"));
         let hour = as_u64(usage.pointer("/cache_creation/ephemeral_1h_input_tokens"));
         rows.push(Row {
@@ -319,6 +337,7 @@ fn read_claude(path: &Path) -> Vec<Row> {
             cache_write_1h: hour,
             replies: 1,
             recorded_cost: 0.0,
+            sessions: one(session),
         });
     }
     rows
@@ -341,6 +360,7 @@ fn codex_homes() -> Vec<PathBuf> {
 fn read_codex(path: &Path) -> Vec<Row> {
     let mut rows = Vec::new();
     let (mut model, mut project) = (String::from("unknown"), None);
+    let mut session = file_session(path);
     let mut previous: Option<(u64, u64, u64, u64)> = None;
     for line in lines(path) {
         let interesting = line.contains("\"token_count\"") || line.contains("\"turn_context\"") || line.contains("\"session_meta\"");
@@ -352,6 +372,9 @@ fn read_codex(path: &Path) -> Vec<Row> {
         match value.get("type").and_then(Value::as_str) {
             Some("session_meta") => {
                 project = payload.get("cwd").and_then(Value::as_str).map(str::to_string);
+                if let Some(id) = payload.get("id").and_then(Value::as_str) {
+                    session = id.to_string();
+                }
             }
             Some("turn_context") => {
                 if let Some(name) = payload.get("model").and_then(Value::as_str) {
@@ -386,6 +409,7 @@ fn read_codex(path: &Path) -> Vec<Row> {
                     output: reading.2.saturating_sub(before.2),
                     cache_read: cached,
                     replies: 1,
+                    sessions: one(session.clone()),
                     ..Default::default()
                 });
             }
@@ -441,6 +465,7 @@ fn read_gemini_family(agent: &'static str) -> impl Fn(&Path) -> Vec<Row> {
                 output: as_u64(tokens.get("output")) + as_u64(tokens.get("thoughts")),
                 cache_read: cached,
                 replies: 1,
+                sessions: one(file_session(path)),
                 ..Default::default()
             });
         }
@@ -468,46 +493,205 @@ fn data_home() -> Option<PathBuf> {
         .or_else(|| dirs::home_dir().map(|home| home.join(".local/share")))
 }
 
+/// One OpenCode-family message as last read.
+struct SeenMessage {
+    /// `time_created`, in milliseconds.
+    created: i64,
+    /// `time_updated` when it was read.
+    updated: i64,
+    /// Its reply without the day (worked out on every read, so a time zone
+    /// change applies), or `None` when it is not a counted reply.
+    reply: Option<Row>,
+}
+
+/// An OpenCode-family database's messages as last read, by rowid, so a
+/// refresh reads only messages that are new or changed. These databases
+/// hold every message's full text (tens of gigabytes): reading and parsing
+/// all of it took a core for seconds on every refresh. Kept in rowid order,
+/// the order a full scan adds them up in, so recorded costs come to the
+/// same bits.
+#[derive(Default)]
+struct OpencodeSeen {
+    messages: BTreeMap<i64, SeenMessage>,
+    /// When every message's `time_updated` was last compared.
+    checked_all: Option<std::time::Instant>,
+}
+
+/// Messages younger than this may still be changing (a reply streaming,
+/// tokens filled in at the end): their `time_updated` is compared on every
+/// refresh.
+const OPENCODE_ACTIVE_MS: i64 = 24 * 3_600_000;
+/// How often every message's `time_updated` is compared, for the rare
+/// later edit of an older one.
+const OPENCODE_FULL_CHECK: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+static OPENCODE_SEEN: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, OpencodeSeen>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// A message's `data` cut down to what [`opencode_reply`] reads; empty for
+/// rows that cannot be a counted reply. Replies are a few KB; user messages
+/// with attachments run to tens of MB, and `octet_length` sizes a value
+/// without loading it, so those are passed over unread.
+const OPENCODE_REPLY_FIELDS: &str = "CASE WHEN octet_length(data) <= 1048576 AND json_valid(data) AND instr(data, '\"tokens\"') > 0 \
+     AND json_extract(data, '$.role') = 'assistant' THEN json_object(\
+     'role', 'assistant', \
+     'modelID', json_extract(data, '$.modelID'), \
+     'path', json_extract(data, '$.path'), \
+     'tokens', json_extract(data, '$.tokens'), \
+     'cost', json_extract(data, '$.cost'), \
+     'sessionID', json_extract(data, '$.sessionID')) ELSE '' END";
+
 fn read_opencode_family(agent: &str, database: &Path, since: i64) -> Vec<Row> {
+    let mut all = OPENCODE_SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let seen = all.entry(database.to_path_buf()).or_default();
+    read_opencode_family_into(seen, agent, database, since)
+}
+
+/// Bring `seen` up to date with `database` and return its replies since
+/// `since`. Every refresh walks only the small (session, created, id) index
+/// for which messages exist; a message's row is read only when it is new,
+/// recent, or due for the periodic full comparison, and its `data` only
+/// when it is new or its `time_updated` moved.
+fn read_opencode_family_into(seen: &mut OpencodeSeen, agent: &str, database: &Path, since: i64) -> Vec<Row> {
     use diesel::prelude::*;
     use diesel::sql_types::{BigInt, Text};
     #[derive(QueryableByName)]
-    struct Message {
+    struct Created {
+        #[diesel(sql_type = BigInt)]
+        id: i64,
         #[diesel(sql_type = BigInt)]
         time_created: i64,
+    }
+    #[derive(QueryableByName)]
+    struct Stamp {
+        #[diesel(sql_type = BigInt)]
+        id: i64,
+        #[diesel(sql_type = BigInt)]
+        time_updated: i64,
+    }
+    #[derive(QueryableByName)]
+    struct Message {
+        #[diesel(sql_type = BigInt)]
+        id: i64,
+        #[diesel(sql_type = BigInt)]
+        time_created: i64,
+        #[diesel(sql_type = BigInt)]
+        time_updated: i64,
         #[diesel(sql_type = Text)]
         data: String,
     }
-    let Some(mut connection) = open_read_only(database) else { return Vec::new() };
-    let messages: Vec<Message> = diesel::sql_query(
-        "SELECT time_created, data FROM message WHERE time_created >= ? AND data LIKE '%\"tokens\"%'",
-    )
-    .bind::<BigInt, _>(since * 1000)
-    .load(&mut connection)
-    .unwrap_or_default();
-    let mut rows = Vec::new();
-    for message in messages {
-        let Ok(data) = serde_json::from_str::<Value>(&message.data) else { continue };
-        if data.get("role").and_then(Value::as_str) != Some("assistant") {
-            continue;
-        }
-        let tokens = &data["tokens"];
-        let Some(day) = local_day(message.time_created / 1000) else { continue };
-        rows.push(Row {
-            agent: agent.into(),
-            model: data.get("modelID").and_then(Value::as_str).unwrap_or("unknown").to_string(),
-            day,
-            project: data.pointer("/path/root").or_else(|| data.pointer("/path/cwd")).and_then(Value::as_str).map(str::to_string),
-            input: as_u64(tokens.get("input")),
-            output: as_u64(tokens.get("output")) + as_u64(tokens.get("reasoning")),
-            cache_read: as_u64(tokens.pointer("/cache/read")),
-            cache_write_5m: as_u64(tokens.pointer("/cache/write")),
-            replies: 1,
-            recorded_cost: data.get("cost").and_then(Value::as_f64).unwrap_or(0.0),
-            ..Default::default()
-        });
+    let Some(mut connection) = open_read_only(database) else {
+        *seen = OpencodeSeen::default();
+        return Vec::new();
+    };
+    let since_ms = since * 1000;
+    // SQLite answers this from the covering (session_id, time_created, id)
+    // index, never touching the rows.
+    let Ok(existing) = diesel::sql_query("SELECT rowid AS id, time_created FROM message WHERE time_created >= ?")
+        .bind::<BigInt, _>(since_ms)
+        .load::<Created>(&mut connection)
+    else {
+        // Unreadable now (busy, schema change): keep what was read before.
+        return replies(&seen.messages, agent);
+    };
+    let existing: BTreeMap<i64, i64> = existing.into_iter().map(|row| (row.id, row.time_created)).collect();
+    // Gone, or fell out of the window.
+    seen.messages.retain(|id, _| existing.contains_key(id));
+    let full = seen.checked_all.is_none_or(|at| at.elapsed() >= OPENCODE_FULL_CHECK);
+    let stamps: Vec<Stamp> = if full {
+        // `time_updated` sits before `data` in each record, so this reads
+        // each row's first page, never the text's overflow pages.
+        diesel::sql_query("SELECT rowid AS id, time_updated FROM message WHERE time_created >= ?")
+            .bind::<BigInt, _>(since_ms)
+            .load(&mut connection)
+            .unwrap_or_default()
+    } else {
+        let active_since = now() * 1000 - OPENCODE_ACTIVE_MS;
+        let active: Vec<i64> = seen
+            .messages
+            .iter()
+            .filter(|(_, message)| message.created >= active_since)
+            .map(|(id, _)| *id)
+            .collect();
+        active
+            .chunks(500)
+            .flat_map(|chunk| {
+                let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+                diesel::sql_query(format!("SELECT rowid AS id, time_updated FROM message WHERE rowid IN ({ids})"))
+                    .load::<Stamp>(&mut connection)
+                    .unwrap_or_default()
+            })
+            .collect()
+    };
+    if full {
+        seen.checked_all = Some(std::time::Instant::now());
     }
-    rows
+    let mut changed: Vec<i64> = existing.keys().filter(|id| !seen.messages.contains_key(id)).copied().collect();
+    changed.extend(
+        stamps
+            .iter()
+            .filter(|stamp| seen.messages.get(&stamp.id).is_some_and(|message| message.updated != stamp.time_updated))
+            .map(|stamp| stamp.id),
+    );
+    changed.sort_unstable();
+    changed.dedup();
+    for chunk in changed.chunks(500) {
+        let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        // Only the fields `opencode_reply` reads leave SQLite. Copying whole
+        // `data` texts across (500 rows at once, every message new on the
+        // first pass after launch) cost hundreds of MB at startup.
+        let Ok(messages) = diesel::sql_query(format!("SELECT rowid AS id, time_created, time_updated, {OPENCODE_REPLY_FIELDS} AS data FROM message WHERE rowid IN ({ids})"))
+        .load::<Message>(&mut connection) else {
+            continue;
+        };
+        for message in messages {
+            seen.messages.insert(
+                message.id,
+                SeenMessage {
+                    created: message.time_created,
+                    updated: message.time_updated,
+                    reply: opencode_reply(agent, &message.data),
+                },
+            );
+        }
+    }
+    replies(&seen.messages, agent)
+}
+
+fn replies(seen: &BTreeMap<i64, SeenMessage>, agent: &str) -> Vec<Row> {
+    seen.values()
+        .filter_map(|message| {
+            let row = message.reply.as_ref()?;
+            let day = local_day(message.created / 1000)?;
+            Some(Row { agent: agent.into(), day, ..row.clone() })
+        })
+        .collect()
+}
+
+/// A message's reply, or `None` when it is not an assistant message
+/// recording `tokens`.
+fn opencode_reply(agent: &str, text: &str) -> Option<Row> {
+    if !text.contains("\"tokens\"") {
+        return None;
+    }
+    let data = serde_json::from_str::<Value>(text).ok()?;
+    if data.get("role").and_then(Value::as_str) != Some("assistant") {
+        return None;
+    }
+    let tokens = &data["tokens"];
+    Some(Row {
+        agent: agent.into(),
+        model: data.get("modelID").and_then(Value::as_str).unwrap_or("unknown").to_string(),
+        project: data.pointer("/path/root").or_else(|| data.pointer("/path/cwd")).and_then(Value::as_str).map(str::to_string),
+        input: as_u64(tokens.get("input")),
+        output: as_u64(tokens.get("output")) + as_u64(tokens.get("reasoning")),
+        cache_read: as_u64(tokens.pointer("/cache/read")),
+        cache_write_5m: as_u64(tokens.pointer("/cache/write")),
+        replies: 1,
+        recorded_cost: data.get("cost").and_then(Value::as_f64).unwrap_or(0.0),
+        sessions: one(data.get("sessionID").and_then(Value::as_str).unwrap_or_default().to_string()),
+        ..Default::default()
+    })
 }
 
 fn read_copilot(database: &Path, since: i64) -> Vec<Row> {
@@ -571,22 +755,55 @@ fn read_copilot(database: &Path, since: i64) -> Vec<Row> {
 /// (it reads every recent conversation), quick after that. Blocking: call it
 /// off the UI thread.
 pub fn collect() -> Vec<Row> {
+    collect_inner(&mut Vec::new())
+}
+
+/// [`collect`] plus the reads that failed (an agent record folder the OS
+/// would not let us open, say), so a usage screen can say why a source is
+/// missing instead of showing a silent zero.
+pub fn collect_with_errors() -> (Vec<Row>, Vec<String>) {
+    let mut errors = Vec::new();
+    let rows = collect_inner(&mut errors);
+    (rows, errors)
+}
+
+/// Note a source folder that exists but cannot be opened (the OS denied
+/// it): the scan continues with the other agents, and the caller can
+/// surface why this one is missing.
+fn probe(root: &Path, errors: &mut Vec<String>) {
+    if root.exists() {
+        if let Err(error) = std::fs::read_dir(root) {
+            errors.push(format!("Couldn't read {}: {error}", root.display()));
+        }
+    }
+}
+
+fn collect_inner(errors: &mut Vec<String>) -> Vec<Row> {
+    // One read at a time across the app (every window's rail, Settings, the
+    // phone companion): a second caller waits, then finds the caches warm.
+    static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _reading = READING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let since = now() - MAX_DAYS * 86_400;
     let mut cache = load_cache();
     let mut seen = Vec::new();
     let mut rows = Vec::new();
     for home in claude_homes() {
-        for file in recent_files(&home.join("projects"), &["jsonl"], since) {
+        let root = home.join("projects");
+        probe(&root, errors);
+        for file in recent_files(&root, &["jsonl"], since) {
             rows.extend(file_rows(&mut cache, &mut seen, &file, read_claude));
         }
     }
     for home in codex_homes() {
-        for file in recent_files(&home.join("sessions"), &["jsonl"], since) {
+        let root = home.join("sessions");
+        probe(&root, errors);
+        for file in recent_files(&root, &["jsonl"], since) {
             rows.extend(file_rows(&mut cache, &mut seen, &file, read_codex));
         }
     }
     for (agent, folder) in [("gemini", ".gemini/tmp"), ("qwen", ".qwen/tmp")] {
         let Some(root) = dirs::home_dir().map(|home| home.join(folder)) else { continue };
+        probe(&root, errors);
         let read = read_gemini_family(agent);
         for file in recent_files(&root, &["json", "jsonl"], since) {
             if file.components().any(|part| part.as_os_str() == "chats") {
@@ -692,6 +909,51 @@ pub fn summarise(rows: &[Row], days: i32) -> Summary {
     Summary { from, to, total, days: per_day.into_iter().collect(), agents, models, projects }
 }
 
+/// One agent's use over the last few days: what the rail's usage card
+/// lists under Details.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Recent {
+    pub tokens: u64,
+    /// Distinct sessions with any use in the range.
+    pub sessions: usize,
+}
+
+/// `agent`'s tokens and sessions over the last `days` days (1 = today).
+pub fn recent(rows: &[Row], agent: &str, days: i32) -> Recent {
+    let to = today();
+    let from = to - days.max(1) + 1;
+    let mut tokens = 0;
+    let mut sessions = BTreeSet::new();
+    for row in rows.iter().filter(|row| row.agent == agent && row.day >= from && row.day <= to) {
+        tokens += row.input + row.output + row.cache_read + row.cache_write_5m + row.cache_write_1h;
+        sessions.extend(row.sessions.iter());
+    }
+    Recent { tokens, sessions: sessions.len() }
+}
+
+/// "812", "34K", "1.2M", "152M", "8B": one decimal only under ten.
+pub fn compact_count(count: u64) -> String {
+    let mut value = count as f64;
+    let mut unit = "";
+    for next in ["K", "M", "B", "T"] {
+        // Promote when the value would round to 1000 or more.
+        if value.round() < 1000.0 {
+            break;
+        }
+        value /= 1000.0;
+        unit = next;
+    }
+    if unit.is_empty() {
+        return count.to_string();
+    }
+    if value < 9.95 {
+        let text = format!("{value:.1}");
+        format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
+    } else {
+        format!("{value:.0}{unit}")
+    }
+}
+
 /// "1.2M", "34.5K", "812".
 pub fn short_count(count: u64) -> String {
     match count {
@@ -721,6 +983,74 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dragent-tokens-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn opencode_incremental_read_matches_a_full_read() {
+        use diesel::{Connection, RunQueryDsl};
+        let database = scratch("opencode").join("opencode.db");
+        let mut db = diesel::SqliteConnection::establish(database.to_str().unwrap()).unwrap();
+        for statement in [
+            "CREATE TABLE message (id text PRIMARY KEY, session_id text NOT NULL, time_created integer NOT NULL, \
+             time_updated integer NOT NULL, data text NOT NULL)",
+            "CREATE INDEX message_session_time_created_id_idx ON message (session_id, time_created, id)",
+        ] {
+            diesel::sql_query(statement).execute(&mut db).unwrap();
+        }
+        let hour_ms = 3_600_000_i64;
+        let now_ms = now() * 1000;
+        let (recent, old) = (now_ms - hour_ms, now_ms - 72 * hour_ms);
+        let reply = |model: &str, input: u64, session: &str| {
+            format!(
+                r#"{{"role":"assistant","modelID":"{model}","sessionID":"{session}","path":{{"root":"/repo"}},"cost":0.1,"tokens":{{"input":{input},"output":7,"reasoning":3,"cache":{{"read":11,"write":13}}}}}}"#
+            )
+        };
+        let put = |db: &mut diesel::SqliteConnection, id: &str, created: i64, updated: i64, data: &str| {
+            diesel::sql_query(
+                "INSERT OR REPLACE INTO message (id, session_id, time_created, time_updated, data) VALUES (?, 's', ?, ?, ?)",
+            )
+            .bind::<diesel::sql_types::Text, _>(id)
+            .bind::<diesel::sql_types::BigInt, _>(created)
+            .bind::<diesel::sql_types::BigInt, _>(updated)
+            .bind::<diesel::sql_types::Text, _>(data)
+            .execute(db)
+            .unwrap();
+        };
+        put(&mut db, "a", recent, recent, &reply("m1", 100, "s1"));
+        put(&mut db, "b", old, old, &reply("m2", 200, "s2"));
+        put(&mut db, "o", old, old, &reply("m2", 300, "s2"));
+        put(&mut db, "u", recent, recent, r#"{"role":"user","tokens":{"input":999}}"#);
+        put(&mut db, "c", recent, recent, r#"{"role":"assistant","modelID":"m1"}"#);
+        // Older than the window.
+        put(&mut db, "gone", now_ms - 200 * 24 * hour_ms, now_ms, &reply("m1", 5000, "s0"));
+
+        let since = now() - MAX_DAYS * 86_400;
+        let full_read = || merged(read_opencode_family_into(&mut OpencodeSeen::default(), "opencode", &database, since));
+        let total = |rows: &[Row]| rows.iter().map(|row| row.input).sum::<u64>();
+        let mut seen = OpencodeSeen::default();
+        let first = merged(read_opencode_family_into(&mut seen, "opencode", &database, since));
+        assert_eq!(first, full_read());
+        assert_eq!(total(&first), 600);
+        assert_eq!(first.iter().map(|row| row.replies).sum::<u64>(), 3);
+
+        // A recent reply finishing (tokens grow), a new reply, one deleted,
+        // a recent message gaining tokens: seen on the next refresh.
+        put(&mut db, "a", recent, recent + 5, &reply("m1", 150, "s1"));
+        put(&mut db, "d", recent, recent, &reply("m3", 40, "s3"));
+        diesel::sql_query("DELETE FROM message WHERE id = 'b'").execute(&mut db).unwrap();
+        put(&mut db, "c", recent, recent + 1, &reply("m1", 1, "s1"));
+        let incremental = merged(read_opencode_family_into(&mut seen, "opencode", &database, since));
+        assert_eq!(incremental, full_read());
+        assert_eq!(total(&incremental), 491);
+        assert_eq!(incremental.iter().map(|row| row.output).sum::<u64>(), 40);
+        assert_eq!(seen.messages.len(), 5);
+
+        // An old message edited: caught by the periodic full comparison.
+        put(&mut db, "o", old, now_ms, &reply("m2", 30, "s2"));
+        seen.checked_all = None;
+        let incremental = merged(read_opencode_family_into(&mut seen, "opencode", &database, since));
+        assert_eq!(incremental, full_read());
+        assert_eq!(total(&incremental), 221);
     }
 
     #[test]
@@ -815,5 +1145,54 @@ mod tests {
         assert_eq!(price("gpt-6-luna"), None);
         assert_eq!(short_count(1_234_567), "1.2M");
         assert_eq!(dollars(0.004), "<$0.01");
+    }
+
+    #[test]
+    fn recent_counts_each_session_once_across_days_and_models() {
+        let today = today();
+        let row = |day: i32, model: &str, session: &str, input: u64| Row {
+            agent: "claude".into(),
+            model: model.into(),
+            day,
+            input,
+            sessions: BTreeSet::from([session.to_string()]),
+            ..Default::default()
+        };
+        let rows = merged(vec![
+            row(today, "opus", "a", 100),
+            row(today, "sonnet", "a", 50),
+            row(today - 1, "opus", "a", 10),
+            row(today - 3, "opus", "b", 5),
+            row(today - 20, "opus", "c", 1),
+            Row { agent: "codex".into(), day: today, input: 999, sessions: BTreeSet::from(["x".into()]), ..Default::default() },
+        ]);
+        assert_eq!(recent(&rows, "claude", 1), Recent { tokens: 150, sessions: 1 });
+        assert_eq!(recent(&rows, "claude", 7), Recent { tokens: 165, sessions: 2 });
+        assert_eq!(recent(&rows, "claude", 30), Recent { tokens: 166, sessions: 3 });
+    }
+
+    #[test]
+    fn claude_and_codex_rows_know_their_session() {
+        let file = scratch("claude-session").join("f.jsonl");
+        let reply = r#"{"type":"assistant","sessionId":"s-1","timestamp":"2026-11-15T10:00:00Z","message":{"id":"m","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":2}}}"#;
+        std::fs::write(&file, reply).unwrap();
+        assert_eq!(read_claude(&file)[0].sessions, BTreeSet::from(["s-1".to_string()]));
+        let file = scratch("codex-session").join("rollout-x.jsonl");
+        let lines = [
+            r#"{"type":"session_meta","payload":{"id":"c-9","cwd":"/r"}}"#,
+            r#"{"type":"event_msg","timestamp":"2026-11-15T10:00:00Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"output_tokens":5}}}}"#,
+        ];
+        std::fs::write(&file, lines.join("\n")).unwrap();
+        assert_eq!(read_codex(&file)[0].sessions, BTreeSet::from(["c-9".to_string()]));
+    }
+
+    #[test]
+    fn compact_counts_drop_trailing_zero_and_keep_one_decimal_under_ten() {
+        assert_eq!(compact_count(812), "812");
+        assert_eq!(compact_count(34_200), "34K");
+        assert_eq!(compact_count(1_230_000), "1.2M");
+        assert_eq!(compact_count(152_000_000), "152M");
+        assert_eq!(compact_count(8_000_000_000), "8B");
+        assert_eq!(compact_count(999_999), "1M");
     }
 }

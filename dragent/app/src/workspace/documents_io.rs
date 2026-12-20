@@ -314,8 +314,13 @@ pub(crate) mod markdown_link_tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn markdown_link_root() -> PathBuf {
+        // Tests run in parallel and the clock can read the same for two of
+        // them: a counter keeps every test's folder its own.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
-            "dragent-markdown-links-{}",
+            "dragent-markdown-links-{}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()

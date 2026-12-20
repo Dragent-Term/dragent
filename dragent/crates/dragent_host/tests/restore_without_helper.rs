@@ -41,6 +41,7 @@ fn restore(
             shell: Some(SHELL),
             allow_new_shell,
             helper: None,
+            env: None,
         },
     )
 }

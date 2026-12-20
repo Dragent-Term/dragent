@@ -30,6 +30,7 @@ impl TerminalAuthority for FakeTerminal {
         self.calls.lock().unwrap().reads.push(offset);
         Ok(TerminalChunk {
             data: b"abc".to_vec(),
+            snapshot: None,
             base: self.base,
             total: self.base + 3,
             exit_code: None,
@@ -79,6 +80,8 @@ fn screen() -> TerminalScreen {
                     background: ScreenColor::Default,
                     flags: 0,
                     underline_color: None,
+                    hyperlink_id: None,
+                    hyperlink_uri: None,
                 }],
             },
             ScreenRow {
@@ -481,6 +484,7 @@ fn chunk(base: u64, data: &[u8], exit_code: Option<i32>) -> TerminalChunk {
         base,
         total: base + data.len() as u64,
         data: data.to_vec(),
+        snapshot: None,
         exit_code,
         resume: None,
         operations: None,

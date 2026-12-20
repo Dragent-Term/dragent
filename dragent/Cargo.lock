@@ -3193,6 +3193,7 @@ dependencies = [
  "dragent_acp",
  "dragent_agent",
  "dragent_assets",
+ "dragent_aurora",
  "dragent_automations",
  "dragent_computer",
  "dragent_document",
@@ -3232,7 +3233,6 @@ dependencies = [
  "image",
  "indexmap 2.14.0",
  "js-sys",
- "keyring",
  "libc",
  "log",
  "mermaid_to_svg",
@@ -3329,6 +3329,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dragent_aurora"
+version = "0.1.0"
+
+[[package]]
 name = "dragent_automations"
 version = "0.0.0"
 dependencies = [
@@ -3403,6 +3407,7 @@ name = "dragent_host"
 version = "0.2.9-rc.25"
 dependencies = [
  "aes",
+ "aes-gcm",
  "anyhow",
  "base64 0.22.1",
  "bincode",
@@ -3435,6 +3440,8 @@ dependencies = [
  "sha2 0.10.9",
  "sysinfo",
  "toml_edit 0.25.12+spec-1.1.0",
+ "ureq",
+ "url",
  "uuid",
  "windows-sys 0.59.0",
  "zeroize",
@@ -3629,6 +3636,7 @@ dependencies = [
  "bitflags 2.13.0",
  "log",
  "serde",
+ "serde_json",
  "smallvec",
  "unicode-width 0.1.14",
  "zed-sum-tree",
@@ -3714,6 +3722,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sysinfo",
  "tempfile",
 ]
@@ -10999,7 +11008,6 @@ dependencies = [
  "rust-embed",
  "serde",
  "takecell",
- "tauri-winrt-notification",
  "thiserror 2.0.18",
  "tini",
  "urlencoding",

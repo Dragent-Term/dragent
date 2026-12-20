@@ -357,6 +357,10 @@ impl TerminalView {
                 } else {
                     ctx.focus_self();
                 }
+                // The agent composer is an agent-mode signal: entering or
+                // leaving it re-plans the input position (never the saved
+                // preference).
+                self.sync_agent_input_position(ctx);
                 ctx.notify();
             }
             TerminalAction::SubmitRichInput => {
@@ -585,8 +589,13 @@ impl TerminalView {
                     return;
                 };
                 let total = self.block_height_index.total_height_px();
+                let chron_delta =
+                    crate::terminal::view::terminal_input_position::drag_select_chron_delta_px(
+                        self.input_position_is_pinned_to_top(),
+                        scroll_delta,
+                    );
                 let new_pos = self.block_scroll_pos.lock().unwrap().scroll_by(
-                    scroll_delta,
+                    chron_delta,
                     total,
                     self.output_viewport_height_px,
                 );

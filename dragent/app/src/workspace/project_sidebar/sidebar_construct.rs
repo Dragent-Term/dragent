@@ -69,6 +69,20 @@ use super::view::{
 };
 
 impl ProjectSidebarView {
+    /// Changed files in the shown repository, for the Changes tab's count.
+    pub(crate) fn changed_file_count(&self, app: &warpui::AppContext) -> u32 {
+        self.git_panel
+            .borrow()
+            .git_model
+            .as_ref()
+            .and_then(|model| {
+                model.read(app, |model, _| {
+                    model.status.as_ref().map(|status| status.total_changes())
+                })
+            })
+            .unwrap_or(0)
+    }
+
     pub fn set_explorer_can_paste(&mut self, can_paste: bool, ctx: &mut ViewContext<Self>) {
         if self.explorer_can_paste != can_paste {
             self.explorer_can_paste = can_paste;
@@ -87,11 +101,11 @@ impl ProjectSidebarView {
         ctx: &mut ViewContext<Self>,
     ) -> Self {
         let diff_comment_editor = ctx.add_typed_action_view(|ec| InputEditor::new(
-            "What should the agent do with these lines?", ui_font, crate::theme::text_size(13.0), theme.main_text(),
+            "What should the agent do with these lines?", ui_font, crate::theme::type_scale::body(), theme.main_text(),
             theme.disabled_text(), theme.accent, theme,
             InputMode::MultiLine { key: "diff_agent_comment".into(), max_height: 88 }, ec.focus_handle()));
         let diff_comment_search = ctx.add_typed_action_view(|ec| InputEditor::new(
-            "Find an agent or session", ui_font, crate::theme::text_size(12.0), theme.main_text(),
+            "Find an agent or session", ui_font, crate::theme::type_scale::body(), theme.main_text(),
             theme.disabled_text(), theme.accent, theme,
             InputMode::Plain { key: "diff_agent_search".into() }, ec.focus_handle()));
         ctx.subscribe_to_view(&diff_comment_editor, |view, _, event, ctx| {
@@ -116,7 +130,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "Commit message…",
                 mono_font,
-                crate::theme::text_size(11.5),
+                crate::theme::type_scale::small(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -132,7 +146,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "Search files…",
                 ui_font,
-                crate::theme::text_size(11.5),
+                crate::theme::type_scale::small(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -175,7 +189,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "Find in file",
                 editor_font,
-                crate::theme::text_size(12.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -190,7 +204,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "New symbol name",
                 editor_font,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -203,7 +217,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "Replace in file",
                 editor_font,
-                crate::theme::text_size(12.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -219,7 +233,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "Search across project…",
                 editor_font,
-                crate::theme::text_size(12.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -234,7 +248,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "Replace",
                 editor_font,
-                crate::theme::text_size(12.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -249,7 +263,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "files to include",
                 editor_font,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -264,7 +278,7 @@ impl ProjectSidebarView {
             InputEditor::new(
                 "files to exclude",
                 editor_font,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -695,6 +709,7 @@ impl ProjectSidebarView {
             document_editor,
             language_rename_editor,
             sidebar_tab: super::SidebarTab::default(),
+            open_sidebar_tabs: Vec::new(),
             git_commit_editor,
             git_filter_editor,
             git_filter_text: String::new(),
@@ -722,6 +737,7 @@ impl ProjectSidebarView {
             // target this view, not the enclosing WorkspaceView.
             view_id: ctx.view_id(),
             sidebar_tab_mouse_states: RefCell::new(Default::default()),
+            sidebar_tab_drag_states: RefCell::new(Default::default()),
             git_panel_mouse_states: RefCell::new(Default::default()),
             buffer_search_editor,
             buffer_replace_editor,

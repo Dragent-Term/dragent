@@ -119,7 +119,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
     let initials_avatar = |text: &str| -> Box<dyn Element> {
         Container::new(
             Align::new(
-                Text::new(text.to_string(), ui, crate::theme::text_size(20.0))
+                Text::new(text.to_string(), ui, crate::theme::type_scale::headline())
                     .with_color(theme.accent_text())
                     .finish(),
             )
@@ -147,7 +147,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         .finish();
 
     let plan_badge = Container::new(
-        Text::new(tier_label.to_string(), ui, crate::theme::text_size(11.5))
+        Text::new(tier_label.to_string(), ui, crate::theme::type_scale::small())
             .with_color(theme.accent)
             .finish(),
     )
@@ -170,13 +170,13 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(display_name, ui, crate::theme::text_size(15.5))
+            Text::new(display_name, ui, crate::theme::type_scale::heading())
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(sub_text, ui, crate::theme::text_size(13.0))
+                Text::new(sub_text, ui, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -202,7 +202,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(16.0)
+            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
             .with_run_spacing(12.0)
             .with_child(WrapFill::new(200.0, identity).finish())
             .with_child(plan_badge)
@@ -211,8 +211,8 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
     .with_background_color(theme.surface_1())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
-    .with_padding_left(18.0)
-    .with_padding_right(18.0)
+    .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+    .with_padding_right(crate::settings::widgets::ROW_INSET_X)
     .with_padding_top(18.0)
     .with_padding_bottom(18.0)
     .finish();
@@ -294,7 +294,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
                 Text::new(
                     format!("{credits} credits"),
                     ui,
-                    crate::theme::text_size(12.5),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(if deposit_mc > 0 {
                     theme.main_text()
@@ -402,6 +402,7 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(group_label(theme, ui, "Usage"))
             .with_child(secondary_button(

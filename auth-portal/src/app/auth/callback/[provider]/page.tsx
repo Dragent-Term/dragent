@@ -100,7 +100,7 @@ function OAuthCallbackContent() {
   return (
     <div className="relative min-h-screen flex items-center justify-center p-4">
       {/* Background glowing gradients */}
-      <div className="absolute top-1/4 left-1/4 -translate-x-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-brand-cyan/10 blur-[100px] animate-pulse-glow" />
+      <div className="absolute top-1/4 left-1/4 -translate-x-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-brand-accent/10 blur-[100px] animate-pulse-glow" />
       <div className="absolute bottom-1/4 right-1/4 translate-x-1/2 translate-y-1/2 w-80 h-80 rounded-full bg-emerald-600/10 blur-[100px] animate-pulse-glow" style={{ animationDelay: "1s" }} />
 
       <div className="relative w-full max-w-md glow-card p-8 rounded-2xl shadow-2xl text-center">
@@ -116,7 +116,7 @@ function OAuthCallbackContent() {
 
         {verifying ? (
           <div className="py-8 space-y-4">
-            <Loader2 className="w-10 h-10 text-brand-cyan animate-spin mx-auto" />
+            <Loader2 className="w-10 h-10 text-brand-accent animate-spin mx-auto" />
             <p className="text-sm text-gray-400 font-inter">Authorizing access with {capitalize(provider)}...</p>
           </div>
         ) : error ? (
@@ -152,8 +152,8 @@ function OAuthCallbackContent() {
 export default function OAuthCallbackPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-[#030303]">
-        <Loader2 className="w-8 h-8 text-brand-cyan animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-[#111111]">
+        <Loader2 className="w-8 h-8 text-brand-accent animate-spin" />
       </div>
     }>
       <OAuthCallbackContent />

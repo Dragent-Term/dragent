@@ -69,6 +69,16 @@ pub enum AgentCommand {
     Reload,
 }
 
+/// How long after an agent command a focus on the page still counts as the
+/// agent's own doing (a page it clicked in takes the focus by itself).
+const AGENT_FOCUS_GRACE: std::time::Duration = std::time::Duration::from_millis(2500);
+
+/// Whether a focus the page just reported came from the person: no agent
+/// command ran in the tab moments ago.
+pub(crate) fn focus_is_person(since_agent_command: Option<std::time::Duration>) -> bool {
+    since_agent_command.is_none_or(|elapsed| elapsed > AGENT_FOCUS_GRACE)
+}
+
 /// A failure an agent can act on: what happened, its stable code, and what
 /// to do next.
 pub fn failure(status: Status, code: &str, message: impl Into<String>, next: &str) -> String {
@@ -340,6 +350,14 @@ fn snapshot_text(value: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_focus_right_after_an_agent_command_is_not_the_person() {
+        use std::time::Duration;
+        assert!(super::focus_is_person(None));
+        assert!(!super::focus_is_person(Some(Duration::from_millis(300))));
+        assert!(super::focus_is_person(Some(Duration::from_secs(10))));
+    }
+
     #[test]
     fn an_inline_script_is_built_into_the_call_not_handed_to_eval() {
         let inline = AgentCommand::parse("eval", &json!({"script": "document.title // why", "inline": true})).unwrap();

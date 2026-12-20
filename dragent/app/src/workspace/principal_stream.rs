@@ -259,6 +259,7 @@ pub(crate) fn stream_headless_pass(
             &[],
             "principal_coordination",
             &allowed_tools_bg,
+            &[],
             tx.clone(),
         ) {
             let _ = tx.send(Err(error));

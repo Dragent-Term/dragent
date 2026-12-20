@@ -12,15 +12,52 @@ use crate::console::ai_toolbar::AiTool;
 use crate::process_ext::NoWindow;
 
 /// Diff summary for exactly one worktree checkout.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WorktreeGitStatus {
     pub branch: Option<String>,
+    /// Current HEAD commit id, when the checkout has one. The
+    /// `refresh` script hook keys on this changing. Never saved: a
+    /// remembered head would make the first live answer look like a new
+    /// commit and rerun the refresh steps on every launch.
+    #[serde(skip)]
+    pub head: Option<String>,
     /// `files changed` from `git diff --shortstat HEAD` (staged + unstaged).
     pub files_changed: usize,
     pub insertions: usize,
     pub deletions: usize,
     /// Untracked files from `git status --porcelain` (`??` lines).
     pub untracked: usize,
+}
+
+fn saved_statuses_path() -> PathBuf {
+    dragent_paths::home().join("cache").join(format!(
+        "worktree-git-{}.json",
+        dragent_paths::organisation_id()
+    ))
+}
+
+/// The sidebar's git state from the last run, so branch and +/− counts
+/// paint on the first frame; live answers replace it moments later.
+pub fn load_saved_statuses() -> std::collections::HashMap<PathBuf, WorktreeGitStatus> {
+    std::fs::read(saved_statuses_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Keep `statuses` for the next launch (written beside, then swapped in).
+pub fn save_statuses(statuses: &std::collections::HashMap<PathBuf, WorktreeGitStatus>) {
+    let path = saved_statuses_path();
+    let Ok(bytes) = serde_json::to_vec(statuses) else {
+        return;
+    };
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let partial = path.with_extension("part");
+    if std::fs::write(&partial, bytes).is_ok() {
+        let _ = std::fs::rename(&partial, &path);
+    }
 }
 
 impl WorktreeGitStatus {
@@ -35,7 +72,10 @@ pub fn query_worktree_git_status(root: &Path) -> Option<WorktreeGitStatus> {
     if !crate::remote_fs::is_remote(root) && !root.is_dir() {
         return None;
     }
-    let branch = crate::workspace::project_naming::local_branch_name(root);
+    // A plain task folder is not itself a checkout; its members all
+    // share the workspace branch recorded in its manifest.
+    let branch = crate::workspace::project_naming::local_branch_name(root)
+        .or_else(|| crate::workspace::task_folder::member_branch_label(root));
     let shortstat = crate::git_cmd::GitCommand::new()
         .args(["diff", "--shortstat", "HEAD", "--"])
         .current_dir(root)
@@ -61,9 +101,20 @@ pub fn query_worktree_git_status(root: &Path) -> Option<WorktreeGitStatus> {
                 .count()
         })
         .unwrap_or(0);
+    let head = crate::git_cmd::GitCommand::new()
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .no_window()
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|head| !head.is_empty());
     let (files_changed, insertions, deletions) = parse_shortstat(&shortstat);
     Some(WorktreeGitStatus {
         branch,
+        head,
         files_changed,
         insertions,
         deletions,
@@ -252,7 +303,11 @@ pub(crate) fn with_contrast(
     if contrast_ratio(opaque, background) >= target {
         return opaque;
     }
-    let toward = if relative_luminance(background) < 0.18 { 255.0 } else { 0.0 };
+    let toward = if relative_luminance(background) < 0.18 {
+        255.0
+    } else {
+        0.0
+    };
     let mix = |from: u8, t: f32| (from as f32 + (toward - from as f32) * t).round() as u8;
     for step in 1..=20 {
         let t = step as f32 / 20.0;
@@ -298,7 +353,11 @@ impl WorktreeAgentStatus {
             Self::Failed => theme.ui_red(),
             Self::Idle => return None,
         };
-        Some(with_contrast(base, theme.solid_background(), STATUS_MARK_CONTRAST))
+        Some(with_contrast(
+            base,
+            theme.solid_background(),
+            STATUS_MARK_CONTRAST,
+        ))
     }
 
     pub(crate) fn after_cli_event(&self, event: Option<&str>, new_event: bool) -> Self {
@@ -452,6 +511,18 @@ pub(crate) fn is_new_activity(
     }
 }
 
+/// Whether an activity snapshot is a fresh finished turn: a `Stop` or
+/// `Failed` report that is news (see [`is_new_activity`]). The workspace
+/// runs its settle hooks (`run_on_settle` / `stop_on_settle`) for exactly
+/// these, so a repeated report of one turn never settles twice.
+pub(crate) fn is_finished_turn(
+    previous: Option<&(uuid::Uuid, u64, String)>,
+    current: &(uuid::Uuid, u64, String),
+    seen_ms: Option<u64>,
+) -> bool {
+    matches!(current.2.as_str(), "Stop" | "Failed") && is_new_activity(previous, current, seen_ms)
+}
+
 /// The person looked at an agent after its last report (at `event_ms`).
 pub(crate) fn seen_since(event_ms: Option<u64>, seen_ms: Option<u64>) -> bool {
     matches!((event_ms, seen_ms), (Some(event), Some(seen)) if seen >= event)
@@ -460,6 +531,33 @@ pub(crate) fn seen_since(event_ms: Option<u64>, seen_ms: Option<u64>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_status_keeps_counts_but_never_the_head() {
+        let status = WorktreeGitStatus {
+            branch: Some("feature".into()),
+            head: Some("abc123".into()),
+            files_changed: 3,
+            insertions: 10,
+            deletions: 2,
+            untracked: 1,
+        };
+        let map: std::collections::HashMap<PathBuf, WorktreeGitStatus> =
+            [(PathBuf::from("/tmp/wt"), status.clone())]
+                .into_iter()
+                .collect();
+        let back: std::collections::HashMap<PathBuf, WorktreeGitStatus> =
+            serde_json::from_slice(&serde_json::to_vec(&map).unwrap()).unwrap();
+        let loaded = &back[&PathBuf::from("/tmp/wt")];
+        assert_eq!(loaded.head, None);
+        assert_eq!(
+            loaded,
+            &WorktreeGitStatus {
+                head: None,
+                ..status
+            }
+        );
+    }
 
     #[test]
     fn status_marks_are_sharp_on_every_theme_in_their_own_family() {
@@ -482,17 +580,27 @@ mod tests {
         for info in crate::theme::Theme::all_infos() {
             let theme = &info.theme;
             for (status, base) in [
-                (WorktreeAgentStatus::Working { label: String::new() }, WORKING_AMBER),
+                (
+                    WorktreeAgentStatus::Working {
+                        label: String::new(),
+                    },
+                    WORKING_AMBER,
+                ),
                 (WorktreeAgentStatus::Review, theme.ui_green()),
                 (WorktreeAgentStatus::Permission, NEEDS_INPUT_ORANGE),
                 (WorktreeAgentStatus::Failed, theme.ui_red()),
             ] {
                 let mark = status.mark_color(theme).unwrap();
                 let contrast = contrast_ratio(mark, theme.solid_background());
-                assert!(contrast >= STATUS_MARK_CONTRAST - 0.01, "{} {status:?}: {contrast}", info.id);
+                assert!(
+                    contrast >= STATUS_MARK_CONTRAST - 0.01,
+                    "{} {status:?}: {contrast}",
+                    info.id
+                );
                 let drift = (hue(mark) - hue(base)).abs();
                 assert!(
-                    drift.min(360.0 - drift) <= 8.0 || base.r.abs_diff(base.g) < 12 && base.g.abs_diff(base.b) < 12,
+                    drift.min(360.0 - drift) <= 8.0
+                        || base.r.abs_diff(base.g) < 12 && base.g.abs_diff(base.b) < 12,
                     "{} {status:?} left its family: {base:?} → {mark:?}",
                     info.id
                 );
@@ -537,6 +645,25 @@ mod tests {
     }
 
     #[test]
+    fn only_a_fresh_finish_settles() {
+        let generation = uuid::Uuid::from_u128(1);
+        let start = (generation, 1_000, "Start".to_string());
+        let stop = (generation, 2_000, "Stop".to_string());
+        let failed = (generation, 3_000, "Failed".to_string());
+        let asking = (generation, 4_000, "PermissionRequest".to_string());
+        // A turn ending is a finish; the same report again is not.
+        assert!(is_finished_turn(Some(&start), &stop, None));
+        assert!(is_finished_turn(Some(&stop), &failed, None));
+        assert!(!is_finished_turn(Some(&stop), &stop, None));
+        // Working and asking-for-permission reports never settle.
+        assert!(!is_finished_turn(Some(&stop), &asking, None));
+        assert!(!is_finished_turn(None, &start, Some(0)));
+        // First look after a launch: only an unseen finish is news.
+        assert!(is_finished_turn(None, &stop, Some(1_500)));
+        assert!(!is_finished_turn(None, &stop, Some(2_000)));
+    }
+
+    #[test]
     fn an_agent_that_went_quiet_is_idle_not_working_or_ready_for_review() {
         let working = WorktreeAgentStatus::Idle.after_cli_event(Some("Start"), true);
         assert!(matches!(working, WorktreeAgentStatus::Working { .. }));
@@ -570,7 +697,10 @@ mod tests {
         let failed = WorktreeAgentStatus::Idle.after_cli_event(Some("Failed"), true);
         assert_eq!(failed, WorktreeAgentStatus::Failed);
         // Unseen, it stays.
-        assert_eq!(failed.after_cli_event(Some("Failed"), false), WorktreeAgentStatus::Failed);
+        assert_eq!(
+            failed.after_cli_event(Some("Failed"), false),
+            WorktreeAgentStatus::Failed
+        );
         // Once looked at (desktop or phone), the same old report is no news.
         assert_eq!(
             WorktreeAgentStatus::Idle.after_cli_event(Some("Failed"), false),

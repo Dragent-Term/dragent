@@ -120,7 +120,6 @@ use persistence::{PersistedSession, WindowChrome, WriterHandles};
 use uuid::Uuid;
 
 pub(crate) const MIN_RIGHT_PANEL_WIDTH: f32 = MIN_PANEL_WIDTH + 50.0;
-pub(crate) const ACTIVE_PANE_ACCENT_ALPHA: u8 = 77;
 pub(crate) const NEW_WORK_LABEL: &str = "New work";
 /// Placeholder reply the Principal posts when it escalates instead of
 /// answering; a parked worker question stays parked until the human answers.
@@ -359,6 +358,14 @@ pub struct WorkspaceView {
     pub(crate) workspace_tab_rename_editor: ViewHandle<InputEditor>,
     /// Horizontal scroll for the header workspace-tab strip.
     pub(crate) workspace_tab_strip_scroll: ClippedScrollStateHandle,
+    /// Browsers in the right sidebar (never main tabs or splits), in tab
+    /// order, and the one its Browser tab shows.
+    pub(crate) dock_browsers: Vec<PaneTab>,
+    pub(crate) dock_browser_active: Option<usize>,
+    /// Which agent opened which sidebar browser tab (reused, closed when it is done).
+    pub(crate) agent_browsers: super::browser_ownership::AgentBrowsers,
+    /// The right sidebar's tabs in the top bar, scrolled sideways when narrow.
+    pub(crate) sidebar_tab_strip_scroll: ClippedScrollStateHandle,
     /// Per-chip drag state for reordering the header workspace tabs.
     pub(crate) workspace_tab_drag_states:
         RefCell<HashMap<usize, warpui_core::elements::DraggableState>>,
@@ -368,6 +375,10 @@ pub struct WorkspaceView {
     pub(crate) agent_rail_expanded: bool,
     /// Vertical scroll for the agent rail's agent catalog.
     pub(crate) agent_rail_scroll: ClippedScrollStateHandle,
+    /// The strip's + menu (agents to install), scrolled on its own.
+    pub(crate) agent_install_menu_scroll: ClippedScrollStateHandle,
+    /// The Changes column's repository bar (multi-repo workspaces).
+    pub(crate) changes_repo_bar_scroll: ClippedScrollStateHandle,
     /// Installed user-provided agents (`custom:<slug>` ids), refreshed
     /// alongside `prompt_installed_agents` by the same background probe.
     pub(crate) custom_installed_agents: std::collections::HashSet<String>,
@@ -528,12 +539,51 @@ pub struct WorkspaceView {
     pub(crate) header_mouse_states: RefCell<HashMap<String, MouseStateHandle>>,
     pub(crate) new_tab_mouse_state: MouseStateHandle,
     pub(crate) left_panel_visible: bool,
+    /// The left panel's collapse / expand slide while it runs.
+    pub(crate) left_panel_slide: Option<super::slide_panel::Slide>,
     pub(crate) right_panel_visible: bool,
+    /// What the right column (the Environment panel) shows: its own
+    /// summary, the file explorer (Files | Search), or Changes | Review.
+    pub(crate) environment_page: super::environment_panel::EnvironmentPage,
+    /// The right sidebar's open tabs and its active one, for this workspace
+    /// tab (parked in its saved UI state on a switch). A fresh workspace
+    /// starts with none open; the strip shows only these, and the sidebar
+    /// view mirrors the list for its empty-state body.
+    pub(crate) sidebar_open_tabs: super::project_sidebar::SidebarOpenTabs,
+    /// The sidebar strip `+` menu is showing (anchored under the button).
+    pub(crate) sidebar_tab_menu_open: bool,
+    /// The Environment overlay was showing when the sidebar replaced it, so
+    /// closing the sidebar brings the overlay back.
+    pub(crate) overlay_before_sidebar: bool,
+    /// The Environment summary floats over the main area while the sidebar
+    /// stays open (see `environment_float`).
+    pub(crate) environment_overlay_floating: bool,
+    /// The first-run guided tour's step, when it is showing.
+    pub(crate) tour_step: Option<usize>,
+    /// The sidebar's Scripts section is folded.
+    pub(crate) scripts_collapsed: bool,
+    /// Hover state of the tour's own controls.
+    pub(crate) tour_mouse_states:
+        std::cell::RefCell<std::collections::HashMap<String, warpui_core::elements::MouseStateHandle>>,
+    /// The docked editor (right of the explorer) fills the main panes'
+    /// space until restored.
+    pub(crate) editor_expanded: bool,
+    /// The docked editor's width, dragged from its left edge.
+    pub(crate) docked_editor_state: ResizableStateHandle,
+    /// Width of the right sidebar while it shows the card grid (no tab
+    /// open); 0 until the person narrows it. See `sidebar_cards_width`.
+    pub(crate) sidebar_cards_state: ResizableStateHandle,
+    /// Scroll of the Environment panel's summary.
+    pub(crate) environment_scroll: ClippedScrollStateHandle,
     pub(crate) workspace_trust: super::trust_store::WorkspaceTrustStore,
     pub(crate) add_project: Option<super::add_project::AddProjectDialog>,
+    pub(crate) workspace_move: Option<super::workspace_move::WorkspaceMoveDialog>,
     /// Machines whose paths were reachable at the last store update; remote
     /// views reload only when this changes, not on every health poll.
     pub(crate) remote_connected: Vec<String>,
+    /// Machines whose runtime-update warning was dismissed with "Later"
+    /// for this session.
+    pub(crate) remote_update_dismissed: HashSet<String>,
     pub(crate) project_start_recent_projects: Vec<PathBuf>,
     pub(crate) project_start_recent_ssh_hosts: Vec<super::ssh::SshDestination>,
     pub(crate) project_start_ssh_config_hosts: Vec<super::ssh::SshDestination>,
@@ -567,6 +617,21 @@ pub struct WorkspaceView {
     pub(crate) new_project_group_root: Option<PathBuf>,
     pub(crate) project_group_error: Option<String>,
     pub(crate) project_group_name_editor: ViewHandle<InputEditor>,
+    /// Edit-project dialog: the project being renamed and its name editor.
+    pub(crate) project_rename_root: Option<PathBuf>,
+    pub(crate) project_rename_editor: ViewHandle<InputEditor>,
+    /// Start-dev dialog: the project, its command editor, and an inline
+    /// error (empty command, or a launch that failed).
+    pub(crate) project_dev_root: Option<PathBuf>,
+    pub(crate) project_dev_editor: ViewHandle<InputEditor>,
+    /// The setup dialog's cleanup-command editor (the dev editor
+    /// doubles as its setup-command editor).
+    pub(crate) setup_cleanup_editor: ViewHandle<InputEditor>,
+    pub(crate) project_dev_error: Option<String>,
+    /// Dev servers started from the sidebar, keyed by project root:
+    /// either a recorded launch profile or the terminal tab running a
+    /// typed command.
+    pub(crate) dev_runs: HashMap<PathBuf, super::project_context::DevRun>,
     pub(crate) pending_project_removal: Option<(PathBuf, bool)>,
     pub(crate) pending_project_group_removal: Option<String>,
     pub(crate) project_removal_busy: bool,
@@ -601,6 +666,10 @@ pub struct WorkspaceView {
     /// Roots whose git status query is running; a refresh for one of them
     /// waits for that answer instead of starting another git.
     pub(crate) worktree_git_inflight: std::cell::RefCell<std::collections::HashSet<PathBuf>>,
+    /// Cache entries loaded from the last run and not yet confirmed by a
+    /// live query: shown at once, but still refreshed, and their first
+    /// live answer never counts as a branch switch.
+    pub(crate) worktree_git_remembered: std::collections::HashSet<PathBuf>,
     /// Per-pane agent completion records for the sidebar review dot:
     /// a successful stop newer than its last-seen moment renders green.
     /// Keyed by pane UUID; pruned as panes close.
@@ -621,6 +690,13 @@ pub struct WorkspaceView {
     /// prompt text, open menu, and cached branch/worktree listings.
     pub(crate) prompt_editor: ViewHandle<InputEditor>,
     pub(crate) prompt_agent: super::action::PromptAgent,
+    /// Account/Model/Effort picked in the creation composer's agent
+    /// menu; applied when the prompt starts its agent.
+    pub(crate) prompt_agent_account: dragent_host::agent_accounts::Selection,
+    pub(crate) prompt_access: Option<crate::terminal::view::agent_launch_choices::Access>,
+    pub(crate) prompt_mode_chat: bool,
+    pub(crate) prompt_model: Option<String>,
+    pub(crate) prompt_effort: Option<String>,
     /// The prompt goes to a team the picked agent leads, which may give
     /// work to `prompt_team_agents` (and to its own kind of agent).
     pub(crate) prompt_team: bool,
@@ -641,6 +717,8 @@ pub struct WorkspaceView {
     pub(crate) page_command: Option<(String, String)>,
     /// The agent being signed in in the pop-up terminal over Settings.
     pub(crate) account_sign_in: Option<super::PromptAgent>,
+    /// The guided provider-account sign-in in the pop-up terminal.
+    pub(crate) provider_sign_in: Option<super::provider_sign_in::ProviderSignIn>,
     pub(crate) prompt_install_error: Option<String>,
     pub(crate) prompt_install_generation: u64,
     /// The install sheet's subject when it installs a tool on a machine
@@ -677,12 +755,104 @@ pub struct WorkspaceView {
     /// Voice → "Confirm before insert"). The next mic toggle inserts it.
     pub(crate) prompt_voice_pending_confirm: Option<String>,
     pub(crate) prompt_menu: Option<super::action::PromptMenu>,
+    /// The open prompt menu came from the Environment card's row (anchor
+    /// there) rather than from the input's chip.
+    pub(crate) prompt_menu_from_environment: bool,
     pub(crate) prompt_menu_scroll: ClippedScrollStateHandle,
+    pub(crate) prompt_menu_strip_scroll: ClippedScrollStateHandle,
+    /// The setup-script review dialog's snapshot, while it is open.
+    pub(crate) setup_review: Option<super::workspace_setup::SetupReview>,
+    /// A just-created workspace awaiting its setup decision (ask
+    /// policy, untrusted content): its card shows Run setup / Skip.
+    pub(crate) creation_setup_prompt: Option<PathBuf>,
+    /// The worktree whose setup is running in the background, if any.
+    pub(crate) setup_running_root: Option<PathBuf>,
+    /// The Setup terminal tab of that run, while it is open.
+    pub(crate) setup_running_tab: Option<usize>,
+    /// Named actions' latest runs: (workspace root, action id) → the
+    /// terminal tab it ran in and whether its command is still running.
+    /// Entries whose tab closed are pruned on sync; a finished run keeps
+    /// its (idle) tab so Run again reuses it.
+    pub(crate) project_action_runs:
+        HashMap<(PathBuf, String), super::workspace_setup::ProjectActionRun>,
+    /// Last agent-stop instant each workspace's settle hooks handled
+    /// (dedupe: one finished turn runs them once).
+    pub(crate) settle_handled: HashMap<PathBuf, i64>,
+    /// Sidebar setup-card cache: (worktree, [config, local, trust,
+    /// init-record, launches] mtimes, computed card, launch profiles).
+    pub(crate) setup_card_cache: RefCell<
+        Option<(
+            PathBuf,
+            [i64; 5],
+            Option<super::workspace_setup::SetupCardState>,
+            Vec<super::workspace_setup::LaunchProfileRow>,
+            Option<dragent_workspace_setup::config::WorkspaceConfig>,
+        )>,
+    >,
+    /// The same card for a workspace on another machine, built on a worker.
+    pub(crate) remote_setup: RefCell<super::workspace_setup::RemoteSetupCache>,
     pub(crate) prompt_device_remote_open: bool,
     pub(crate) prompt_branch: Option<String>,
     pub(crate) prompt_selected_worktree: Option<PathBuf>,
     pub(crate) prompt_branches: Vec<String>,
+    /// Branches already checked out in a worktree of the selected project:
+    /// the branch menu tags them (git keeps one branch per worktree).
+    pub(crate) prompt_busy_branches: std::collections::HashSet<String>,
     pub(crate) prompt_branch_search_editor: ViewHandle<InputEditor>,
+    /// Environment overlay on the creation (prompt) screen.
+    pub(crate) prompt_environment_open: bool,
+    /// Commit message box inside that overlay's Commit section.
+    pub(crate) creation_commit_editor: ViewHandle<InputEditor>,
+    /// Scroll state of the overlay's Servers list (two rows show at once).
+    pub(crate) creation_servers_scroll: warpui::elements::ClippedScrollStateHandle,
+    /// The repository (its root path) whose actions are unfolded in the
+    /// creation overlay's repository section.
+    pub(crate) creation_expanded_repository: Option<String>,
+    /// Repositories kept visible in that section, picked from
+    /// "Other repositories…" beyond the first few.
+    pub(crate) creation_pinned_repositories: Vec<String>,
+    /// Each listed repository's git state (keyed by root path), read off
+    /// the UI thread when its section shows.
+    pub(crate) creation_repo_status: HashMap<String, super::creation_repos::RepoStatus>,
+    /// The repository whose git operation is running, and which.
+    pub(crate) creation_repo_busy: Option<(String, super::creation_repos::RepoGitOp)>,
+    /// "Show N more" is open in the repository sections.
+    pub(crate) creation_repos_show_all: bool,
+    /// Per-repository base branches chosen for the workspace about to be
+    /// created (member source path -> branch), over the project defaults.
+    pub(crate) creation_member_bases: HashMap<String, String>,
+    /// The branches offered by the member base-branch menu: the member
+    /// it lists them for, and the names (`None` while they are read).
+    pub(crate) creation_member_branches: Option<(String, Option<Vec<String>>)>,
+    /// The running workspace's repositories, for the root they were read
+    /// for (read again when the root changes or a refresh asks).
+    pub(crate) workspace_repos_cache: std::cell::RefCell<
+        Option<(
+            std::path::PathBuf,
+            std::rc::Rc<Vec<super::workspace_repos::WorkspaceRepo>>,
+        )>,
+    >,
+    /// When the workspace repositories' git state was last read, and for
+    /// which workspace.
+    pub(crate) workspace_repos_refreshed: Option<(std::path::PathBuf, web_time::Instant)>,
+    /// The repository the Changes column shows in a multi-repo workspace
+    /// (`None`: the default one).
+    pub(crate) changes_repo: Option<std::path::PathBuf>,
+    /// Repositories left out of batch actions (keyed by root path).
+    pub(crate) batch_excluded: std::collections::HashSet<String>,
+    /// File watchers on the workspace's own repositories (the folder git
+    /// model's, and each member of a multi-repo workspace): root and stop
+    /// flag. Terminal panes watch their own repository separately.
+    pub(crate) workspace_git_watchers: Vec<(
+        std::path::PathBuf,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    )>,
+    /// The batch action running across the repositories.
+    pub(crate) batch_busy: Option<super::workspace_repos::BatchOp>,
+    /// The Publish repository dialog, while open.
+    pub(crate) creation_publish: Option<super::creation_repos::PublishDialog>,
+    pub(crate) publish_repository_editor: ViewHandle<InputEditor>,
+    pub(crate) publish_remote_editor: ViewHandle<InputEditor>,
     pub(crate) prompt_branch_search: String,
     pub(crate) prompt_agent_search_editor: ViewHandle<InputEditor>,
     pub(crate) prompt_agent_search: String,
@@ -752,7 +922,8 @@ pub struct WorkspaceView {
     /// Lead replies already handed to a waiting `dragent work ask`, so the
     /// task thread doesn't type them in a second time.
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) cli_worker_answered: std::collections::HashSet<dragent_workspace_model::AgentMessageId>,
+    pub(crate) cli_worker_answered:
+        std::collections::HashSet<dragent_workspace_model::AgentMessageId>,
     pub(super) attempt_agents: HashMap<
         ExecutionAttemptId,
         ViewHandle<crate::agent::conversation_view::AgentConversationView>,
@@ -908,10 +1079,16 @@ pub struct WorkspaceView {
     pub(crate) new_tab_picker_open: bool,
     /// Account picker popover for rail launches: agent id awaiting account choice.
     /// None = closed. System fallback applies when closed/launched without a pick.
-    pub(crate) agent_account_picker: Option<String>,
+    pub(crate) agent_account_picker: Option<super::agent_launch_picker::AgentLaunchPicker>,
+    pub(crate) agent_picker_scroll: ClippedScrollStateHandle,
     /// Per-machine account lists for the picker when the active project is
     /// remote (machine id → cache). See `MachineAccountCache`.
     pub(crate) machine_account_caches: HashMap<String, MachineAccountCache>,
+    /// Launch environments resolved from machines for agent launches
+    /// (machine, provider and account selection → env), kept briefly so a
+    /// launch never asks the same machine twice. Cleared on reconnects and
+    /// account changes. See `LaunchEnvCache`.
+    pub(crate) launch_env_cache: super::launch_env_cache::LaunchEnvCache,
     /// (tab_id, foreground command or empty string) awaiting close confirmation.
     pub(crate) pending_close_tab: Option<(usize, String)>,
     pub(crate) closing_worktree_tab: Option<usize>,
@@ -991,6 +1168,19 @@ pub struct WorkspaceView {
     pub(crate) teams_view: ViewHandle<crate::teams::TeamsView>,
     /// The Tasks page replaces the content area while open.
     pub(crate) tasks_open: bool,
+    /// The Kanban board (one project's tasks) replaces the content area
+    /// while open: its own screen, distinct from the Tasks page.
+    pub(crate) kanban_open: bool,
+    /// The project whose board Kanban shows, for back/forward.
+    pub(crate) kanban_root: Option<std::path::PathBuf>,
+    /// Draft cards in the order the person dragged them into.
+    pub(crate) kanban_draft_order: Vec<usize>,
+    pub(crate) kanban_board_scroll: warpui::elements::ClippedScrollStateHandle,
+    pub(crate) kanban_column_scrolls: std::cell::RefCell<
+        std::collections::HashMap<usize, warpui::elements::ClippedScrollStateHandle>,
+    >,
+    pub(crate) kanban_drag_states:
+        std::cell::RefCell<std::collections::HashMap<usize, warpui_core::elements::DraggableState>>,
     #[cfg(not(target_family = "wasm"))]
     pub(crate) tasks_view: ViewHandle<crate::tasks_page::TasksView>,
     /// Messages for the person waiting unread in teams at work (the
@@ -998,33 +1188,71 @@ pub struct WorkspaceView {
     pub(crate) teams_needing_you: usize,
     /// Each coordination's lead and task checkouts (the sidebar groups).
     pub(crate) coordination_groups: Vec<crate::teams::sidebar::CoordinationGroup>,
+    /// The host has answered the team overview at least once this run.
+    pub(crate) teams_listed_once: bool,
     pub(crate) teams_waiting: std::collections::HashMap<String, usize>,
     pub(crate) teams_badge_seeded: bool,
     /// Teams whose Dragent lead is being handed its news right now.
     pub(crate) lead_news_pending: std::collections::HashSet<String>,
     /// Screen-level navigation. Settings never owns a workspace tab or pane.
     pub(crate) settings_open: bool,
+    /// Back / forward: the places the person has been (started lazily by the
+    /// first action) and whether one is being shown right now, so showing it
+    /// records nothing.
+    pub(crate) nav_history: Option<super::nav_history::NavHistory<super::nav_history::NavEntry>>,
+    pub(crate) nav_restoring: bool,
+    /// When the person was last on each top-level workspace tab (ms): the
+    /// search window's recent workspaces.
+    pub(crate) workspace_visits: HashMap<usize, u64>,
+    /// The search window (header magnifier, ⌘K) while open, and its field.
+    pub(crate) search_palette: Option<super::search_palette_view::SearchPaletteState>,
+    pub(crate) search_palette_editor: ViewHandle<InputEditor>,
     pub(crate) settings_project_root: Option<PathBuf>,
     pub(crate) account_logged_in_cache: bool,
-    /// Header account menu (avatar → documentation / upgrade / sign out).
-    pub(crate) account_menu_open: bool,
     /// Header usage popover, and the agent tab it shows.
     pub(crate) usage_menu_open: bool,
     /// The status bar's Stay awake popover is open.
     pub(crate) awake_menu_open: bool,
     /// The status bar's Updates popover is open.
     pub(crate) updates_menu_open: bool,
+    /// What a check for app updates started by hand found, beside the rail.
+    pub(crate) update_notice: Option<super::app_update::UpdateNotice>,
+    /// The updater's state generation last drawn.
+    pub(crate) app_update_generation: u64,
     /// The status bar's Load panel is open.
     pub(crate) load_menu_open: bool,
     /// A Running here port whose Stop was pressed once (its program's pid).
     pub(crate) port_stop_armed: Option<u32>,
+    /// The Environment overlay's Local servers list.
+    pub(crate) servers_ui: super::local_servers::ServersUi,
+    /// The remote-ports poll (see `remote_ports`): a tick is scheduled,
+    /// a scan is in flight, and the scan generation last drawn.
+    pub(crate) remote_ports_scheduled: bool,
+    pub(crate) remote_ports_in_flight: bool,
+    pub(crate) remote_ports_generation: u64,
+    /// Working-tree line counts (`added`, `deleted`) against the creation
+    /// screen's selected start branch: the Environment card's Changes row.
+    pub(crate) creation_changes: Option<(usize, usize)>,
+    /// Commits ahead / behind of the base those counts are shown beside.
+    pub(crate) creation_changes_ahead_behind: Option<(usize, usize)>,
+    /// The base those counts were asked for, so a stale answer is dropped
+    /// when the branch changes again before git replies.
+    pub(crate) creation_changes_base: Option<String>,
     /// The Ports tray's External ports are unfolded.
     pub(crate) ports_external_open: bool,
+    /// The Ports tray's local-ports popover is open.
+    pub(crate) ports_local_open: bool,
     /// The Ports sheet's height (dragged from its top edge), its list's
     /// scroll and the drag in progress.
     pub(crate) ports_sheet_height: f32,
     pub(crate) ports_scroll: warpui::elements::ClippedScrollStateHandle,
+    /// The Ports tray's local-ports popover list.
+    pub(crate) ports_local_scroll: warpui::elements::ClippedScrollStateHandle,
     pub(crate) ports_drag: warpui::elements::DragResizeHandle,
+    /// The right sidebar's outer edge (sizes the editor side).
+    pub(crate) dock_outer_drag: warpui::elements::DragResizeHandle,
+    /// The line between explorer and editor (sizes the explorer).
+    pub(crate) dock_inner_drag: warpui::elements::DragResizeHandle,
     /// The status bar's Disk space panel is open.
     pub(crate) disk_menu_open: bool,
     /// An entry whose Clear was pressed once.
@@ -1035,6 +1263,21 @@ pub struct WorkspaceView {
     /// the header, on screens without that bar): its popover opens upward.
     pub(crate) usage_in_status_bar: std::cell::Cell<bool>,
     pub(crate) usage_menu_agent: Option<super::action::PromptAgent>,
+    /// The app-rail usage ring last hovered (its saved position tag), and
+    /// whether the pointer is on that ring or on its card: the card shows
+    /// while either is.
+    pub(crate) rail_usage_card: Option<String>,
+    pub(crate) rail_usage_ring_hovered: bool,
+    pub(crate) rail_usage_card_hovered: bool,
+    /// The card's Details section is unfolded (an app setting).
+    pub(crate) rail_usage_details: bool,
+    /// Each agent's recent token use (by command key) for the card's
+    /// Details, and whether a read is under way.
+    pub(crate) rail_token_recent:
+        std::collections::HashMap<String, [dragent_host::token_usage::Recent; 3]>,
+    pub(crate) rail_tokens_loading: bool,
+    /// Unseen automation failures, as the app rail last showed them.
+    pub(crate) rail_automation_failures: std::cell::Cell<usize>,
     /// Sideways scroll for the usage popover's agent-icon row.
     pub(crate) usage_tabs_scroll: ClippedScrollStateHandle,
     /// The Load panel's agent list, which scrolls once it's long.
@@ -1044,6 +1287,8 @@ pub struct WorkspaceView {
     #[cfg(not(target_family = "wasm"))]
     pub(crate) agent_usage: Vec<dragent_host::agent_usage::AccountUsage>,
     pub(crate) agent_usage_loading: bool,
+    /// A live check of the providers' limits is running.
+    pub(crate) agent_usage_live_loading: bool,
     /// The "Past sessions" list is open, with what it found.
     pub(crate) past_sessions_open: bool,
     #[cfg(not(target_family = "wasm"))]

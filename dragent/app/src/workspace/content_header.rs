@@ -274,7 +274,7 @@ pub fn render_content_header(
                 .with_padding_bottom(3.0)
                 .finish(),
         )
-        .with_background_color(theme.background)
+        .with_background_color(theme.content_background())
         .with_border(Border::bottom(1.0).with_border_color(theme.border()))
         .finish(),
     )
@@ -395,14 +395,14 @@ fn share_disabled_row(
                     .with_spacing(9.0)
                     .with_child(render_icon(AppIcon::Share, theme.disabled_text(), 14.0))
                     .with_child(
-                        Text::new(label.to_string(), ui_font, crate::theme::text_size(13.0))
+                        Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
                             .with_color(theme.disabled_text())
                             .finish(),
                     )
                     .finish(),
             )
             .with_child(
-                Text::new(hint.to_string(), ui_font, crate::theme::text_size(11.0))
+                Text::new(hint.to_string(), ui_font, crate::theme::type_scale::small())
                     .with_color(theme.disabled_text())
                     .finish(),
             )
@@ -445,7 +445,7 @@ fn share_menu_row(
                     .with_spacing(9.0)
                     .with_child(render_icon(icon, fg, 14.0))
                     .with_child(
-                        Text::new(label.clone(), ui_font, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
                             .with_color(fg)
                             .finish(),
                     )
@@ -505,7 +505,7 @@ fn overflow_badge(extra: usize, theme: &Theme, ui_font: FamilyId) -> Box<dyn Ele
     ConstrainedBox::new(
         Container::new(
             Align::new(
-                Text::new(format!("+{extra}"), ui_font, crate::theme::text_size(10.0))
+                Text::new(format!("+{extra}"), ui_font, crate::theme::type_scale::caption())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -534,7 +534,7 @@ pub fn participants_menu_overlay(
         .with_spacing(1.0)
         .with_child(
             Container::new(
-                Text::new("In this session".to_string(), ui_font, crate::theme::text_size(11.0))
+                Text::new("In this session".to_string(), ui_font, crate::theme::type_scale::small())
                     .with_color(theme.disabled_text())
                     .finish(),
             )
@@ -585,7 +585,7 @@ fn participant_row(
     };
     let access: Box<dyn Element> = if p.is_host {
         Container::new(
-            Text::new("Host".to_string(), ui_font, crate::theme::text_size(12.0))
+            Text::new("Host".to_string(), ui_font, crate::theme::type_scale::body())
                 .with_color(theme.disabled_text())
                 .finish(),
         )
@@ -603,7 +603,7 @@ fn participant_row(
             .with_child(avatar(&p.name, &p.email, &p.avatar_url, theme, ui_font))
             .with_child(Box::new(Expanded::new(
                 1.0,
-                Text::new(name, ui_font, crate::theme::text_size(13.0))
+                Text::new(name, ui_font, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )))
@@ -650,7 +650,7 @@ fn access_chip(
                 .with_spacing(5.0)
                 .with_child(render_icon(icon, color, 13.0))
                 .with_child(
-                    Text::new(label.to_string(), ui_font, crate::theme::text_size(12.0))
+                    Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
                         .with_color(color)
                         .finish(),
                 )
@@ -803,7 +803,7 @@ fn access_row(
                     .with_spacing(9.0)
                     .with_child(render_icon(icon, color, 14.0))
                     .with_child(
-                        Text::new(label.clone(), ui_font, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -880,11 +880,11 @@ fn sharing_chip(
                     .with_spacing(6.0)
                     .with_child(dot)
                     .with_child(Box::new(
-                        Text::new("Live".to_string(), ui_font, crate::theme::text_size(11.0)).with_color(green),
+                        Text::new("Live".to_string(), ui_font, crate::theme::type_scale::small()).with_color(green),
                     ))
                     .with_child(render_icon(AppIcon::XClose, green, 11.0))
                     .with_child(Box::new(
-                        Text::new("Stop sharing".to_string(), ui_font, crate::theme::text_size(11.0))
+                        Text::new("Stop sharing".to_string(), ui_font, crate::theme::type_scale::small())
                             .with_color(green),
                     ))
                     .finish(),

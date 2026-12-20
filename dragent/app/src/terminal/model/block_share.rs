@@ -120,10 +120,17 @@ pub fn colored_lines(lines: &[WireLine]) -> Vec<ColoredLine> {
                 .spans
                 .iter()
                 .map(|span| crate::console::escape_parse::TextSpan {
+                    hyperlink: span.hyperlink_uri.as_ref().map(|uri| {
+                        crate::console::escape_parse::SemanticHyperlink {
+                            id: span.hyperlink_id.clone().unwrap_or_default(),
+                            uri: uri.clone(),
+                        }
+                    }),
                     text: span.text.clone(),
                     color: from_wire_color(span.fg),
                     bg: from_wire_color(span.bg),
                     flags: span.flags,
+                    underline_color: from_wire_color(span.underline_color),
                 })
                 .collect(),
         })
@@ -146,6 +153,9 @@ pub fn wire_lines(lines: &[ColoredLine]) -> Vec<WireLine> {
                     // SGR attributes (bold/italic/underline/…), same bit layout as
                     // dragent_terminal::Flags SGR_MASK, INVERSE already in fg/bg.
                     flags: span.flags,
+                    underline_color: wire_color(span.underline_color),
+                    hyperlink_id: span.hyperlink.as_ref().map(|l| l.id.clone()),
+                    hyperlink_uri: span.hyperlink.as_ref().map(|l| l.uri.clone()),
                 })
                 .collect(),
         })

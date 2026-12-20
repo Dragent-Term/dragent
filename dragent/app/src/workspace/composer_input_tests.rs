@@ -80,11 +80,15 @@ impl View for Fixture {
                     super::action::PromptAgent::Claude,
                     (false, &[]),
                     None,
+                    None,
                     self.empty,
                     view.project_start_busy,
                     crate::voice::VoiceUiState::Idle,
                     0,
                     &self.hovers,
+                    Vec::new(),
+                    Vec::new(),
+                    None,
                 ),
                 Composer::Shape => super::shape_view_composer::composer(
                     &theme,
@@ -138,7 +142,7 @@ impl View for Fixture {
             ScrollbarWidth::Auto,
             theme.disabled_text().into(),
             theme.main_text().into(),
-            theme.background.into(),
+            theme.content_background().into(),
         )
         .finish();
         Flex::row()

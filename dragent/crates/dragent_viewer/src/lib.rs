@@ -10,5 +10,6 @@
 pub mod agent;
 pub mod console;
 pub mod icons;
+pub mod system_icons;
 pub mod terminal;
 pub mod theme;

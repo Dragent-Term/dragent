@@ -57,14 +57,11 @@ impl SettingsView {
                 .with_child(mui::empty_state(
                     theme,
                     ui,
-                    AppIcon::Server,
+                    AppIcon::Monitor,
                     "No machines yet",
                     "Add a server you can reach over SSH. Its projects then open like any other project.",
                     Some(add),
                 ))
-                .with_child(
-                    super::super::settings_tasks_hosts::render_host_settings_card(self, theme, &[]),
-                )
                 .finish();
         }
 
@@ -130,8 +127,8 @@ impl SettingsView {
             .into_iter()
             .partition(|m| store.connection(&m.id).is_some_and(|c| c.active()));
         let other_label = if connected.is_empty() { "Saved machines" } else { "Other machines" };
-        // Remote servers list: the saved-machine rows below are
-        // the add/remove surface; overrides come from HostSettings.
+        // The saved-machine rows below come first; the default-host
+        // picker and the Advanced routing disclosure sit under the list.
         let picker_entries: Vec<(String, String)> = store
             .registry
             .machines
@@ -143,9 +140,6 @@ impl SettingsView {
                 )
             })
             .collect();
-        page = page.with_child(
-            super::super::settings_tasks_hosts::render_host_settings_card(self, theme, &picker_entries),
-        );
         for (label, group) in [("Connected", connected), (other_label, other)] {
             if group.is_empty() {
                 continue;
@@ -164,7 +158,69 @@ impl SettingsView {
                 )
                 .with_child(mui::list_card(theme, rows));
         }
+        page = page
+            .with_child(
+                Container::new(mui::eyebrow(ui, theme, "Hosts"))
+                    .with_padding_left(2.0)
+                    .with_padding_top(20.0)
+                    .with_padding_bottom(10.0)
+                    .finish(),
+            )
+            .with_child(super::super::settings_tasks_hosts::render_default_host_card(
+                self,
+                theme,
+                &picker_entries,
+            ))
+            .with_child(self.render_routing_advanced(theme, &picker_entries));
         page.with_child(mui::spacer(24.0)).finish()
+    }
+
+    /// Collapsed SSH-routing settings at the bottom of the list page:
+    /// when typing `ssh` opens a workspace runtime instead of plain SSH,
+    /// and which targets skip routing or probing.
+    fn render_routing_advanced(
+        &self,
+        theme: &Theme,
+        machines: &[(String, String)],
+    ) -> Box<dyn Element> {
+        let ui = self.ui_font;
+        let open = self.machines.routing_advanced_open;
+        let trigger = mui::button(
+            theme,
+            ui,
+            self.view_id,
+            self.hover("machines:routing-advanced"),
+            Some(if open {
+                AppIcon::ChevronDown
+            } else {
+                AppIcon::ChevronRight
+            }),
+            "Advanced",
+            Variant::Ghost,
+            Size::Xs,
+            true,
+            SettingsAction::Machine(MachineAction::ToggleRoutingAdvanced),
+        );
+        let mut column = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(12.0)
+            .with_child(trigger)
+            .with_child(mui::text(
+                ui,
+                "When you type ssh in a terminal, Dragent can open the machine's workspace \
+                 runtime instead of a plain SSH shell. These settings choose that, which \
+                 machines always use plain SSH, and which are not probed on connect.",
+                12.0,
+                theme.sub_text(),
+            ));
+        if open {
+            column = column.with_child(super::super::settings_tasks_hosts::render_routing_card(
+                self, theme, machines,
+            ));
+        }
+        Container::new(column.finish())
+            .with_padding_top(20.0)
+            .finish()
     }
 
     fn render_machine_row(&self, theme: &Theme, store: &MachinesStore, machine: &Machine) -> Box<dyn Element> {

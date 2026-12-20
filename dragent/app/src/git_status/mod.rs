@@ -94,6 +94,16 @@ mod tests {
         assert!(is_status_relevant(Path::new("/repo/.git/refs/heads/main")));
         // Object/lock churn (including what our own refresh writes) would loop.
         assert!(!is_status_relevant(Path::new("/repo/.git/objects/ab/cdef")));
+        // A linked worktree's HEAD and index, in the main checkout.
+        assert!(is_status_relevant(Path::new(
+            "/repo/.git/worktrees/feature/index"
+        )));
+        assert!(is_status_relevant(Path::new(
+            "/repo/.git/worktrees/feature/HEAD"
+        )));
+        assert!(!is_status_relevant(Path::new(
+            "/repo/.git/worktrees/feature/logs/HEAD"
+        )));
         assert!(!is_status_relevant(Path::new("/repo/.git/index.lock")));
     }
 
@@ -157,6 +167,11 @@ fn is_status_relevant(path: &std::path::Path) -> bool {
         matches!(component, std::path::Component::Normal(name) if *name == std::ffi::OsStr::new(".git"))
     }) {
         let inner = &components[git_index + 1..];
+        // A linked worktree's own HEAD and index live in the main checkout's
+        // `.git/worktrees/<name>/` (watched separately, not recursively).
+        if matches!(inner.first(), Some(std::path::Component::Normal(name)) if *name == std::ffi::OsStr::new("worktrees")) {
+            return matches!(inner.get(2), Some(std::path::Component::Normal(name)) if *name == std::ffi::OsStr::new("HEAD") || *name == std::ffi::OsStr::new("index"));
+        }
         return matches!(inner.first(), Some(std::path::Component::Normal(name)) if *name == std::ffi::OsStr::new("HEAD") || *name == std::ffi::OsStr::new("index"))
             || matches!(inner.first(), Some(std::path::Component::Normal(name)) if *name == std::ffi::OsStr::new("refs"));
     }
@@ -228,7 +243,9 @@ pub fn spawn_git_file_watcher(
                 notify_debouncer_full::notify::RecommendedWatcher,
                 notify_debouncer_full::NoCache,
             >(
-                std::time::Duration::from_millis(600),
+                // Short: a save shows in Changes at once. Bursts (builds,
+                // checkouts) still coalesce here and in the model.
+                std::time::Duration::from_millis(80),
                 None,
                 raw_tx,
                 notify_debouncer_full::NoCache::new(),
@@ -249,6 +266,31 @@ pub fn spawn_git_file_watcher(
             ) {
                 log::warn!("[git-watch] watch failed for {}: {e}", toplevel.display());
                 return;
+            }
+            // A linked worktree keeps HEAD and its index outside the
+            // worktree: watch that folder too, or staging and commits made
+            // there would never show until something else refreshed.
+            if let Some(git_dir) = crate::git_cmd::GitCommand::new()
+                .no_window()
+                .arg("-C")
+                .arg(&toplevel)
+                .args(["rev-parse", "--absolute-git-dir"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .map(|s| std::path::PathBuf::from(s.trim()))
+                .filter(|dir| !dir.starts_with(&toplevel))
+            {
+                if let Err(e) = debouncer.watch(
+                    &git_dir,
+                    notify_debouncer_full::notify::RecursiveMode::NonRecursive,
+                ) {
+                    log::debug!(
+                        "[git-watch] gitdir watch failed for {}: {e}",
+                        git_dir.display()
+                    );
+                }
             }
             log::info!("[git-watch] watching {}", toplevel.display());
             // Periodic quiet fetch so the behind-count (↓ chip) tracks the

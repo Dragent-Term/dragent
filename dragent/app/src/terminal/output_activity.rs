@@ -47,7 +47,7 @@ pub(crate) fn busy(pane: Uuid) -> Option<bool> {
     let core = PANES.with(|panes| panes.borrow().get(&pane).and_then(Weak::upgrade))?;
     let (output_at, run_since) = {
         let core = core.lock();
-        (core.output_at, core.output_run_since)
+        core.drawing_run()
     };
     Some(crate::terminal::view::terminal_cli_chat::busy_from_output(
         web_time::Instant::now(),

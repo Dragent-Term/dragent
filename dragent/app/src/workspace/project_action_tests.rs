@@ -1,0 +1,197 @@
+//! Project actions through the real workspace view: a finished agent turn
+//! settles its hooks once, and a dynamic `script.<id>.run` binding dispatches
+//! its action. Runs in an isolated process with a private Dragent home and
+//! HOME.
+
+use super::view::WorkspaceView;
+use crate::realtime::manager::SessionManager;
+use std::path::Path;
+use warpui::platform::WindowStyle;
+use warpui::{App, TypedActionView, UpdateView};
+
+#[test]
+fn project_actions_settle_and_bind() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "workspace::project_action_tests::isolated_project_actions_settle_and_bind",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("DRAGENT_HOME", sandbox.path())
+        .env("HOME", sandbox.path())
+        .env("DRAGENT_INDEX_DISABLE", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn write_project_config(root: &Path) {
+    let dir = root.join(".dragent");
+    std::fs::create_dir_all(&dir).unwrap();
+    // run-by-default: automatic runs (settle) need no content approval.
+    std::fs::write(
+        dir.join("workspace.json"),
+        r#"{"version":1,"setup_policy":"run-by-default","actions":[
+            {"id":"settle","name":"Settle","command":"true","run_on_settle":true},
+            {"id":"bound","name":"Bound","command":"true"}
+        ]}"#,
+    )
+    .unwrap();
+}
+
+#[test]
+#[ignore = "launched by project_actions_settle_and_bind in a private DRAGENT_HOME"]
+fn isolated_project_actions_settle_and_bind() {
+    App::test(dragent_assets::DragentAssets, |mut app| async move {
+        let home = dragent_paths::home();
+        let root = home.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        write_project_config(&root);
+
+        app.update(|ctx| {
+            ctx.add_singleton_model(crate::auth::AuthManager::preview);
+            ctx.add_singleton_model(crate::settings::AccountStore::new);
+            ctx.add_singleton_model(crate::settings::OrgStore::new);
+            ctx.add_singleton_model(crate::organisation_context::OrganisationContext::preview);
+            ctx.add_singleton_model(crate::settings::machines_store::MachinesStore::preview);
+            ctx.add_singleton_model(crate::automations::AutomationRuntime::preview);
+            ctx.add_singleton_model(crate::cli::inbox::CliInbox::preview);
+            ctx.add_singleton_model(|_| SessionManager {
+                session: None,
+                forwards: Vec::new(),
+                forward_error: None,
+                forward_busy: false,
+                #[cfg(not(target_family = "wasm"))]
+                _forward_tunnel: None,
+                idle_epoch: 0,
+                share_busy: None,
+                viewer_theme_id: None,
+            });
+        });
+        let (window, workspace) = app.add_window(WindowStyle::NotStealFocus, |ctx| {
+            WorkspaceView::build_prepared(
+                ctx,
+                true,
+                (None, dragent_persistence::WriterHandles::noop()),
+            )
+        });
+        let pane = workspace.update(&mut app, |view, ctx| {
+            view.persists_session_snapshot = false;
+            let tab = view.create_tab_with_cwd_focus(
+                ctx,
+                None,
+                None,
+                root.clone(),
+                Some(root.clone()),
+                false,
+            );
+            view.active_tab_id = tab.id;
+            view.active_pane_id = Some(tab.pane.id());
+            view.active_workspace_tab_id = tab.id;
+            view.tabs = vec![tab];
+            view.workspaces.clear();
+            view.reconcile_workspace_ownership();
+            view.tabs[0].pane.pane_uuid(ctx)
+        });
+
+        // A provider hook reports the turn finished (the sidebar poll's
+        // event): the run_on_settle action gets its terminal exactly once.
+        let finish = super::action::WorkspaceAction::AgentTurnSettled {
+            pane,
+            at_ms: 1_000,
+        };
+        workspace.update(&mut app, |view, ctx| view.handle_action(&finish, ctx));
+        let runs = workspace.read(&app, |view, _| view.project_action_runs.clone());
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert!(runs.contains_key(&(root.clone(), "settle".to_string())));
+        // Its visible terminal exists (the run entry is only written after
+        // the tab is created).
+        let settle_tabs = |app: &App| {
+            workspace.read(app, |view, _| {
+                view.tabs
+                    .iter()
+                    .chain(
+                        view.parked_workspace_tabs
+                            .iter()
+                            .flat_map(|surface| surface.panes.iter()),
+                    )
+                    .filter(|tab| tab.custom_label.as_deref() == Some("Settle"))
+                    .count()
+            })
+        };
+        assert_eq!(settle_tabs(&app), 1);
+
+        // The same finished turn reported again (another completion path
+        // for the same pane) must not run the hooks a second time.
+        let tabs_before = workspace.read(&app, |view, _| {
+            view.tabs.len()
+                + view
+                    .parked_workspace_tabs
+                    .iter()
+                    .map(|surface| surface.panes.len())
+                    .sum::<usize>()
+        });
+        workspace.update(&mut app, |view, ctx| view.handle_action(&finish, ctx));
+        assert_eq!(
+            workspace.read(&app, |view, _| view.project_action_runs.len()),
+            1
+        );
+        assert_eq!(
+            workspace.read(&app, |view, _| {
+                view.tabs.len()
+                    + view
+                        .parked_workspace_tabs
+                        .iter()
+                        .map(|surface| surface.panes.len())
+                        .sum::<usize>()
+            }),
+            tabs_before
+        );
+        assert_eq!(settle_tabs(&app), 1);
+
+        // The action's dynamic command binds and dispatches through the
+        // real keymap to the workspace's run handler.
+        app.update(|ctx| {
+            super::bindings::register_script_bindings(ctx, &["bound".to_string()]);
+            ctx.set_custom_trigger(
+                "script.bound.run".to_string(),
+                warpui::keymap::Trigger::Keystrokes(vec![
+                    warpui::keymap::Keystroke::parse("ctrl-alt-shift-Y").unwrap(),
+                ]),
+            );
+        });
+        let chord = warpui::keymap::Keystroke::parse("ctrl-alt-shift-Y").unwrap();
+        let handled = app
+            .dispatch_keystroke(window, &[workspace.id()], &chord, false)
+            .unwrap();
+        assert!(handled, "the action's chord wasn't matched");
+        assert!(
+            workspace
+                .read(&app, |view, _| view.project_action_runs
+                    .contains_key(&(root.clone(), "bound".to_string()))),
+            "the bound chord didn't run the action"
+        );
+        assert!(
+            workspace.read(&app, |view, _| {
+                view.tabs
+                    .iter()
+                    .chain(
+                        view.parked_workspace_tabs
+                            .iter()
+                            .flat_map(|surface| surface.panes.iter()),
+                    )
+                    .any(|tab| tab.custom_label.as_deref() == Some("Bound"))
+            }),
+            "the bound action's terminal wasn't created"
+        );
+    });
+}

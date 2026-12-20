@@ -7,6 +7,7 @@ mod oauth_static;
 mod types;
 
 pub use manager::McpRuntimeManager;
+pub use manager::McpServerState;
 pub use types::{CliConfig, McpServerConfig, SseConfig, TransportType};
 
 use once_cell::sync::Lazy;
@@ -138,6 +139,12 @@ pub fn call_tool(prefixed_name: &str, args_json: &str) -> (String, bool) {
             return (reason, true);
         }
     }
+    if !tool_enabled(prefixed_name, &crate::settings::mcp_config::load_entries()) {
+        return (
+            format!("MCP tool '{prefixed_name}' is disabled in Settings → MCP Servers."),
+            true,
+        );
+    }
     let guard = match MCP_MANAGER.read() {
         Ok(g) => g,
         Err(_) => return ("MCP manager lock poisoned".to_string(), true),
@@ -192,11 +199,13 @@ pub fn reinit_server(name: &str, on_done: Option<Box<dyn FnOnce() + Send + 'stat
             match &mut *guard {
                 Some(mgr) => {
                     mgr.remove_server(&cfg.name);
+                    mgr.set_server_state(&cfg.name, McpServerState::Connecting);
                     mgr.rt_handle()
                 }
                 None => {
                     // No manager yet — stand up an empty one to own the runtime.
-                    let new_mgr = McpRuntimeManager::new_empty();
+                    let mut new_mgr = McpRuntimeManager::new_empty();
+                    new_mgr.set_server_state(&cfg.name, McpServerState::Connecting);
                     let rt = new_mgr.rt_handle();
                     *guard = Some(new_mgr);
                     rt
@@ -207,6 +216,7 @@ pub fn reinit_server(name: &str, on_done: Option<Box<dyn FnOnce() + Send + 'stat
         // Step 2 — connect OUTSIDE the lock (can take 10-30 s).
         // allow_oauth=true: reinit is triggered by the user clicking "Connect" in Settings,
         // so opening the OAuth browser flow here is expected.
+        let is_url = matches!(cfg.transport, TransportType::ServerSentEvents(_));
         match rt.block_on(manager::connect_server(&cfg, true)) {
             Ok(server) => {
                 log::info!(
@@ -221,6 +231,7 @@ pub fn reinit_server(name: &str, on_done: Option<Box<dyn FnOnce() + Send + 'stat
                     return;
                 };
                 if let Some(mgr) = &mut *guard {
+                    mgr.set_server_state(&cfg.name, McpServerState::Connected);
                     mgr.push_server(server);
                 }
             }
@@ -229,9 +240,27 @@ pub fn reinit_server(name: &str, on_done: Option<Box<dyn FnOnce() + Send + 'stat
                     "[mcp] '{}' OAuth flow started — waiting for browser callback",
                     cfg.name
                 );
+                if let Ok(mut guard) = MCP_MANAGER.write() {
+                    if let Some(mgr) = &mut *guard {
+                        mgr.set_server_failure(
+                            &cfg.name,
+                            McpServerState::NeedsSignIn,
+                            e.to_string(),
+                        );
+                    }
+                }
                 // on_done still fires so the UI can stop its spinner.
             }
-            Err(e) => log::warn!("[mcp] reconnect '{}' failed: {e}", cfg.name),
+            Err(e) => {
+                log::warn!("[mcp] reconnect '{}' failed: {e}", cfg.name);
+                let message = e.to_string();
+                let state = manager::classify_connect_error(is_url, &message);
+                if let Ok(mut guard) = MCP_MANAGER.write() {
+                    if let Some(mgr) = &mut *guard {
+                        mgr.set_server_failure(&cfg.name, state, message);
+                    }
+                }
+            }
         }
 
         if let Some(cb) = on_done {
@@ -438,6 +467,12 @@ fn entry_to_config(entry: crate::settings::McpServerEntry) -> McpServerConfig {
     }
 }
 
+/// The latest known state of a server (connected, needs sign-in, …).
+pub fn server_state(server_name: &str) -> Option<McpServerState> {
+    let guard = MCP_MANAGER.read().ok()?;
+    guard.as_ref()?.server_state(server_name)
+}
+
 /// If `server_name` failed to connect at startup, returns the error string.
 /// Returns None if the server is connected (or unknown to the manager).
 pub fn connection_error_for(server_name: &str) -> Option<String> {
@@ -450,6 +485,14 @@ pub fn connection_error_for(server_name: &str) -> Option<String> {
             .find(|(n, _)| n == server_name)
             .map(|(_, e)| e.clone())
     })
+}
+
+/// Annotations a server published for one tool (`mcp__server__tool`).
+pub fn tool_annotations(
+    prefixed_name: &str,
+) -> Option<dragent_agent::approval_policy::McpToolAnnotations> {
+    let guard = MCP_MANAGER.read().ok()?;
+    guard.as_ref()?.tool_annotations(prefixed_name)
 }
 
 /// How many tools a specific server has connected (0 = failed/not connected).
@@ -489,7 +532,258 @@ pub fn all_tool_defs() -> Vec<(String, String, String)> {
         Some(mgr) => mgr.all_tool_defs(),
         None => Vec::new(),
     };
-    retain_visible_defs(defs, "mcp__")
+    let defs = retain_visible_defs(defs, "mcp__");
+    retain_enabled_tools(defs, &crate::settings::mcp_config::load_entries())
+}
+
+/// Drop tools the person switched off for their server. The prefixed name is
+/// `mcp__<sanitized server>__<tool>`; the entry keeps the server's real name.
+fn retain_enabled_tools(
+    defs: Vec<(String, String, String)>,
+    entries: &[crate::settings::McpServerEntry],
+) -> Vec<(String, String, String)> {
+    defs.into_iter()
+        .filter(|(name, _, _)| tool_enabled(name, entries))
+        .collect()
+}
+
+/// False when the person switched this tool off for its server. Unknown
+/// servers keep their tools (the plugin overlay decides those).
+fn tool_enabled(name: &str, entries: &[crate::settings::McpServerEntry]) -> bool {
+    let Some(server_id) = prefixed_server_id(name, "mcp__") else {
+        return true;
+    };
+    let Some(entry) = entries
+        .iter()
+        .find(|e| e.name.replace('-', "_") == server_id)
+    else {
+        return true;
+    };
+    let tool = name.splitn(3, "__").nth(2).unwrap_or_default();
+    !entry
+        .disabled_tools
+        .iter()
+        .any(|disabled| disabled.replace('-', "_") == tool)
+}
+
+// ── On-demand tool exposure ──────────────────────────────────────────────────
+// Beyond the threshold, the model gets only a search tool (plus Dragent's own
+// tools) and asks for MCP tools by need instead of receiving every server's
+// whole inventory each turn.
+
+/// More connected MCP tools than this switch on-demand loading (when the
+/// setting is on). Below it, everything is sent exactly as before.
+pub const MCP_ON_DEMAND_THRESHOLD: usize = 20;
+
+/// Whether the on-demand setting is on. The threshold is applied separately
+/// against the tool count so this stays cheap.
+pub fn on_demand_setting_enabled() -> bool {
+    crate::settings::AppSettings::global().load_mcp_tools_on_demand
+}
+
+/// On-demand exposure applies: setting on and more than the threshold of
+/// connected MCP tools.
+pub fn on_demand_active(tool_count: usize) -> bool {
+    on_demand_active_for(on_demand_setting_enabled(), tool_count)
+}
+
+/// The threshold rule, without the settings global (so it is testable).
+pub fn on_demand_active_for(setting_enabled: bool, tool_count: usize) -> bool {
+    setting_enabled && tool_count > MCP_ON_DEMAND_THRESHOLD
+}
+
+/// The search tool advertised in on-demand mode.
+pub fn mcp_tool_search_def() -> (String, String, String) {
+    (
+        "mcp_tool_search".to_string(),
+        "Search the MCP tools of the connected servers. Call this before using any MCP tool: \
+         it returns the best matching tools (name, description, input schema), and the tools it \
+         returns become callable for the rest of the conversation. Pass a server name to search \
+         only that server."
+            .to_string(),
+        r#"{"type":"object","properties":{"query":{"type":"string","description":"What you want to do, in words."},"server":{"type":"string","description":"Optional MCP server name to search only."}},"required":["query"]}"#
+            .to_string(),
+    )
+}
+
+/// The proxy for a tool the provider's frozen tool list cannot offer yet.
+pub fn mcp_tool_call_def() -> (String, String, String) {
+    (
+        "mcp_tool_call".to_string(),
+        "Call an enabled MCP tool by its full name (as returned by mcp_tool_search) with its \
+         arguments object. It runs with exactly the same approval, read-only and plan rules as \
+         calling the tool directly."
+            .to_string(),
+        r#"{"type":"object","properties":{"name":{"type":"string","description":"Full MCP tool name, e.g. mcp__linear__search_issues."},"arguments":{"type":"object","description":"The tool's arguments."}},"required":["name"]}"#
+            .to_string(),
+    )
+}
+
+/// One connected MCP server, as the on-demand prompt line describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpServerSummary {
+    pub name: String,
+    pub tool_count: usize,
+    pub sample_tools: Vec<String>,
+}
+
+/// Group enabled tool definitions by server (the `<server>` in
+/// `mcp__<server>__<tool>`), first-seen order kept for a stable prompt.
+pub fn summarise_servers(defs: &[(String, String, String)]) -> Vec<McpServerSummary> {
+    let mut servers: Vec<McpServerSummary> = Vec::new();
+    for (name, _, _) in defs {
+        let Some(server) = prefixed_server_id(name, "mcp__") else {
+            continue;
+        };
+        let tool = name.splitn(3, "__").nth(2).unwrap_or_default();
+        match servers.iter_mut().find(|s| s.name == server) {
+            Some(summary) => {
+                summary.tool_count += 1;
+                if summary.sample_tools.len() < 4 {
+                    summary.sample_tools.push(tool.to_string());
+                }
+            }
+            None => servers.push(McpServerSummary {
+                name: server.to_string(),
+                tool_count: 1,
+                sample_tools: vec![tool.to_string()],
+            }),
+        }
+    }
+    servers
+}
+
+/// The system-prompt line that tells the model what is behind the search tool.
+/// `None` when no MCP server is connected.
+pub fn on_demand_prompt_line(defs: &[(String, String, String)]) -> Option<String> {
+    let servers = summarise_servers(defs);
+    if servers.is_empty() {
+        return None;
+    }
+    let listed = servers
+        .iter()
+        .map(|server| {
+            let count = match server.tool_count {
+                1 => "1 tool".to_string(),
+                n => format!("{n} tools"),
+            };
+            if server.sample_tools.is_empty() {
+                format!("{} ({count})", server.name)
+            } else {
+                format!(
+                    "{} ({count}: {}…)",
+                    server.name,
+                    server.sample_tools.join(", ")
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "MCP servers: {listed}.\n\
+         MCP tools are loaded on demand. You must call mcp_tool_search with what you want to do \
+         before using any MCP tool; the tools it returns become callable. If this turn's tool \
+         list is fixed, run a just-found tool through mcp_tool_call(name, arguments)."
+    ))
+}
+
+/// One search hit: enough for the model to choose and call the tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpToolSearchHit {
+    pub name: String,
+    pub server: String,
+    pub description: String,
+    pub schema_json: String,
+}
+
+/// Keyword search over enabled tools (name outweighs description). Never
+/// returns a tool filtered out of `defs` (disabled or hidden).
+pub fn search_tool_defs(
+    defs: &[(String, String, String)],
+    query: &str,
+    server: Option<&str>,
+    max: usize,
+) -> Vec<McpToolSearchHit> {
+    let tokens = query_tokens(query);
+    if tokens.is_empty() || max == 0 {
+        return Vec::new();
+    }
+    let mut scored: Vec<(i32, McpToolSearchHit)> = defs
+        .iter()
+        .filter_map(|(name, description, schema_json)| {
+            let server_name = prefixed_server_id(name, "mcp__")?;
+            if let Some(wanted) = server {
+                let wanted = wanted.replace('-', "_");
+                if !server_name.eq_ignore_ascii_case(&wanted) {
+                    return None;
+                }
+            }
+            let score = tool_match_score(name, description, &tokens);
+            (score > 0).then(|| {
+                (
+                    score,
+                    McpToolSearchHit {
+                        name: name.clone(),
+                        server: server_name.to_string(),
+                        description: description.clone(),
+                        schema_json: schema_json.clone(),
+                    },
+                )
+            })
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    scored.into_iter().take(max).map(|(_, hit)| hit).collect()
+}
+
+/// Search the live, enabled tool inventory.
+pub fn search_tools(
+    query: &str,
+    server: Option<&str>,
+    max: usize,
+) -> Vec<McpToolSearchHit> {
+    search_tool_defs(&all_tool_defs(), query, server, max)
+}
+
+/// One live, enabled tool by its full prefixed name.
+pub fn tool_info(name: &str) -> Option<McpToolSearchHit> {
+    all_tool_defs()
+        .into_iter()
+        .find(|(tool_name, _, _)| tool_name == name)
+        .map(|(name, description, schema_json)| McpToolSearchHit {
+            server: prefixed_server_id(&name, "mcp__").unwrap_or_default().to_string(),
+            name,
+            description,
+            schema_json,
+        })
+}
+
+fn query_tokens(query: &str) -> Vec<String> {
+    query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn tool_match_score(name: &str, description: &str, tokens: &[String]) -> i32 {
+    let name = name.to_lowercase();
+    let description = description.to_lowercase();
+    let mut score = 0;
+    for token in tokens {
+        let in_name = name.contains(token.as_str());
+        let in_description = description.contains(token.as_str());
+        if in_name {
+            score += 5;
+        }
+        if in_description {
+            score += 2;
+        }
+        if !in_name && !in_description {
+            score -= 1;
+        }
+    }
+    score
 }
 
 /// Return prompt definitions (prefixed_name, description, schema_json) for all connected servers.
@@ -601,6 +895,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn switched_off_tools_are_left_out_of_the_models_tool_list() {
+        let entry = |name: &str, disabled: &[&str]| crate::settings::McpServerEntry {
+            name: name.to_string(),
+            command: "npx".to_string(),
+            transport: crate::settings::McpTransport::Stdio,
+            args: Vec::new(),
+            env: Default::default(),
+            enabled: true,
+            bearer_token: None,
+            auth_url: None,
+            token_url: None,
+            oauth_scope: None,
+            sync_agents: Vec::new(),
+            disabled_tools: disabled.iter().map(|t| t.to_string()).collect(),
+        };
+        let defs = vec![
+            ("mcp__linear__search_issues".to_string(), String::new(), "{}".to_string()),
+            ("mcp__linear__get_or_create_issue".to_string(), String::new(), "{}".to_string()),
+            ("mcp__notes__list_pages".to_string(), String::new(), "{}".to_string()),
+        ];
+        let kept = retain_enabled_tools(
+            defs,
+            &[entry("linear", &["get_or_create_issue"]), entry("notes", &[])],
+        );
+        let names: Vec<_> = kept.into_iter().map(|(n, _, _)| n).collect();
+        assert_eq!(
+            names,
+            vec![
+                "mcp__linear__search_issues".to_string(),
+                "mcp__notes__list_pages".to_string()
+            ]
+        );
+    }
+
+    #[test]
     fn mcp_oauth_callback_matches_only_this_editions_scheme() {
         let scheme = dragent_paths::url_scheme();
         let own = format!(
@@ -616,6 +945,88 @@ mod tests {
         assert!(!is_mcp_oauth_callback(
             "https://example.com/oauth/callback?code=c&state=s"
         ));
+    }
+
+    fn defs() -> Vec<(String, String, String)> {
+        vec![
+            (
+                "mcp__linear__create_issue".to_string(),
+                "Create an issue in a project".to_string(),
+                "{}".to_string(),
+            ),
+            (
+                "mcp__linear__search_issues".to_string(),
+                "Search issues by text".to_string(),
+                "{}".to_string(),
+            ),
+            (
+                "mcp__sentry__list_errors".to_string(),
+                "List recent errors for a project".to_string(),
+                "{}".to_string(),
+            ),
+            (
+                "mcp__sentry__resolve_issue".to_string(),
+                "Resolve an error issue".to_string(),
+                "{}".to_string(),
+            ),
+        ]
+    }
+
+    #[test]
+    fn on_demand_kicks_in_only_above_the_threshold_and_when_enabled() {
+        assert!(!on_demand_active_for(true, 0));
+        assert!(!on_demand_active_for(true, MCP_ON_DEMAND_THRESHOLD));
+        assert!(on_demand_active_for(true, MCP_ON_DEMAND_THRESHOLD + 1));
+        assert!(!on_demand_active_for(false, 500));
+    }
+
+    #[test]
+    fn search_ranks_the_tool_whose_name_matches_first() {
+        let hits = search_tool_defs(&defs(), "create issue", None, 8);
+        assert_eq!(hits[0].name, "mcp__linear__create_issue");
+        assert_eq!(hits[0].server, "linear");
+        assert!(hits.iter().any(|hit| hit.name == "mcp__linear__search_issues"));
+        assert!(hits.len() <= 8);
+    }
+
+    #[test]
+    fn search_can_be_limited_to_one_server() {
+        let hits = search_tool_defs(&defs(), "issue", Some("sentry"), 8);
+        assert!(!hits.is_empty());
+        assert!(hits.iter().all(|hit| hit.server == "sentry"));
+    }
+
+    #[test]
+    fn search_never_returns_a_disabled_tool() {
+        let entry = crate::settings::McpServerEntry {
+            name: "linear".to_string(),
+            command: "npx".to_string(),
+            transport: crate::settings::McpTransport::Stdio,
+            args: Vec::new(),
+            env: Default::default(),
+            enabled: true,
+            bearer_token: None,
+            auth_url: None,
+            token_url: None,
+            oauth_scope: None,
+            sync_agents: Vec::new(),
+            disabled_tools: vec!["create_issue".to_string()],
+        };
+        let enabled = retain_enabled_tools(defs(), &[entry]);
+        let hits = search_tool_defs(&enabled, "create issue", None, 8);
+        assert!(hits.iter().all(|hit| hit.name != "mcp__linear__create_issue"));
+    }
+
+    #[test]
+    fn server_summaries_group_tools_and_feed_the_prompt_line() {
+        let summaries = summarise_servers(&defs());
+        assert_eq!(summaries.len(), 2);
+        assert_eq!(summaries[0].name, "linear");
+        assert_eq!(summaries[0].tool_count, 2);
+        let line = on_demand_prompt_line(&defs()).unwrap();
+        assert!(line.contains("linear (2 tools:"));
+        assert!(line.contains("sentry (2 tools:"));
+        assert!(line.contains("mcp_tool_search"));
     }
 
     #[test]

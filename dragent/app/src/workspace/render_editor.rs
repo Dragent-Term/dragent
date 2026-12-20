@@ -117,7 +117,6 @@ use persistence::{PersistedSession, WindowChrome, WriterHandles};
 use uuid::Uuid;
 
 use super::view::WorkspaceView;
-use super::view::ACTIVE_PANE_ACCENT_ALPHA;
 
 impl WorkspaceView {
     pub(crate) fn render_editor_center(
@@ -630,18 +629,12 @@ impl WorkspaceView {
         header_mouse_state: impl Fn(&'static str) -> MouseStateHandle + Copy,
     ) -> Box<dyn Element> {
         let workspace_view_id = self.workspace_view_id;
-        let is_active = self.editor_pane_focused;
-        let show_active_frame = is_active
-            && self
-                .split_tree
-                .as_ref()
-                .is_some_and(|layout| layout.pane_count() > 1);
         let tabs_bar = self.project_sidebar_view.read(app, |view, _| {
             view.render_workspace_tabs(
                 self.editor_header_tabs(app),
                 self.document_tabs_scroll.clone(),
                 theme,
-                self.mono_font,
+                ui,
             )
         });
 
@@ -697,16 +690,20 @@ impl WorkspaceView {
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |event_ctx, _app, _pos| {
-            event_ctx
-                .dispatch_typed_action_for(workspace_view_id, WorkspaceAction::ToggleDocumentTerminal);
+            event_ctx.dispatch_typed_action_for(
+                workspace_view_id,
+                WorkspaceAction::ToggleDocumentTerminal,
+            );
         })
         .finish();
+
 
         // Tab bar: the scrollable strip takes the remaining width and clips
         // underneath the pinned docked-terminal button on the right. Shared
         // `nav_header_bar` style with min-height 0: the bar shrink-fits the
         // 33px file cards (bar = cards + 1px divider = 34, same as the
         // terminal navbar), so no empty space sits below the cards.
+        // Expand and show/hide live in the sidebar's header in the top bar.
         let header = super::ide_chrome::nav_header_bar(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -739,19 +736,6 @@ impl WorkspaceView {
             .finish();
 
         let column = Clipped::new(column).finish();
-        let column = if show_active_frame {
-            let accent = ColorU::new(
-                theme.accent.r,
-                theme.accent.g,
-                theme.accent.b,
-                ACTIVE_PANE_ACCENT_ALPHA,
-            );
-            Container::new(column)
-                .with_border(Border::all(2.0).with_border_color(accent))
-                .finish()
-        } else {
-            column
-        };
 
         // Editor content consumes clicks natively; always_handle keeps
         // pane-focus working everywhere inside the tile.
@@ -784,50 +768,18 @@ impl WorkspaceView {
             .find(|t| t.id == tab_id)
             .expect("split tab must exist");
         let is_active = tab_id == self.active_tab_id && !self.editor_pane_focused;
-        let show_active_frame = is_active
-            && self
-                .split_tree
-                .as_ref()
-                .is_some_and(|layout| layout.pane_count() > 1);
         let is_work_item_pane =
             tab.work_item_id == Some(self.workspace_work_item_id) && self.work_item_tab_open;
         // Full header identity: `Agent · [login] · [live work context]`.
         // Login only when multiple identities exist (never for Dragent);
         // work context only while the pane is not idle, updating live.
         let agent_chip = self.full_pane_chip(tab, app);
-        // Effective status folds terminal signals + Dragent runtime
-        // (principal / pipeline) so internal, external CLI and
-        // Dragent-terminal agents all update the navbar together.
-        let pane_status = self.effective_pane_status(tab, app);
-        // Canonical lifecycle text — covers internal, external CLI and
-        // Dragent-terminal agents (not just `agent_id`/`active_ai_tool`).
-        // Idle hides so plain terminals stay clean; any active lifecycle
-        // shows with its status color + glow in the header.
-        let runtime_status: Option<&str> = match pane_status {
-            super::worktree_status::WorktreeAgentStatus::Working { .. } => Some("Running"),
-            super::worktree_status::WorktreeAgentStatus::Permission => Some("Needs input"),
-            super::worktree_status::WorktreeAgentStatus::Failed => Some("Failed"),
-            super::worktree_status::WorktreeAgentStatus::Review => Some("Review"),
-            super::worktree_status::WorktreeAgentStatus::Idle => None,
-        };
         let header_title = if is_work_item_pane {
             format!("Work: {}", self.work_item_display_title())
         } else {
             agent_chip.label
         };
-        let header_status = if is_work_item_pane {
-            &super::worktree_status::WorktreeAgentStatus::Idle
-        } else {
-            &pane_status
-        };
-        let icon_tint = if matches!(
-            header_status,
-            super::worktree_status::WorktreeAgentStatus::Idle
-        ) {
-            theme.main_text()
-        } else {
-            header_status.color(theme)
-        };
+        let icon_tint = theme.main_text();
 
         let close_state = Self::split_mouse_state(&self.split_close_mouse_states, tab_id);
         let split_state = self
@@ -859,9 +811,9 @@ impl WorkspaceView {
         let header = split_tab_header::render_split_tab_header(
             ui,
             theme,
-            agent_chip.icon.render(icon_tint, crate::icons::ICON_SIZE_MD),
-            runtime_status,
-            header_status,
+            agent_chip
+                .icon
+                .render(icon_tint, crate::icons::ICON_SIZE_MD),
             &header_title,
             workspace_view_id,
             tab_id,
@@ -909,22 +861,9 @@ impl WorkspaceView {
         // unbounded positioned layers that otherwise paint over the neighbor
         // pane while a divider drag squeezes them. Drop zones wrap outside
         // this clip so their indicators are never cut off.
-        // Split nodes own the neutral shared separator. Only the focused pane
-        // receives its own accent frame.
+        // Split nodes own the one shared separator; panes draw no frame of
+        // their own, so there is never a second line beside a divider.
         let column = Clipped::new(column).finish();
-        let column = if show_active_frame {
-            let accent = ColorU::new(
-                theme.accent.r,
-                theme.accent.g,
-                theme.accent.b,
-                ACTIVE_PANE_ACCENT_ALPHA,
-            );
-            Container::new(column)
-                .with_border(Border::all(2.0).with_border_color(accent))
-                .finish()
-        } else {
-            column
-        };
 
         // `always_handle`: terminal content and inputs consume clicks, so
         // without this only chrome clicks would ever reach us. Focusing on
@@ -979,8 +918,35 @@ impl WorkspaceView {
                 if children.is_empty() {
                     return Empty::new().finish();
                 }
-                let shares = node.shares();
                 let horizontal = matches!(direction, SplitDirection::Horizontal);
+                // Weights alone let a pane shrink to nothing as the space
+                // narrows; floor each at the minimum pane size against the
+                // split's size from the last frame.
+                let mut shares = node.shares();
+                let extent = app
+                    .element_position_by_id_at_last_frame(
+                        self.window_id,
+                        Self::split_position_tag(*id),
+                    )
+                    .map(|rect| {
+                        if horizontal {
+                            rect.width()
+                        } else {
+                            rect.height()
+                        }
+                    })
+                    .filter(|extent| *extent > 0.0);
+                if let Some(extent) = extent {
+                    let min = if horizontal {
+                        super::pane_layout::MIN_PANE_WIDTH
+                    } else {
+                        super::pane_layout::MIN_PANE_HEIGHT
+                    };
+                    shares = super::pane_layout::distribute(extent, &shares, min)
+                        .into_iter()
+                        .map(|size| (size / extent).max(0.0001))
+                        .collect();
+                }
                 let mut row = if horizontal {
                     Flex::row()
                 } else {
@@ -1060,6 +1026,9 @@ impl WorkspaceView {
             },
             None,
         )
+        // The line is a single point wide so crossing dividers meet; the
+        // grab reaches a few points either side of it.
+        .with_hit_slop(3.0)
         .finish()
     }
 

@@ -489,6 +489,9 @@ impl super::core::AgentController {
             _ => None,
         });
         let mode = if is_coordinator { "coordinator" } else { "" };
+        let mut loaded_mcp_tools: Vec<String> =
+            self.loaded_mcp_tools.iter().cloned().collect();
+        loaded_mcp_tools.sort();
         let pipeline = Arc::clone(&self.deps.pipeline);
         spawn_background(Box::new(move || {
             // Build the system prompt (ProjectContext + MemoryStore + formatting).
@@ -516,6 +519,7 @@ impl super::core::AgentController {
                 mode: mode.to_string(),
                 allowed_tools,
                 run_id: run_id_override,
+                mcp_loaded_tools: loaded_mcp_tools,
                 resume,
             };
             pipeline.launch_stream(request, tx);

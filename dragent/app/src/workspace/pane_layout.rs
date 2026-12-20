@@ -41,7 +41,9 @@ pub type SplitId = u64;
 
 /// Central minimum pane sizes. Individual panes never invent their own: all
 /// floors flow through these two constants.
-pub const MIN_PANE_WIDTH: f32 = 100.0;
+/// Side-by-side panes never get narrower than this: squeezed further, a
+/// pane's terminal laid out zero columns and the app aborted.
+pub const MIN_PANE_WIDTH: f32 = 300.0;
 pub const MIN_PANE_HEIGHT: f32 = 100.0;
 /// Nominal extent persisted split sizes are expressed in. A restored share
 /// is `size / extent`, so saving and restoring must use the same extent.
@@ -152,7 +154,7 @@ pub struct Rect {
 /// at `min`. Surplus/deficit from flooring is rebalanced across the
 /// remaining children proportionally (bounded passes, always terminates).
 /// If `total` cannot fit all floors, children split it equally (best effort).
-fn distribute(total: f32, shares: &[f32], min: f32) -> Vec<f32> {
+pub(crate) fn distribute(total: f32, shares: &[f32], min: f32) -> Vec<f32> {
     let n = shares.len();
     if n == 0 {
         return Vec::new();
@@ -695,7 +697,12 @@ impl PaneLayout {
         changed
     }
 
-    fn move_pane_oriented_unbalanced(&mut self, src: PaneId, target: PaneId, side: SplitSide) -> bool {
+    fn move_pane_oriented_unbalanced(
+        &mut self,
+        src: PaneId,
+        target: PaneId,
+        side: SplitSide,
+    ) -> bool {
         if src == target || !self.contains(target) {
             return false;
         }
@@ -929,7 +936,8 @@ impl PaneLayout {
         extent_px: f32,
         min_px: f32,
     ) -> bool {
-        let changed = self.resize_by_delta_unmarked(split_id, divider_idx, delta_px, extent_px, min_px);
+        let changed =
+            self.resize_by_delta_unmarked(split_id, divider_idx, delta_px, extent_px, min_px);
         if changed {
             // Sized by hand: it keeps its shares from now on.
             self.manual.insert(split_id);
@@ -1013,11 +1021,20 @@ impl PaneLayout {
     /// Splits whose children don't share their space evenly.
     fn uneven_splits(&self) -> std::collections::BTreeSet<SplitId> {
         fn walk(node: &LayoutNode, out: &mut std::collections::BTreeSet<SplitId>) {
-            if let LayoutNode::Split { id, children, weights, .. } = node {
+            if let LayoutNode::Split {
+                id,
+                children,
+                weights,
+                ..
+            } = node
+            {
                 if !children.is_empty() && weights.len() == children.len() {
                     let total: f32 = weights.iter().sum();
                     let even = total / children.len() as f32;
-                    if weights.iter().any(|w| (w - even).abs() > 0.01 * total.max(f32::EPSILON)) {
+                    if weights
+                        .iter()
+                        .any(|w| (w - even).abs() > 0.01 * total.max(f32::EPSILON))
+                    {
                         out.insert(*id);
                     }
                 }
@@ -1032,13 +1049,25 @@ impl PaneLayout {
     /// Every split not sized by hand shares its space evenly; forgets
     /// splits that no longer exist.
     fn rebalance(&mut self) {
-        fn walk(node: &mut LayoutNode, manual: &std::collections::BTreeSet<SplitId>, seen: &mut Vec<SplitId>) {
-            if let LayoutNode::Split { id, children, weights, .. } = node {
+        fn walk(
+            node: &mut LayoutNode,
+            manual: &std::collections::BTreeSet<SplitId>,
+            seen: &mut Vec<SplitId>,
+        ) {
+            if let LayoutNode::Split {
+                id,
+                children,
+                weights,
+                ..
+            } = node
+            {
                 seen.push(*id);
                 if !children.is_empty() && !manual.contains(id) {
                     *weights = vec![1.0 / children.len() as f32; children.len()];
                 }
-                children.iter_mut().for_each(|child| walk(child, manual, seen));
+                children
+                    .iter_mut()
+                    .for_each(|child| walk(child, manual, seen));
             }
         }
         let mut seen = Vec::new();
@@ -1214,10 +1243,45 @@ impl PaneLayout {
         find(&self.root, split_id)
     }
 
+    /// The narrowest the layout can be drawn with every pane at least
+    /// `pane_min` wide: side-by-side panes add up, stacked ones share.
+    pub fn min_width(&self, pane_min: f32) -> f32 {
+        fn walk(node: &LayoutNode, pane_min: f32) -> f32 {
+            match node {
+                LayoutNode::Pane { .. } => pane_min,
+                LayoutNode::Split {
+                    direction: SplitDirection::Horizontal,
+                    children,
+                    ..
+                } => children.iter().map(|child| walk(child, pane_min)).sum(),
+                LayoutNode::Split { children, .. } => children
+                    .iter()
+                    .map(|child| walk(child, pane_min))
+                    .fold(0.0, f32::max),
+            }
+        }
+        walk(&self.root, pane_min)
+    }
+
     /// Pixel rectangles for every pane within a `width × height` area,
     /// derived top-down from weights. Min floors are enforced per split
     /// (see [`distribute`]); when an area cannot fit all floors, children
     /// share it equally rather than collapsing.
+    /// This layout without the editor pane: the editor docks beside the
+    /// Environment column and never holds a split pane (older saved layouts
+    /// still carry one). `None` when no pane is left.
+    pub fn without_editor(&self) -> Option<PaneLayout> {
+        if !self.contains(EDITOR_PANE_ID) {
+            return Some(self.clone());
+        }
+        if self.pane_count() <= 1 {
+            return None;
+        }
+        let mut stripped = self.clone();
+        stripped.close_pane(EDITOR_PANE_ID);
+        (stripped.pane_count() > 0).then_some(stripped)
+    }
+
     pub fn pane_rects(
         &self,
         width: f32,
@@ -1293,6 +1357,47 @@ impl PaneLayout {
 mod tests {
     use super::*;
 
+    /// The engine's arithmetic is tested at a small floor; the product's
+    /// 300 pt pane floor is covered by its own test below.
+    const MIN_PANE_WIDTH: f32 = 100.0;
+
+    #[test]
+    fn product_floor_keeps_side_by_side_panes_wide() {
+        assert_eq!(super::MIN_PANE_WIDTH, 300.0);
+        let mut layout = PaneLayout::new(1);
+        assert!(layout.split_pane(1, 2, SplitSide::Right));
+        let root_id = match layout.root() {
+            LayoutNode::Split { id, .. } => *id,
+            _ => panic!("expected split"),
+        };
+        layout.resize_by_delta(root_id, 0, -900.0, 1200.0, super::MIN_PANE_WIDTH);
+        let rects = layout.pane_rects(1200.0, 800.0, super::MIN_PANE_WIDTH, MIN_PANE_HEIGHT);
+        assert!(rects[&1].width >= 300.0 - 0.5, "{rects:?}");
+        assert!(rects[&2].width >= 300.0 - 0.5, "{rects:?}");
+    }
+
+    #[test]
+    fn min_width_adds_side_by_side_panes_only() {
+        let mut layout = PaneLayout::new(1);
+        assert_eq!(layout.min_width(500.0), 500.0);
+        layout.split_pane(1, 2, SplitSide::Right);
+        assert_eq!(layout.min_width(500.0), 1000.0);
+        layout.split_pane(2, 3, SplitSide::Down);
+        assert_eq!(layout.min_width(500.0), 1000.0);
+        layout.split_pane(3, 4, SplitSide::Right);
+        assert_eq!(layout.min_width(500.0), 1500.0);
+    }
+
+    #[test]
+    fn editor_pane_is_stripped_from_layouts() {
+        let mut layout = PaneLayout::new(1);
+        assert!(layout.split_pane(1, EDITOR_PANE_ID, SplitSide::Right));
+        let stripped = layout.without_editor().expect("terminal pane stays");
+        assert!(!stripped.contains(EDITOR_PANE_ID));
+        assert_eq!(stripped.pane_count(), 1);
+        assert!(PaneLayout::new(EDITOR_PANE_ID).without_editor().is_none());
+    }
+
     fn panes(layout: &PaneLayout) -> Vec<PaneId> {
         layout.panes()
     }
@@ -1365,7 +1470,11 @@ mod tests {
         assert!(layout.split_pane(1, 2, SplitSide::Right));
         assert!(layout.split_pane(2, 3, SplitSide::Right));
         assert!(layout.split_pane(1, 4, SplitSide::Right));
-        assert_eq!(shares(&layout), vec![0.25; 4], "every split leaves equal widths");
+        assert_eq!(
+            shares(&layout),
+            vec![0.25; 4],
+            "every split leaves equal widths"
+        );
         assert!(layout.close_pane(4));
         let third = 1.0 / 3.0;
         assert_eq!(shares(&layout), vec![third; 3], "and so does every close");
@@ -1376,7 +1485,11 @@ mod tests {
         let sized = shares(&layout);
         assert!((sized[0] - sized[2]).abs() > 0.1);
         assert!(layout.split_pane(3, 5, SplitSide::Down));
-        assert_eq!(&shares(&layout)[..], &sized[..], "a split elsewhere keeps the hand-sized widths");
+        assert_eq!(
+            &shares(&layout)[..],
+            &sized[..],
+            "a split elsewhere keeps the hand-sized widths"
+        );
 
         // Equalize hands it back.
         assert!(layout.equalize_split(id));
@@ -1388,13 +1501,22 @@ mod tests {
     fn restored_uneven_layouts_count_as_sized_by_hand() {
         let mut layout = PaneLayout::new(1);
         assert!(layout.split_pane(1, 2, SplitSide::Right));
-        let id = match layout.root() { LayoutNode::Split { id, .. } => *id, _ => unreachable!() };
+        let id = match layout.root() {
+            LayoutNode::Split { id, .. } => *id,
+            _ => unreachable!(),
+        };
         assert!(layout.resize_by_delta(id, 0, 300.0, 1000.0, 100.0));
         let restored = PaneLayout::restore(layout.root().clone(), layout.active());
         let mut restored = restored;
-        let before = match restored.root() { LayoutNode::Split { weights, .. } => weights.clone(), _ => unreachable!() };
+        let before = match restored.root() {
+            LayoutNode::Split { weights, .. } => weights.clone(),
+            _ => unreachable!(),
+        };
         assert!(restored.split_pane(2, 3, SplitSide::Down));
-        let after = match restored.root() { LayoutNode::Split { weights, .. } => weights.clone(), _ => unreachable!() };
+        let after = match restored.root() {
+            LayoutNode::Split { weights, .. } => weights.clone(),
+            _ => unreachable!(),
+        };
         assert_eq!(before, after);
     }
 
@@ -1804,16 +1926,16 @@ mod tests {
             agent_id: None,
             browser_url: None,
         };
-        let stored = layout.to_serialized(1000.0, 800.0, &leaf);
+        let stored = layout.to_serialized(2000.0, 800.0, &leaf);
         // N-ary/binary nesting: root split holds the left pane plus one
         // nested split for the stacked pair.
         assert!(matches!(stored, SerializedPaneLayout::Split { .. }));
 
-        let before = layout.pane_rects(1000.0, 800.0, MIN_PANE_WIDTH, MIN_PANE_HEIGHT);
+        let before = layout.pane_rects(2000.0, 800.0, MIN_PANE_WIDTH, MIN_PANE_HEIGHT);
         let restored =
-            PaneLayout::from_serialized(&stored, &mut vec![1, 2, 3].into_iter(), 1000.0, 800.0);
+            PaneLayout::from_serialized(&stored, &mut vec![1, 2, 3].into_iter(), 2000.0, 800.0);
         assert_eq!(restored.panes(), vec![1, 2, 3]);
-        let after = restored.pane_rects(1000.0, 800.0, MIN_PANE_WIDTH, MIN_PANE_HEIGHT);
+        let after = restored.pane_rects(2000.0, 800.0, MIN_PANE_WIDTH, MIN_PANE_HEIGHT);
         for id in [1, 2, 3] {
             for (a, b) in [
                 (before[&id].x, after[&id].x),

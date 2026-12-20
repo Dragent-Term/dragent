@@ -94,6 +94,34 @@ impl WorkspacePane {
             Vec::new(),
             TabSessionKind::Shell,
             None,
+            Vec::new(),
+        )
+    }
+
+    /// Like [`spawn_new`], with extra variables in the shell's environment
+    /// and an optional specific shell.
+    #[cfg(test)]
+    pub fn spawn_new_with_env(
+        ctx: &mut ViewContext<WorkspaceView>,
+        _theme: Theme,
+        _ui_font: FamilyId,
+        cwd: PathBuf,
+        shell: Option<String>,
+        env: Vec<(String, String)>,
+    ) -> Self {
+        Self::spawn_terminal(
+            ctx,
+            cwd,
+            Uuid::new_v4(),
+            None,
+            0.0,
+            None,
+            false,
+            Vec::new(),
+            Vec::new(),
+            TabSessionKind::Shell,
+            shell,
+            env,
         )
     }
 
@@ -119,6 +147,7 @@ impl WorkspacePane {
             Vec::new(),
             TabSessionKind::Shell,
             Some(shell),
+            Vec::new(),
         )
     }
 
@@ -141,6 +170,7 @@ impl WorkspacePane {
             Vec::new(),
             TabSessionKind::Agent,
             None,
+            Vec::new(),
         )
     }
 
@@ -161,6 +191,7 @@ impl WorkspacePane {
         clear_gap_after_all: bool,
         restored_blocks: Vec<PersistedBlock>,
         restored_agent_blocks: Vec<PersistedAgentBlock>,
+        env: Vec<(String, String)>,
     ) -> Self {
         Self::spawn_terminal(
             ctx,
@@ -174,6 +205,7 @@ impl WorkspacePane {
             restored_agent_blocks,
             TabSessionKind::Shell,
             None,
+            env,
         )
     }
 
@@ -190,6 +222,7 @@ impl WorkspacePane {
         restored_agent_blocks: Vec<PersistedAgentBlock>,
         tab_kind: TabSessionKind,
         preferred_shell: Option<String>,
+        env: Vec<(String, String)>,
     ) -> Self {
         let pane = ctx.add_typed_action_view(move |terminal_ctx| {
             let mut view = TerminalView::new_with_restore(
@@ -202,6 +235,7 @@ impl WorkspacePane {
                 restored_blocks,
                 restored_agent_blocks,
                 preferred_shell,
+                env,
                 terminal_ctx,
             );
             if tab_kind == TabSessionKind::Agent {

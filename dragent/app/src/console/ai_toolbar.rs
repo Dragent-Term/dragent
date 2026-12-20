@@ -81,19 +81,16 @@ fn static_image_chip(
     let mut inner = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(
-            ConstrainedBox::new(
-                Image::new(source, CacheOption::BySize)
-                    .contain()
-                    .finish(),
-            )
-            .with_width(chip_icon_size())
-            .with_height(chip_icon_size())
-            .finish(),
+            ConstrainedBox::new(Image::new(source, CacheOption::BySize).contain().finish())
+                .with_width(chip_icon_size())
+                .with_height(chip_icon_size())
+                .finish(),
         );
 
     if !label.is_empty() {
         inner = inner.with_spacing(4.0).with_child(Box::new(
-            Text::new(label.to_string(), mono, crate::theme::text_size(11.0)).with_color(text_color),
+            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
+                .with_color(text_color),
         ));
     }
 
@@ -122,7 +119,8 @@ fn static_chip(
 
     if !label.is_empty() {
         inner = inner.with_spacing(4.0).with_child(Box::new(
-            Text::new(label.to_string(), mono, crate::theme::text_size(11.0)).with_color(text_color),
+            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
+                .with_color(text_color),
         ));
     }
 
@@ -141,7 +139,10 @@ fn static_chip(
 }
 
 /// Round Send button (an arrow), a square Stop while the agent works.
-fn send_button<A: Clone + std::fmt::Debug + Send + Sync + 'static>(button: SendButton<A>, theme: &Theme) -> Box<dyn Element> {
+fn send_button<A: Clone + std::fmt::Debug + Send + Sync + 'static>(
+    button: SendButton<A>,
+    theme: &Theme,
+) -> Box<dyn Element> {
     let accent = theme.accent;
     let glyph = theme.background;
     let (inner, action): (Box<dyn Element>, A) = if button.busy {
@@ -149,11 +150,21 @@ fn send_button<A: Clone + std::fmt::Debug + Send + Sync + 'static>(button: SendB
             .with_background_color(glyph)
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(2.0)))
             .finish();
-        (ConstrainedBox::new(square).with_width(11.0).with_height(11.0).finish(), button.stop)
+        (
+            ConstrainedBox::new(square)
+                .with_width(11.0)
+                .with_height(11.0)
+                .finish(),
+            button.stop,
+        )
     } else {
         (render_icon(AppIcon::ArrowUp, glyph, 15.0), button.send)
     };
-    let bg = if button.busy || button.has_text { accent } else { ColorU { a: 110, ..accent } };
+    let bg = if button.busy || button.has_text {
+        accent
+    } else {
+        ColorU { a: 110, ..accent }
+    };
     let body = ConstrainedBox::new(
         Container::new(
             Flex::row()
@@ -185,22 +196,44 @@ pub(crate) fn view_switch_chip<A: Clone + std::fmt::Debug + Send + Sync + 'stati
     chrome: AiChromeColors,
     theme: &Theme,
 ) -> Box<dyn Element> {
-    use warpui::elements::{ChildAnchor, Hoverable, OffsetPositioning, ParentAnchor, ParentOffsetBounds, Stack};
+    use warpui::elements::{
+        ChildAnchor, Hoverable, OffsetPositioning, ParentAnchor, ParentOffsetBounds, Stack,
+    };
     use warpui::ui_components::components::UiComponent;
     use warpui::ui_components::tool_tip::Tooltip;
     let theme = *theme;
     let (icon, label, action) = if switch.chat {
-        (AppIcon::TerminalPanel, "Terminal UI", switch.show_terminal.clone())
+        (
+            AppIcon::TerminalPanel,
+            "Terminal UI",
+            switch.show_terminal.clone(),
+        )
     } else {
-        (AppIcon::MessageSquare, "Quick chat UI", switch.show_chat.clone())
+        (
+            AppIcon::MessageSquare,
+            "Quick chat UI",
+            switch.show_chat.clone(),
+        )
     };
     let tooltip_style = switch.tooltip;
     let button = Hoverable::new(switch.mouse.clone(), move |state| {
         let hovered = state.is_hovered();
-        let glyph = render_icon(icon, if hovered { theme.main_text() } else { theme.sub_text() }, 15.0);
+        let glyph = render_icon(
+            icon,
+            if hovered {
+                theme.main_text()
+            } else {
+                theme.sub_text()
+            },
+            15.0,
+        );
         let body = ConstrainedBox::new(
             Container::new(warpui::elements::Align::new(glyph).finish())
-                .with_background_color(if hovered { chrome.chip_active_bg } else { chrome.chip_bg })
+                .with_background_color(if hovered {
+                    chrome.chip_active_bg
+                } else {
+                    chrome.chip_bg
+                })
                 .with_border(Border::all(1.0).with_border_color(theme.outline()))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
                 .finish(),
@@ -211,7 +244,9 @@ pub(crate) fn view_switch_chip<A: Clone + std::fmt::Debug + Send + Sync + 'stati
         if !hovered {
             return body;
         }
-        let tip = Tooltip::new(label.to_string(), tooltip_style).build().finish();
+        let tip = Tooltip::new(label.to_string(), tooltip_style)
+            .build()
+            .finish();
         Stack::new()
             .with_child(body)
             .with_positioned_overlay_child(
@@ -266,7 +301,8 @@ fn interactive_chip<A: Clone + std::fmt::Debug + Send + Sync + 'static>(
 
     if !label.is_empty() {
         inner = inner.with_spacing(4.0).with_child(Box::new(
-            Text::new(label.to_string(), mono, crate::theme::text_size(11.0)).with_color(text_color),
+            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
+                .with_color(text_color),
         ));
     }
 
@@ -437,7 +473,6 @@ pub fn render_ai_input_panel<A: Clone + std::fmt::Debug + Send + Sync + 'static>
         chips_row = chips_row.with_child(selector);
     }
 
-
     // 2. Icon-only chips are kept TOGETHER — attach and mic side by side rather
     //    than split apart by the labelled chips, so the bare glyphs read as one
     //    group of controls instead of scattered dots along the row.
@@ -512,7 +547,9 @@ pub fn render_ai_input_panel<A: Clone + std::fmt::Debug + Send + Sync + 'static>
             .with_child(Box::new(Expanded::new(1.0, editor_child)));
         if let Some(button) = actions.send.clone() {
             editor_row = editor_row.with_child(
-                Container::new(send_button(button, theme)).with_padding_left(8.0).finish(),
+                Container::new(send_button(button, theme))
+                    .with_padding_left(8.0)
+                    .finish(),
             );
         }
         let editor_row = editor_row.finish();
@@ -534,8 +571,8 @@ pub fn render_ai_input_panel<A: Clone + std::fmt::Debug + Send + Sync + 'static>
                     "Typing directly in {}'s own prompt — Esc to cancel",
                     ai_tool.label()
                 ),
-                mono,
-                crate::theme::text_size(10.0),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::caption(),
             )
             .with_color(theme.disabled_text());
             Container::new(Box::new(hint))
@@ -582,22 +619,21 @@ pub fn render_ai_input_panel<A: Clone + std::fmt::Debug + Send + Sync + 'static>
                 .with_border(Border::all(1.0).with_border_color(chrome.border))
                 .finish()
         } else {
-            let chips_header = Container::new(header_content)
-                .with_background_color(theme.pane_surface())
-                .with_padding_left(12.0)
-                .with_padding_right(12.0)
-                .with_padding_top(8.0)
-                .with_padding_bottom(8.0)
-                .with_border(Border::top(1.0).with_border_color(chrome.border))
-                .finish();
-
-            let editor_container = Container::new(editor_constrained)
-                .with_background_color(theme.pane_surface())
-                .with_padding_left(12.0)
-                .with_padding_right(12.0)
-                .with_padding_top(12.0)
-                .with_padding_bottom(12.0)
-                .finish();
+            // Same measures as a shell pane's input bar, so the two line up
+            // when the panes sit side by side. A rule on top parts it from the
+            // conversation above.
+            let chips_header = crate::console::input_bar::input_band(
+                header_content,
+                crate::console::input_bar::INPUT_HEADER_HEIGHT,
+                theme.pane_surface(),
+                Some(chrome.border),
+            );
+            let editor_container = crate::console::input_bar::input_band(
+                editor_constrained,
+                crate::console::input_bar::INPUT_EDITOR_HEIGHT,
+                theme.pane_surface(),
+                None,
+            );
 
             let mut col = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -646,6 +682,7 @@ pub fn render_ai_input_panel<A: Clone + std::fmt::Debug + Send + Sync + 'static>
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(INPUT_BOX_RADIUS)))
                 .with_border(Border::all(1.0).with_border_color(chrome.border));
         } else {
+            // Full width (no card): a rule on top, like the shell input.
             panel = panel.with_border(Border::top(1.0).with_border_color(chrome.border));
         }
         panel.finish()

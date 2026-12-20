@@ -166,12 +166,12 @@ impl TerminalView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(6.0)
             .with_child(
-                Text::new(header_label, mono, crate::theme::text_size(12.5))
+                Text::new(header_label, mono, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
             .with_child(
-                Text::new(format!("+{added}"), mono, crate::theme::text_size(12.5))
+                Text::new(format!("+{added}"), mono, crate::theme::type_scale::body())
                     .with_color(theme.ansi_green())
                     .with_style(warpui::fonts::Properties {
                         weight: warpui::fonts::Weight::Medium,
@@ -180,7 +180,7 @@ impl TerminalView {
                     .finish(),
             )
             .with_child(
-                Text::new(format!("-{deleted}"), mono, crate::theme::text_size(12.5))
+                Text::new(format!("-{deleted}"), mono, crate::theme::type_scale::body())
                     .with_color(theme.ui_red())
                     .with_style(warpui::fonts::Properties {
                         weight: warpui::fonts::Weight::Medium,
@@ -220,7 +220,7 @@ impl TerminalView {
         {
             let review_btn = EventHandler::new(
                 Container::new(
-                    Text::new("Review".to_string(), mono, crate::theme::text_size(12.0))
+                    Text::new("Review".to_string(), mono, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .finish(),
                 )
@@ -251,7 +251,7 @@ impl TerminalView {
                             Text::new(
                                 "⟲ Revert agent edits".to_string(),
                                 mono,
-                                crate::theme::text_size(12.0),
+                                crate::theme::type_scale::body(),
                             )
                             .with_color(theme.ui_red())
                             .finish(),
@@ -324,7 +324,7 @@ impl TerminalView {
                     _ => "·",
                 };
                 let icon_el = Container::new(
-                    Text::new(icon_label.to_string(), mono, crate::theme::text_size(10.0))
+                    Text::new(icon_label.to_string(), mono, crate::theme::type_scale::caption())
                         .with_color(warpui_core::color::ColorU {
                             r: 255,
                             g: 255,
@@ -348,7 +348,7 @@ impl TerminalView {
                     .with_spacing(8.0)
                     .with_child(icon_el)
                     .with_child(
-                        Text::new(fname, mono, crate::theme::text_size(12.5))
+                        Text::new(fname, mono, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .with_style(warpui::fonts::Properties {
                                 weight: warpui::fonts::Weight::Medium,
@@ -357,7 +357,7 @@ impl TerminalView {
                             .finish(),
                     )
                     .with_child(
-                        Text::new(dir, mono, crate::theme::text_size(11.5))
+                        Text::new(dir, mono, crate::theme::type_scale::small())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -366,7 +366,7 @@ impl TerminalView {
                         warpui::elements::Empty::new().finish(),
                     )))
                     .with_child(
-                        Text::new(format!("+{fa}"), mono, crate::theme::text_size(12.0))
+                        Text::new(format!("+{fa}"), mono, crate::theme::type_scale::body())
                             .with_color(theme.ansi_green())
                             .with_style(warpui::fonts::Properties {
                                 weight: warpui::fonts::Weight::Medium,
@@ -375,7 +375,7 @@ impl TerminalView {
                             .finish(),
                     )
                     .with_child(
-                        Text::new(format!("-{fd}"), mono, crate::theme::text_size(12.0))
+                        Text::new(format!("-{fd}"), mono, crate::theme::type_scale::body())
                             .with_color(theme.ui_red())
                             .with_style(warpui::fonts::Properties {
                                 weight: warpui::fonts::Weight::Medium,
@@ -402,7 +402,7 @@ impl TerminalView {
             // retire the review card.
             let accept_all_btn = EventHandler::new(
                 Container::new(
-                    Text::new("Accept All".to_string(), mono, crate::theme::text_size(12.0))
+                    Text::new("Accept All".to_string(), mono, crate::theme::type_scale::body())
                         .with_color(theme.background)
                         .with_style(warpui::fonts::Properties {
                             weight: warpui::fonts::Weight::Semibold,
@@ -474,7 +474,7 @@ impl TerminalView {
     pub(crate) fn branch_diff_tooltip_styles(&self) -> UiComponentStyles {
         UiComponentStyles {
             font_family_id: Some(self.mono_family),
-            font_size: Some(crate::theme::text_size(11.0)),
+            font_size: Some(crate::theme::type_scale::small()),
             font_color: Some(self.theme.main_text()),
             background: Some(Fill::Solid(self.theme.surface_2())),
             border_color: Some(Fill::Solid(self.theme.outline())),
@@ -574,7 +574,7 @@ impl TerminalView {
                     Text::new(
                         stage_all_label.to_string(),
                         mono,
-                        crate::theme::text_size(16.0),
+                        crate::theme::type_scale::title(),
                     )
                     .with_color(stage_all_color)
                     .finish(),
@@ -683,7 +683,7 @@ impl TerminalView {
                             if n_files == 1 { "file" } else { "files" }
                         ),
                         mono,
-                        crate::theme::text_size(12.5),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.main_text())
                     .with_style(warpui::fonts::Properties {
@@ -693,12 +693,12 @@ impl TerminalView {
                     .finish(),
                 )
                 .with_child(
-                    Text::new(format!("+{added}"), mono, crate::theme::text_size(11.5))
+                    Text::new(format!("+{added}"), mono, crate::theme::type_scale::small())
                         .with_color(theme.ansi_green())
                         .finish(),
                 )
                 .with_child(
-                    Text::new(format!("-{deleted}"), mono, crate::theme::text_size(11.5))
+                    Text::new(format!("-{deleted}"), mono, crate::theme::type_scale::small())
                         .with_color(theme.ui_red())
                         .finish(),
                 )
@@ -748,7 +748,7 @@ impl TerminalView {
             let stage_btn = self.with_branch_diff_tooltip(
                 Hoverable::new(stage_mouse_state, move |_state| {
                     Container::new(
-                        Text::new(btn_label.to_string(), mono, crate::theme::text_size(14.0))
+                        Text::new(btn_label.to_string(), mono, crate::theme::type_scale::large())
                             .with_color(btn_text_color)
                             .finish(),
                     )
@@ -861,7 +861,7 @@ impl TerminalView {
                 _ => "·",
             };
             let icon_el = Container::new(
-                Text::new(icon_label.to_string(), mono, crate::theme::text_size(9.0))
+                Text::new(icon_label.to_string(), mono, crate::theme::type_scale::tiny())
                     .with_color(warpui_core::color::ColorU {
                         r: 255,
                         g: 255,
@@ -885,7 +885,7 @@ impl TerminalView {
                 .with_spacing(7.0)
                 .with_child(icon_el)
                 .with_child(
-                    Text::new(fname, mono, crate::theme::text_size(12.0))
+                    Text::new(fname, mono, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .with_style(warpui::fonts::Properties {
                             weight: warpui::fonts::Weight::Medium,
@@ -894,7 +894,7 @@ impl TerminalView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new(dir, mono, crate::theme::text_size(11.0))
+                    Text::new(dir, mono, crate::theme::type_scale::small())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -903,12 +903,12 @@ impl TerminalView {
                     warpui::elements::Empty::new().finish(),
                 )))
                 .with_child(
-                    Text::new(format!("+{fa}"), mono, crate::theme::text_size(11.5))
+                    Text::new(format!("+{fa}"), mono, crate::theme::type_scale::small())
                         .with_color(theme.ansi_green())
                         .finish(),
                 )
                 .with_child(
-                    Text::new(format!("-{fd}"), mono, crate::theme::text_size(11.5))
+                    Text::new(format!("-{fd}"), mono, crate::theme::type_scale::small())
                         .with_color(theme.ui_red())
                         .finish(),
                 )
@@ -971,7 +971,7 @@ impl TerminalView {
                 Text::new(
                     format!("{spinner} Generating…"),
                     mono,
-                    crate::theme::text_size(11.5),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.disabled_text())
                 .finish(),
@@ -989,7 +989,7 @@ impl TerminalView {
         } else {
             EventHandler::new(
                 Container::new(
-                    Text::new("Generate".to_string(), mono, crate::theme::text_size(11.5))
+                    Text::new("Generate".to_string(), mono, crate::theme::type_scale::small())
                         .with_color(theme.accent)
                         .finish(),
                 )
@@ -1046,7 +1046,7 @@ impl TerminalView {
 
         let commit_btn = EventHandler::new(
             Container::new(
-                Text::new(commit_label, mono, crate::theme::text_size(11.5))
+                Text::new(commit_label, mono, crate::theme::type_scale::small())
                     .with_color(commit_color)
                     .finish(),
             )
@@ -1078,7 +1078,7 @@ impl TerminalView {
                 Text::new(
                     "↑ Commit & Push".to_string(),
                     mono,
-                    crate::theme::text_size(11.5),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(if self.branch_diff_op.is_busy() {
                     theme.disabled_text()
@@ -1114,7 +1114,7 @@ impl TerminalView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
                 .with_child(
-                    Text::new(staged_label, mono, crate::theme::text_size(11.0))
+                    Text::new(staged_label, mono, crate::theme::type_scale::small())
                         .with_color(if n_staged > 0 {
                             theme.ansi_green()
                         } else {

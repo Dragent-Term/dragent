@@ -30,7 +30,7 @@ pub fn sample_ai_chrome(emu: &Emulator, theme: &Theme) -> AiChromeColors {
     let base = if app_paints_whole_screen(emu) {
         dominant_background(&lines, cursor_row, theme)
     } else {
-        theme.background
+        sampling_background(theme)
     };
     let mut chrome = derive_chrome(base, theme);
     // For a background-image theme the AI input panel and alt-screen canvas must
@@ -39,7 +39,7 @@ pub fn sample_ai_chrome(emu: &Emulator, theme: &Theme) -> AiChromeColors {
     // transparent and reveals that one uniform tint — the same overlay the normal
     // terminal output shows, so alt-screen and normal never diverge. (Chips/borders
     // derive via `blend`, which forces full alpha, so they stay solid.)
-    if theme.background.a < 255 {
+    if theme.pane_surface().a < 255 {
         chrome.panel_bg = theme.pane_surface();
     }
     chrome
@@ -65,9 +65,18 @@ fn active_screen_lines(emu: &Emulator) -> Vec<StyledLine> {
     }
 }
 
+fn sampling_background(theme: &Theme) -> ColorU {
+    let bg = theme.content_background();
+    if bg.a == 0 {
+        theme.solid_background()
+    } else {
+        bg
+    }
+}
+
 fn dominant_background(lines: &[StyledLine], cursor_row: usize, theme: &Theme) -> ColorU {
     if lines.is_empty() {
-        return theme.background;
+        return sampling_background(theme);
     }
 
     let mut histogram: HashMap<u32, u32> = HashMap::new();
@@ -103,7 +112,7 @@ fn dominant_background(lines: &[StyledLine], cursor_row: usize, theme: &Theme) -
         .into_iter()
         .max_by_key(|(_, count)| *count)
         .map(|(packed, _)| unpack_rgb(packed))
-        .unwrap_or(theme.background)
+        .unwrap_or_else(|| sampling_background(theme))
 }
 
 fn accumulate_line_bg(
@@ -135,7 +144,7 @@ fn derive_chrome(base: ColorU, _theme: &Theme) -> AiChromeColors {
 
 fn resolve_term_bg(color: TermColor, theme: &Theme) -> ColorU {
     match color {
-        TermColor::Default => theme.background,
+        TermColor::Default => sampling_background(theme),
         TermColor::Rgb(r, g, b) => ColorU::new(r, g, b, 255),
         TermColor::Indexed(idx) => indexed_color(idx, theme),
         TermColor::Named(n) => indexed_color(n.index(), theme),
@@ -219,6 +228,7 @@ mod tests {
     fn line_with_bg(text: &str, bg: TermColor) -> StyledLine {
         StyledLine {
             spans: vec![StyledSpan {
+                hyperlink_id: 0,
                 text: text.to_string(),
                 style: Style {
                     fg: TermColor::Default,
@@ -260,7 +270,16 @@ mod tests {
         let theme = Theme::dark();
         let lines = vec![line_with_bg("   ", TermColor::Default)];
         let picked = dominant_background(&lines, 0, &theme);
-        assert_eq!(picked, theme.background);
+        assert_eq!(picked, theme.content_background());
+    }
+
+    #[test]
+    fn translucent_light_window_derives_light_chips() {
+        let theme = Theme::light().with_window_material(false, 60, false);
+        let emu = Emulator::new(24, 80);
+        let chrome = sample_ai_chrome(&emu, &theme);
+        assert_eq!(chrome.panel_bg, theme.pane_surface());
+        assert!(luminance(chrome.chip_bg) > 140);
     }
 
     #[test]

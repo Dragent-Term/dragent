@@ -82,10 +82,10 @@ pub fn render_usage_button(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(5.0)
             .with_child(render_icon(AppIcon::Asset("icons/activity.svg"), icon_color, 13.0))
-            .with_child(Text::new("Usage".to_string(), ui_font, text_size(11.5)).with_color(rest).finish());
+            .with_child(Text::new("Usage".to_string(), ui_font, crate::theme::type_scale::small()).with_color(rest).finish());
         if let Some(percent) = warn {
             row = row.with_child(
-                Text::new(format!("{percent:.0}%"), ui_font, text_size(11.0))
+                Text::new(format!("{percent:.0}%"), ui_font, crate::theme::type_scale::small())
                     .with_color(level_color(&theme, percent))
                     .finish(),
             );
@@ -334,16 +334,11 @@ fn account_block(account: &AccountUsage, theme: &Theme, font: FamilyId) -> Box<d
         .flat_map(|usage| usage.windows.iter())
         .filter(|window| window.resets_at.is_none_or(|at| at > now))
         .collect();
-    if windows.is_empty() {
-        block = block.with_child(text(
-            match account.provider.as_str() {
-                "claude" => "Limits appear after this account's next reply in a Claude Code session.",
-                _ => "Limits appear after this account's next Codex reply.",
-            },
-            font,
-            11.0,
-            theme.disabled_text(),
-        ));
+    let note = account.usage.as_ref().and_then(|usage| usage.note.clone());
+    let windows_empty = windows.is_empty();
+    if windows_empty {
+        let pending = dragent_host::agent_usage::pending_text(&account.provider);
+        block = block.with_child(text(note.clone().unwrap_or_else(|| pending.to_string()), font, 11.0, theme.disabled_text()));
     }
     for window in windows {
         let color = level_color(theme, window.used_percent);
@@ -368,6 +363,21 @@ fn account_block(account: &AccountUsage, theme: &Theme, font: FamilyId) -> Box<d
                 .with_child(text(resets, font, 10.5, theme.disabled_text()))
                 .finish(),
         );
+    }
+    if !windows_empty {
+        for line in account.usage.iter().flat_map(|usage| usage.lines.iter()) {
+            block = block.with_child(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_child(Shrinkable::new(1.0, text(line.label.clone(), font, 11.5, theme.sub_text())).finish())
+                    .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
+                    .with_child(text(line.value.clone(), font, 11.5, theme.main_text()))
+                    .finish(),
+            );
+        }
+        if let Some(note) = note {
+            block = block.with_child(text(note, font, 10.5, theme.disabled_text()));
+        }
     }
     Container::new(block.finish())
         .with_uniform_padding(12.0)
@@ -485,6 +495,8 @@ fn footer_button(
 pub fn usage_menu_overlay(
     // Open above the button (it sits in the bottom status bar).
     above: bool,
+    // Opened from an app-rail ring: beside that ring instead.
+    rail_tag: Option<&str>,
     agents: &[PromptAgent],
     selected: Option<PromptAgent>,
     accounts: &[AccountUsage],
@@ -595,7 +607,7 @@ pub fn usage_menu_overlay(
                     Expanded::new(
                         1.0,
                         footer_button(
-                            "Manage agent accounts",
+                            "Manage accounts",
                             AppIcon::Key,
                             false,
                             WorkspaceAction::OpenSettingsSection(crate::settings::SettingsSection::AgentAccounts),
@@ -631,11 +643,14 @@ pub fn usage_menu_overlay(
         ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseUsageMenu);
         DispatchEventResult::StopPropagation
     })
+    .on_scroll_wheel(|_, _, _, _, _, _| DispatchEventResult::PropagateToParent)
     .finish();
 
     // Under the button in the header; above it in the bottom status bar
     // (opening up from its left end, as the Ports popover opens up).
-    let offset = if above {
+    let offset = if let Some(tag) = rail_tag {
+        super::app_rail::beside_rail_button(tag)
+    } else if above {
         OffsetPositioning::offset_from_save_position_element(
             USAGE_MENU_TAG,
             vec2f(0.0, -6.0),
@@ -675,6 +690,8 @@ pub(crate) fn usage_popover_preview(font: FamilyId, theme: &Theme, view_id: Enti
                 .collect(),
             plan: Some(plan.into()),
             updated_at: now,
+            note: None,
+            lines: Vec::new(),
         }),
     };
     let accounts = vec![
@@ -687,6 +704,7 @@ pub(crate) fn usage_popover_preview(font: FamilyId, theme: &Theme, view_id: Enti
     let states = States::default();
     let (menu, _, _) = usage_menu_overlay(
         false,
+        None,
         &agents,
         Some(selected),
         &accounts,
@@ -726,6 +744,8 @@ mod tests {
                 windows: vec![Window { label: "Weekly".into(), used_percent: used, resets_at: None }],
                 plan: None,
                 updated_at: 0,
+                note: None,
+                lines: Vec::new(),
             }),
         };
         assert_eq!(headline(&[account(true, 30.0), account(false, 99.0), account(true, 64.0)]), Some(64.0));
@@ -744,6 +764,8 @@ mod tests {
                 windows: vec![Window { label: "5 hours".into(), used_percent: used, resets_at: None }],
                 plan: None,
                 updated_at: 0,
+                note: None,
+                lines: Vec::new(),
             }),
         }
     }

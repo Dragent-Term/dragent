@@ -10,13 +10,18 @@ use super::requests;
 
 const HELP: &str = "\
 Drive the browser beside this terminal in Dragent. The person sees every step.
+The tab you open is yours: `open` goes on using it (no new tab each time), and
+you close it when you're done.
 
 Usage: dragent browser <command> [--pane ID]
 
   list                        Browser panes: id, address, title, whether shown; the
                               one commands use by default is marked
-  open URL [--new]            Open an address (localhost:3000 works) in the browser
-                              beside you, or a fresh pane with --new
+  open URL [--new]            Open an address (localhost:3000 works) in your browser
+                              tab in the sidebar: the one you opened before, or a
+                              new one; --new always makes a fresh tab
+  close [--pane ID]           Close your browser tab(s) when you're done, or the
+                              tab with that id (from list)
   status                      Address, title, loading, last download or new tab
   snapshot                    The page as text with numbered elements: [e3] button
                               \"Sign in\", plus open dialogs, alerts and frames
@@ -146,6 +151,17 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
             "open",
             json!({ "url": required("an address")?, "new": switch("--new") }),
         ),
+        "close" => {
+            // `close 12` is `close --pane 12`.
+            let mut arguments = json!({});
+            if let Some(id) = rest.first() {
+                let id: u64 = id.parse().map_err(|_| {
+                    invalid("invalid_pane", format!("close takes a browser's id from `dragent browser list`, not “{id}”"))
+                })?;
+                arguments["pane"] = json!(id);
+            }
+            ("close", arguments)
+        }
         "status" => ("status", json!({})),
         "snapshot" | "read" => ("snapshot", json!({})),
         "click" => ("click", json!({ "ref": reference(rest.first().copied())? })),
@@ -284,6 +300,15 @@ mod tests {
             Some(("scroll", json!({ "to": "e9" })))
         );
         assert_eq!(parse(&args(&["list"])).unwrap(), Some(("list", json!({}))));
+        assert_eq!(parse(&args(&["close"])).unwrap(), Some(("close", json!({}))));
+        assert_eq!(
+            parse(&args(&["close", "--pane", "9"])).unwrap(),
+            Some(("close", json!({ "pane": 9 })))
+        );
+        assert_eq!(
+            parse(&args(&["close", "9"])).unwrap(),
+            Some(("close", json!({ "pane": 9 })))
+        );
         assert_eq!(
             parse(&args(&["click", "[e12]"])).unwrap(),
             Some(("click", json!({ "ref": "e12" })))
@@ -307,6 +332,7 @@ mod tests {
             &["wait", "--timeout", "soon"][..],
             &["dialog"][..],
             &["status", "--pane", "x"][..],
+            &["close", "soon"][..],
         ] {
             let failure = Failure::from_error(&parse(&args(bad)).unwrap_err());
             assert_eq!(failure.status, Status::InvalidInput, "{bad:?}");

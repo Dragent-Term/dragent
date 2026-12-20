@@ -82,6 +82,7 @@ dispatch_once_t fullscreenQueueOnce;
 void warp_dealloc_window(id self);
 void warp_dispatch_standard_action(id self, NSInteger tag);
 void warp_app_window_moved(id self, NSRect rect);
+void warp_window_occlusion_changed(id self);
 void warp_open_panel_file_selected(id urls, void *callback);
 void warp_save_panel_file_selected(id url, void *callback);
 
@@ -130,6 +131,12 @@ NSNumber *previouslyActiveAppPID;
     if (windowState) {
         NSWindow *window = notification.object;
         warp_app_window_moved(self, window.frame);
+    }
+}
+
+- (void)windowDidChangeOcclusionState:(NSNotification *)notification {
+    if (windowState) {
+        warp_window_occlusion_changed(self);
     }
 }
 

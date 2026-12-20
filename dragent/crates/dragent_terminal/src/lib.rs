@@ -20,6 +20,7 @@ mod emu_actor;
 mod emu_events;
 mod emu_interpreter;
 mod emu_surface;
+mod sync_output;
 pub mod emulator;
 pub mod flags;
 pub mod grid;
@@ -27,7 +28,9 @@ pub mod ime;
 pub mod kitty_graphics;
 pub mod mouse;
 pub mod parser;
+pub mod checkpoint_format;
 pub mod operations;
+mod operations_wire;
 pub mod scrollback;
 pub mod shell_integration;
 pub mod sixel;
@@ -40,7 +43,7 @@ pub mod term_mode;
 pub use color::{Color, NamedColor};
 
 // Cell and style primitives.
-pub use cell::{Attrs, Cell, CellExtra, Style, StyledLine, StyledSpan};
+pub use cell::{Attrs, Cell, CellExtra, Style, StyledLine, StyledSpan, UnderlineStyle};
 
 // Flags (also accessible as `crate::flags::Flags`).
 pub use flags::Flags;
@@ -53,7 +56,10 @@ pub use parser::{Parser, VtActor};
 
 // Emulator and event types.
 pub use emu_surface::Emulator;
-pub use emulator::{color_query_report, color_scheme_report, CursorShape, TermEvent, HOOK_OSC_NUMBER};
+pub use emulator::{
+    color_query_report, color_scheme_report, osc52_read_report, CursorShape, TermEvent,
+    HOOK_OSC_NUMBER,
+};
 pub use shell_integration::HookEvent;
 
 // Mouse types.

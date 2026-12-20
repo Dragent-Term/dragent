@@ -711,8 +711,9 @@ impl WorkspaceView {
         } else { None };
         // A shell on another machine can't read a prompt file written here.
         let local = self.machine_agents(Some(&root), ctx).is_none();
+        let root_hint = root.clone();
         let tab = self.create_tab_with_cwd_focus(ctx, Some(title), None, root.clone(), Some(root), focus);
-        if let Some(binding) = binding { dragent_host::agent_sessions::stage_account(tab.pane.pane_uuid(ctx), &binding)?; }
+        if let Some(binding) = binding { dragent_host::agent_sessions::stage_account(tab.pane.pane_uuid(ctx), &binding)?; crate::remote_agent_sync::push_state_file(tab.pane.pane_uuid(ctx), "account.json", Some(&root_hint)); }
         if let (WorkspacePane::Terminal(terminal), Some((agent, config))) = (&tab.pane, launch) {
             let terminal = terminal.clone();
             tab.pane.set_agent_id(ctx, Some(agent.command_key().to_string()));
@@ -760,9 +761,14 @@ impl WorkspaceView {
             return Err("Couldn't open a new workspace".into());
         }
         self.assign_surface_to_workspace(root.clone(), title.clone());
+        let tab_root = root.clone();
         let tab = self.agent_tab(root, title, agent, prompt, model, true, &Default::default(), ctx)?;
         let pane = tab.pane.pane_uuid(ctx);
         self.show_new_tab(tab, ctx);
+        // First activation of a new workspace creates its default
+        // tabs (once, commands only when setup content is trusted).
+        self.maybe_create_default_tabs_at(&tab_root, ctx);
+        self.maybe_run_create_action_at(&tab_root, ctx);
         Ok(pane)
     }
 
@@ -846,6 +852,7 @@ impl WorkspaceView {
                         home_id: terminal.home_id.clone(),
                         session_id: terminal.session_id.clone(),
                         agent: true,
+                        env: None,
                     },
                     cwd: cwd.to_path_buf(),
                     project_root: Some(project_root.to_path_buf()),

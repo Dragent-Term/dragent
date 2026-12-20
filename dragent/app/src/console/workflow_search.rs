@@ -19,6 +19,17 @@ impl WorkflowSearchState {
         }
     }
 
+    /// Like [`Self::refresh`], with extra matches (quick commands) merged
+    /// ahead of the catalog results.
+    pub fn refresh_with(&mut self, store: &WorkflowStore, extra: Vec<WorkflowMatch>) {
+        self.results = extra;
+        self.results.extend(store.search(&self.query));
+        self.results.truncate(24);
+        if self.selected >= self.results.len() {
+            self.selected = 0;
+        }
+    }
+
     pub fn selected_workflow(&self) -> Option<&crate::console::workflows::Workflow> {
         self.results.get(self.selected).map(|m| &m.workflow)
     }

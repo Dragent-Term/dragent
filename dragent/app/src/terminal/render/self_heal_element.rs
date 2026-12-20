@@ -31,8 +31,8 @@ pub fn build_fix_card(
 
     let explanation_el = Text::new(
         analysis.explanation.clone(),
-        mono,
-        crate::theme::text_size(12.0),
+        crate::fonts::ui_role(mono),
+        crate::theme::type_scale::body(),
     )
     .with_color(theme.main_text())
     .finish();
@@ -48,7 +48,7 @@ pub fn build_fix_card(
         .filter(|s| !s.trim().is_empty());
     if let Some(cmd) = cmd_str {
         let cmd_el = Container::new(
-            Text::new(format!("$ {cmd}"), mono, crate::theme::text_size(12.0))
+            Text::new(format!("$ {cmd}"), mono, crate::theme::type_scale::body())
                 .with_color(theme.main_text())
                 .with_style(Properties {
                     weight: Weight::Medium,
@@ -132,8 +132,8 @@ fn fix_card_header(accent: ColorU, theme: Theme, mono: FamilyId) -> Box<dyn Elem
 
     let label_el = Text::new(
         "Fix · Dragent".to_string(),
-        mono,
-        crate::theme::text_size(12.0),
+        crate::fonts::ui_role(mono),
+        crate::theme::type_scale::body(),
     )
     .with_color(accent)
     .with_style(Properties {
@@ -176,13 +176,13 @@ fn fix_button(
         theme.surface_3()
     };
     let text_color = if is_primary {
-        ColorU::white()
+        theme.accent_text()
     } else {
         theme.main_text()
     };
 
     let btn_inner = Container::new(
-        Text::new(label.to_string(), mono, crate::theme::text_size(11.5))
+        Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
             .with_color(text_color)
             .with_style(Properties {
                 weight: Weight::Medium,
@@ -236,7 +236,7 @@ pub fn build_error_card(
 
     let header = fix_card_header(accent, theme, mono);
 
-    let error_el = Text::new(message.to_string(), mono, crate::theme::text_size(12.0))
+    let error_el = Text::new(message.to_string(), mono, crate::theme::type_scale::body())
         .with_color(theme.main_text())
         .finish();
 
@@ -294,8 +294,8 @@ pub fn build_fix_available_card(
 
     let label = Text::new(
         "Fix available".to_string(),
-        mono,
-        crate::theme::text_size(12.0),
+        crate::fonts::ui_role(mono),
+        crate::theme::type_scale::body(),
     )
     .with_color(theme.main_text())
     .finish();
@@ -304,8 +304,8 @@ pub fn build_fix_available_card(
         let btn_inner = Container::new(
             Text::new(
                 "View fix".to_string(),
-                mono,
-                crate::theme::text_size(11.5),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.accent_text())
             .with_style(Properties {

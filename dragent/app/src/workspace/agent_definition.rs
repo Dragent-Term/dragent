@@ -158,13 +158,14 @@ pub fn stage_custom_recovery(pane: uuid::Uuid, command: &str, settings: &UiSetti
     let Some(recovery) = custom.session_recovery.as_ref() else {
         return;
     };
-    if let Err(error) = dragent_host::agent_sessions::stage_custom_agent(
+    match dragent_host::agent_sessions::stage_custom_agent(
         pane,
         &custom_id(&custom.id),
         name,
         recovery,
     ) {
-        log::warn!("custom agent recovery not staged pane={pane}: {error}");
+        Ok(()) => crate::remote_agent_sync::push_state_file(pane, "custom-agent.json", None),
+        Err(error) => log::warn!("custom agent recovery not staged pane={pane}: {error}"),
     }
 }
 

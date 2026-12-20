@@ -337,6 +337,9 @@ impl TerminalView {
             TerminalAction::CopyText { text } => {
                 self.write_output_clipboard(text.clone(), ctx);
             }
+            TerminalAction::CopyHighlighted { text } => {
+                self.copy_highlighted(text.clone(), ctx);
+            }
             TerminalAction::CopyWithConfirmation { key, text } => {
                 self.copy_with_confirmation(key.clone(), text.clone(), ctx);
                 self.close_block_menu();
@@ -374,20 +377,31 @@ impl TerminalView {
                 self.close_block_menu();
                 ctx.notify();
             }
-            TerminalAction::OpenBlockMenuAtClick { local_x, local_y } => {
-                let total = self.block_height_index.total_height_px();
-                let vp = self.output_viewport_height_px.max(1.0);
-                let scroll_top = self
-                    .block_scroll_pos
-                    .lock()
-                    .unwrap()
-                    .scroll_top_px(total, vp);
-                let content_y = *local_y + scroll_top;
-                if let Some(block_id) = self.block_height_index.block_id_at_content_y(content_y) {
-                    self.open_block_menu = Some(block_id);
-                    self.block_menu_anchor = Some(Vector2F::new(*local_x, *local_y));
-                    ctx.notify();
+            TerminalAction::RightClickBlock { local_x, local_y } => {
+                use crate::console::editor_settings::RightClickBehavior;
+                // Shift keeps the context menu reachable whatever the
+                // setting says (matching the setting's description).
+                let behavior = if self.shift_held {
+                    RightClickBehavior::ContextMenu
+                } else {
+                    self.editor_settings.terminal.right_click_behavior
+                };
+                match behavior {
+                    RightClickBehavior::ContextMenu => {
+                        self.open_block_menu_at_click(*local_x, *local_y, ctx)
+                    }
+                    RightClickBehavior::Paste => {
+                        self.handle_action(&TerminalAction::Paste, ctx)
+                    }
+                    RightClickBehavior::CopyOrPaste => {
+                        if !self.copy_selected_output(ctx) {
+                            self.handle_action(&TerminalAction::Paste, ctx);
+                        }
+                    }
                 }
+            }
+            TerminalAction::OpenBlockMenuAtClick { local_x, local_y } => {
+                self.open_block_menu_at_click(*local_x, *local_y, ctx);
             }
             TerminalAction::CopyBlockOutput { block_id } => {
                 if let Some(text) = self.block_output_text(*block_id, ctx) {
@@ -489,6 +503,67 @@ impl TerminalView {
                 ctx.notify();
             }
             _ => {}
+        }
+    }
+}
+
+impl TerminalView {
+    /// Open a block's options menu anchored at a click point
+    /// (viewport-relative coordinates).
+    pub(crate) fn open_block_menu_at_click(
+        &mut self,
+        local_x: f32,
+        local_y: f32,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let total = self.block_height_index.total_height_px();
+        let vp = self.output_viewport_height_px.max(1.0);
+        let scroll_top = self.effective_chron_scroll_top(total, vp);
+        // `local_y` is viewport-relative in the painted (visual)
+        // document. Chronological modes add the window top;
+        // pin-to-top mirrors whole blocks, so walk the inverted
+        // window's visual entries to find the block under the
+        // click instead of converting coordinates.
+        let clicked_block = if self.input_position_is_pinned_to_top() {
+            crate::terminal::viewport::ViewportState::compute_inverted(
+                &self.block_height_index,
+                *self.block_scroll_pos.lock().unwrap(),
+                vp,
+            )
+            .visible_entries
+            .iter()
+            .find_map(|entry| match entry.kind {
+                crate::terminal::viewport::VisibleEntryKind::Block { block_id } => {
+                    (local_y >= entry.y_offset_in_viewport
+                        && local_y < entry.y_offset_in_viewport + entry.height_px)
+                        .then_some(block_id)
+                }
+                _ => None,
+            })
+        } else {
+            // Start-at-top paints with the clear gap collapsed
+            // out; convert the click's paint Y back through it.
+            let content_y = if self.input_position_is_start_at_top() {
+                let gap = self.block_height_index.viewport_clear_gap();
+                let paint_window_top = match gap {
+                    Some((gap_top, gap_h)) if scroll_top > gap_top => {
+                        scroll_top - (scroll_top - gap_top).min(gap_h)
+                    }
+                    _ => scroll_top,
+                };
+                let paint_y = local_y + paint_window_top;
+                crate::terminal::view::terminal_input_position::waterfall_model_y_for_paint_y(
+                    paint_y, gap,
+                )
+            } else {
+                local_y + scroll_top
+            };
+            self.block_height_index.block_id_at_content_y(content_y)
+        };
+        if let Some(block_id) = clicked_block {
+            self.open_block_menu = Some(block_id);
+            self.block_menu_anchor = Some(Vector2F::new(local_x, local_y));
+            ctx.notify();
         }
     }
 }

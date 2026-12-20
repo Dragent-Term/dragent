@@ -56,12 +56,12 @@ pub(super) fn page(view: &TasksView, _app: &AppContext) -> Box<dyn Element> {
     // Org tasks live on the server; a local-mode build has none.
     if crate::api::is_local_mode() {
         return Container::new(centered(view, crate::api::NEEDS_ACCOUNT, theme.sub_text()))
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish();
     }
     if view.org.is_none() {
         return Container::new(centered(view, "Sign in to see your organisation's tasks.", theme.sub_text()))
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish();
     }
     if let Some(open) = &view.open {
@@ -72,7 +72,7 @@ pub(super) fn page(view: &TasksView, _app: &AppContext) -> Box<dyn Element> {
         } else {
             centered(view, "Opening the task…", theme.sub_text())
         };
-        return Container::new(body).with_background_color(theme.background).finish();
+        return Container::new(body).with_background_color(theme.content_background()).finish();
     }
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -95,7 +95,7 @@ pub(super) fn page(view: &TasksView, _app: &AppContext) -> Box<dyn Element> {
         Some(menu) => with_menu(view, theme, body, menu),
         None => body,
     };
-    Container::new(body).with_background_color(theme.background).finish()
+    Container::new(body).with_background_color(theme.content_background()).finish()
 }
 
 // ── Pieces ───────────────────────────────────────────────────────────────────
@@ -975,7 +975,7 @@ fn empty(view: &TasksView, theme: &Theme, title: &str, detail: &str) -> Box<dyn 
 }
 
 fn scroll_v(theme: &Theme, handle: &warpui::elements::ClippedScrollStateHandle, child: Box<dyn Element>) -> Box<dyn Element> {
-    ClippedScrollable::vertical(handle.clone(), child, ScrollbarWidth::Auto, theme.outline().into(), theme.sub_text().into(), theme.background.into())
+    ClippedScrollable::vertical(handle.clone(), child, ScrollbarWidth::Auto, theme.outline().into(), theme.sub_text().into(), theme.content_background().into())
         .with_overlayed_scrollbar()
         .finish()
 }
@@ -1138,7 +1138,7 @@ fn board(view: &TasksView, theme: &Theme, visible: &[&Task]) -> Box<dyn Element>
         ScrollbarWidth::Auto,
         theme.outline().into(),
         theme.sub_text().into(),
-        theme.background.into(),
+        theme.content_background().into(),
     )
     .with_overlayed_scrollbar()
     .finish()
@@ -1314,7 +1314,7 @@ fn tracker_content(view: &TasksView, theme: &Theme, service: &str) -> Box<dyn El
                 ScrollbarWidth::Auto,
                 theme.outline().into(),
                 theme.sub_text().into(),
-                theme.background.into(),
+                theme.content_background().into(),
             )
             .with_overlayed_scrollbar()
             .finish()

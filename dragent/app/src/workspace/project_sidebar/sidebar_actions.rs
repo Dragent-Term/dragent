@@ -193,6 +193,10 @@ impl TypedActionView for ProjectSidebarView {
                 self.review_resolving_thread = Some(thread_id.clone());
                 self.review_action_error = None;
                 ctx.notify();
+                #[cfg(not(target_family = "wasm"))]
+                let root = self.global_search_context_root.clone().or_else(|| {
+                    Some(self.model.read(ctx, |model, _| model.workspace_root().to_path_buf()))
+                });
                 ctx.spawn(
                     async move {
                         // Resolving and unresolving are distinct mutations:
@@ -203,6 +207,18 @@ impl TypedActionView for ProjectSidebarView {
                         } else {
                             "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{isResolved}}}"
                         };
+                        #[cfg(not(target_family = "wasm"))]
+                        if let Some(result) = root.as_deref().and_then(|root| {
+                            dragent_host::github::graphql(
+                                root,
+                                mutation,
+                                serde_json::json!({ "id": thread_id.clone() }),
+                            )
+                        }) {
+                            return result
+                                .map(|_| ())
+                                .map_err(|error| error.chars().take(140).collect::<String>());
+                        }
                         let output = crate::process_ext::gh_command()
                             .args([
                                 "api",

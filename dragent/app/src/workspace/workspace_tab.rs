@@ -73,6 +73,17 @@ impl WorkspaceTab {
 }
 
 impl WorkspaceView {
+    /// A screen that takes the whole window right of the rail (Settings,
+    /// Automations, Agent Coordination, Tasks, Code reviews): no left panel
+    /// and none of the workspace's tabs or panes.
+    pub(crate) fn full_window_screen(&self) -> bool {
+        self.settings_open
+            || self.automations_open
+            || self.teams_open
+            || self.tasks_open
+            || self.pull_requests_open
+    }
+
     pub(crate) fn workspace_tab_header_visible(&self) -> bool {
         !self.settings_open
             && !self.automations_open
@@ -118,12 +129,34 @@ impl WorkspaceView {
     }
 
     /// Install a parked tab into the live fields (it leaves the parked list).
-    pub(crate) fn restore_workspace_tab(&mut self, tab: WorkspaceTab) {
+    pub(crate) fn restore_workspace_tab(
+        &mut self,
+        tab: WorkspaceTab,
+        ctx: &mut warpui::ViewContext<Self>,
+    ) {
+        // The right sidebar belongs to the left-rail workspace, shared by all
+        // of its top tabs: switching between two top tabs of the SAME
+        // workspace must leave it exactly as it is. Only moving to another
+        // workspace installs that workspace's saved sidebar.
+        let record = |tabs: &Self, tab_id: usize| {
+            tabs.workspaces
+                .iter()
+                .position(|workspace| workspace.tab_ids.contains(&tab_id))
+        };
+        let same_workspace = match (
+            record(self, self.active_workspace_tab_id),
+            record(self, tab.id),
+        ) {
+            (Some(from), Some(to)) => from == to,
+            _ => false,
+        };
         self.reveal_workspace_tab(tab.id);
         for workspace in &mut self.workspaces {
             workspace.select_tab(tab.id);
         }
-        self.apply_surface_ui(&tab.ui);
+        if !same_workspace {
+            self.apply_surface_ui(&tab.ui);
+        }
         self.active_workspace_tab_id = tab.id;
         self.active_workspace_tab_name = tab.name;
         self.tabs = tab.panes;
@@ -139,6 +172,9 @@ impl WorkspaceView {
         self.closing_worktree_tab = tab.closing_worktree_tab;
         self.closed_worktree_main_checkout = tab.closed_worktree_main_checkout;
         self.close_other_tabs_keep_id = tab.close_other_tabs_keep_id;
+        // The restored surface's open sidebar tabs drive the sidebar body
+        // (its empty state included) from here on.
+        self.sync_sidebar_open_tabs(ctx);
     }
 
     /// Upsert the parked entry for the currently live surface.
@@ -357,12 +393,19 @@ pub(crate) struct SurfaceUiState {
     pub dock_split_id: Option<usize>,
     pub right_visible: bool,
     pub right_closed: bool,
+    /// The right sidebar's open tabs and active one for this surface.
+    /// Absent in saves from before open tabs existed: `#[serde(default)]`
+    /// above loads those as no tabs open.
+    pub sidebar_tabs: super::project_sidebar::SidebarOpenTabs,
 }
 
 impl WorkspaceView {
     pub(crate) fn capture_surface_ui(&self) -> SurfaceUiState {
         SurfaceUiState {
-            layout: self.split_tree.clone(),
+            layout: self
+                .split_tree
+                .as_ref()
+                .and_then(PaneLayout::without_editor),
             editor_open: self.document_center_open,
             editor_focused: self.editor_pane_focused,
             owner_tab: self.document_tab_id,
@@ -381,6 +424,7 @@ impl WorkspaceView {
             dock_split_id: self.document_terminal_split_id,
             right_visible: self.right_panel_visible,
             right_closed: self.right_panel_user_closed,
+            sidebar_tabs: self.sidebar_open_tabs.clone(),
         }
     }
 
@@ -401,6 +445,14 @@ impl WorkspaceView {
         }
         self.right_panel_visible = state.right_visible;
         self.right_panel_user_closed = state.right_closed;
+        self.sidebar_open_tabs = state.sidebar_tabs.sanitized();
+        if self.document_center_open && self.sidebar_open_tabs.is_empty() {
+            self.sidebar_open_tabs
+                .open_tab(crate::workspace::project_sidebar::SidebarTab::Files);
+        }
+        self.sidebar_tab_menu_open = false;
+        // Switching workspace closes the floating Environment card.
+        self.environment_overlay_floating = false;
     }
 }
 
@@ -471,5 +523,23 @@ mod restoration_tests {
                 && decoded.right_closed
         );
         assert_eq!(decoded.dock_active_id, Some(42));
+    }
+
+    #[test]
+    fn surface_without_sidebar_tabs_loads_with_none_open() {
+        // A save from before open sidebar tabs existed names no such field.
+        let decoded: SurfaceUiState =
+            serde_json::from_str(r#"{"editor_open":true,"right_visible":true}"#).unwrap();
+        assert!(decoded.sidebar_tabs.is_empty());
+        assert_eq!(decoded.sidebar_tabs.active, None);
+        // And a save that has the field round-trips it.
+        let mut state = SurfaceUiState {
+            sidebar_tabs: super::super::project_sidebar::SidebarOpenTabs::default(),
+            ..SurfaceUiState::default()
+        };
+        state.sidebar_tabs.open_tab(super::super::project_sidebar::SidebarTab::Review);
+        let decoded: SurfaceUiState =
+            serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
+        assert_eq!(decoded.sidebar_tabs, state.sidebar_tabs);
     }
 }

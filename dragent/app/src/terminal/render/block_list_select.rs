@@ -169,7 +169,10 @@ impl SelectableElement for BlockListElement {
                 }
             }
 
-            // Block section — iterate in layout order (shell and agent blocks interleaved)
+            // Block section — iterate in layout order (shell and agent blocks
+            // interleaved). Pin-to-top's layout order is newest-first, and
+            // endpoints were normalized to that same visual order above, so
+            // copied text follows what the person sees top-to-bottom.
             let mut ordered_block_ids = Vec::new();
             for item_entry in self.height_index.visible_entries(0.0, f32::INFINITY) {
                 match item_entry.entry {
@@ -181,6 +184,9 @@ impl SelectableElement for BlockListElement {
                     }
                     _ => {}
                 }
+            }
+            if self.reversed {
+                ordered_block_ids.reverse();
             }
 
             'outer: for block_id in ordered_block_ids {

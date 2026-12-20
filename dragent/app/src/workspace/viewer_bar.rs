@@ -29,13 +29,6 @@ const TRANSPARENT: ColorU = ColorU {
     b: 0,
     a: 0,
 };
-const WHITE: ColorU = ColorU {
-    r: 255,
-    g: 255,
-    b: 255,
-    a: 255,
-};
-
 /// A UI snapshot of a joined session, from the viewer's side.
 #[derive(Clone, Debug, Default)]
 pub struct ViewerBarSnapshot {
@@ -75,12 +68,12 @@ pub fn render_viewer_bar(
         .with_spacing(8.0)
         .with_child(status_dot(dot))
         .with_child(
-            Text::new("Viewing shared session".to_string(), ui, crate::theme::text_size(12.5))
+            Text::new("Viewing shared session".to_string(), ui, crate::theme::type_scale::body())
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
-            Text::new(status.to_string(), ui, crate::theme::text_size(11.5))
+            Text::new(status.to_string(), ui, crate::theme::type_scale::small())
                 .with_color(theme.sub_text())
                 .finish(),
         )
@@ -140,7 +133,7 @@ fn edit_control(
                 .with_spacing(6.0)
                 .with_child(render_icon(AppIcon::Edit, theme.ui_green(), 13.0))
                 .with_child(
-                    Text::new("You can edit".to_string(), ui, crate::theme::text_size(12.0))
+                    Text::new("You can edit".to_string(), ui, crate::theme::type_scale::body())
                         .with_color(theme.ui_green())
                         .finish(),
                 )
@@ -161,6 +154,7 @@ fn edit_control(
         .or_default()
         .clone();
     let accent = theme.accent;
+    let on_accent = theme.accent_text();
     Box::new(
         Hoverable::new(hover, move |st| {
             let bg = if st.is_hovered() {
@@ -172,10 +166,10 @@ fn edit_control(
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(6.0)
-                    .with_child(render_icon(AppIcon::Edit, WHITE, 13.0))
+                    .with_child(render_icon(AppIcon::Edit, on_accent, 13.0))
                     .with_child(
-                        Text::new("Request edit".to_string(), ui, crate::theme::text_size(12.0))
-                            .with_color(WHITE)
+                        Text::new("Request edit".to_string(), ui, crate::theme::type_scale::body())
+                            .with_color(on_accent)
                             .finish(),
                     )
                     .finish(),

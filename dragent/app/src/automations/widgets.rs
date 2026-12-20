@@ -74,12 +74,7 @@ pub(crate) fn button<A: warpui::Action + Clone + 'static>(
             ),
             ButtonKind::Primary => (
                 if hovered {
-                    ColorU::new(
-                        theme.accent.r.saturating_add(15),
-                        theme.accent.g.saturating_add(15),
-                        theme.accent.b.saturating_add(15),
-                        theme.accent.a,
-                    )
+                    theme.accent_hover()
                 } else {
                     theme.accent
                 },
@@ -119,7 +114,7 @@ pub(crate) fn button<A: warpui::Action + Clone + 'static>(
             row = row.with_child(label(ui, &text, 12.5, fg));
         }
         let centered = ConstrainedBox::new(Align::new(row.finish()).finish())
-            .with_height(crate::theme::text_size(18.0))
+            .with_height(crate::theme::type_scale::headline())
             .finish();
         let mut container = Container::new(centered)
             .with_background_color(bg)
@@ -151,8 +146,8 @@ pub(crate) fn switch(
     Switch::new(
         SwitchStateHandle::default(),
         UiComponentStyles {
-            background: Some(Fill::Solid(theme.surface_3())),
-            foreground: Some(Fill::Solid(theme.foreground)),
+            background: Some(Fill::Solid(theme.switch_track_off())),
+            foreground: Some(Fill::Solid(theme.control_knob())),
             ..Default::default()
         },
         None,

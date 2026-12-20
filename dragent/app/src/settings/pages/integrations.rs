@@ -92,7 +92,10 @@ fn connected(state: &IntegrationsState, provider: Provider) -> bool {
 
 /// The page: its tabs, and the open one. `task_defaults` draws the Task
 /// defaults tab, which needs the whole settings view.
-pub(crate) fn page(model: &Model, task_defaults: impl FnOnce() -> Box<dyn Element>) -> Box<dyn Element> {
+pub(crate) fn page(
+    model: &Model,
+    task_defaults: impl FnOnce() -> Box<dyn Element>,
+) -> Box<dyn Element> {
     let (ui, theme) = (model.ui, model.theme);
     let linked: Vec<Provider> = Provider::ALL
         .into_iter()
@@ -100,9 +103,24 @@ pub(crate) fn page(model: &Model, task_defaults: impl FnOnce() -> Box<dyn Elemen
         .collect();
     let open = model.state.tab;
     let tabs = [
-        (IntegrationsTab::Services, AppIcon::Plug, "Services", Some(linked.len())),
-        (IntegrationsTab::Tasks, AppIcon::TaskList, "Task defaults", None),
-        (IntegrationsTab::Agents, AppIcon::Agent, "Agent access", None),
+        (
+            IntegrationsTab::Services,
+            AppIcon::Plug,
+            "Services",
+            Some(linked.len()),
+        ),
+        (
+            IntegrationsTab::Tasks,
+            AppIcon::TaskList,
+            "Task defaults",
+            None,
+        ),
+        (
+            IntegrationsTab::Agents,
+            AppIcon::Agent,
+            "Agent access",
+            None,
+        ),
     ]
     .into_iter()
     .map(|(tab, icon, label, count)| {
@@ -235,9 +253,8 @@ fn grid(model: &Model, providers: &[Provider]) -> Box<dyn Element> {
             row = row.with_child(Expanded::new(1.0, card(model, *provider)).finish());
         }
         for _ in chunk.len()..columns {
-            row = row.with_child(
-                Expanded::new(1.0, warpui::elements::Empty::new().finish()).finish(),
-            );
+            row = row
+                .with_child(Expanded::new(1.0, warpui::elements::Empty::new().finish()).finish());
         }
         rows = rows.with_child(row.finish());
     }
@@ -249,7 +266,10 @@ fn grid(model: &Model, providers: &[Provider]) -> Box<dyn Element> {
 fn card(model: &Model, provider: Provider) -> Box<dyn Element> {
     let (ui, theme) = (model.ui, *model.theme);
     let needs_cli = provider == Provider::Github
-        && matches!(model.state.statuses.get(&provider), Some(Status::Unavailable(_)));
+        && matches!(
+            model.state.statuses.get(&provider),
+            Some(Status::Unavailable(_))
+        );
     let view_id = model.view_id;
     Hoverable::new(
         (model.hover)(&format!("integration_card_{}", provider.key())),
@@ -266,16 +286,24 @@ fn card(model: &Model, provider: Provider) -> Box<dyn Element> {
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
                 .with_child(
-                    Expanded::new(1.0, mui::medium(ui, provider.label(), 13.5, theme.main_text()))
-                        .finish(),
+                    Expanded::new(
+                        1.0,
+                        mui::medium(ui, provider.label(), 13.5, theme.main_text()),
+                    )
+                    .finish(),
                 )
-                .with_child(trailing)
+                .with_child(crate::settings::widgets::trailing_control(trailing, 8.0))
                 .finish();
             let labels = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(2.0)
                 .with_child(title)
-                .with_child(mui::line(ui, provider.description(), 12.0, theme.sub_text()))
+                .with_child(mui::line(
+                    ui,
+                    provider.description(),
+                    12.0,
+                    theme.sub_text(),
+                ))
                 .finish();
             let row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -312,7 +340,11 @@ fn card(model: &Model, provider: Provider) -> Box<dyn Element> {
 /// The card's "Connect": drawn like a small button, but the whole card is
 /// what takes the click.
 fn connect_chip(theme: &Theme, ui: FamilyId, hovered: bool) -> Box<dyn Element> {
-    let color = if hovered { theme.accent } else { theme.sub_text() };
+    let color = if hovered {
+        theme.accent
+    } else {
+        theme.sub_text()
+    };
     Container::new(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -405,17 +437,35 @@ fn agent_access(model: &Model) -> Box<dyn Element> {
                 ui,
                 agent.label(),
                 13.5,
-                if present { theme.main_text() } else { theme.sub_text() },
+                if present {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                },
             ),
             Some(detail),
             trailing,
         ));
     }
     let problem = model.state.tools_error.clone().map(|error| {
-        mui::notice(theme, ui, Tone::Error, "An agent's settings couldn't be changed", Some(error), None)
+        mui::notice(
+            theme,
+            ui,
+            Tone::Error,
+            "An agent's settings couldn't be changed",
+            Some(error),
+            None,
+        )
     });
     let dev = dragent_paths::is_dev().then(|| {
-        mui::notice(theme, ui, Tone::Neutral, "Dev builds don't change other apps' settings.", None, None)
+        mui::notice(
+            theme,
+            ui,
+            Tone::Neutral,
+            "Dev builds don't change other apps' settings.",
+            None,
+            None,
+        )
     });
 
     let kept = if model.state.server {
@@ -444,7 +494,11 @@ fn agent_access(model: &Model) -> Box<dyn Element> {
 }
 
 /// An agent's icon on a quiet tile, dimmed when it isn't installed.
-fn agent_tile(theme: &Theme, agent: crate::workspace::PromptAgent, present: bool) -> Box<dyn Element> {
+fn agent_tile(
+    theme: &Theme,
+    agent: crate::workspace::PromptAgent,
+    present: bool,
+) -> Box<dyn Element> {
     Container::new(mui::sized(
         crate::workspace::prompt_agent_image(agent, theme, 18.0, if present { 1.0 } else { 0.45 }),
         32.0,
@@ -761,12 +815,30 @@ pub(crate) fn dialog(model: &Model) -> Option<Box<dyn Element>> {
             }
             body = body.with_child(form.finish());
             body = body.with_child(mui::notice(theme, ui, Tone::Neutral, help, None, None));
+            if provider == Provider::Github {
+                body = body.with_child(mui::notice(
+                    theme,
+                    ui,
+                    Tone::Info,
+                    "Prefer the GitHub CLI?",
+                    Some("Install gh from cli.github.com, then run gh auth login in a terminal.".into()),
+                    Some(button(
+                        model,
+                        "integration_gh_help",
+                        None,
+                        "Get gh",
+                        Variant::Link,
+                        true,
+                        I::OpenGithubCli,
+                    )),
+                ));
+            }
             left = Some(button(
                 model,
                 &format!("integration_help_{key}"),
                 None,
                 "Where to find it",
-                Variant::Ghost,
+                Variant::Link,
                 true,
                 I::OpenHelp(provider),
             ));

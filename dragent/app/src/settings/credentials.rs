@@ -12,6 +12,10 @@
 //! keychain value; otherwise nothing. A failed keychain write degrades to
 //! session memory with a warning — never silent loss, never a crash.
 //!
+//! Every access goes through `dragent_host::secrets` (each item read at
+//! most once per process; Dev edition builds use an encrypted file store
+//! in the dev data folder instead of the Keychain).
+//!
 //! Wasm has no keychain backend: all of this compiles to pass-throughs and
 //! the JSON file keeps behaving exactly as before.
 
@@ -197,10 +201,9 @@ fn cache_only() -> bool {
 /// The blocking keychain read itself.
 #[cfg(not(target_family = "wasm"))]
 fn read_keychain_item(account: &str) -> Option<String> {
-    keyring::Entry::new(dragent_paths::keychain_service(), account)
-        .ok()?
-        .get_password()
+    dragent_host::secrets::get(dragent_paths::keychain_service(), account)
         .ok()
+        .flatten()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
@@ -466,22 +469,16 @@ fn keychain_writer() -> &'static std::sync::mpsc::Sender<KeychainJob> {
 /// The blocking keychain call itself; runs only on the writer thread.
 #[cfg(not(target_family = "wasm"))]
 fn write_keychain_item(account: &str, value: Option<&str>) -> KeychainOutcome {
-    let entry = keyring::Entry::new(dragent_paths::keychain_service(), account).map_err(|e| {
-        log::warn!("[credentials] keychain unavailable for {account}: {e}");
-        format!("The Keychain is unavailable ({e}). The key works until Dragent quits.")
-    })?;
+    let service = dragent_paths::keychain_service();
     match value {
-        Some(key) => entry.set_password(key).map_err(|e| {
+        Some(key) => dragent_host::secrets::set(service, account, key).map_err(|e| {
             log::warn!("[credentials] keychain save failed for {account}: {e}");
             format!("Not saved to the Keychain ({e}). The key works until Dragent quits.")
         }),
-        None => match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => {
-                log::warn!("[credentials] keychain delete failed for {account}: {e}");
-                Err(format!("Couldn't remove the key from the Keychain ({e})."))
-            }
-        },
+        None => dragent_host::secrets::delete(service, account).map_err(|e| {
+            log::warn!("[credentials] keychain delete failed for {account}: {e}");
+            format!("Couldn't remove the key from the Keychain ({e}).")
+        }),
     }
 }
 

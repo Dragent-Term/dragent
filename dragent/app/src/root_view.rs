@@ -81,7 +81,9 @@ impl RootView {
             prewarm::load_mono_font(cache);
         });
 
-        let settings = UiSettings::load();
+        // First read of the process: also fills the in-memory snapshot that
+        // hot paths (agent launch) use instead of touching disk.
+        let settings = UiSettings::global();
 
         if !settings.shows_onboarding() {
             // "Sync with OS": resolve the persisted theme against the live
@@ -90,7 +92,7 @@ impl RootView {
             let theme_id = settings
                 .os_matched_id(os_dark)
                 .unwrap_or_else(|| settings.theme_id.clone());
-            let theme = Theme::from_id(&theme_id);
+            let theme = settings.themed(Theme::from_id(&theme_id));
             // Restore once background preparation completes. An absent saved
             // session naturally lands on the workspace creation screen.
             Self::spawn_workspace_pending(ctx, theme, ui_font, PendingWorkspace::Restore)
@@ -98,7 +100,7 @@ impl RootView {
             let flow = ctx.add_typed_action_view(OnboardingFlow::new);
             ctx.subscribe_to_view(&flow, move |this: &mut RootView, _handle, event, ctx| {
                 let OnboardingEvent::Completed { theme_id } = event;
-                let theme = Theme::from_id(theme_id);
+                let theme = UiSettings::load().themed(Theme::from_id(theme_id));
                 *this =
                     Self::spawn_workspace_pending(ctx, theme, ui_font, PendingWorkspace::Restore);
             });
@@ -131,7 +133,7 @@ impl RootView {
         let theme_id = settings
             .os_matched_id(os_dark)
             .unwrap_or_else(|| settings.theme_id.clone());
-        let theme = Theme::from_id(&theme_id);
+        let theme = settings.themed(Theme::from_id(&theme_id));
         Self::spawn_workspace_pending(ctx, theme, ui_font, PendingWorkspace::Secondary)
     }
 
@@ -141,6 +143,11 @@ impl RootView {
         ui_font: FamilyId,
         pending: PendingWorkspace,
     ) -> Self {
+        theme.use_for_scrollbars();
+        // Startup: the Dock icon is the person's saved choice, whatever
+        // theme was restored. It changes only with that choice, never
+        // with the theme (see `crate::app_icon::apply_app_icon`).
+        crate::app_icon::apply_app_icon(crate::setup::UiSettings::global().app_icon_style);
         let primary = !matches!(pending, PendingWorkspace::Secondary);
         let this = Self {
             state: RootState::Transitioning {
@@ -189,7 +196,7 @@ impl RootView {
             .os_matched_id(os_dark)
             .unwrap_or_else(|| settings.theme_id.clone());
         self.state = RootState::Transitioning {
-            theme: Theme::from_id(&theme_id),
+            theme: settings.themed(Theme::from_id(&theme_id)),
             ui_font: self.ui_font,
             pending: if self.primary {
                 PendingWorkspace::Restore
@@ -277,7 +284,7 @@ impl RootView {
         let wordmark = ShimmeringTextElement::new(
             "Dragent",
             ui_font,
-            crate::theme::text_size(30.0),
+            crate::theme::type_scale::hero(),
             theme.sub_text(),
             theme.main_text(),
             ShimmerConfig {
@@ -292,7 +299,7 @@ impl RootView {
         // column would size its width to the text, leaving the rest of the
         // window unpainted.
         Container::new(Align::new(wordmark).finish())
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish()
     }
 }

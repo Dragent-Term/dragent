@@ -142,15 +142,6 @@ impl TerminalView {
         let slash_project_root = self.cwd(app);
         let cmd_hist_open = self.cmd_hist_open;
 
-        let (app_cursor_mode, app_keypad_mode) = self.model.read(app, |m, _| {
-            m.with_core(|core| {
-                let mode = core.active_emulator().mode();
-                (
-                    mode.contains(TermMode::APP_CURSOR),
-                    mode.contains(TermMode::APP_KEYPAD),
-                )
-            })
-        });
         let command_running = self.model.read(app, |m, _| m.is_command_running());
         // An open ask_user card enables Alt-gated keyboard nav (Alt+Up/Down to
         // move, Alt+1..9 to pick, Alt+Enter to select). Read up front so the
@@ -172,6 +163,12 @@ impl TerminalView {
                 m.with_core(|core| core.active_emulator().mode()),
             )
         });
+        // With kitty disambiguation (flag 1) or report-all (flag 8) active
+        // and a command running, Ctrl+C belongs to the application as a
+        // CSI u escape code, not to the app-level Interrupt shortcut.
+        let kitty_disambiguates_ctrl_c = command_running
+            && (term_mode.contains(TermMode::KEYBOARD_DISAMBIGUATE_ESCAPE)
+                || term_mode.contains(TermMode::KEYBOARD_REPORT_ALL_AS_ESCAPE));
 
         let root = if remote_read_only {
             root
@@ -236,8 +233,7 @@ impl TerminalView {
                     {
                         if let Some(bytes) = terminal_keystroke_to_pty_bytes(
                             keystroke,
-                            app_cursor_mode,
-                            app_keypad_mode,
+                            term_mode,
                         ) {
                             event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                             return DispatchEventResult::StopPropagation;
@@ -366,8 +362,7 @@ impl TerminalView {
                         if focused.is_none() {
                             if let Some(bytes) = terminal_keystroke_to_pty_bytes(
                                 keystroke,
-                                app_cursor_mode,
-                                app_keypad_mode,
+                                term_mode,
                             ) {
                                 event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                                 return DispatchEventResult::StopPropagation;
@@ -547,8 +542,7 @@ impl TerminalView {
                         {
                             let bytes = terminal_keystroke_to_pty_bytes(
                                 keystroke,
-                                app_cursor_mode,
-                                app_keypad_mode,
+                                term_mode,
                             )
                             .unwrap_or_default();
                             event_ctx.dispatch_typed_action(
@@ -561,8 +555,7 @@ impl TerminalView {
                         }
                         if let Some(bytes) = terminal_keystroke_to_pty_bytes(
                             keystroke,
-                            app_cursor_mode,
-                            app_keypad_mode,
+                            term_mode,
                         ) {
                             let no_mods = !keystroke.cmd
                                 && !keystroke.ctrl
@@ -595,8 +588,7 @@ impl TerminalView {
                         if is_slash_trigger {
                             if let Some(bytes) = terminal_keystroke_to_pty_bytes(
                                 keystroke,
-                                app_cursor_mode,
-                                app_keypad_mode,
+                                term_mode,
                             ) {
                                 event_ctx.dispatch_typed_action(
                                     TerminalAction::ForwardRichInputProxyKey { bytes, delta: 1 },
@@ -636,7 +628,7 @@ impl TerminalView {
                     )
                 {
                     if let Some(bytes) =
-                        terminal_keystroke_to_pty_bytes(keystroke, app_cursor_mode, app_keypad_mode)
+                        terminal_keystroke_to_pty_bytes(keystroke, term_mode)
                     {
                         event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                         return DispatchEventResult::StopPropagation;
@@ -703,8 +695,7 @@ impl TerminalView {
                         if keystroke.ctrl && keystroke.key != "g" {
                             if let Some(bytes) = terminal_keystroke_to_pty_bytes(
                                 keystroke,
-                                app_cursor_mode,
-                                app_keypad_mode,
+                                term_mode,
                             ) {
                                 event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                                 return DispatchEventResult::StopPropagation;
@@ -729,12 +720,20 @@ impl TerminalView {
                 // is running: its handler copies a selection when the terminal is
                 // idle and only sends the interrupt when something is running.
                 if keystroke.key == "c" && keystroke.ctrl && !keystroke.alt && !keystroke.cmd {
+                    if kitty_disambiguates_ctrl_c {
+                        if let Some(bytes) =
+                            terminal_keystroke_to_pty_bytes(keystroke, term_mode)
+                        {
+                            event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
+                            return DispatchEventResult::StopPropagation;
+                        }
+                    }
                     event_ctx.dispatch_typed_action(TerminalAction::Interrupt);
                     return DispatchEventResult::StopPropagation;
                 }
                 if command_running && pane_focused {
                     if let Some(bytes) =
-                        terminal_keystroke_to_pty_bytes(keystroke, app_cursor_mode, app_keypad_mode)
+                        terminal_keystroke_to_pty_bytes(keystroke, term_mode)
                     {
                         event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                         return DispatchEventResult::StopPropagation;

@@ -61,6 +61,31 @@ pub fn is_service_write(tool_name: &str) -> bool {
     SERVICE_WRITE_TOOLS.contains(&tool_name)
 }
 
+/// What an MCP server says about one of its tools (the MCP `ToolAnnotations`
+/// hints), when it says anything. Dragent keeps only what the approval
+/// policy uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct McpToolAnnotations {
+    /// The tool does not modify its environment.
+    pub read_only: Option<bool>,
+    /// The tool may perform destructive updates.
+    pub destructive: Option<bool>,
+    /// Repeating the same call has no further effect.
+    pub idempotent: Option<bool>,
+    /// The tool reaches an open world of external entities.
+    pub open_world: Option<bool>,
+}
+
+impl McpToolAnnotations {
+    pub fn is_read_only(&self) -> bool {
+        self.read_only == Some(true)
+    }
+
+    pub fn is_destructive(&self) -> bool {
+        self.destructive == Some(true)
+    }
+}
+
 /// Returns whether a tool can change files, execute arbitrary commands, or
 /// delegate work that may mutate the workspace.
 pub fn is_mutating_tool(tool_name: &str, command: Option<&str>) -> bool {
@@ -74,6 +99,18 @@ pub fn is_mutating_tool(tool_name: &str, command: Option<&str>) -> bool {
         || matches!(tool_name, "repl" | "spawn_subagent" | "apply_patch")
 }
 
+/// Like [`is_mutating_tool`], but a tool the server marks destructive counts as
+/// mutating. Annotations can only make the gates stricter: a `readOnlyHint`
+/// never clears a block the name-based rule already made.
+pub fn is_mutating_tool_with_annotations(
+    tool_name: &str,
+    command: Option<&str>,
+    annotations: Option<McpToolAnnotations>,
+) -> bool {
+    is_mutating_tool(tool_name, command)
+        || annotations.is_some_and(|a| a.is_destructive())
+}
+
 /// Runtime capability gate shared by all controller modes. Prompt text is
 /// guidance; this decision is enforced before a local tool can start.
 pub fn capability_denial(
@@ -82,10 +119,23 @@ pub fn capability_denial(
     read_only: bool,
     plan_gate: bool,
 ) -> Option<&'static str> {
-    if read_only && is_mutating_tool(tool_name, command) {
+    capability_denial_with_annotations(tool_name, command, read_only, plan_gate, None)
+}
+
+/// [`capability_denial`] taking the tool's MCP annotations into account. The
+/// read-only and plan gates never loosen because of an annotation.
+pub fn capability_denial_with_annotations(
+    tool_name: &str,
+    command: Option<&str>,
+    read_only: bool,
+    plan_gate: bool,
+    annotations: Option<McpToolAnnotations>,
+) -> Option<&'static str> {
+    let mutating = is_mutating_tool_with_annotations(tool_name, command, annotations);
+    if read_only && mutating {
         return Some("Tool refused: the current mode is read-only.");
     }
-    if plan_gate && is_mutating_tool(tool_name, command) {
+    if plan_gate && mutating {
         return Some(
             "Tool refused: this mode requires an approved plan before changes or commands can run.",
         );
@@ -345,6 +395,30 @@ const MCP_READ_WORDS: &[&str] = &[
 
 /// What a call does. `command` is the shell command line of `run_command`.
 pub fn effect(tool_name: &str, command: Option<&str>) -> Effect {
+    effect_with_annotations(tool_name, command, None)
+}
+
+/// [`effect`], but an MCP tool's own annotations decide first: a destructive
+/// tool always acts, a tool marked read-only reads, and one marked *not*
+/// read-only never counts as a read just because its name sounds like one.
+/// Without annotations the name-word heuristic applies unchanged.
+pub fn effect_with_annotations(
+    tool_name: &str,
+    command: Option<&str>,
+    annotations: Option<McpToolAnnotations>,
+) -> Effect {
+    if let Some(a) = annotations {
+        // Destructive wins over a (contradictory) read-only hint: err on the
+        // side of asking.
+        if a.is_destructive() {
+            return Effect::Act;
+        }
+        match a.read_only {
+            Some(true) => return Effect::Read,
+            Some(false) => return Effect::Act,
+            None => {}
+        }
+    }
     if tool_name == "run_command" {
         return if command.is_some_and(is_safe_readonly_command) {
             Effect::Read
@@ -389,6 +463,23 @@ pub fn approval_required(
     command: Option<&str>,
     out_of_project_read: bool,
 ) -> bool {
+    approval_required_with_annotations(
+        settings,
+        tool_name,
+        command,
+        out_of_project_read,
+        None,
+    )
+}
+
+/// [`approval_required`] taking the tool's MCP annotations into account.
+pub fn approval_required_with_annotations(
+    settings: &AgentAutonomySettings,
+    tool_name: &str,
+    command: Option<&str>,
+    out_of_project_read: bool,
+    annotations: Option<McpToolAnnotations>,
+) -> bool {
     // Computer use has its own app allowlist and per-action confirmation.
     // Capability/plan gates and persisted deny still run before this decision.
     if tool_name == "computer" {
@@ -403,7 +494,7 @@ pub fn approval_required(
     {
         return true;
     }
-    match (mode, effect(tool_name, command)) {
+    match (mode, effect_with_annotations(tool_name, command, annotations)) {
         (_, Effect::Read) | (ApprovalMode::Auto, _) => false,
         (ApprovalMode::AcceptEdits, Effect::Edit) => false,
         _ => true,
@@ -425,6 +516,8 @@ pub struct ApprovalQuery<'a> {
     pub persisted_deny: bool,
     pub persisted_allow: bool,
     pub force_command_approval: bool,
+    /// MCP tool annotations, when the tool is one and the host knows them.
+    pub mcp_annotations: Option<McpToolAnnotations>,
 }
 
 pub enum ApprovalDecision {
@@ -471,7 +564,13 @@ pub fn decide(q: &ApprovalQuery) -> ApprovalDecision {
             rule: "enforced command approval",
         };
     }
-    if !approval_required(q.settings, q.tool_name, q.command, q.out_of_project_read) {
+    if !approval_required_with_annotations(
+        q.settings,
+        q.tool_name,
+        q.command,
+        q.out_of_project_read,
+        q.mcp_annotations,
+    ) {
         return ApprovalDecision::Allow {
             rule: "no approval required",
         };
@@ -563,6 +662,7 @@ mod tests {
                 persisted_deny: false,
                 persisted_allow: false,
                 force_command_approval: false,
+                mcp_annotations: None,
             };
             tweak(&mut query);
             decide(&query)
@@ -755,6 +855,117 @@ mod tests {
         assert!(!is_always_high_risk("run_command", Some("git status")));
         assert!(!is_always_high_risk("run_command", Some("cargo test")));
         assert!(!is_always_high_risk("run_command", None));
+    }
+
+    #[test]
+    fn mcp_annotations_decide_a_tools_effect_before_its_name() {
+        let ask = settings(ApprovalMode::Ask, true);
+        let read_only = McpToolAnnotations {
+            read_only: Some(true),
+            ..Default::default()
+        };
+        let destructive = McpToolAnnotations {
+            read_only: Some(false),
+            destructive: Some(true),
+            ..Default::default()
+        };
+        let not_read_only = McpToolAnnotations {
+            read_only: Some(false),
+            ..Default::default()
+        };
+
+        // A read-only annotated tool is a read even when its name sounds like a write.
+        assert_eq!(
+            effect_with_annotations("mcp__linear__get_or_create_issue", None, Some(read_only)),
+            Effect::Read
+        );
+        assert!(!approval_required_with_annotations(
+            &ask,
+            "mcp__linear__get_or_create_issue",
+            None,
+            false,
+            Some(read_only),
+        ));
+
+        // A destructive tool always acts and asks.
+        assert_eq!(
+            effect_with_annotations("mcp__db__drop_table", None, Some(destructive)),
+            Effect::Act
+        );
+        assert!(approval_required_with_annotations(
+            &ask,
+            "mcp__db__drop_table",
+            None,
+            false,
+            Some(destructive),
+        ));
+
+        // A name that looks like a read but is annotated as not read-only acts.
+        assert_eq!(
+            effect_with_annotations("mcp__linear__get_issue", None, Some(not_read_only)),
+            Effect::Act
+        );
+        assert!(approval_required_with_annotations(
+            &ask,
+            "mcp__linear__get_issue",
+            None,
+            false,
+            Some(not_read_only),
+        ));
+
+        // No annotations keeps the old name-word heuristic.
+        assert_eq!(
+            effect_with_annotations("mcp__notes__search_pages", None, None),
+            Effect::Read
+        );
+        assert_eq!(effect("mcp__notes__search_pages", None), Effect::Read);
+        assert_eq!(effect("mcp__notes__create_page", None), Effect::Act);
+    }
+
+    #[test]
+    fn annotations_never_bypass_the_read_only_or_plan_gates() {
+        let destructive = McpToolAnnotations {
+            destructive: Some(true),
+            ..Default::default()
+        };
+        assert!(capability_denial_with_annotations(
+            "mcp__db__drop_table",
+            None,
+            true,
+            false,
+            Some(destructive),
+        )
+        .is_some());
+        assert!(capability_denial_with_annotations(
+            "mcp__db__drop_table",
+            None,
+            false,
+            true,
+            Some(destructive),
+        )
+        .is_some());
+
+        // A read-only hint does not clear a gate the name-based rule already set.
+        let read_only = McpToolAnnotations {
+            read_only: Some(true),
+            ..Default::default()
+        };
+        assert!(capability_denial_with_annotations(
+            "write_file",
+            None,
+            true,
+            false,
+            Some(read_only),
+        )
+        .is_some());
+        assert!(capability_denial_with_annotations(
+            "run_command",
+            Some("rm -rf build"),
+            true,
+            false,
+            Some(read_only),
+        )
+        .is_some());
     }
 
     #[test]

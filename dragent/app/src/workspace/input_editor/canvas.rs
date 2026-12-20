@@ -58,7 +58,7 @@ use warpui::{
     SizeConstraint, TypedActionView, View, ViewContext, ViewHandle,
 };
 use warpui_core::clipboard::ClipboardContent;
-use warpui_core::elements::{Hoverable, MouseStateHandle, SELECTED_HIGHLIGHT_COLOR};
+use warpui_core::elements::{Hoverable, MouseStateHandle, PaintGate, SELECTED_HIGHLIGHT_COLOR};
 use warpui_core::event::DispatchedEvent;
 use warpui_core::event::KeyState;
 use warpui_core::event::ModifiersState;
@@ -197,7 +197,7 @@ impl InputEditor {
         // scroll (e.g. after a delete shrinks the content, or after scroll overshoots
         // the content width while typing).
         let canvas = if self.remote_caret.is_some()
-            || (self.focus_handle.is_focused(app) && self.cursor_visible)
+            || self.focus_handle.is_focused(app)
         {
             let raw_scroll = self.scroll_state.scroll_start().as_f32();
             let viewport_w = self.scroll_state.viewport_width().max(1.0);
@@ -227,9 +227,9 @@ impl InputEditor {
                     ChildAnchor::MiddleLeft
                 },
             );
-            let cursor = self
-                .remote_caret_element()
-                .unwrap_or_else(|| self.cursor_element());
+            let cursor = self.remote_caret_element().unwrap_or_else(|| {
+                PaintGate::new(self.cursor_element(), self.cursor_visible.clone()).finish()
+            });
             Stack::new()
                 .with_child(scrollable)
                 .with_positioned_child(cursor, cursor_offset)
@@ -471,7 +471,7 @@ impl InputEditor {
                         .finish(),
                 )
                 .with_padding_left(crate::theme::scaled(8.0))
-                .with_background_color(self.theme.background)
+                .with_background_color(self.theme.content_background())
                 .with_border(Border::top(1.0).with_border_color(self.theme.outline()))
                 .finish();
                 lines_col = lines_col.with_child(
@@ -898,7 +898,7 @@ impl InputEditor {
             start_color: self.theme.accent,
             end_color: self.theme.accent_overlay(),
         };
-        let scrollbar_track: Fill = warpui::color::ColorU::new(255, 255, 255, 18).into();
+        let scrollbar_track: Fill = self.theme.scrollbar_track().into();
 
         let scrollable: Box<dyn Element> = if is_source_editor {
             // Keep the content extent stable while vertically virtualising.
@@ -1034,7 +1034,7 @@ impl InputEditor {
                     gutter_width,
                     lane_height,
                 ))
-                .with_background_color(self.theme.background)
+                .with_background_color(self.theme.content_background())
                 .finish();
             // A Git projection has interactive reveal controls in the
             // painted gutter itself. The folding hover overlay would sit
@@ -1245,7 +1245,7 @@ impl InputEditor {
             start_color: self.theme.accent,
             end_color: self.theme.accent_overlay(),
         };
-        let scrollbar_track: Fill = warpui::color::ColorU::new(255, 255, 255, 18).into();
+        let scrollbar_track: Fill = self.theme.scrollbar_track().into();
         let content = content.finish();
         let scrollable = if self.external_horizontal_scroll_state.is_some() {
             NewScrollable::vertical(
@@ -1313,7 +1313,7 @@ impl InputEditor {
             large_gutter_width,
             lane_height,
         ))
-        .with_background_color(self.theme.background)
+        .with_background_color(self.theme.content_background())
         .finish();
         // Large-file gutter: same direct-scroll contract as the normal path.
         // `ScrollWheel` actions never move a source editor, so the wheel

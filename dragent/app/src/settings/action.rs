@@ -1,7 +1,10 @@
 use super::app_settings::{AgentBackend, ApprovalMode, ContextScope, EmbeddingsBackend};
 use super::git_settings::{BranchPrefix, DiffView, JiraCasing, ScGroupOrder, ScViewMode};
 use super::voice_settings::VoiceBackend;
-use crate::console::editor_settings::{CursorStyle, MacOptionAsAlt};
+use crate::console::editor_settings::{
+    BlockSpacing, CursorStyle, MacOptionAsAlt, Osc52ClipboardAccess, RightClickBehavior,
+    TerminalInputPosition,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsSection {
@@ -27,6 +30,7 @@ pub enum SettingsSection {
     Integrations,
     Privacy,
     Notifications,
+    QuickCommands,
     Voice,
     DeveloperPermissions,
     ComputerUse,
@@ -60,11 +64,13 @@ pub enum SettingsAction {
     AgentAccount(super::agent_accounts::AccountAction),
     Usage(super::usage::UsageAction),
     Project(super::ProjectSettingsAction),
+    ProjectPage(super::ProjectPageAction),
     Machine(super::machines::MachineAction),
     Mobile(super::mobile::MobileAction),
     Integration(super::integrations::IntegrationAction),
     TaskHost(super::settings_tasks_hosts::TaskHostAction),
     Notification(super::pages::notifications::NotificationAction),
+    QuickCommand(super::pages::quick_commands::QuickCommandAction),
     Close,
     ClearSettingsSearch,
     ClearCommandAgentSearch,
@@ -79,12 +85,62 @@ pub enum SettingsAction {
     ToggleUmbrella(&'static str),
     SelectTheme(String),
     ToggleThemeSyncOs,
+    /// Window material for the current theme's variant: opaque (solid)
+    /// or translucent glass.
+    ThemeMaterialOpaque(bool),
+    /// Glass opacity percent (15..=100) for translucent windows.
+    ThemeTranslucencyOpacity(u32),
+    /// Limit translucent glass to the sidebar and rail.
+    ToggleThemeSidebarOnlyGlass,
+    /// The Dock icon shown while the app runs — the person's own choice,
+    /// independent of the theme.
+    SelectAppIcon(crate::app_icon::AppIconStyle),
     ImportTheme,
     ThemeFilePicked {
         path: String,
     },
-    OpenThemeChooser,
-    CloseThemeChooser,
+    /// How the app picks its theme: follow the system, or always light or
+    /// dark.
+    SetColorScheme(super::theme_library::ColorScheme),
+    /// A theme serves the light (or dark) half.
+    UseThemeFor {
+        id: String,
+        dark: bool,
+    },
+    /// A library card's halves serve both modes.
+    UseThemeFamily(String),
+    /// Open the theme editor: a new theme (`family: None`), or a card's
+    /// theme to edit (the person's own) or copy (`duplicate`).
+    OpenThemeEditor {
+        family: Option<String>,
+        duplicate: bool,
+    },
+    /// Edit the light (false) or dark (true) half.
+    ThemeEditorAppearance(bool),
+    ThemeEditorToggleAdvanced,
+    /// A quick-pick colour for one of the editor's colour fields.
+    ThemeEditorSwatch {
+        key: String,
+        color: warpui::color::ColorU,
+    },
+    ThemeEditorContrast(f32),
+    /// Terminal colours follow the seeds again.
+    ThemeEditorResetTerminal,
+    SaveThemeEditor,
+    CancelThemeEditor,
+    ExportTheme(String),
+    /// Ask before removing a card's theme(s) (family key).
+    AskRemoveTheme(String),
+    CancelRemoveTheme,
+    ConfirmRemoveTheme,
+    CloseThemeImport,
+    ThemeImportChooseFile,
+    ThemeImportPaste,
+    /// Add the theme read in; `update` replaces the person's theme of the
+    /// same name instead of keeping both.
+    ThemeImportSubmit {
+        update: bool,
+    },
     ToggleVimMode,
     ToggleInputAutodetect,
     SelectModel(String),
@@ -116,8 +172,27 @@ pub enum SettingsAction {
     UpdateMcpDraftField(String, String),
     SaveMcpServer,
     ToggleMcpEnabled(usize),
+    /// "Sign in once for all agents": route the entries written into other
+    /// agents' settings through the local MCP gateway instead of giving them
+    /// the servers' own tokens and environment.
+    ToggleMcpGatewaySignIn,
+    /// Replace the local MCP gateway's bearer; agents' configs are rewritten
+    /// with the new one.
+    RotateMcpGatewayKey,
+    /// Send MCP tools on demand (through a search tool) instead of all of them
+    /// every turn, once there are more than the threshold.
+    ToggleMcpOnDemandTools,
     /// Show or hide a server's tools, prompts and resources (by server name).
     ToggleMcpCapabilities(String),
+    /// Offer or hide one tool of a server for the agent.
+    ToggleMcpTool {
+        server_index: usize,
+        tool: String,
+    },
+    /// Reconnect one server in the background.
+    RefreshMcpServer(usize),
+    /// Reconnect every enabled server in the background.
+    RefreshAllMcpServers,
     /// In the server form: add or drop one agent the server is also written into.
     ToggleMcpDraftAgent(String),
     /// In the server form: write the server into every agent found on this machine.
@@ -265,6 +340,13 @@ pub enum SettingsAction {
     SelectTerminalFont(Option<String>),
     SelectInterfaceFont(Option<String>),
     SetTerminalFontSize(f32),
+    /// Typography: the interface, prompt and code sizes, the prompt font,
+    /// and whether prompt, code and terminal are set separately.
+    SetInterfaceFontSize(f32),
+    SetPromptFontSize(f32),
+    SetCodeFontSize(f32),
+    SelectPromptFont(Option<String>),
+    SetSeparateFonts(bool),
     /// Percent of font size (120 = 1.2×).
     SetTerminalLineHeight(u32),
     SelectCursorStyle(CursorStyle),
@@ -291,6 +373,26 @@ pub enum SettingsAction {
     SetWordSeparator(Option<String>),
     /// Toggle middle-click paste (None = platform default).
     ToggleMiddleClickPaste,
+    /// Where the terminal input sits relative to its blocks.
+    SetTerminalInputPosition(TerminalInputPosition),
+    /// Whether terminal applications may access the clipboard via OSC 52.
+    SetOsc52ClipboardAccess(Osc52ClipboardAccess),
+    /// Ring the system bell on BEL.
+    ToggleAudibleBell,
+    /// Vertical density of the block list (padding inside each block).
+    SetBlockSpacing(BlockSpacing),
+    /// Hairline at the bottom edge, inside each block.
+    ToggleBlockDivider,
+    /// Forward mouse / wheel / focus events to full-screen apps.
+    ToggleMouseReporting,
+    ToggleScrollReporting,
+    ToggleFocusReporting,
+    /// Wheel scroll distance multiplier (clamped 0.5–3).
+    SetScrollMultiplier(f32),
+    /// What a bare right-click does in the terminal output.
+    SelectRightClickBehavior(RightClickBehavior),
+    /// Show the click-hint tooltip when hovering a link.
+    ToggleLinkTooltip,
     /// Kept terminal history, in lines. Always bounded: values outside
     /// 1,000–200,000 clamp, and a legacy stored `0` loads as the default.
     SetScrollbackLines(usize),
@@ -384,10 +486,15 @@ pub enum SettingsAction {
     SetWorkspaceDir(Option<String>),
     ClearWorkspaceDir,
     ToggleNestWorkspaces,
+    ToggleSidebarStatusLanes,
+    ToggleSidebarDoneLane,
+    ToggleSidebarFoldSettled,
     ToggleRefreshBaseRef,
     ToggleConfirmCloseTerminal,
     ToggleConfirmDeleteWorktree,
     ToggleOpenLinksInApp,
+    /// Show the first-run guided tour again.
+    ReplayTour,
     ToggleRestoreSessions,
     CompleteSetupGuide,
     ResetSetupGuide,

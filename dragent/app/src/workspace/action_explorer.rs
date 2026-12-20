@@ -269,11 +269,22 @@ impl WorkspaceView {
                 }
                 let root = self.document_index_root.clone();
                 if let ExplorerPrompt::Rename { relative_path } = &prompt {
-                    let destination = match super::project_documents::rename_entry_destination(
-                        &root,
-                        &relative_path,
-                        &name,
-                    ) {
+                    // Remote: pure path math here (no network on the
+                    // UI thread); the background rename refuses an
+                    // existing destination. Local: resolve as before.
+                    let destination_result = if crate::remote_fs::is_remote(&root) {
+                        super::documents_remote::rename_destination_path(
+                            &relative_path,
+                            &name,
+                        )
+                    } else {
+                        super::project_documents::rename_entry_destination(
+                            &root,
+                            &relative_path,
+                            &name,
+                        )
+                    };
+                    let destination = match destination_result {
                         Ok(destination) => destination,
                         Err(error) => {
                             self.explorer_operation_error = Some(error);

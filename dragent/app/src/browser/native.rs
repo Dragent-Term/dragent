@@ -83,10 +83,21 @@ const ZOOM_SCRIPT: &str = r#"(() => {
   }, { passive: false });
 })();"#;
 
+/// Sign-in popups share the page's scripts. When one finishes it calls
+/// `window.close()`, which the macOS webview ignores; tell Dragent instead.
+const POPUP_CLOSE_SCRIPT: &str = r#"(() => {
+  if (window.top !== window || !window.opener) return;
+  const close = window.close.bind(window);
+  window.close = () => {
+    try { window.ipc.postMessage('popup:close'); } catch (_) {}
+    close();
+  };
+})();"#;
+
 /// Reports the page's declared icon (main frame only), on load and when a
 /// page changes it later.
 const FAVICON_SCRIPT: &str = r#"(() => {
-  if (window.top !== window) return;
+  if (window.top !== window || window.opener) return;
   let sent = null;
   const size = link => Math.max(0, ...(link.getAttribute('sizes') || '').split(/\s+/).map(s => parseInt(s, 10) || 0));
   const svg = link => /svg/i.test(link.type) || /\.svg($|\?)/i.test(link.href);
@@ -203,6 +214,7 @@ impl Engine {
             .with_initialization_script(super::agent::PAGE_AGENT)
             .with_initialization_script(super::design::SCRIPT)
             .with_initialization_script(FAVICON_SCRIPT)
+            .with_initialization_script(POPUP_CLOSE_SCRIPT)
             .with_navigation_handler(move |url| {
                 let allowed = BrowserUrl::page_may_navigate(&url);
                 if !allowed {
@@ -233,7 +245,16 @@ impl Engine {
                     page.url = Some(url);
                 });
             })
-            .with_new_window_req_handler(move |url, _| {
+            .with_new_window_req_handler(move |url, features| {
+                // Sign-in popups ("Continue with Google" and the like) report
+                // back to the page that opened them through `window.opener`,
+                // so they open as real popup windows; a tab would strand the
+                // sign-in. Not on Linux: there the webview library builds
+                // popups only under a GTK application window, and the pane's
+                // child webview has none (it would panic), so popups stay tabs.
+                if cfg!(not(target_os = "linux")) && is_sign_in_popup(&url, features.size.is_some()) {
+                    return wry::NewWindowResponse::Allow;
+                }
                 // Links that target a new window open as a new browser tab.
                 record(&popup_page, &popup_wake, |page| {
                     if super::app_links::scheme(&url).is_some() {
@@ -246,6 +267,10 @@ impl Engine {
             })
             .with_ipc_handler(move |request| {
                 let message = request.body().as_str();
+                if message == "popup:close" {
+                    close_sign_in_popup();
+                    return;
+                }
                 record(&ipc_page, &ipc_wake, |page| match message {
                     "focus" => page.focused = true,
                     "edited" => page.edited = true,
@@ -476,6 +501,30 @@ impl Engine {
         }
         #[cfg(not(target_os = "macos"))]
         (true, true)
+    }
+
+    /// Pages follow the app's theme, not the system's: what they read as
+    /// `prefers-color-scheme` and the colours of built-in controls.
+    pub fn set_dark(&self, dark: bool) {
+        #[cfg(target_os = "macos")]
+        {
+            use wry::WebViewExtMacOS;
+            mac::set_dark(&self.view.webview(), dark);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            use wry::WebViewExtWindows;
+            let _ = self.view.set_theme(if dark { wry::Theme::Dark } else { wry::Theme::Light });
+        }
+        #[cfg(target_os = "linux")]
+        {
+            // WebKitGTK reads the GTK preference; the app draws nothing
+            // else with GTK, so setting it app-wide only reaches pages.
+            use gtk::prelude::ObjectExt;
+            if let Some(settings) = gtk::Settings::default() {
+                settings.set_property("gtk-application-prefer-dark-theme", dark);
+            }
+        }
     }
 
     pub fn set_zoom(&self, factor: f64) {
@@ -946,6 +995,22 @@ mod mac {
         Some((width as u32, height as u32, pixels))
     }
 
+    /// Give the page view a fixed light or dark appearance, which WebKit
+    /// reports to pages as `prefers-color-scheme`.
+    pub fn set_dark(webview: &NSView, dark: bool) {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        use objc2_foundation::NSString;
+        let name = NSString::from_str(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
+        unsafe {
+            let appearance: *mut AnyObject =
+                msg_send![class!(NSAppearance), appearanceNamed: &*name];
+            if !appearance.is_null() {
+                let _: () = msg_send![webview, setAppearance: appearance];
+            }
+        }
+    }
+
     pub fn reload_from_origin(webview: &NSView) {
         use objc2::msg_send;
         use objc2::runtime::AnyObject;
@@ -991,6 +1056,68 @@ mod mac {
 }
 
 #[cfg(not(target_family = "wasm"))]
+/// Close the sign-in popup that asked to close. Popups opened with
+/// `NewWindowResponse::Allow` are the only app windows whose content view is
+/// a web view (browser panes are child views of the app window); the one
+/// asking is the key window, else the most recent.
+#[cfg(target_os = "macos")]
+fn close_sign_in_popup() {
+    use objc2::{class, msg_send, MainThreadMarker};
+    use objc2_app_kit::NSApplication;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    let popups: Vec<_> = app
+        .windows()
+        .iter()
+        .filter(|window| {
+            window.contentView().is_some_and(|view| {
+                let web: bool = unsafe { msg_send![&*view, isKindOfClass: class!(WKWebView)] };
+                web
+            })
+        })
+        .collect();
+    let target = popups
+        .iter()
+        .find(|window| window.isKeyWindow())
+        .or_else(|| popups.last());
+    if let Some(window) = target {
+        window.close();
+    }
+}
+
+/// Windows closes its own popups on `window.close()`; Linux opens none.
+#[cfg(not(target_os = "macos"))]
+fn close_sign_in_popup() {}
+
+/// A `window.open` request that must stay a real popup: one opened with a
+/// size (how sign-in popups are opened) or one going to a known sign-in page.
+fn is_sign_in_popup(url: &str, sized: bool) -> bool {
+    if sized {
+        return true;
+    }
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    let path = parsed.path();
+    const HOSTS: &[&str] = &[
+        "accounts.google.com",
+        "appleid.apple.com",
+        "login.microsoftonline.com",
+        "login.live.com",
+        "www.facebook.com",
+        "api.twitter.com",
+        "x.com",
+    ];
+    HOSTS.contains(&host.as_str())
+        || (host == "github.com" && path.starts_with("/login"))
+        || path.contains("/oauth")
+        || path.contains("/authorize")
+        || path.contains("/sso")
+}
+
 fn rect(bounds: RectF) -> wry::Rect {
     wry::Rect {
         position: wry::dpi::LogicalPosition::new(
@@ -1095,6 +1222,7 @@ impl Engine {
         Err("The built-in browser is available in the desktop app.".into())
     }
     pub fn place(&mut self, _: Option<RectF>, _: bool) {}
+    pub fn set_dark(&self, _: bool) {}
     pub fn park(&mut self, _: RectF, _: Option<(f32, f32)>) {}
     pub fn screenshot_small(&self, _: f64, done: Box<dyn FnOnce(Result<Vec<u8>, String>)>) {
         self.screenshot(done);
@@ -1143,6 +1271,19 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sign_in_popups_stay_popups() {
+        use super::is_sign_in_popup;
+        assert!(is_sign_in_popup("https://example.com/anything", true));
+        assert!(is_sign_in_popup("https://accounts.google.com/o/oauth2/v2/auth?x=1", false));
+        assert!(is_sign_in_popup("https://appleid.apple.com/auth/authorize", false));
+        assert!(is_sign_in_popup("https://github.com/login/oauth/authorize", false));
+        assert!(is_sign_in_popup("https://claude.ai/oauth/authorize?code=1", false));
+        assert!(!is_sign_in_popup("https://docs.rs/wry", false));
+        assert!(!is_sign_in_popup("https://github.com/rust-lang/rust", false));
+        assert!(!is_sign_in_popup("not a url", false));
+    }
+
     use super::*;
 
     #[test]

@@ -404,7 +404,7 @@ impl TerminalView {
                 }
                 let cwd = self.git_repo_status.read(ctx, |m, _| m.cwd.clone());
                 let agent_api = self.agent_api.clone();
-                let selected = crate::settings::AppSettings::load().selected_model.clone();
+                let selected = crate::settings::AppSettings::global().selected_model.clone();
                 let model = crate::settings::git_consumers::commit_ai_model(&selected);
                 let editor = self.branch_diff_commit_editor.clone();
 
@@ -926,6 +926,13 @@ impl TerminalView {
                     let _ = tx.send_blocking(run_git_switch(&cwd, &raw, true));
                 });
                 self.finish_branch_op(rx, ctx);
+            }
+            // ── Back to the terminal input from the agent ─────────────────
+            TerminalAction::ShowTerminalInput => {
+                self.input_config.input_type = crate::agent::DetectedInputType::Shell;
+                self.input_config.is_locked = true;
+                self.sync_input_placeholder(ctx);
+                ctx.notify();
             }
             // ── Folder popover ────────────────────────────────────────────
             TerminalAction::ToggleFolderMenu => {

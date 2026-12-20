@@ -28,6 +28,7 @@ pub fn start_task_stream(
     _prior_messages: &[crate::agent::controller::SessionMessage],
     _agent_mode: &str,
     _turn_tools: Vec<serde_json::Value>,
+    _mcp_loaded_tools: &[String],
     _tx: mpsc::Sender<Result<PipelineEvent, StreamError>>,
 ) -> Result<(), StreamError> {
     Err(StreamError::Network(
@@ -43,6 +44,7 @@ pub fn start_scoped_task_stream(
     _prior_messages: &[crate::agent::controller::SessionMessage],
     _agent_mode: &str,
     _allowed_tools: &[String],
+    _mcp_loaded_tools: &[String],
     _tx: mpsc::Sender<Result<PipelineEvent, StreamError>>,
 ) -> Result<(), StreamError> {
     Err(StreamError::Network(
@@ -342,7 +344,16 @@ pub fn run_subtask_sync(
     let mode = role.as_str().to_string();
     crate::bg::detach(move || {
         if let Err(e) = start_stream_with_retry("worker-task-stream", || {
-            start_task_stream(&model_name, &system, &query, &[], &mode, Vec::new(), tx.clone())
+            start_task_stream(
+                &model_name,
+                &system,
+                &query,
+                &[],
+                &mode,
+                Vec::new(),
+                &[],
+                tx.clone(),
+            )
         }) {
             let _ = tx.send(Err(e));
         }

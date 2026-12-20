@@ -20,6 +20,7 @@ use warpui::{ReadView, UpdateModel, UpdateView, ViewContext, ViewHandle};
 mod detail;
 mod form;
 mod list;
+mod remote_actions;
 mod tool_sheet;
 
 pub(crate) use detail::path_within;
@@ -51,6 +52,10 @@ pub enum MachineAction {
     RequestDelete,
     ConfirmDelete,
     CancelConfirm,
+    /// Open a plain interactive SSH terminal to this machine (no runtime).
+    OpenPlainSsh(String),
+    RequestDecommission,
+    ConfirmDecommission,
     ToggleRuntimeMenu,
     Runtime(RuntimeCommand),
     CloseForm,
@@ -67,6 +72,10 @@ pub enum MachineAction {
     TrustTestedHostKey,
     Submit,
     ToggleTestLogs,
+    /// Show or hide the raw log behind a machine page connection failure.
+    ToggleConnectionLog,
+    /// Show or hide the SSH routing settings at the bottom of the list page.
+    ToggleRoutingAdvanced,
     AddProject(String),
     OpenProject(String),
     RemoveProject(String),
@@ -147,6 +156,7 @@ impl MachineForm {
 pub(crate) enum Confirmation {
     Delete(String),
     DeleteBlocked,
+    Decommission(String),
 }
 
 pub(crate) struct MachinesState {
@@ -161,6 +171,10 @@ pub(crate) struct MachinesState {
     pub fields: HashMap<&'static str, ViewHandle<InputEditor>>,
     pub query: String,
     pub notice: Option<String>,
+    /// Whether the machine page shows the raw log behind a connection error.
+    pub show_connection_log: bool,
+    /// Whether the list page's Advanced (SSH routing) disclosure is open.
+    pub routing_advanced_open: bool,
     /// The tool whose sheet is open (status, copies, install methods).
     pub tool_sheet: Option<String>,
     pub tool_sheet_scroll: ClippedScrollStateHandle,
@@ -178,6 +192,8 @@ const FIELDS: &[(&str, &str)] = &[
     ("passphrase", "Key passphrase"),
     ("password", "Password"),
     ("jump", "bastion or user@bastion:2222"),
+    ("proxy", "e.g. nc -X 5 -x proxy:1080 %h %p"),
+    ("identity_agent", "e.g. ~/.ssh/agent.sock"),
     ("config", "~/.ssh/config"),
     ("rename", "Machine name"),
     ("agent_name", "Agent name"),
@@ -231,7 +247,7 @@ impl MachinesState {
                         ctx.notify();
                     }
                 }),
-                "host" | "user" | "port" | "key" => {
+                "host" | "user" | "port" | "key" | "proxy" | "identity_agent" => {
                     ctx.subscribe_to_view(&handle, |view, _, event, ctx| {
                         if let InputEditorEvent::Changed { .. } = event {
                             if let Some(form) = view.machines.form.as_mut() {
@@ -257,6 +273,8 @@ impl MachinesState {
             fields,
             query: String::new(),
             notice: None,
+            show_connection_log: false,
+            routing_advanced_open: false,
             tool_sheet: None,
             tool_sheet_scroll: ClippedScrollStateHandle::new(),
             sequence: 0,
@@ -285,7 +303,9 @@ impl MachinesState {
             if alias.is_empty() {
                 return Err("Choose a host from your SSH config, or enter a hostname.".into());
             }
-            (alias, None, None)
+            // An optional username overrides whatever OpenSSH resolved.
+            let user = self.value("user", ctx);
+            (alias, (!user.is_empty()).then_some(user), None)
         } else {
             let host = self.value("host", ctx);
             if host.is_empty() {
@@ -320,6 +340,10 @@ impl MachinesState {
             config_file: optional_path("config"),
             authentication: form.auth.clone(),
             forward_agent: !form.config_mode && form.forward,
+            proxy_command: (!form.config_mode && !self.value("proxy", ctx).is_empty())
+                .then(|| self.value("proxy", ctx)),
+            identity_agent: (!form.config_mode && !self.value("identity_agent", ctx).is_empty())
+                .then(|| self.value("identity_agent", ctx)),
         };
         connection.validate()?;
         Ok(connection)
@@ -463,6 +487,7 @@ impl SettingsView {
             }
             Open(id) => {
                 self.machines.page = MachinePage::Detail(id.clone());
+                self.machines.show_connection_log = false;
                 self.machines.tool_sheet = None;
                 let watched = id.clone();
                 ctx.update_model(&store, |store, _| store.set_watched(Some(watched)));
@@ -528,6 +553,13 @@ impl SettingsView {
             }
             CancelConfirm => self.machines.confirm = None,
             ConfirmDelete => self.delete_machine(ctx),
+            OpenPlainSsh(id) => self.open_plain_ssh(id, ctx),
+            RequestDecommission => {
+                if let MachinePage::Detail(id) = &self.machines.page {
+                    self.machines.confirm = Some(Confirmation::Decommission(id.clone()));
+                }
+            }
+            ConfirmDecommission => self.decommission_machine(ctx),
             Runtime(command) => {
                 if let MachinePage::Detail(id) = &self.machines.page {
                     let (id, command) = (id.clone(), *command);
@@ -590,6 +622,12 @@ impl SettingsView {
                 if let Some(form) = self.machines.form.as_mut() {
                     form.show_logs = !form.show_logs;
                 }
+            }
+            ToggleConnectionLog => {
+                self.machines.show_connection_log = !self.machines.show_connection_log;
+            }
+            ToggleRoutingAdvanced => {
+                self.machines.routing_advanced_open = !self.machines.routing_advanced_open;
             }
             Test => self.test_machine_form(ctx),
             TrustTestedHostKey => self.trust_tested_host_key(ctx),
@@ -724,8 +762,9 @@ impl SettingsView {
                 self.machines.set(key, "", ctx);
             }
         }
-        // A destination without user/port is an SSH-config alias.
-        let config_mode = host.is_none_or(|h| h.user.is_none() && h.port.is_none());
+        // Manual entries always store a port; an SSH-config alias never does
+        // (it may carry a username override).
+        let config_mode = host.is_none_or(|h| h.port.is_none());
         if let Some(host) = host {
             let path = |p: &Option<std::path::PathBuf>| {
                 p.as_ref()
@@ -740,6 +779,8 @@ impl SettingsView {
                 ("port", host.port.map(|p| p.to_string()).unwrap_or_default()),
                 ("key", path(&host.identity_file)),
                 ("jump", host.proxy_jump.clone().unwrap_or_default()),
+                ("proxy", host.proxy_command.clone().unwrap_or_default()),
+                ("identity_agent", host.identity_agent.clone().unwrap_or_default()),
                 ("config", path(&host.config_file)),
             ] {
                 self.machines.set(key, &value, ctx);
@@ -754,7 +795,12 @@ impl SettingsView {
                 .unwrap_or(Authentication::Key),
             auth_menu_open: false,
             host_menu_open: false,
-            advanced: host.is_some_and(|h| h.proxy_jump.is_some() || h.config_file.is_some()),
+            advanced: host.is_some_and(|h| {
+                h.proxy_jump.is_some()
+                    || h.config_file.is_some()
+                    || h.proxy_command.is_some()
+                    || h.identity_agent.is_some()
+            }),
             forward: host.is_some_and(|h| h.forward_agent),
             resolution: Resolution::Idle,
             test: TestState::Idle,
@@ -793,6 +839,8 @@ impl SettingsView {
             config_file: (!config.is_empty()).then(|| dragent_host::remote::expand_key_path(&config)),
             forward_agent: false,
             authentication: Authentication::Agent,
+            proxy_command: None,
+            identity_agent: None,
         };
         ctx.spawn(
             async move { probe.validate().and_then(|_| probe.resolve()) },
@@ -844,6 +892,8 @@ impl SettingsView {
         form.test = TestState::Testing;
         form.show_logs = false;
         let generation = form.generation;
+        let test_user = host.user.clone();
+        let test_host = host.host.clone();
         ctx.spawn(
             async move {
                 let started = Instant::now();
@@ -863,12 +913,12 @@ impl SettingsView {
                     Err(super::machines_store::Unreached::NewHostKey(key)) => TestState::NewHostKey(key),
                     Err(super::machines_store::Unreached::Failed(e)) => {
                         let logs: Vec<String> = e.lines().map(str::to_string).collect();
-                        let message = logs
-                            .iter()
-                            .rev()
-                            .find(|l| !l.trim().is_empty())
-                            .cloned()
-                            .unwrap_or_else(|| "Connection failed".into());
+                        let message = super::connect_errors::describe(
+                            &e,
+                            test_user.as_deref(),
+                            Some(&test_host),
+                        )
+                        .display();
                         TestState::Failed { message, logs }
                     }
                 };
@@ -1047,6 +1097,54 @@ impl SettingsView {
                         view.machines.notice = Some(format!("Failed to delete SSH connection: {e}"))
                     }
                 }
+                ctx.notify();
+            },
+        );
+    }
+
+    /// "Open a plain SSH terminal": a local terminal running `ssh -t` to
+    /// the machine with its saved destination — no workspace runtime.
+    fn open_plain_ssh(&mut self, id: &str, ctx: &mut ViewContext<Self>) {
+        let store = self.machines_store(ctx);
+        let Some(machine) = store.read(ctx, |s, _| s.machine(id).cloned()) else {
+            return;
+        };
+        match machine.connection.plain_ssh_command_line() {
+            Ok(command) => {
+                ctx.emit(SettingsEvent::OpenPlainSsh {
+                    machine_id: id.to_string(),
+                    title: format!("SSH {}", machine.name()),
+                    command,
+                });
+            }
+            Err(e) => self.machines.notice = Some(e),
+        }
+    }
+
+    /// "Remove Dragent from this machine": forget the local connection,
+    /// then stop the runtime and delete its remote data over SSH. The
+    /// saved machine and its projects on the machine stay put.
+    fn decommission_machine(&mut self, ctx: &mut ViewContext<Self>) {
+        let Some(Confirmation::Decommission(id)) = self.machines.confirm.take() else {
+            return;
+        };
+        let store = self.machines_store(ctx);
+        let Some(machine) = store.read(ctx, |s, _| s.machine(&id).cloned()) else {
+            return;
+        };
+        let name = machine.name();
+        ctx.update_model(&store, |store, ctx| store.forget_connection(&id, ctx));
+        let host = machine.connection.clone();
+        ctx.spawn(
+            async move { host.decommission() },
+            move |view, result, ctx| {
+                view.machines.notice = Some(match result {
+                    Ok(()) => format!(
+                        "Dragent was removed from {name}. Your projects and files there were kept."
+                    ),
+                    Err(e) => format!("Couldn't remove Dragent from {name}: {e}"),
+                });
+                ctx.emit(SettingsEvent::MachinesChanged);
                 ctx.notify();
             },
         );

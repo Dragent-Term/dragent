@@ -159,7 +159,7 @@ pub(crate) fn render_project_search_file_header(
                     crate::theme::scaled(11.0),
                 ))
                 .with_child(
-                    Text::new("Open File".to_string(), ui, crate::theme::text_size(10.5))
+                    Text::new("Open File".to_string(), ui, crate::theme::type_scale::caption())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -186,7 +186,7 @@ pub(crate) fn render_project_search_file_header(
     .finish();
 
     let identity =
-        render_search_file_identity(filename, parent, mono, crate::theme::text_size(12.0), theme);
+        render_search_file_identity(filename, parent, mono, crate::theme::type_scale::body(), theme);
     let header = Container::new(
         Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
@@ -204,7 +204,7 @@ pub(crate) fn render_project_search_file_header(
             .with_child(identity)
             .with_child(
                 Container::new(
-                    Text::new(hit_count.to_string(), ui, crate::theme::text_size(10.0))
+                    Text::new(hit_count.to_string(), ui, crate::theme::type_scale::caption())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -231,7 +231,7 @@ pub(crate) fn render_project_search_file_header(
     })
     .with_padding_top(crate::theme::scaled(7.0))
     .with_padding_bottom(crate::theme::scaled(7.0))
-    .with_background_color(theme.panel_background())
+    .with_background_color(theme.content_background())
     .with_border(if sticky {
         Border::bottom(1.0).with_border_color(theme.border())
     } else {
@@ -269,7 +269,7 @@ pub(crate) fn render_project_search_multi(
             Text::new(
                 format!("No results for “{}”", results.query),
                 ui,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -321,14 +321,14 @@ pub(crate) fn render_project_search_multi(
                         Text::new(
                             format!("Search results for “{}”", results.query),
                             ui,
-                            crate::theme::text_size(15.0),
+                            crate::theme::type_scale::heading(),
                         )
                         .with_color(theme.main_text())
                         .with_style(Properties::default().weight(Weight::Semibold))
                         .finish(),
                     )
                     .with_child(
-                        Text::new(subtitle, ui, crate::theme::text_size(11.0))
+                        Text::new(subtitle, ui, crate::theme::type_scale::small())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -338,7 +338,7 @@ pub(crate) fn render_project_search_multi(
             .with_padding_right(crate::theme::scaled(18.0))
             .with_padding_top(crate::theme::scaled(14.0))
             .with_padding_bottom(crate::theme::scaled(12.0))
-            .with_background_color(theme.panel_background())
+            .with_background_color(theme.content_background())
             .with_border(Border::bottom(1.0).with_border_color(theme.border()))
             .finish(),
         );
@@ -426,7 +426,7 @@ pub(crate) fn render_project_search_multi(
                                         Text::new(
                                             hit.line.to_string(),
                                             mono,
-                                            crate::theme::text_size(10.5),
+                                            crate::theme::type_scale::caption(),
                                         )
                                         .with_color(theme.disabled_text())
                                         .finish(),
@@ -445,12 +445,10 @@ pub(crate) fn render_project_search_multi(
                             )
                             .finish(),
                     )
-                    .with_background_color(if is_active {
-                        theme.accent_overlay()
-                    } else if state.is_hovered() {
+                    .with_background_color(if is_active || state.is_hovered() {
                         theme.surface_1()
                     } else {
-                        theme.background
+                        theme.content_background()
                     })
                     .finish()
                 })
@@ -525,7 +523,7 @@ pub(crate) fn render_project_search_multi(
         },
         theme.disabled_text().into(),
         theme.sub_text().into(),
-        theme.background.into(),
+        theme.content_background().into(),
     )
     .with_horizontal_scrollbar(ScrollableAppearance::new(ScrollbarWidth::Custom(6.0), true))
     .with_vertical_scrollbar(ScrollableAppearance::new(ScrollbarWidth::Custom(6.0), true))

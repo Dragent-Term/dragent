@@ -1,5 +1,7 @@
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
+
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::time::Duration;
@@ -27,8 +29,8 @@ pub struct Presenter {
     frame_count: usize,
     window_id: WindowId,
     scene: Option<Rc<Scene>>,
-    rendered_views: HashMap<EntityId, Box<dyn Element>>,
-    parents: HashMap<EntityId, EntityId>,
+    rendered_views: FxHashMap<EntityId, Box<dyn Element>>,
+    parents: FxHashMap<EntityId, EntityId>,
     text_layout_cache: LayoutCache,
     position_cache: PositionCache,
     highlighted_view: Option<EntityId>,
@@ -38,8 +40,8 @@ pub struct Presenter {
 }
 
 pub struct LayoutContext<'a> {
-    rendered_views: &'a mut HashMap<EntityId, Box<dyn Element>>,
-    parents: &'a mut HashMap<EntityId, EntityId>,
+    rendered_views: &'a mut FxHashMap<EntityId, Box<dyn Element>>,
+    parents: &'a mut FxHashMap<EntityId, EntityId>,
     pub text_layout_cache: &'a LayoutCache,
     view_stack: Vec<EntityId>,
     pub window_size: Vector2F,
@@ -47,12 +49,12 @@ pub struct LayoutContext<'a> {
 }
 
 pub struct AfterLayoutContext<'a> {
-    rendered_views: &'a mut HashMap<EntityId, Box<dyn Element>>,
+    rendered_views: &'a mut FxHashMap<EntityId, Box<dyn Element>>,
     pub text_layout_cache: &'a LayoutCache,
 }
 
 pub struct PaintContext<'a> {
-    rendered_views: &'a mut HashMap<EntityId, Box<dyn Element>>,
+    rendered_views: &'a mut FxHashMap<EntityId, Box<dyn Element>>,
     pub font_cache: &'a FontCache,
     pub text_layout_cache: &'a LayoutCache,
     pub position_cache: &'a mut PositionCache,
@@ -67,7 +69,7 @@ pub struct PaintContext<'a> {
     repaint_at: Option<Instant>,
     pending_assets: HashSet<AssetHandle>,
     /// Keep track of all the views that were actually painted in this scene.
-    views_painted: HashSet<EntityId>,
+    views_painted: FxHashSet<EntityId>,
 }
 
 #[derive(Default)]
@@ -127,13 +129,17 @@ pub enum CursorUpdate {
 #[derive(Default, Clone)]
 pub struct PositionCache {
     /// A stack of pending positions to cache
-    pending_positions: Vec<HashMap<String, RectF>>,
+    pending_positions: Vec<FxHashMap<Rc<str>, RectF>>,
 
     /// The positions that have been committed to the cache.
-    committed_positions: HashMap<String, RectF>,
+    ///
+    /// Keys are shared strings: the whole cache is copied after every frame
+    /// (`AppContext::last_frame_position_cache`), and copying shared keys
+    /// costs a reference count each instead of a string allocation each.
+    committed_positions: FxHashMap<Rc<str>, RectF>,
 
     /// Positions that are only cached for a single frame
-    single_frame_positions: HashSet<String>,
+    single_frame_positions: FxHashSet<Rc<str>>,
 
     /// Positions for a drop target. These positions are always cleared on every frame.
     drop_target_positions: Vec<DropTargetPosition>,
@@ -151,7 +157,7 @@ impl PositionCache {
 
     /// Starts a new namespace for position id caching.
     pub fn start(&mut self) {
-        self.pending_positions.push(HashMap::new());
+        self.pending_positions.push(FxHashMap::default());
     }
 
     /// Ends the current namespace for position id caching, and commits all
@@ -168,14 +174,15 @@ impl PositionCache {
     /// cached until it's explicitly cleared.
     pub fn cache_position_indefinitely(&mut self, position_id: String, bounds: RectF) {
         if let Some(last) = self.pending_positions.last_mut() {
-            last.insert(position_id.clone(), bounds);
-            self.single_frame_positions.remove(&position_id);
+            self.single_frame_positions.remove(position_id.as_str());
+            last.insert(Rc::from(position_id), bounds);
         }
     }
 
     /// Caches a position in the current namespace until the next frame is rendered.
     pub fn cache_position_for_one_frame(&mut self, position_id: String, bounds: RectF) {
         if let Some(last) = self.pending_positions.last_mut() {
+            let position_id: Rc<str> = Rc::from(position_id);
             last.insert(position_id.clone(), bounds);
             self.single_frame_positions.insert(position_id);
         }
@@ -222,7 +229,7 @@ pub struct EventContext<'a> {
     // Scene is optional because it's technically possible for a window event to
     // be fired before the first scene has been rendered.
     scene: Option<Rc<Scene>>,
-    rendered_views: &'a mut HashMap<EntityId, Box<dyn Element>>,
+    rendered_views: &'a mut FxHashMap<EntityId, Box<dyn Element>>,
     actions: Vec<DispatchedAction>,
     pub font_cache: &'a FontCache,
     pub text_layout_cache: &'a LayoutCache,
@@ -308,8 +315,8 @@ impl Presenter {
         Self {
             frame_count: 0,
             window_id,
-            rendered_views: HashMap::new(),
-            parents: HashMap::new(),
+            rendered_views: FxHashMap::default(),
+            parents: FxHashMap::default(),
             scene: None,
             text_layout_cache: LayoutCache::new(),
             position_cache: PositionCache::default(),
@@ -319,11 +326,14 @@ impl Presenter {
     }
 
     pub fn invalidate(&mut self, invalidation: WindowInvalidation, app: &AppContext) {
+        let started = Instant::now();
+        let mut rendered = 0;
         // Don't try to update views that were also removed
         for &view_id in invalidation.updated.difference(&invalidation.removed) {
             match app.render_view(self.window_id, view_id) {
                 Ok(element) => {
                     self.rendered_views.insert(view_id, element);
+                    rendered += 1;
                 }
                 Err(e) => log::warn!("View was not rendered, error: {e:?}"),
             };
@@ -332,6 +342,8 @@ impl Presenter {
             self.rendered_views.remove(&view_id);
             self.parents.remove(&view_id);
         }
+        crate::frame_stats::record_rendered_views(rendered);
+        crate::frame_stats::record(crate::frame_stats::Stage::Render, started.elapsed().as_micros() as u64);
     }
 
     pub fn build_scene(
@@ -350,6 +362,7 @@ impl Presenter {
         let zoomed_window_size = window_size.scale_down(ctx.zoom_factor());
         let zoomed_scale_factor = scale_factor.scale_up(ctx.zoom_factor());
 
+        let layout_started = Instant::now();
         self.layout(zoomed_window_size, ctx);
         // In theory, after_layout would be a good place for Elements to update app state with the
         // results of layout (for example, if a View stored the heights of its children to
@@ -359,6 +372,11 @@ impl Presenter {
         // * Decouple after_layout from the presenter so it can take a AppContext
         // * Extend the AfterLayoutContext API to allow state updates, but not other effects
         self.after_layout(ctx);
+        let paint_started = Instant::now();
+        crate::frame_stats::record(
+            crate::frame_stats::Stage::Layout,
+            paint_started.duration_since(layout_started).as_micros() as u64,
+        );
         let (scene, repaint_at, pending_assets) = self.paint(
             zoomed_scale_factor,
             zoomed_window_size,
@@ -369,6 +387,8 @@ impl Presenter {
         if let Some(repaint_at) = repaint_at {
             ctx.manage_delayed_repaint_timers(self.window_id, repaint_at);
         }
+        crate::frame_stats::record(crate::frame_stats::Stage::Paint, paint_started.elapsed().as_micros() as u64);
+        crate::frame_stats::record_scene();
         ctx.manage_pending_assets(self.window_id, pending_assets);
         self.place_native_surfaces(&scene, ctx.zoom_factor());
         let scene = Rc::new(scene);
@@ -450,7 +470,7 @@ impl Presenter {
                 current_selection: None,
                 repaint_at: None,
                 pending_assets: HashSet::new(),
-                views_painted: HashSet::new(),
+                views_painted: FxHashSet::default(),
             };
             paint_ctx.position_cache.start();
             paint_ctx.paint(root_view_id, Vector2F::zero(), ctx);
@@ -580,7 +600,7 @@ impl Presenter {
     }
 
     pub(crate) fn parents(&self) -> HashMap<EntityId, EntityId> {
-        self.parents.clone()
+        self.parents.iter().map(|(view, parent)| (*view, *parent)).collect()
     }
 
     pub fn set_highlighted_view(&mut self, view_id: EntityId) {

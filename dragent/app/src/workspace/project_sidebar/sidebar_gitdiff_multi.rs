@@ -149,7 +149,7 @@ pub(crate) fn render_git_multi_diff(
                     .with_main_axis_size(MainAxisSize::Min)
                     .with_spacing(crate::theme::scaled(3.0))
                     .with_child(
-                        Text::new(diff.title.clone(), ui, crate::theme::text_size(15.0))
+                        Text::new(diff.title.clone(), ui, crate::theme::type_scale::heading())
                             .with_color(theme.main_text())
                             .with_style(Properties::default().weight(Weight::Semibold))
                             .finish(),
@@ -160,7 +160,7 @@ pub(crate) fn render_git_multi_diff(
                                 .clone()
                                 .unwrap_or_else(|| format!("{} changed files", diff.files.len())),
                             ui,
-                            crate::theme::text_size(11.0),
+                            crate::theme::type_scale::small(),
                         )
                         .with_color(theme.sub_text())
                         .with_clip(ClipConfig::ellipsis())
@@ -173,7 +173,7 @@ pub(crate) fn render_git_multi_diff(
             .with_padding_right(crate::theme::scaled(18.0))
             .with_padding_top(crate::theme::scaled(14.0))
             .with_padding_bottom(crate::theme::scaled(12.0))
-            .with_background_color(theme.panel_background())
+            .with_background_color(theme.content_background())
             .with_border(Border::bottom(1.0).with_border_color(theme.border()))
             .finish(),
         );
@@ -189,7 +189,7 @@ pub(crate) fn render_git_multi_diff(
                 }
                 .to_string(),
                 ui,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -298,7 +298,7 @@ pub(crate) fn render_git_multi_diff(
                         crate::theme::scaled(11.0),
                     ))
                     .with_child(
-                        Text::new("Open File".to_string(), ui, crate::theme::text_size(10.5))
+                        Text::new("Open File".to_string(), ui, crate::theme::type_scale::caption())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -370,7 +370,7 @@ pub(crate) fn render_git_multi_diff(
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    Text::new(file_identity, mono, crate::theme::text_size(12.0))
+                    Text::new(file_identity, mono, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .with_style(Properties::default().weight(Weight::Medium))
                         .with_clip(ClipConfig::ellipsis())
@@ -390,13 +390,13 @@ pub(crate) fn render_git_multi_diff(
                         Text::new(
                             format!("+{} −{}", stats.0, stats.1),
                             mono,
-                            crate::theme::text_size(10.0),
+                            crate::theme::type_scale::caption(),
                         )
                         .with_color(theme.sub_text())
                         .finish(),
                     )
                     .with_child(
-                        Text::new(status.to_string(), mono, crate::theme::text_size(10.5))
+                        Text::new(status.to_string(), mono, crate::theme::type_scale::caption())
                             .with_color(git_status_color(status, theme))
                             .with_style(Properties::default().weight(Weight::Semibold))
                             .finish(),
@@ -411,7 +411,7 @@ pub(crate) fn render_git_multi_diff(
             .with_background_color(if state.is_hovered() {
                 theme.surface_1()
             } else {
-                theme.panel_background()
+                theme.content_background()
             })
             .with_border(Border::all(1.0).with_border_color(theme.border()))
             .finish()
@@ -436,7 +436,7 @@ pub(crate) fn render_git_multi_diff(
         } else if active_inline_editor {
             ConstrainedBox::new(
                 Container::new(ChildView::new(document_editor).finish())
-                    .with_background_color(theme.background)
+                    .with_background_color(theme.content_background())
                     .finish(),
             )
             .with_height(stable_body_height)
@@ -459,7 +459,7 @@ pub(crate) fn render_git_multi_diff(
                     (render_window_start - body_top, render_window_end - body_top),
                 ),
                 Err(error) => Container::new(
-                    Text::new(error.clone(), ui, crate::theme::text_size(11.0))
+                    Text::new(error.clone(), ui, crate::theme::type_scale::small())
                         .with_color(if loading {
                             theme.sub_text()
                         } else {
@@ -546,7 +546,7 @@ pub(crate) fn render_git_multi_diff(
         },
         theme.disabled_text().into(),
         theme.sub_text().into(),
-        theme.background.into(),
+        theme.content_background().into(),
     )
     .with_horizontal_scrollbar(ScrollableAppearance::new(ScrollbarWidth::Custom(6.0), true))
     .with_vertical_scrollbar(ScrollableAppearance::new(ScrollbarWidth::Custom(6.0), true))
@@ -856,7 +856,7 @@ fn render_git_multi_sticky_header(
                         crate::theme::scaled(11.0),
                     ))
                     .with_child(
-                        Text::new("Open File".to_string(), ui, crate::theme::text_size(10.5))
+                        Text::new("Open File".to_string(), ui, crate::theme::type_scale::caption())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -898,7 +898,7 @@ fn render_git_multi_sticky_header(
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(file_identity.clone(), mono, crate::theme::text_size(12.0))
+                        Text::new(file_identity.clone(), mono, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .with_style(Properties::default().weight(Weight::Medium))
                             .with_clip(ClipConfig::ellipsis())
@@ -908,7 +908,7 @@ fn render_git_multi_sticky_header(
                     .finish(),
                 )
                 .with_child(
-                    Text::new(status.to_string(), mono, crate::theme::text_size(10.5))
+                    Text::new(status.to_string(), mono, crate::theme::type_scale::caption())
                         .with_color(git_status_color(status, theme))
                         .finish(),
                 )
@@ -922,7 +922,7 @@ fn render_git_multi_sticky_header(
         .with_background_color(if state.is_hovered() {
             theme.surface_1()
         } else {
-            theme.panel_background()
+            theme.content_background()
         })
         .with_border(Border::bottom(1.0).with_border_color(theme.border()))
         .finish()
@@ -966,7 +966,7 @@ fn render_git_multi_file_rows(
             Text::new(
                 "Binary file not shown".to_string(),
                 mono,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -1093,7 +1093,7 @@ fn render_git_multi_file_rows(
                                 Text::new(
                                     format!("@@ -{old_start} +{new_start} @@"),
                                     mono,
-                                    crate::theme::text_size(10.0),
+                                    crate::theme::type_scale::caption(),
                                 )
                                 .with_color(theme.accent)
                                 .finish(),
@@ -1165,7 +1165,7 @@ fn render_git_multi_file_rows(
             let (marker, foreground, background) = match line.kind {
                 DiffLineKind::Added => ("+", theme.ui_green(), with_alpha(theme.ui_green(), 0.10)),
                 DiffLineKind::Removed => ("−", theme.ui_red(), with_alpha(theme.ui_red(), 0.10)),
-                DiffLineKind::Context => (" ", theme.main_text(), theme.background),
+                DiffLineKind::Context => (" ", theme.main_text(), theme.content_background()),
             };
             let syntax_spans = match line.kind {
                 DiffLineKind::Removed => line.old_line.zip(file.old_syntax.as_ref()),
@@ -1232,7 +1232,7 @@ fn render_git_multi_file_rows(
                                     .map(|line| line.to_string())
                                     .unwrap_or_default(),
                                 mono,
-                                crate::theme::text_size(9.5),
+                                crate::theme::type_scale::tiny(),
                             )
                             .with_color(theme.disabled_text())
                             .finish(),
@@ -1247,7 +1247,7 @@ fn render_git_multi_file_rows(
                                     .map(|line| line.to_string())
                                     .unwrap_or_default(),
                                 mono,
-                                crate::theme::text_size(9.5),
+                                crate::theme::type_scale::tiny(),
                             )
                             .with_color(theme.disabled_text())
                             .finish(),
@@ -1281,7 +1281,7 @@ fn render_git_multi_file_rows(
                                                 thousands(hidden_chars)
                                             ),
                                             ui,
-                                            crate::theme::text_size(10.5),
+                                            crate::theme::type_scale::caption(),
                                         )
                                         .with_color(theme.disabled_text())
                                         .soft_wrap(false)
@@ -1311,7 +1311,17 @@ fn render_git_multi_file_rows(
             rows = rows.with_child(comments.diff_comment_row(row, path, target, comment_line, deleted));
             if let Some(composer) = comments.render_comment_after(path, target, comment_line, deleted) {
                 body_offset += comments.comment_for_file(path, target).map_or(0.0, |c| c.height());
-                rows = rows.with_child(composer);
+                // The card keeps the visible width (as in a single file's
+                // diff), not the widest code line's, and stays put while
+                // the code scrolls sideways.
+                rows = rows.with_child(
+                    GitMultiViewportHeader::new(
+                        composer,
+                        horizontal_scroll.clone(),
+                        crate::theme::scaled(24.0),
+                    )
+                    .finish(),
+                );
             }
         }
     }
@@ -1327,7 +1337,7 @@ fn render_git_multi_file_rows(
                         "Showing the first {line_limit} changed/context lines. Open the file to review the rest."
                     ),
                     mono,
-                    crate::theme::text_size(10.5),
+                    crate::theme::type_scale::caption(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -1335,7 +1345,7 @@ fn render_git_multi_file_rows(
             .with_padding_left(crate::theme::scaled(12.0))
             .with_padding_top(crate::theme::scaled(8.0))
             .with_padding_bottom(crate::theme::scaled(8.0))
-            .with_background_color(theme.panel_background())
+            .with_background_color(theme.content_background())
             .finish(),
         );
     }

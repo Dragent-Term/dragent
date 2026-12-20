@@ -47,7 +47,7 @@ use crate::terminal::model::{
     ShellLinkStatus, SizeInfo, SizeReason, SizeUpdate, TerminalEvent, TerminalModel,
 };
 use crate::terminal::render::{
-    build_alt_screen_ui, build_block_options_menu, build_bootstrap_grid_ui,
+    build_alt_screen_ui_with_cursor_shape, build_block_options_menu, build_bootstrap_grid_ui,
     build_sticky_block_header, build_visible_block_list_column, dir_grid_content_width,
     extract_prompt_tail, sample_ai_chrome, BlockListScrollAdapter, BlockRenderContext,
     CellGlyphCache, CellMetrics, DiagramCanvasState, StickyBlockHeader, TerminalSizeElement,
@@ -174,18 +174,18 @@ pub(crate) fn render_phone_cover(
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(24.0)))
     .finish();
 
-    let title = Text::new(cover.title, ui, crate::theme::text_size(16.0))
+    let title = Text::new(cover.title, ui, crate::theme::type_scale::title())
         .with_color(theme.main_text())
         .with_style(Properties::default().weight(Weight::Semibold))
         .with_alignment(TextAlignment::Center)
         .finish();
-    let detail = Text::new(cover.detail.to_string(), ui, crate::theme::text_size(13.0))
+    let detail = Text::new(cover.detail.to_string(), ui, crate::theme::type_scale::body())
         .with_color(theme.sub_text())
         .with_alignment(TextAlignment::Center)
         .finish();
     let has_size = !cover.size.is_empty();
     let size_chip = Container::new(
-        Text::new(cover.size, mono, crate::theme::text_size(11.0))
+        Text::new(cover.size, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
             .with_color(theme.sub_text())
             .finish(),
     )
@@ -208,7 +208,7 @@ pub(crate) fn render_phone_cover(
         }
         Container::new(
             Align::new(
-                Text::new(button_label.to_string(), ui, crate::theme::text_size(13.0))
+                Text::new(button_label.to_string(), ui, crate::theme::type_scale::body())
                     .with_color(theme.accent_text())
                     .with_style(Properties::default().weight(Weight::Medium))
                     .finish(),
@@ -262,7 +262,7 @@ pub(crate) fn render_phone_cover(
 
     // No content blur in the UI kit: a heavy veil in the pane's own
     // background stands in, leaving only a faint trace of the terminal.
-    let mut veil_color = theme.background;
+    let mut veil_color = theme.content_background();
     veil_color.a = 226;
     let veil = EventHandler::new(
         Container::new(Align::new(dialog).finish())
@@ -454,39 +454,55 @@ impl TerminalView {
         let rich_input_active = self.rich_input_active;
         let active_ai = self.active_ai_tool(app);
 
-        let (lines, cursor_row, cursor_col, cursor_visible, selection, cols, cwd) =
-            self.model.read(app, |m, _| {
-                m.with_core(|core| {
-                    let emu = core.alt_screen_emulator();
-                    (
-                        emu.alt_screen_all_lines(),
-                        emu.cursor_position().0,
-                        emu.cursor_position().1,
-                        emu.cursor_visible(),
-                        core.alt_ui().selection.clone(),
-                        emu.dimensions().1,
-                        core.cwd().clone(),
-                    )
-                })
-            });
+        let (
+            lines,
+            cursor_row,
+            cursor_col,
+            cursor_visible,
+            selection,
+            cols,
+            cwd,
+            app_cursor_shape,
+        ) = self.model.read(app, |m, _| {
+            m.with_core(|core| {
+                let emu = core.alt_screen_emulator();
+                (
+                    emu.alt_screen_all_lines(),
+                    emu.cursor_position().0,
+                    emu.cursor_position().1,
+                    emu.cursor_visible(),
+                    core.alt_ui().selection.clone(),
+                    emu.dimensions().1,
+                    core.cwd().clone(),
+                    core.alt_ui().app_cursor_shape,
+                )
+            })
+        });
         let chrome = self.model.read(app, |m, _| {
             m.with_core(|core| sample_ai_chrome(core.alt_screen_emulator(), &theme))
         });
-        let stale_colors = self.model.read(app, |m, _| {
-            m.with_core(|core| core.stale_app_colors(&theme))
-        });
-        let color = |(r, g, b): (u8, u8, u8)| warpui::color::ColorU::new(r, g, b, 255);
-        let display_theme = match stale_colors {
-            Some(told) => Theme {
-                background: color(told.background),
-                foreground: color(told.foreground),
-                is_dark: told.is_dark,
-                ..theme
-            },
-            None => Theme {
+        // The alt screen follows the LIVE theme, the way Warp rebuilds its
+        // terminal palette on every theme change: the app's previously-told
+        // scheme is deliberately NOT frozen over the grid, or a theme switch
+        // would not show until the agent restarted. Legibility against the
+        // app's own colours is handled per cell by the painter's contrast
+        // pass, and an app that cannot hear about the change is restarted in
+        // the background (see `schedule_agent_theme_restarts`).
+        let display_theme = if chrome.panel_bg.a == 0 {
+            // A transparent sample (a glass theme's pane surface) is not a
+            // colour: taking it as the background would make every derived
+            // solid tone opaque black, so contrast would be checked against
+            // black while the canvas is really the theme over the workspace
+            // (white on a light theme) and light text would stay invisible.
+            theme
+        } else {
+            Theme {
                 background: chrome.panel_bg,
+                // Blend with whatever background the TUI painted, keeping the
+                // default text readable on it.
+                foreground: theme.text_on(chrome.panel_bg),
                 ..theme
-            },
+            }
         };
         // Content stays visible while rich input is open — the wrapped CLI's
         // normal output (and, unavoidably, whatever it echoes back for a
@@ -494,19 +510,20 @@ impl TerminalView {
         // line" from "everything else" in a raw grid) still needs to be seen.
         // Only the blinking caret itself is suppressed, since rich input owns
         // keyboard focus and a second visible caret reads as two active inputs.
-        let cursor_visible = if rich_input_active {
-            false
-        } else {
-            cursor_visible && self.alt_cursor_blink_phase()
-        };
+        // The element applies the blink phase itself (a steady DECSCUSR shape
+        // ignores it; see `build_alt_screen_ui_with_cursor_shape`).
+        let cursor_mode_visible = cursor_visible && !rich_input_active;
+        let blink_on = self.alt_cursor_blink_phase();
         // The pane-filling alt-screen element. Normally it fills the pane and
         // clips — no scroll wrapper, so the mouse wheel reaches the TUI and
         // Claude Code / vim scroll their own content.
-        let canvas = build_alt_screen_ui(
+        let canvas = build_alt_screen_ui_with_cursor_shape(
             lines,
             cursor_row,
             cursor_col,
-            cursor_visible,
+            cursor_mode_visible,
+            blink_on,
+            app_cursor_shape,
             selection,
             display_theme,
             mono,
@@ -514,6 +531,9 @@ impl TerminalView {
             cols,
             Some(cwd),
             self.alt_hovered_link.clone(),
+            // A pane's own grid sits on the input below it; a mirror keeps
+            // the host's grid at the top of its letterbox.
+            !self.is_remote,
         );
         // A mirror whose window is NARROWER than the host's grid pans horizontally
         // instead of shrinking the text into illegibility. `horizontal_no_wheel`
@@ -560,7 +580,7 @@ impl TerminalView {
         let alt_id = format!("terminal_alt_viewport_{}", self.pane_uuid);
         let canvas_container = SavePosition::new(
             Container::new(TerminalSizeElement::new(self.resize_tx.clone(), wrapped).finish())
-                .with_background_color(display_theme.background)
+                .with_background_color(display_theme.content_background())
                 .finish(),
             &alt_id,
         )
@@ -714,6 +734,7 @@ impl TerminalView {
         // canvas AND the AI input panel / side cards, so the whole alt screen
         // matches the normal terminal's overlay.
         let content = self.with_terminal_scrim(content);
+        let content = self.overlay_host_wait(content);
         self.wrap_outer_key_handler(content, app, active_ai)
     }
 }

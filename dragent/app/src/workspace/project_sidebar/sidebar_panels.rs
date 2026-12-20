@@ -3,7 +3,7 @@
 //! Moved verbatim; same behavior.
 
 use super::detect;
-use super::detect::QuickAction;
+use super::detect::{QuickAction, RuntimeInfo};
 use super::model::{ErrorLevel, ProjectInfo, ProjectSidebarModel, SidebarEvent};
 use crate::icons::{render_icon, AppIcon, ICON_SIZE_SM};
 use crate::process_ext::NoWindow;
@@ -222,7 +222,7 @@ pub(crate) fn render_language_diagnostics_section(
             .clone();
         let message = diagnostic.message.clone();
         let severity_color = color;
-        let hover_bg = theme.accent_overlay();
+        let hover_bg = theme.surface_1();
         let idle_bg = ColorU::new(0, 0, 0, 0);
         let source_owned = source.to_string();
 
@@ -242,7 +242,7 @@ pub(crate) fn render_language_diagnostics_section(
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(7.0)
                         .with_child(
-                            Text::new(position_label.clone(), mono, crate::theme::text_size(META_SIZE))
+                            Text::new(position_label.clone(), crate::fonts::ui_role(mono), crate::theme::text_size(META_SIZE))
                                 .with_color(severity_color)
                                 .finish(),
                         )
@@ -311,7 +311,7 @@ pub(crate) fn render_language_diagnostics_section(
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(7.0)
                         .with_child(
-                            Text::new(position_label.clone(), mono, crate::theme::text_size(META_SIZE))
+                            Text::new(position_label.clone(), crate::fonts::ui_role(mono), crate::theme::text_size(META_SIZE))
                                 .with_color(severity_color)
                                 .finish(),
                         )
@@ -376,7 +376,7 @@ pub(crate) fn render_project_section(
     let avatar = ConstrainedBox::new(
         Container::new(
             Align::new(
-                Text::new(letter, mono, crate::theme::text_size(11.0))
+                Text::new(letter, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
                     .with_style(Properties::default().weight(Weight::Bold))
                     .with_color(theme.accent)
                     .finish(),
@@ -385,7 +385,7 @@ pub(crate) fn render_project_section(
         )
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
         .with_border(Border::all(1.0).with_border_color(theme.border()))
-        .with_background_color(blend_accent_bg(theme.accent))
+        .with_background_color(theme.accent_bg())
         .finish(),
     )
     .with_width(26.0)
@@ -430,10 +430,19 @@ pub(crate) fn render_project_section(
             }
         }
     }
+    // Remote detection knows the kind from the machine's manifests even
+    // when its tool probe has no version; never show a trailing space.
+    let runtime_label = |rt: &RuntimeInfo| {
+        if rt.version.is_empty() {
+            rt.kind.label().to_string()
+        } else {
+            format!("{} {}", rt.kind.label(), rt.version)
+        }
+    };
     if let Some(rt) = project.runtimes.first() {
         info_rows.push(kv_row(
             "Runtime",
-            &format!("{} {}", rt.kind.label(), rt.version),
+            &runtime_label(rt),
             theme.ui_green(),
             ui,
             mono,
@@ -441,10 +450,7 @@ pub(crate) fn render_project_section(
         ));
     }
     if project.runtimes.len() > 1 {
-        let extra: Vec<String> = project.runtimes[1..]
-            .iter()
-            .map(|r| format!("{} {}", r.kind.label(), r.version))
-            .collect();
+        let extra: Vec<String> = project.runtimes[1..].iter().map(runtime_label).collect();
         info_rows.push(kv_row(
             "Also",
             &extra.join(", "),
@@ -533,7 +539,7 @@ fn render_error_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
             .with_child(
-                Text::new(truncate(&err.message, 32), mono, crate::theme::text_size(SCRIPT_CMD_SIZE))
+                Text::new(truncate(&err.message, 32), crate::fonts::ui_role(mono), crate::theme::text_size(SCRIPT_CMD_SIZE))
                     .with_color(accent)
                     .finish(),
             )
@@ -720,10 +726,6 @@ fn fmt_elapsed(secs: u64) -> String {
     }
 }
 
-fn accent_magenta() -> ColorU {
-    ColorU::new(180, 100, 220, 255)
-}
-
 pub(crate) fn with_alpha(color: ColorU, alpha: f32) -> ColorU {
     ColorU::new(
         color.r,
@@ -731,8 +733,4 @@ pub(crate) fn with_alpha(color: ColorU, alpha: f32) -> ColorU {
         color.b,
         (255.0 * alpha.clamp(0.0, 1.0)) as u8,
     )
-}
-
-fn blend_accent_bg(accent: ColorU) -> ColorU {
-    ColorU::new(accent.r / 10 + 8, accent.g / 10 + 8, accent.b / 10 + 8, 255)
 }

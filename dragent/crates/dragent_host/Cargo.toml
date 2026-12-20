@@ -48,6 +48,8 @@ env_logger = { workspace = true }
 libc = { workspace = true }
 sha2 = { workspace = true }
 sha1 = "0.10"
+# Dev edition secret store (see secrets.rs).
+aes-gcm = { workspace = true }
 # Decrypting cookies imported from Chromium-family browsers.
 aes = "0.8"
 cbc = "0.1"
@@ -55,6 +57,10 @@ hmac = "0.12"
 chrono = { workspace = true }
 zeroize = "=1.8.2"
 sysinfo = { workspace = true }
+# Live plan limits from the provider's own usage endpoint.
+ureq = { workspace = true }
+# The MCP gateway maps agent requests onto the servers' real addresses.
+url = { workspace = true }
 diesel = { workspace = true, features = [
     "sqlite",
     "returning_clauses_for_sqlite_3_35",

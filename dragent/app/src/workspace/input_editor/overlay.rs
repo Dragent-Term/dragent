@@ -58,7 +58,7 @@ use warpui::{
     SizeConstraint, TypedActionView, View, ViewContext, ViewHandle,
 };
 use warpui_core::clipboard::ClipboardContent;
-use warpui_core::elements::{Hoverable, MouseStateHandle, SELECTED_HIGHLIGHT_COLOR};
+use warpui_core::elements::{Hoverable, MouseStateHandle, PaintGate, SELECTED_HIGHLIGHT_COLOR};
 use warpui_core::event::DispatchedEvent;
 use warpui_core::event::KeyState;
 use warpui_core::event::ModifiersState;
@@ -313,7 +313,7 @@ impl InputEditor {
             }
         }
 
-        if self.remote_caret.is_some() || (self.focus_handle.is_focused(app) && self.cursor_visible)
+        if self.remote_caret.is_some() || self.focus_handle.is_focused(app)
         {
             if let Some(cursor_col) = line_cursor_col {
                 let cursor_x = self.caret_x_on_line(line_text, cursor_col, app, syntax_highlighted);
@@ -342,9 +342,9 @@ impl InputEditor {
                         ChildAnchor::BottomLeft
                     },
                 );
-                let cursor = self
-                    .remote_caret_element()
-                    .unwrap_or_else(|| self.cursor_element());
+                let cursor = self.remote_caret_element().unwrap_or_else(|| {
+                    PaintGate::new(self.cursor_element(), self.cursor_visible.clone()).finish()
+                });
                 stack = stack.with_positioned_child(cursor, cursor_offset);
             }
         }
@@ -423,7 +423,7 @@ impl InputEditor {
                     .with_spacing(8.0)
                     .with_child(render_icon(icon, self.theme.sub_text(), 13.0))
                     .with_child(Box::new(
-                        Text::new(label, self.ui_font, crate::theme::text_size(12.0))
+                        Text::new(label, self.ui_font, crate::theme::type_scale::body())
                             .with_color(self.theme.main_text()),
                     ))
                     .finish(),
@@ -681,7 +681,7 @@ impl InputEditor {
     ) -> Box<dyn Element> {
         EventHandler::new(
             Container::new(
-                Text::new(label.into(), self.ui_font, crate::theme::text_size(11.5))
+                Text::new(label.into(), self.ui_font, crate::theme::type_scale::small())
                     .with_color(self.theme.accent)
                     .finish(),
             )
@@ -734,7 +734,7 @@ impl InputEditor {
                 Text::new(
                     resolved.diagnostic.message.clone(),
                     self.ui_font,
-                    crate::theme::text_size(12.5),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(self.theme.main_text())
                 .soft_wrap(true)
@@ -742,7 +742,7 @@ impl InputEditor {
             )
             .with_child(
                 Container::new(
-                    Text::new(label, self.ui_font, crate::theme::text_size(11.0))
+                    Text::new(label, self.ui_font, crate::theme::type_scale::small())
                         .with_color(self.theme.disabled_text())
                         .finish(),
                 )
@@ -851,7 +851,7 @@ impl InputEditor {
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
-                Text::new("×", self.ui_font, crate::theme::text_size(17.0))
+                Text::new("×", self.ui_font, crate::theme::type_scale::title())
                     .with_color(self.diagnostic_color(resolved.diagnostic.severity))
                     .finish(),
             )
@@ -864,7 +864,7 @@ impl InputEditor {
                             self.source_diagnostics.len()
                         ),
                         self.ui_font,
-                        crate::theme::text_size(11.5),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(self.theme.main_text())
                     .finish(),
@@ -904,7 +904,7 @@ impl InputEditor {
             )
             .with_child(
                 Container::new(
-                    Text::new(message, self.ui_font, crate::theme::text_size(12.0))
+                    Text::new(message, self.ui_font, crate::theme::type_scale::body())
                         .with_color(self.theme.main_text())
                         .soft_wrap(true)
                         .finish(),

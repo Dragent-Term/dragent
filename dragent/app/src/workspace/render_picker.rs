@@ -172,7 +172,7 @@ fn popover_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(1.0)
             .with_child(
-                Text::new(title.clone(), ui_font, crate::theme::text_size(12.5))
+                Text::new(title.clone(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .soft_wrap(false)
                     .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
@@ -180,7 +180,7 @@ fn popover_row(
             );
         if let Some(detail) = &detail {
             words = words.with_child(
-                Text::new(detail.clone(), ui_font, crate::theme::text_size(11.0))
+                Text::new(detail.clone(), ui_font, crate::theme::type_scale::small())
                     .with_color(theme.sub_text())
                     .soft_wrap(false)
                     .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
@@ -194,7 +194,7 @@ fn popover_row(
             .with_child(Expanded::new(1.0, words.finish()).finish());
         if let Some(note) = &note {
             row = row.with_child(
-                Text::new(note.clone(), ui_font, crate::theme::text_size(11.0))
+                Text::new(note.clone(), ui_font, crate::theme::type_scale::small())
                     .with_color(theme.disabled_text())
                     .finish(),
             );
@@ -244,7 +244,7 @@ pub(crate) fn render_new_tab_picker(
         popover_row(theme, ui_font, picker_mouse(mouse_states, format!("ntpicker_{key}")), mark, title, None, note, workspace_view_id, action, None)
     };
     let agents = vec![
-        row("dragent", MenuMark::Image("icons/dragent-icon.png"), "Dragent", Some("⌘T"), WorkspaceAction::NewAgentTab),
+        row("dragent", MenuMark::Image("icons/dragent-mark.png"), "Dragent", Some("⌘T"), WorkspaceAction::NewAgentTab),
         row("coordination", MenuMark::Icon(AppIcon::Layers), "Agent Coordination", None, WorkspaceAction::OpenTeamPrompt),
         row("past", MenuMark::Icon(AppIcon::Asset("icons/history.svg")), "Past Sessions", None, WorkspaceAction::OpenPastSessions),
         row("cloud", MenuMark::Icon(AppIcon::Agent), "Cloud Agent", None, WorkspaceAction::NewAgentTab),
@@ -368,19 +368,12 @@ pub(crate) fn render_header_new_tab_menu(
             "newtab_browser",
             MenuMark::Icon(AppIcon::Globe),
             "Browser",
-            "Preview your app or open any site",
+            "Opens in the right sidebar",
             WorkspaceAction::NewBrowserWorkspaceTab,
         ),
         (
-            "newtab_browser_side",
-            MenuMark::Icon(AppIcon::SplitHorizontal),
-            "Browser to the side",
-            "Open a browser next to the current pane",
-            WorkspaceAction::SplitActiveTabWithBrowser,
-        ),
-        (
             "newtab_dragent_cli",
-            MenuMark::Image("icons/dragent-icon.png"),
+            MenuMark::Image("icons/dragent-mark.png"),
             "Dragent CLI",
             "Script workspaces, agents and automations",
             WorkspaceAction::NewDragentCliTab,

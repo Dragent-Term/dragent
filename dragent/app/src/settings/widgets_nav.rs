@@ -24,7 +24,7 @@ use crate::settings::widgets::NAV_ITEM_RADIUS;
 
 pub fn nav_section_label(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_uppercase(), ui_font, crate::theme::text_size(10.0))
+        Text::new(label.to_uppercase(), ui_font, crate::theme::type_scale::caption())
             .with_color(theme.disabled_text())
             .finish(),
     )
@@ -51,6 +51,7 @@ pub fn map_icon_str(icon: &str) -> AppIcon {
         "Sliders" => AppIcon::Sliders,
         "Key" => AppIcon::Key,
         "Server" => AppIcon::Server,
+        "Monitor" => AppIcon::Monitor,
         "Code" => AppIcon::Code,
         "Palette" => AppIcon::Palette,
         "Terminal" => AppIcon::Terminal,
@@ -131,7 +132,7 @@ pub fn nav_umbrella_header(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
+                        Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
                             .with_color(if child_active || hovered {
                                 theme.main_text()
                             } else {
@@ -142,7 +143,7 @@ pub fn nav_umbrella_header(
                     .finish(),
                 )
                 .with_child(
-                    Text::new(chevron.to_string(), ui_font, crate::theme::text_size(10.0))
+                    Text::new(chevron.to_string(), ui_font, crate::theme::type_scale::caption())
                         .with_color(theme.disabled_text())
                         .finish(),
                 )

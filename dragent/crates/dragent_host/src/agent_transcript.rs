@@ -447,7 +447,7 @@ pub fn claude_conversation_file(id: &str) -> Option<PathBuf> {
 /// Where Claude Code has to run to continue the conversation in `file`.
 /// It files conversations under a folder named after the path it was
 /// started from, and looks only there, so the same directory reached another
-/// way (through a symlink such as `~/.superset` → `~/.paradev`, or resolved)
+/// way (through a symlink such as `~/.old-name` → `~/.new-name`, or resolved)
 /// finds nothing. Tries `cwd` as given, resolved, and through each symlink in
 /// the home folder, and returns the spelling whose folder holds `file`.
 pub fn claude_resume_dir(file: &Path, cwd: &Path) -> Option<PathBuf> {
@@ -1275,7 +1275,7 @@ pub fn reads_latest(provider: &str) -> bool {
 
 /// Cursor's folder name for a working directory: every run of characters
 /// that isn't a letter or digit becomes one `-`.
-fn cursor_project_folder(cwd: &Path) -> String {
+pub(crate) fn cursor_project_folder(cwd: &Path) -> String {
     let mut out = String::new();
     for c in cwd.to_string_lossy().chars() {
         if c.is_ascii_alphanumeric() {
@@ -1964,10 +1964,10 @@ mod tests {
         // A project reached through a symlink in the home folder, its
         // conversation filed under the link's spelling.
         let home = std::env::temp_dir().join(format!("claude-resume-{}", std::process::id()));
-        let real = home.join(".paradev").join("work");
+        let real = home.join(".new-name").join("work");
         std::fs::create_dir_all(&real).unwrap();
-        std::os::unix::fs::symlink(home.join(".paradev"), home.join(".superset")).ok();
-        let linked = home.join(".superset").join("work");
+        std::os::unix::fs::symlink(home.join(".new-name"), home.join(".old-name")).ok();
+        let linked = home.join(".old-name").join("work");
         let projects = home
             .join(".claude")
             .join("projects")

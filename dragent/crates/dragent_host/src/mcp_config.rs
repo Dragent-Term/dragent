@@ -52,6 +52,10 @@ pub struct McpServerEntry {
     /// e.g. "claude", "codex"); see `agent::mcp::agent_sync`.
     #[serde(default)]
     pub sync_agents: Vec<String>,
+    /// Tools hidden from the agent for this server, by the server's own tool
+    /// name. Empty means every tool is offered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_tools: Vec<String>,
 }
 
 impl McpServerEntry {
@@ -62,5 +66,33 @@ impl McpServerEntry {
         } else {
             format!("{} {}", self.command, self.args.join(" "))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disabled_tools_round_trip_and_old_entries_still_load() {
+        // A file written before the field existed loads with it empty.
+        let old: McpServerEntry =
+            serde_json::from_str(r#"{"name":"linear","command":"npx"}"#).unwrap();
+        assert!(old.disabled_tools.is_empty());
+
+        let with: McpServerEntry = serde_json::from_str(
+            r#"{"name":"linear","command":"npx","disabled_tools":["get_or_create_issue"]}"#,
+        )
+        .unwrap();
+        assert_eq!(with.disabled_tools, vec!["get_or_create_issue"]);
+
+        let json = serde_json::to_value(&with).unwrap();
+        assert_eq!(json["disabled_tools"][0], "get_or_create_issue");
+        let back: McpServerEntry = serde_json::from_value(json).unwrap();
+        assert_eq!(back.disabled_tools, with.disabled_tools);
+
+        // An empty list is not written at all.
+        let json = serde_json::to_value(&old).unwrap();
+        assert!(json.get("disabled_tools").is_none());
     }
 }

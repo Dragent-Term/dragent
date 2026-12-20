@@ -142,7 +142,6 @@ impl WorkspaceView {
         match action {
             WorkspaceAction::ToggleLayoutMenu => {
                 self.layout_menu_open = !self.layout_menu_open;
-                self.account_menu_open = false;
                 self.close_org_menus();
                 ctx.notify();
             }
@@ -197,20 +196,6 @@ impl WorkspaceView {
                 self.new_tab_picker_open = false;
                 ctx.notify();
             }
-            WorkspaceAction::ToggleAccountMenu => {
-                let open = !self.account_menu_open;
-                self.close_org_menus();
-                self.sync_org_menu_highlight(ctx);
-                self.account_menu_open = open;
-                self.layout_menu_open = false;
-                ctx.notify();
-            }
-            WorkspaceAction::CloseAccountMenu => {
-                if self.account_menu_open {
-                    self.account_menu_open = false;
-                    ctx.notify();
-                }
-            }
             WorkspaceAction::ToggleUsageMenu => {
                 let open = !self.usage_menu_open;
                 self.close_org_menus();
@@ -225,6 +210,43 @@ impl WorkspaceView {
                     self.refresh_agent_usage(ctx);
                 }
                 ctx.notify();
+            }
+            WorkspaceAction::RailUsageHover { tag, hovered } => {
+                if *hovered {
+                    if self.rail_usage_card.as_deref() != Some(tag.as_str()) {
+                        self.rail_usage_card_hovered = false;
+                    }
+                    #[cfg(not(target_family = "wasm"))]
+                    let opening = self.rail_usage_card_tag().is_none();
+                    self.rail_usage_card = Some(tag.clone());
+                    self.rail_usage_ring_hovered = true;
+                    // A card opening checks for fresher limits.
+                    #[cfg(not(target_family = "wasm"))]
+                    if opening {
+                        self.refresh_agent_usage(ctx);
+                    }
+                } else if self.rail_usage_card.as_deref() == Some(tag.as_str()) {
+                    self.rail_usage_ring_hovered = false;
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::RailUsageCardHover(hovered) => {
+                self.rail_usage_card_hovered = *hovered;
+                ctx.notify();
+            }
+            WorkspaceAction::ToggleRailUsageDetails => {
+                self.rail_usage_details = !self.rail_usage_details;
+                crate::settings::AppSettings::set_usage_card_details(self.rail_usage_details);
+                ctx.notify();
+            }
+            WorkspaceAction::OpenRailUsageSettings => {
+                self.rail_usage_card = None;
+                self.rail_usage_ring_hovered = false;
+                self.rail_usage_card_hovered = false;
+                self.handle_org_menu_action(
+                    &WorkspaceAction::OpenSettingsSection(crate::settings::SettingsSection::Usage),
+                    ctx,
+                );
             }
             WorkspaceAction::ToggleAwakeMenu => {
                 let open = !self.awake_menu_open;
@@ -283,12 +305,18 @@ impl WorkspaceView {
             }
             WorkspaceAction::PortsSheetResized { delta } => {
                 // Dragging the top edge up (negative) makes it taller.
-                self.ports_sheet_height = (self.ports_sheet_height - delta)
-                    .clamp(super::ports_bar::PORTS_SHEET_MIN, super::ports_bar::PORTS_SHEET_MAX);
+                self.ports_sheet_height = (self.ports_sheet_height - delta).clamp(
+                    super::ports_bar::PORTS_SHEET_MIN,
+                    super::ports_bar::PORTS_SHEET_MAX,
+                );
                 ctx.notify();
             }
             WorkspaceAction::ToggleExternalPorts => {
                 self.ports_external_open = !self.ports_external_open;
+                ctx.notify();
+            }
+            WorkspaceAction::ToggleLocalPorts => {
+                self.ports_local_open = !self.ports_local_open;
                 ctx.notify();
             }
             WorkspaceAction::SharePort { port } => {
@@ -298,7 +326,9 @@ impl WorkspaceView {
                 }
                 let port = *port;
                 let sm = crate::realtime::manager::SessionManager::handle(ctx);
-                ctx.update_model(&sm, |m, mctx| m.create_port_forward(mctx, port, format!("Port {port}")));
+                ctx.update_model(&sm, |m, mctx| {
+                    m.create_port_forward(mctx, port, format!("Port {port}"))
+                });
                 ctx.notify();
             }
             WorkspaceAction::StopListeningPort { pid } => {
@@ -494,8 +524,49 @@ impl WorkspaceView {
                 });
                 ctx.notify();
             }
+            WorkspaceAction::ToggleCreationRepository { key } => {
+                let same = self.creation_expanded_repository.as_deref() == Some(key.as_str());
+                self.creation_expanded_repository = if same { None } else { Some(key.clone()) };
+                // Unfolding asks for that repository's pull request too.
+                if !same {
+                    self.refresh_creation_repo_statuses(ctx);
+                    if !self.project_start_visible {
+                        self.refresh_workspace_repo_statuses(false, ctx);
+                    }
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::PinCreationRepository { key } => {
+                // Picked from "Other repositories…": show its row too,
+                // unfolded, so the pick has a visible result.
+                if !self
+                    .creation_pinned_repositories
+                    .iter()
+                    .any(|pinned| pinned == key)
+                {
+                    self.creation_pinned_repositories.push(key.clone());
+                }
+                self.creation_expanded_repository = Some(key.clone());
+                self.prompt_menu = None;
+                // Picks beyond the first few would land folded away.
+                if self.creation_pinned_repositories.len() > 4 {
+                    self.creation_repos_show_all = true;
+                }
+                self.refresh_creation_repo_statuses(ctx);
+                ctx.notify();
+            }
+            WorkspaceAction::ToggleCreationEnvironment => {
+                self.prompt_environment_open = !self.prompt_environment_open;
+                // Opening the card reads the working tree for its Changes
+                // row (off-thread; the row fills in when git answers).
+                if self.prompt_environment_open {
+                    self.refresh_creation_changes(ctx);
+                }
+                ctx.notify();
+            }
             WorkspaceAction::TogglePortsPanel => {
                 self.ports_open = !self.ports_open;
+                self.ports_local_open = false;
                 if self.ports_open {
                     self.language_services_open = false;
                 }
@@ -598,9 +669,30 @@ impl WorkspaceView {
 const AGENT_USAGE_POLL: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl WorkspaceView {
-    /// Re-read every agent account's limits off the UI thread.
+    /// Re-read every agent account's limits off the UI thread, and ask the
+    /// providers for any account whose live reading is older than five
+    /// minutes (one after a failure); fresher ones come from memory.
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn refresh_agent_usage(&mut self, ctx: &mut ViewContext<Self>) {
+        self.reread_agent_usage(ctx);
+        if !self.agent_usage_live_loading {
+            self.agent_usage_live_loading = true;
+            // Network and child processes: blocking work, off the shared pool.
+            let check = crate::bg::run_result(|| {
+                dragent_host::agent_usage_live::refresh_due();
+                Ok::<_, String>(())
+            });
+            ctx.spawn(check, |view, _, ctx| {
+                view.agent_usage_live_loading = false;
+                view.reread_agent_usage(ctx);
+            });
+        }
+        self.refresh_rail_tokens(ctx);
+    }
+
+    /// Read the accounts' latest readings (files and memory) off the UI thread.
+    #[cfg(not(target_family = "wasm"))]
+    fn reread_agent_usage(&mut self, ctx: &mut ViewContext<Self>) {
         if self.agent_usage_loading {
             return;
         }
@@ -615,6 +707,48 @@ impl WorkspaceView {
                 }
             },
         );
+    }
+
+    /// Re-read each agent's recent token use (the usage card's Details) off
+    /// the UI thread: reading conversations is blocking file work.
+    #[cfg(not(target_family = "wasm"))]
+    fn refresh_rail_tokens(&mut self, ctx: &mut ViewContext<Self>) {
+        use dragent_host::token_usage;
+        if self.rail_tokens_loading {
+            return;
+        }
+        self.rail_tokens_loading = true;
+        let read = crate::bg::run_result(|| {
+            let rows = token_usage::collect();
+            let mut agents: Vec<String> = rows.iter().map(|row| row.agent.clone()).collect();
+            agents.sort();
+            agents.dedup();
+            Ok(agents
+                .into_iter()
+                .map(|agent| {
+                    let recent = super::rail_usage_card::RECENT_RANGES
+                        .map(|(_, days)| token_usage::recent(&rows, &agent, days));
+                    (agent, recent)
+                })
+                .collect::<std::collections::HashMap<_, _>>())
+        });
+        ctx.spawn(read, |view, recent, ctx| {
+            view.rail_tokens_loading = false;
+            if let Ok(recent) = recent {
+                if view.rail_token_recent != recent {
+                    view.rail_token_recent = recent;
+                    ctx.notify();
+                }
+            }
+        });
+    }
+
+    /// The usage ring whose card shows: the last one hovered, while the
+    /// pointer is on it or on its card.
+    pub(crate) fn rail_usage_card_tag(&self) -> Option<&str> {
+        self.rail_usage_card
+            .as_deref()
+            .filter(|_| self.rail_usage_ring_hovered || self.rail_usage_card_hovered)
     }
 
     /// Read the repository's star count and the person's star off the UI
@@ -633,9 +767,7 @@ impl WorkspaceView {
     /// only when that can't be done (no `gh`, signed out) does it open the
     /// repository in the system browser. Already starred: nothing to do.
     pub(crate) fn star_on_github(&mut self, ctx: &mut ViewContext<Self>) {
-        if crate::community::state().starred == Some(true)
-            || !crate::community::begin_starring()
-        {
+        if crate::community::state().starred == Some(true) || !crate::community::begin_starring() {
             return;
         }
         self.community_changed(ctx);
@@ -684,16 +816,27 @@ impl WorkspaceView {
                 .tabs
                 .iter()
                 .flat_map(|row| row.agents.iter())
-                .filter(|agent| agent.activity_known && matches!(agent.status, super::worktree_status::WorktreeAgentStatus::Working { .. }))
+                .filter(|agent| {
+                    agent.activity_known
+                        && matches!(
+                            agent.status,
+                            super::worktree_status::WorktreeAgentStatus::Working { .. }
+                        )
+                })
                 .count()
         });
         wake::set_window_agents_working(&super::desktop_catalog::contributor_key(self), working);
-        let dev = crate::settings::AppSettings::global().dev_permissions.clone();
+        let dev = crate::settings::AppSettings::global()
+            .dev_permissions
+            .clone();
         let mut items = Vec::new();
         #[cfg(not(target_family = "wasm"))]
         {
             // Agents are checked now and then on their own (every few hours).
-            super::status_updates::check_tools(self.prompt_installed_agents.iter().copied().collect(), false);
+            super::status_updates::check_tools(
+                self.prompt_installed_agents.iter().copied().collect(),
+                false,
+            );
             let (tools, _, _) = super::status_updates::tool_updates();
             if let Some(pill) = super::status_updates::render_updates_button(
                 &crate::autoupdate::update_state(),
@@ -749,14 +892,20 @@ impl WorkspaceView {
         &self,
         app: &AppContext,
         forwarded: &[u16],
-    ) -> (Vec<super::ports_bar::ListeningRow>, Vec<super::ports_bar::ListeningRow>) {
+    ) -> (
+        Vec<super::ports_bar::ListeningRow>,
+        Vec<super::ports_bar::ListeningRow>,
+    ) {
         #[cfg(not(target_family = "wasm"))]
         {
             // Each workspace's own folder, named as the workspace.
-            let roots: Vec<(std::path::PathBuf, String)> =
-                self.workspaces.iter().map(|w| (w.root.clone(), w.title.clone())).collect();
+            let roots: Vec<(std::path::PathBuf, String)> = self
+                .workspaces
+                .iter()
+                .map(|w| (w.root.clone(), w.title.clone()))
+                .collect();
             let (mut mine, mut external) = (Vec::new(), Vec::new());
-            for (workspace, p) in super::listening_ports::place(&super::listening_ports::listening(), &roots) {
+            for (workspace, p) in super::listening_ports::placed_listening(&roots) {
                 let row = super::ports_bar::ListeningRow {
                     port: p.port,
                     pid: p.pid,
@@ -769,7 +918,11 @@ impl WorkspaceView {
                     shared: forwarded.contains(&p.port),
                     stop_armed: self.port_stop_armed == Some(p.pid),
                 };
-                if workspace.is_some() { mine.push(row) } else { external.push(row) }
+                if workspace.is_some() {
+                    mine.push(row)
+                } else {
+                    external.push(row)
+                }
             }
             mine.sort_by(|a, b| a.workspace.cmp(&b.workspace).then(a.port.cmp(&b.port)));
             (mine, external)
@@ -812,7 +965,10 @@ impl WorkspaceView {
         ctx.spawn(rx, |view, result, ctx| {
             if let Ok((freed, failed)) = result {
                 view.disk_notice = Some(match failed {
-                    Some(error) => format!("Freed {}. One couldn't be cleared: {error}", super::status_load::size(freed)),
+                    Some(error) => format!(
+                        "Freed {}. One couldn't be cleared: {error}",
+                        super::status_load::size(freed)
+                    ),
                     None => format!("Freed {}.", super::status_load::size(freed)),
                 });
             }
@@ -823,33 +979,44 @@ impl WorkspaceView {
     /// Redraw while Disk space measures, so sizes show as they land.
     #[cfg(not(target_family = "wasm"))]
     fn redraw_while_disk_measures(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_millis(600)), |view, _, ctx| {
-            ctx.notify();
-            if view.disk_menu_open && super::status_disk::scan().measuring {
-                view.redraw_while_disk_measures(ctx);
-            }
-        });
+        ctx.spawn(
+            warpui::r#async::Timer::after(std::time::Duration::from_millis(600)),
+            |view, _, ctx| {
+                ctx.notify();
+                if view.disk_menu_open && super::status_disk::scan().measuring {
+                    view.redraw_while_disk_measures(ctx);
+                }
+            },
+        );
     }
 
     /// Keep the Load panel live while it's open.
     #[cfg(not(target_family = "wasm"))]
     fn redraw_while_load_open(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_secs(2)), |view, _, ctx| {
-            if view.load_menu_open {
-                ctx.notify();
-                view.redraw_while_load_open(ctx);
-            }
-        });
+        ctx.spawn(
+            warpui::r#async::Timer::after(std::time::Duration::from_secs(2)),
+            |view, _, ctx| {
+                if view.load_menu_open {
+                    ctx.notify();
+                    view.redraw_while_load_open(ctx);
+                }
+            },
+        );
     }
 
-    /// Every agent in this window, as the Load panel lists them: by
-    /// workspace, working ones first.
+    /// Every awake agent in this window, as the Load panel lists them: by
+    /// workspace, working ones first. Asleep agents (and workspaces whose
+    /// agents all sleep) are left out entirely: the panel is about what
+    /// is using the machine now.
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn load_agents(&self, app: &AppContext) -> Vec<super::status_load::LoadAgent> {
         use super::status_load::{AgentPhase, LoadAgent};
         use super::worktree_status::WorktreeAgentStatus as S;
-        let names: std::collections::HashMap<usize, String> =
-            self.workspaces.iter().map(|w| (w.id, w.title.clone())).collect();
+        let names: std::collections::HashMap<usize, String> = self
+            .workspaces
+            .iter()
+            .map(|w| (w.id, w.title.clone()))
+            .collect();
         let resources = &self.agent_resources;
         let mut agents: Vec<LoadAgent> = self.left_panel_view.read(app, |panel, _| {
             panel
@@ -881,7 +1048,10 @@ impl WorkspaceView {
                         tab_id: tab.id,
                         pane: agent.pane_id,
                         name: tab.label.clone(),
-                        tool: agent.tool.map(|t| t.label().to_string()).unwrap_or_else(|| "Agent".into()),
+                        tool: agent
+                            .tool
+                            .map(|t| t.label().to_string())
+                            .unwrap_or_else(|| "Agent".into()),
                         image: agent.image.clone(),
                         phase,
                         bytes: resources.memory_bytes.get(&agent.pane_id).copied(),
@@ -889,6 +1059,7 @@ impl WorkspaceView {
                 })
                 .collect()
         });
+        agents.retain(|agent| agent.phase != AgentPhase::Asleep);
         let rank = |p: AgentPhase| match p {
             AgentPhase::Working => 0,
             AgentPhase::NeedsYou => 1,
@@ -896,42 +1067,25 @@ impl WorkspaceView {
             AgentPhase::Idle => 3,
             AgentPhase::Asleep => 4,
         };
-        agents.sort_by(|a, b| a.workspace.cmp(&b.workspace).then(rank(a.phase).cmp(&rank(b.phase))));
+        agents.sort_by(|a, b| {
+            a.workspace
+                .cmp(&b.workspace)
+                .then(rank(a.phase).cmp(&rank(b.phase)))
+        });
         agents
     }
 
     /// Redraw now and then while an update check runs, so its result shows.
     #[cfg(not(target_family = "wasm"))]
     fn redraw_while_checking_updates(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_millis(700)), |view, _, ctx| {
-            ctx.notify();
-            if super::status_updates::tool_updates().2 {
-                view.redraw_while_checking_updates(ctx);
-            }
-        });
-    }
-
-    /// The header's agent usage chip.
-    #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn usage_chip(
-        &self,
-        header_mouse_state: impl Fn(&'static str) -> MouseStateHandle,
-    ) -> Option<Box<dyn Element>> {
-        Some(super::header_usage::render_usage_button(
-            self.ui_font,
-            &self.theme,
-            self.workspace_view_id,
-            header_mouse_state("agent_usage"),
-            super::header_usage::headline(&self.agent_usage),
-            self.usage_menu_open,
-        ))
-    }
-
-    #[cfg(target_family = "wasm")]
-    pub(crate) fn usage_chip(
-        &self,
-        _: impl Fn(&'static str) -> MouseStateHandle,
-    ) -> Option<Box<dyn Element>> {
-        None
+        ctx.spawn(
+            warpui::r#async::Timer::after(std::time::Duration::from_millis(700)),
+            |view, _, ctx| {
+                ctx.notify();
+                if super::status_updates::tool_updates().2 {
+                    view.redraw_while_checking_updates(ctx);
+                }
+            },
+        );
     }
 }
