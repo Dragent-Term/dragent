@@ -11,18 +11,26 @@
 //! simply gets no override: the shell is still spawned as a login shell
 //! (`-l`), so its own profile completes the job.
 
+// The cache and its probe run only off Windows, where a login shell sets
+// PATH/HOME; on Windows the public functions below are no-ops.
+#[cfg(not(windows))]
 use std::collections::{HashMap, HashSet};
+#[cfg(not(windows))]
 use std::sync::{Mutex, OnceLock};
+#[cfg(not(windows))]
 use std::time::{Duration, Instant};
 
 /// How long a captured login environment is served before a background
 /// re-capture replaces it. Long enough that a profile edit is picked up
 /// within minutes; short enough that a stale PATH never lingers a session.
+#[cfg(not(windows))]
 pub const LOGIN_ENV_TTL: Duration = Duration::from_secs(10 * 60);
 /// After a failed probe, wait this long before trying again (the stale
 /// value, if any, keeps serving meanwhile).
+#[cfg(not(windows))]
 const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(60);
 
+#[cfg(not(windows))]
 #[derive(Clone)]
 struct Entry {
     vars: Vec<(String, String)>,
@@ -30,6 +38,7 @@ struct Entry {
     failed_at: Option<Instant>,
 }
 
+#[cfg(not(windows))]
 impl Entry {
     fn fresh(&self) -> bool {
         self.failed_at.is_none() && self.captured_at.elapsed() < LOGIN_ENV_TTL
@@ -40,23 +49,27 @@ impl Entry {
     }
 }
 
+#[cfg(not(windows))]
 #[derive(Default)]
 struct Cache {
     entries: HashMap<(String, String), Entry>,
     in_flight: HashSet<(String, String)>,
 }
 
+#[cfg(not(windows))]
 fn cache() -> &'static Mutex<Cache> {
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(Cache::default()))
 }
 
+#[cfg(not(windows))]
 fn home_key() -> String {
     std::env::var("HOME").unwrap_or_default()
 }
 
 /// Start a background capture for `(shell, HOME)` unless one is already
 /// running. Caller must have decided a capture is due.
+#[cfg(not(windows))]
 fn spawn_capture(key: (String, String), shell: String) {
     std::thread::Builder::new()
         .name("dragent-login-env".into())

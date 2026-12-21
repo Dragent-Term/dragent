@@ -64,7 +64,7 @@ fn see_through_shim(program: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
         return None;
     }
     let dir = program.parent()?;
-    let text = fs::read_to_string(program).ok()?;
+    let text = std::fs::read_to_string(program).ok()?;
     let target = npm_shim_target(&text, dir).filter(|target| target.is_file())?;
     let target_extension = target
         .extension()
