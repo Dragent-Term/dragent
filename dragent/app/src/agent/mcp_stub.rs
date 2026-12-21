@@ -169,11 +169,7 @@ pub fn on_demand_prompt_line(_defs: &[(String, String, String)]) -> Option<Strin
     None
 }
 
-pub fn search_tools(
-    _query: &str,
-    _server: Option<&str>,
-    _max: usize,
-) -> Vec<McpToolSearchHit> {
+pub fn search_tools(_query: &str, _server: Option<&str>, _max: usize) -> Vec<McpToolSearchHit> {
     Vec::new()
 }
 

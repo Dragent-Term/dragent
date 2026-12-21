@@ -83,11 +83,15 @@ fn review_menu_note(
             .with_child(
                 Expanded::new(
                     1.0,
-                    Text::new(message.to_string(), ui_font, crate::theme::type_scale::small())
-                        .with_color(color)
-                        .soft_wrap(false)
-                        .with_clip(ClipConfig::ellipsis())
-                        .finish(),
+                    Text::new(
+                        message.to_string(),
+                        ui_font,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(color)
+                    .soft_wrap(false)
+                    .with_clip(ClipConfig::ellipsis())
+                    .finish(),
                 )
                 .finish(),
             )
@@ -343,9 +347,13 @@ pub fn render_attention_bell(
         if urgent {
             row = row.with_child(
                 Container::new(
-                    Text::new(count_label.clone(), ui_font, crate::theme::type_scale::caption())
-                        .with_color(badge_color)
-                        .finish(),
+                    Text::new(
+                        count_label.clone(),
+                        ui_font,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(badge_color)
+                    .finish(),
                 )
                 .with_padding_left(5.0)
                 .with_padding_right(5.0)
@@ -592,11 +600,15 @@ fn automation_notice_row(
                                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                                 .with_spacing(2.0)
                                 .with_child(
-                                    Text::new(name.clone(), ui_font, crate::theme::type_scale::small())
-                                        .with_color(theme_owned.main_text())
-                                        .soft_wrap(false)
-                                        .with_clip(ClipConfig::ellipsis())
-                                        .finish(),
+                                    Text::new(
+                                        name.clone(),
+                                        ui_font,
+                                        crate::theme::type_scale::small(),
+                                    )
+                                    .with_color(theme_owned.main_text())
+                                    .soft_wrap(false)
+                                    .with_clip(ClipConfig::ellipsis())
+                                    .finish(),
                                 )
                                 .with_child(
                                     Text::new(

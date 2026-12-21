@@ -41,14 +41,30 @@ pub fn register_bindings(ctx: &mut warpui::AppContext) {
         FixedBinding::new("cmdorctrl-]", BrowserAction::Forward, context.clone()),
         FixedBinding::new("cmdorctrl-f", BrowserAction::Find, context.clone()),
         FixedBinding::new("cmdorctrl-g", BrowserAction::FindNext(1), context.clone()),
-        FixedBinding::new("cmdorctrl-shift-G", BrowserAction::FindNext(-1), context.clone()),
+        FixedBinding::new(
+            "cmdorctrl-shift-G",
+            BrowserAction::FindNext(-1),
+            context.clone(),
+        ),
         FixedBinding::new("cmdorctrl-=", BrowserAction::Zoom(1), context.clone()),
         FixedBinding::new("cmdorctrl--", BrowserAction::Zoom(-1), context.clone()),
         FixedBinding::new("cmdorctrl-0", BrowserAction::Zoom(0), context.clone()),
-        FixedBinding::new("cmdorctrl-shift-M", BrowserAction::ToggleMobile, context.clone()),
-        FixedBinding::new("cmdorctrl-shift-D", BrowserAction::ToggleDesign, context.clone()),
+        FixedBinding::new(
+            "cmdorctrl-shift-M",
+            BrowserAction::ToggleMobile,
+            context.clone(),
+        ),
+        FixedBinding::new(
+            "cmdorctrl-shift-D",
+            BrowserAction::ToggleDesign,
+            context.clone(),
+        ),
         // A real keystroke, not page script, sends design notes to an agent.
-        FixedBinding::new("cmdorctrl-enter", BrowserAction::SendDesign, context.clone()),
+        FixedBinding::new(
+            "cmdorctrl-enter",
+            BrowserAction::SendDesign,
+            context.clone(),
+        ),
         FixedBinding::new("escape", BrowserAction::Escape, context),
     ]);
 }

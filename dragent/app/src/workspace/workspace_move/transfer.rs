@@ -141,10 +141,7 @@ pub fn inspect_source(root: &Path) -> Result<SourceInfo, String> {
         .filter(|output| output.status.success())
         .map(|output| text(&output))
         .filter(|url| !url.is_empty());
-    let status = git(
-        root,
-        &["status", "--porcelain", "--untracked-files=normal"],
-    )?;
+    let status = git(root, &["status", "--porcelain", "--untracked-files=normal"])?;
     if !status.status.success() {
         return Err(format!(
             "Could not read this workspace's git status: {}",
@@ -271,7 +268,12 @@ fn base_commit(root: &Path, branch: &str, head: &str) -> Option<String> {
     let mut candidates: Vec<String> = Vec::new();
     if let Ok(upstream) = ok_text(
         root,
-        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", &format!("{branch}@{{upstream}}")],
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            &format!("{branch}@{{upstream}}"),
+        ],
     ) {
         if !upstream.is_empty() {
             candidates.push(upstream);
@@ -292,9 +294,12 @@ fn base_commit(root: &Path, branch: &str, head: &str) -> Option<String> {
         if candidate == branch {
             continue;
         }
-        let verified = git(root, &["rev-parse", "--verify", &format!("{candidate}^{{commit}}")])
-            .ok()
-            .is_some_and(|output| output.status.success());
+        let verified = git(
+            root,
+            &["rev-parse", "--verify", &format!("{candidate}^{{commit}}")],
+        )
+        .ok()
+        .is_some_and(|output| output.status.success());
         if !verified {
             continue;
         }
@@ -449,7 +454,11 @@ fn checked_out_worktree(
 fn branch_commit(dest_project_root: &Path, branch: &str) -> Option<String> {
     let output = git(
         dest_project_root,
-        &["rev-parse", "--verify", &format!("refs/heads/{branch}^{{commit}}")],
+        &[
+            "rev-parse",
+            "--verify",
+            &format!("refs/heads/{branch}^{{commit}}"),
+        ],
     )
     .ok()?;
     output
@@ -460,8 +469,11 @@ fn branch_commit(dest_project_root: &Path, branch: &str) -> Option<String> {
 }
 
 fn is_ancestor(dest_project_root: &Path, old: &str, new: &str) -> bool {
-    git(dest_project_root, &["merge-base", "--is-ancestor", old, new])
-        .is_ok_and(|output| output.status.success())
+    git(
+        dest_project_root,
+        &["merge-base", "--is-ancestor", old, new],
+    )
+    .is_ok_and(|output| output.status.success())
 }
 
 fn set_branch_ref(dest_project_root: &Path, branch: &str, commit: &str) -> Result<(), String> {
@@ -645,14 +657,8 @@ fn materialise_worktree(
 /// Move the workspace: pack at the source, transfer in memory over the
 /// host connections, unpack and check out at the destination. The
 /// source is only read. Blocking; call from `spawn_blocking`.
-pub fn execute_move(
-    plan: &MovePlan,
-    progress: &dyn Fn(&str),
-) -> Result<MoveOutcome, String> {
-    progress(&format!(
-        "Reading {}…",
-        plan.source_label
-    ));
+pub fn execute_move(plan: &MovePlan, progress: &dyn Fn(&str)) -> Result<MoveOutcome, String> {
+    progress(&format!("Reading {}…", plan.source_label));
     let source = inspect_source(&plan.source_root)?;
     let branch = source.branch.clone();
     let head = source.head.clone();
@@ -678,10 +684,7 @@ pub fn execute_move(
         unbundle_at(&plan.dest_project_root, &full)
             .map_err(|retry| format!("{error} (retry also failed: {retry})"))?;
     }
-    let object = git(
-        &plan.dest_project_root,
-        &["cat-file", "-t", &head],
-    )?;
+    let object = git(&plan.dest_project_root, &["cat-file", "-t", &head])?;
     if !object.status.success() || text(&object) != "commit" {
         return Err(format!(
             "The transferred commits didn't arrive intact on {} (missing {head}).",
@@ -803,24 +806,49 @@ mod tests {
         let source = temp.join("source-clone");
         run(
             &temp,
-            &["clone", "-q", origin.to_str().unwrap(), source.to_str().unwrap()],
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                source.to_str().unwrap(),
+            ],
         );
-        run(&source, &["config", "user.email", "move-test@example.invalid"]);
+        run(
+            &source,
+            &["config", "user.email", "move-test@example.invalid"],
+        );
         run(&source, &["config", "user.name", "Move Test"]);
         run(&source, &["checkout", "-q", "feature/move-me"]);
         std::fs::write(source.join("file.txt"), "feature + edits\n").unwrap();
         std::fs::write(source.join("notes.bin"), [0u8, 1, 2, 250]).unwrap();
-        run(&source, &["remote", "set-url", "origin", "git@github.com:acme/app.git"]);
+        run(
+            &source,
+            &["remote", "set-url", "origin", "git@github.com:acme/app.git"],
+        );
 
         // Destination clone standing in for the destination machine.
-        let dest = temp.join(format!("dest-clone-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let dest = temp.join(format!(
+            "dest-clone-{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..8]
+        ));
         run(
             &temp,
-            &["clone", "-q", origin.to_str().unwrap(), dest.to_str().unwrap()],
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                dest.to_str().unwrap(),
+            ],
         );
-        run(&dest, &["config", "user.email", "move-test@example.invalid"]);
+        run(
+            &dest,
+            &["config", "user.email", "move-test@example.invalid"],
+        );
         run(&dest, &["config", "user.name", "Move Test"]);
-        run(&dest, &["remote", "set-url", "origin", "git@github.com:acme/app.git"]);
+        run(
+            &dest,
+            &["remote", "set-url", "origin", "git@github.com:acme/app.git"],
+        );
         // The clone checked out the origin's branch (the feature); a
         // real destination machine sits on its own branch with the
         // feature present only as a remote ref. Put it on main and
@@ -833,7 +861,10 @@ mod tests {
         assert_eq!(source_info.head, head);
         assert!(source_info.dirty);
         assert_eq!(
-            find_matching_project(&[origin.clone(), dest.clone()], source_info.origin.as_deref()),
+            find_matching_project(
+                &[origin.clone(), dest.clone()],
+                source_info.origin.as_deref()
+            ),
             Some(dest.canonicalize().unwrap()),
             "the matching checkout is found by remote URL, skipping the origin itself"
         );
@@ -863,15 +894,27 @@ mod tests {
             vec![0u8, 1, 2, 250]
         );
         assert_eq!(run(&outcome.dest_worktree, &["rev-parse", "HEAD"]), head);
-        assert_eq!(run(&outcome.dest_worktree, &["branch", "--show-current"]), "feature/move-me");
+        assert_eq!(
+            run(&outcome.dest_worktree, &["branch", "--show-current"]),
+            "feature/move-me"
+        );
         let dest_status = run(&outcome.dest_worktree, &["status", "--porcelain"]);
-        assert!(dest_status.contains("file.txt"), "edits carried: {dest_status}");
-        assert!(dest_status.contains("notes.bin"), "untracked carried: {dest_status}");
+        assert!(
+            dest_status.contains("file.txt"),
+            "edits carried: {dest_status}"
+        );
+        assert!(
+            dest_status.contains("notes.bin"),
+            "untracked carried: {dest_status}"
+        );
 
         // The source is untouched: same HEAD, status and real index.
         assert_eq!(run(&source, &["rev-parse", "HEAD"]), head);
         assert_eq!(run(&source, &["status", "--porcelain"]), before_status);
-        assert_eq!(run(&source, &["diff", "--cached", "--name-only"]), before_index);
+        assert_eq!(
+            run(&source, &["diff", "--cached", "--name-only"]),
+            before_index
+        );
         assert_eq!(
             std::fs::read_to_string(source.join("file.txt")).unwrap(),
             "feature + edits\n"
@@ -893,18 +936,34 @@ mod tests {
         let source = temp.join("source-clone");
         run(
             &temp,
-            &["clone", "-q", origin.to_str().unwrap(), source.to_str().unwrap()],
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                source.to_str().unwrap(),
+            ],
         );
         run(&source, &["checkout", "-q", "feature/move-me"]);
         std::fs::write(source.join("file.txt"), "source edits\n").unwrap();
 
         // Destination: the same branch at a divergent commit.
-        let dest = temp.join(format!("dest-clone-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
+        let dest = temp.join(format!(
+            "dest-clone-{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..8]
+        ));
         run(
             &temp,
-            &["clone", "-q", origin.to_str().unwrap(), dest.to_str().unwrap()],
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                dest.to_str().unwrap(),
+            ],
         );
-        run(&dest, &["config", "user.email", "move-test@example.invalid"]);
+        run(
+            &dest,
+            &["config", "user.email", "move-test@example.invalid"],
+        );
         run(&dest, &["config", "user.name", "Move Test"]);
         run(&dest, &["checkout", "-q", "feature/move-me"]);
         commit_file(&dest, "file.txt", "divergent\n", "divergent work");
@@ -930,7 +989,11 @@ mod tests {
         // The destination branch was not rewound, and no worktree appeared.
         assert_eq!(run(&dest, &["rev-parse", "feature/move-me"]), dest_head);
         let list = run(&dest, &["worktree", "list", "--porcelain"]);
-        assert_eq!(list.matches("feature/move-me").count(), 0, "no moved worktree: {list}");
+        assert_eq!(
+            list.matches("feature/move-me").count(),
+            0,
+            "no moved worktree: {list}"
+        );
         let _ = std::fs::remove_dir_all(&temp);
     }
 
@@ -944,7 +1007,12 @@ mod tests {
         let dest = temp.join("dest-clone");
         run(
             &temp,
-            &["clone", "-q", origin.to_str().unwrap(), dest.to_str().unwrap()],
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                dest.to_str().unwrap(),
+            ],
         );
         commit_file(&origin, "file.txt", "b\n", "b");
         let base = run(&origin, &["rev-parse", "HEAD"]);

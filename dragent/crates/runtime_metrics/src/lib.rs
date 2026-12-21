@@ -1,8 +1,8 @@
 //! Low-overhead process and rendering measurements used by benchmarks and
 //! diagnostics. Recording is atomic and allocation-free on frame paths.
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 static STARTED_AT: OnceLock<Instant> = OnceLock::new();

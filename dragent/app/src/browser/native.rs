@@ -252,7 +252,8 @@ impl Engine {
                 // sign-in. Not on Linux: there the webview library builds
                 // popups only under a GTK application window, and the pane's
                 // child webview has none (it would panic), so popups stay tabs.
-                if cfg!(not(target_os = "linux")) && is_sign_in_popup(&url, features.size.is_some()) {
+                if cfg!(not(target_os = "linux")) && is_sign_in_popup(&url, features.size.is_some())
+                {
                     return wry::NewWindowResponse::Allow;
                 }
                 // Links that target a new window open as a new browser tab.
@@ -514,7 +515,11 @@ impl Engine {
         #[cfg(target_os = "windows")]
         {
             use wry::WebViewExtWindows;
-            let _ = self.view.set_theme(if dark { wry::Theme::Dark } else { wry::Theme::Light });
+            let _ = self.view.set_theme(if dark {
+                wry::Theme::Dark
+            } else {
+                wry::Theme::Light
+            });
         }
         #[cfg(target_os = "linux")]
         {
@@ -1001,7 +1006,11 @@ mod mac {
         use objc2::runtime::AnyObject;
         use objc2::{class, msg_send};
         use objc2_foundation::NSString;
-        let name = NSString::from_str(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" });
+        let name = NSString::from_str(if dark {
+            "NSAppearanceNameDarkAqua"
+        } else {
+            "NSAppearanceNameAqua"
+        });
         unsafe {
             let appearance: *mut AnyObject =
                 msg_send![class!(NSAppearance), appearanceNamed: &*name];
@@ -1275,12 +1284,27 @@ mod tests {
     fn sign_in_popups_stay_popups() {
         use super::is_sign_in_popup;
         assert!(is_sign_in_popup("https://example.com/anything", true));
-        assert!(is_sign_in_popup("https://accounts.google.com/o/oauth2/v2/auth?x=1", false));
-        assert!(is_sign_in_popup("https://appleid.apple.com/auth/authorize", false));
-        assert!(is_sign_in_popup("https://github.com/login/oauth/authorize", false));
-        assert!(is_sign_in_popup("https://claude.ai/oauth/authorize?code=1", false));
+        assert!(is_sign_in_popup(
+            "https://accounts.google.com/o/oauth2/v2/auth?x=1",
+            false
+        ));
+        assert!(is_sign_in_popup(
+            "https://appleid.apple.com/auth/authorize",
+            false
+        ));
+        assert!(is_sign_in_popup(
+            "https://github.com/login/oauth/authorize",
+            false
+        ));
+        assert!(is_sign_in_popup(
+            "https://claude.ai/oauth/authorize?code=1",
+            false
+        ));
         assert!(!is_sign_in_popup("https://docs.rs/wry", false));
-        assert!(!is_sign_in_popup("https://github.com/rust-lang/rust", false));
+        assert!(!is_sign_in_popup(
+            "https://github.com/rust-lang/rust",
+            false
+        ));
         assert!(!is_sign_in_popup("not a url", false));
     }
 

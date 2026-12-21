@@ -104,7 +104,9 @@ impl AgentCommand {
             if valid {
                 Ok(reference)
             } else {
-                Err(invalid("Name an element from `dragent browser snapshot`, such as e3."))
+                Err(invalid(
+                    "Name an element from `dragent browser snapshot`, such as e3.",
+                ))
             }
         };
         Ok(match tool {
@@ -171,7 +173,10 @@ impl AgentCommand {
                     .map(PathBuf::from),
             ),
             "picture" => Self::Picture(PathBuf::from(
-                arguments["path"].as_str().filter(|path| !path.is_empty()).ok_or_else(|| invalid("Say where to save the picture."))?,
+                arguments["path"]
+                    .as_str()
+                    .filter(|path| !path.is_empty())
+                    .ok_or_else(|| invalid("Say where to save the picture."))?,
             )),
             "back" => Self::Back,
             "forward" => Self::Forward,
@@ -210,7 +215,11 @@ impl AgentCommand {
             Self::Eval { script, settle, .. } => format!("evaluate({}, {settle})", quote(script)),
             Self::Console { clear, errors_only } => format!(
                 "readConsole({clear}, {})",
-                if *errors_only { r#"["error", "network"]"# } else { "null" }
+                if *errors_only {
+                    r#"["error", "network"]"#
+                } else {
+                    "null"
+                }
             ),
             Self::Dialog { accept, text } => format!(
                 "dialog({accept}, {})",
@@ -243,11 +252,26 @@ fn page_value(raw: &str) -> Result<Value, String> {
     if let Some(error) = value["error"].as_str() {
         let code = value["code"].as_str().unwrap_or("page_error");
         let (status, next) = match code {
-            "stale_ref" => (Status::InvalidTarget, "`dragent browser snapshot`, then use its references."),
-            "element_disabled" => (Status::InvalidTarget, "Snapshot again to see what the page wants first."),
-            "no_such_option" | "invalid_input" => (Status::InvalidInput, "Use one of the values the answer lists."),
-            "unsupported" => (Status::Unsupported, "Ask the person to do this step in the browser pane."),
-            _ => (Status::Failed, "Read `dragent browser console` for what the page logged."),
+            "stale_ref" => (
+                Status::InvalidTarget,
+                "`dragent browser snapshot`, then use its references.",
+            ),
+            "element_disabled" => (
+                Status::InvalidTarget,
+                "Snapshot again to see what the page wants first.",
+            ),
+            "no_such_option" | "invalid_input" => (
+                Status::InvalidInput,
+                "Use one of the values the answer lists.",
+            ),
+            "unsupported" => (
+                Status::Unsupported,
+                "Ask the person to do this step in the browser pane.",
+            ),
+            _ => (
+                Status::Failed,
+                "Read `dragent browser console` for what the page logged.",
+            ),
         };
         return Err(failure(status, code, error, next));
     }
@@ -284,8 +308,12 @@ pub fn progress(raw: &str) -> Result<Progress, String> {
         return Ok(Progress::Started(id));
     }
     match value["met"].as_bool() {
-        Some(true) => Ok(Progress::Met(value["detail"].as_str().unwrap_or_default().to_string())),
-        Some(false) => Ok(Progress::Waiting(value["detail"].as_str().unwrap_or_default().to_string())),
+        Some(true) => Ok(Progress::Met(
+            value["detail"].as_str().unwrap_or_default().to_string(),
+        )),
+        Some(false) => Ok(Progress::Waiting(
+            value["detail"].as_str().unwrap_or_default().to_string(),
+        )),
         // An `evaluate` that didn't return a promise: its value at once.
         None => Ok(Progress::Met(match value {
             Value::String(text) => text,
@@ -360,11 +388,22 @@ mod tests {
 
     #[test]
     fn an_inline_script_is_built_into_the_call_not_handed_to_eval() {
-        let inline = AgentCommand::parse("eval", &json!({"script": "document.title // why", "inline": true})).unwrap();
+        let inline = AgentCommand::parse(
+            "eval",
+            &json!({"script": "document.title // why", "inline": true}),
+        )
+        .unwrap();
         let call = inline.script().unwrap();
-        assert!(call.ends_with("evaluate(null, false, () => (document.title // why\n))"), "{call}");
-        let text = AgentCommand::parse("eval", &json!({"script": "document.title", "await": true})).unwrap();
-        assert!(text.script().unwrap().ends_with(r#"evaluate("document.title", true)"#));
+        assert!(
+            call.ends_with("evaluate(null, false, () => (document.title // why\n))"),
+            "{call}"
+        );
+        let text = AgentCommand::parse("eval", &json!({"script": "document.title", "await": true}))
+            .unwrap();
+        assert!(text
+            .script()
+            .unwrap()
+            .ends_with(r#"evaluate("document.title", true)"#));
     }
 
     use super::*;
@@ -385,19 +424,30 @@ mod tests {
         assert!(AgentCommand::parse("open", &json!({"url": "file:///etc/hosts"})).is_err());
         assert!(AgentCommand::parse("teleport", &json!({})).is_err());
         assert_eq!(
-            AgentCommand::parse("wait", &json!({"text": "Welcome", "idle": true, "timeout": 5})).unwrap(),
+            AgentCommand::parse(
+                "wait",
+                &json!({"text": "Welcome", "idle": true, "timeout": 5})
+            )
+            .unwrap(),
             AgentCommand::Wait {
                 conditions: json!({"text": "Welcome", "idle": true}),
                 timeout: Duration::from_secs(5),
             }
         );
-        for bad in [json!({}), json!({"text": "x", "timeout": 600}), json!({"ref_gone": "#x"})] {
+        for bad in [
+            json!({}),
+            json!({"text": "x", "timeout": 600}),
+            json!({"ref_gone": "#x"}),
+        ] {
             let refused = Failure::from_error(&AgentCommand::parse("wait", &bad).unwrap_err());
             assert_eq!(refused.status, Status::InvalidInput, "{bad}");
         }
         assert_eq!(
             AgentCommand::parse("dialog", &json!({"answer": "accept", "text": "Ada"})).unwrap(),
-            AgentCommand::Dialog { accept: true, text: Some("Ada".into()) }
+            AgentCommand::Dialog {
+                accept: true,
+                text: Some("Ada".into())
+            }
         );
         assert!(AgentCommand::parse("dialog", &json!({"answer": "maybe"})).is_err());
     }
@@ -434,10 +484,24 @@ mod tests {
             )
             .unwrap_err(),
         );
-        assert_eq!((stale.status, stale.code.as_str(), stale.message.as_str()), (Status::InvalidTarget, "stale_ref", "gone"));
-        assert_eq!(progress(&raw(json!({"ok": {"met": false, "detail": "still loading"}}))), Ok(Progress::Waiting("still loading".into())));
-        assert_eq!(progress(&raw(json!({"ok": {"pending": 3}}))), Ok(Progress::Started(3)));
-        assert_eq!(progress(&raw(json!({"ok": "42"}))), Ok(Progress::Met("42".into())));
+        assert_eq!(
+            (stale.status, stale.code.as_str(), stale.message.as_str()),
+            (Status::InvalidTarget, "stale_ref", "gone")
+        );
+        assert_eq!(
+            progress(&raw(
+                json!({"ok": {"met": false, "detail": "still loading"}})
+            )),
+            Ok(Progress::Waiting("still loading".into()))
+        );
+        assert_eq!(
+            progress(&raw(json!({"ok": {"pending": 3}}))),
+            Ok(Progress::Started(3))
+        );
+        assert_eq!(
+            progress(&raw(json!({"ok": "42"}))),
+            Ok(Progress::Met("42".into()))
+        );
         let text = answer(
             &AgentCommand::Snapshot,
             &raw(json!({"ok": {
@@ -452,7 +516,10 @@ mod tests {
         assert!(text.starts_with("Page: Login\nURL: http://localhost:3000/login\n"));
         assert!(text.contains("  [e2] button \"Sign in\""));
         assert!(text.contains("Alerts and status messages:\n  Wrong password"));
-        assert!(!text.contains("Open dialogs"), "empty sections are left out");
+        assert!(
+            !text.contains("Open dialogs"),
+            "empty sections are left out"
+        );
         assert!(text.contains("Visible text:\nWelcome back"));
         assert!(answer(&AgentCommand::Snapshot, "not json").is_err());
     }

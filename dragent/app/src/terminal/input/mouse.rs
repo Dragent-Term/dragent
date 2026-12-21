@@ -19,7 +19,11 @@ pub fn modifiers_from_ui(mods: ModifiersState) -> MouseModifiers {
 /// The first grid row's offset in the alt-screen viewport, matching where
 /// the grid is drawn (see [`alt_grid_top`]).
 fn grid_top(size: SizeInfo) -> f32 {
-    alt_grid_top(size.viewport_height_px, size.rows as usize, size.cell_height)
+    alt_grid_top(
+        size.viewport_height_px,
+        size.rows as usize,
+        size.cell_height,
+    )
 }
 
 /// Map a pointer position inside the alt-screen viewport to a zero-based grid cell.

@@ -148,7 +148,9 @@ impl ActivityTile {
                         vec2f(SPINNER_STROKE, SPINNER_STROKE),
                     ))
                     .with_background(mark.color)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(SPINNER_STROKE / 2.0)));
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                        SPINNER_STROKE / 2.0,
+                    )));
             }
         } else {
             ctx.scene
@@ -538,7 +540,13 @@ pub(crate) struct EdgeLap {
 
 impl EdgeLap {
     pub(crate) fn new(child: Box<dyn Element>, color: ColorU, radius: f32) -> Self {
-        Self { child, color, radius, origin: None, size: None }
+        Self {
+            child,
+            color,
+            radius,
+            origin: None,
+            size: None,
+        }
     }
 }
 
@@ -557,25 +565,44 @@ fn rounded_rect_point(size: Vector2F, radius: f32, t: f32) -> Vector2F {
         let angle = start + along / r.max(0.001);
         vec2f(cx + r * angle.cos(), cy + r * angle.sin())
     };
-    if d < straight_x { return vec2f(r + d, 0.0); }
+    if d < straight_x {
+        return vec2f(r + d, 0.0);
+    }
     d -= straight_x;
-    if d < arc { return corner(w - r, r, -FRAC_PI_2, d); }
+    if d < arc {
+        return corner(w - r, r, -FRAC_PI_2, d);
+    }
     d -= arc;
-    if d < straight_y { return vec2f(w, r + d); }
+    if d < straight_y {
+        return vec2f(w, r + d);
+    }
     d -= straight_y;
-    if d < arc { return corner(w - r, h - r, 0.0, d); }
+    if d < arc {
+        return corner(w - r, h - r, 0.0, d);
+    }
     d -= arc;
-    if d < straight_x { return vec2f(w - r - d, h); }
+    if d < straight_x {
+        return vec2f(w - r - d, h);
+    }
     d -= straight_x;
-    if d < arc { return corner(r, h - r, FRAC_PI_2, d); }
+    if d < arc {
+        return corner(r, h - r, FRAC_PI_2, d);
+    }
     d -= arc;
-    if d < straight_y { return vec2f(0.0, h - r - d); }
+    if d < straight_y {
+        return vec2f(0.0, h - r - d);
+    }
     d -= straight_y;
     corner(r, r, std::f32::consts::PI, d.min(arc))
 }
 
 impl Element for EdgeLap {
-    fn layout(&mut self, constraint: SizeConstraint, ctx: &mut LayoutContext, app: &AppContext) -> Vector2F {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
         let size = self.child.layout(constraint, ctx, app);
         self.size = Some(size);
         size
@@ -601,14 +628,27 @@ impl Element for EdgeLap {
             let t = index as f32 / (samples - 1) as f32;
             let at = origin + rounded_rect_point(size, self.radius, head - TAIL * (1.0 - t));
             ctx.scene
-                .draw_rect_without_hit_recording(RectF::new(at - vec2f(STROKE / 2.0, STROKE / 2.0), vec2f(STROKE, STROKE)))
-                .with_background(ColorU::new(self.color.r, self.color.g, self.color.b, (255.0 * t.powf(1.6)) as u8))
+                .draw_rect_without_hit_recording(RectF::new(
+                    at - vec2f(STROKE / 2.0, STROKE / 2.0),
+                    vec2f(STROKE, STROKE),
+                ))
+                .with_background(ColorU::new(
+                    self.color.r,
+                    self.color.g,
+                    self.color.b,
+                    (255.0 * t.powf(1.6)) as u8,
+                ))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(STROKE / 2.0)));
         }
         ctx.repaint_after(Duration::from_millis(33));
     }
 
-    fn dispatch_event(&mut self, event: &DispatchedEvent, ctx: &mut EventContext, app: &AppContext) -> bool {
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
         self.child.dispatch_event(event, ctx, app)
     }
 
@@ -634,12 +674,24 @@ pub(crate) struct FacePulse {
 
 impl FacePulse {
     pub(crate) fn new(child: Box<dyn Element>, index: usize, count: usize, color: ColorU) -> Self {
-        Self { child, index, count: count.max(1), color, origin: None, size: None }
+        Self {
+            child,
+            index,
+            count: count.max(1),
+            color,
+            origin: None,
+            size: None,
+        }
     }
 }
 
 impl Element for FacePulse {
-    fn layout(&mut self, constraint: SizeConstraint, ctx: &mut LayoutContext, app: &AppContext) -> Vector2F {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
         let size = self.child.layout(constraint, ctx, app);
         self.size = Some(size);
         size
@@ -657,20 +709,39 @@ impl Element for FacePulse {
         // Each face has its turn in a 0.7 s slot; the ring rises and fades in it.
         let slot = 0.7;
         let cycle = slot * self.count as f32;
-        let now = START.get_or_init(Instant::now).elapsed().as_secs_f32().rem_euclid(cycle);
+        let now = START
+            .get_or_init(Instant::now)
+            .elapsed()
+            .as_secs_f32()
+            .rem_euclid(cycle);
         let local = ((now - slot * self.index as f32) / slot).clamp(0.0, 1.0);
         let glow = (local * std::f32::consts::PI).sin();
         if glow > 0.01 {
             let ring = 1.5;
             ctx.scene
-                .draw_rect_without_hit_recording(RectF::new(origin - vec2f(ring, ring), size + vec2f(2.0 * ring, 2.0 * ring)))
-                .with_border(Border::all(ring).with_border_color(ColorU::new(self.color.r, self.color.g, self.color.b, (230.0 * glow) as u8)))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(size.x() / 2.0 + ring)));
+                .draw_rect_without_hit_recording(RectF::new(
+                    origin - vec2f(ring, ring),
+                    size + vec2f(2.0 * ring, 2.0 * ring),
+                ))
+                .with_border(Border::all(ring).with_border_color(ColorU::new(
+                    self.color.r,
+                    self.color.g,
+                    self.color.b,
+                    (230.0 * glow) as u8,
+                )))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                    size.x() / 2.0 + ring,
+                )));
         }
         ctx.repaint_after(Duration::from_millis(33));
     }
 
-    fn dispatch_event(&mut self, event: &DispatchedEvent, ctx: &mut EventContext, app: &AppContext) -> bool {
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
         self.child.dispatch_event(event, ctx, app)
     }
 

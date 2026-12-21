@@ -715,7 +715,7 @@ mod tests {
             &ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: "app\t\tcrates\tREADME.md".into(),
                     color: None,
                     bg: None,
@@ -739,7 +739,7 @@ mod tests {
             ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: "app  crates  README.md".into(),
                     color: None,
                     bg: None,
@@ -750,7 +750,7 @@ mod tests {
             ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: "Cargo.toml".into(),
                     color: None,
                     bg: None,

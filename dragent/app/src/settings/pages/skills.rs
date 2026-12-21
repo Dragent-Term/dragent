@@ -130,21 +130,28 @@ fn skills_page_data(project_root: &std::path::Path) -> SkillsPageData {
     const TTL: Duration = Duration::from_secs(2);
     static DATA: LazyLock<RenderMemo<PathBuf, SkillsPageData>> =
         LazyLock::new(|| RenderMemo::new(TTL));
-    DATA.get(&project_root.to_path_buf(), Instant::now(), || SkillsPageData {
-        builtin: skill_discovery::built_in_skills(),
-        shared: skill_discovery::skills_for_scope(None),
-        project: skill_discovery::skills_for_scope(Some(project_root)),
-        effective: skill_discovery::discover_skills(project_root)
-            .into_iter()
-            .map(|skill| (skill.name.clone(), skill))
-            .collect(),
+    DATA.get(&project_root.to_path_buf(), Instant::now(), || {
+        SkillsPageData {
+            builtin: skill_discovery::built_in_skills(),
+            shared: skill_discovery::skills_for_scope(None),
+            project: skill_discovery::skills_for_scope(Some(project_root)),
+            effective: skill_discovery::discover_skills(project_root)
+                .into_iter()
+                .map(|skill| (skill.name.clone(), skill))
+                .collect(),
+        }
     })
 }
 
 pub fn render_skills(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     let ui = view.ui_font;
     let data = skills_page_data(&view.project_root);
-    let SkillsPageData { builtin, shared, project, effective } = data;
+    let SkillsPageData {
+        builtin,
+        shared,
+        project,
+        effective,
+    } = data;
     let query = view.skill_search_query.trim().to_lowercase();
     let total = builtin.len() + shared.len() + project.len();
     let mut page = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -285,11 +292,15 @@ fn skill_group(
                         .finish(),
                 )
                 .with_child(
-                    Text::new(skill.description.clone(), ui, crate::theme::type_scale::body())
-                        .with_color(theme.sub_text())
-                        .soft_wrap(false)
-                        .with_clip(ClipConfig::ellipsis())
-                        .finish(),
+                    Text::new(
+                        skill.description.clone(),
+                        ui,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text())
+                    .soft_wrap(false)
+                    .with_clip(ClipConfig::ellipsis())
+                    .finish(),
                 )
                 .with_child(
                     Text::new(
@@ -359,9 +370,13 @@ fn skill_group(
                     );
                 if model.read_by_other_agents {
                     details = details.with_child(
-                        Text::new(RESTART_NOTE.to_string(), ui, crate::theme::type_scale::small())
-                            .with_color(theme.sub_text())
-                            .finish(),
+                        Text::new(
+                            RESTART_NOTE.to_string(),
+                            ui,
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.sub_text())
+                        .finish(),
                     );
                 }
                 details = details.with_child(
@@ -396,9 +411,13 @@ fn skill_group(
                     }
                     if resources.len() > RESOURCE_LIMIT {
                         details = details.with_child(
-                            Text::new("and more in the skill folder", ui, crate::theme::type_scale::small())
-                                .with_color(theme.sub_text())
-                                .finish(),
+                            Text::new(
+                                "and more in the skill folder",
+                                ui,
+                                crate::theme::type_scale::small(),
+                            )
+                            .with_color(theme.sub_text())
+                            .finish(),
                         );
                     }
                 }

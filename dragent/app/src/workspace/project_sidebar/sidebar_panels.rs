@@ -107,9 +107,13 @@ pub(crate) fn render_quick_action_chip(
                         .finish(),
                 )
                 .with_child(
-                    Text::new(truncate(&action.command, 16), mono, crate::theme::text_size(META_SIZE))
-                        .with_color(theme.disabled_text())
-                        .finish(),
+                    Text::new(
+                        truncate(&action.command, 16),
+                        mono,
+                        crate::theme::text_size(META_SIZE),
+                    )
+                    .with_color(theme.disabled_text())
+                    .finish(),
                 )
                 .finish(),
         )
@@ -242,9 +246,13 @@ pub(crate) fn render_language_diagnostics_section(
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(7.0)
                         .with_child(
-                            Text::new(position_label.clone(), crate::fonts::ui_role(mono), crate::theme::text_size(META_SIZE))
-                                .with_color(severity_color)
-                                .finish(),
+                            Text::new(
+                                position_label.clone(),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::text_size(META_SIZE),
+                            )
+                            .with_color(severity_color)
+                            .finish(),
                         )
                         .with_child(
                             Expanded::new(
@@ -252,10 +260,14 @@ pub(crate) fn render_language_diagnostics_section(
                                 Flex::column()
                                     .with_main_axis_size(MainAxisSize::Min)
                                     .with_child(
-                                        Text::new(message.clone(), ui, crate::theme::text_size(META_SIZE))
-                                            .with_color(theme.main_text())
-                                            .soft_wrap(false)
-                                            .finish(),
+                                        Text::new(
+                                            message.clone(),
+                                            ui,
+                                            crate::theme::text_size(META_SIZE),
+                                        )
+                                        .with_color(theme.main_text())
+                                        .soft_wrap(false)
+                                        .finish(),
                                     )
                                     .with_child(
                                         Text::new(
@@ -311,9 +323,13 @@ pub(crate) fn render_language_diagnostics_section(
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(7.0)
                         .with_child(
-                            Text::new(position_label.clone(), crate::fonts::ui_role(mono), crate::theme::text_size(META_SIZE))
-                                .with_color(severity_color)
-                                .finish(),
+                            Text::new(
+                                position_label.clone(),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::text_size(META_SIZE),
+                            )
+                            .with_color(severity_color)
+                            .finish(),
                         )
                         .with_child(
                             Expanded::new(
@@ -376,10 +392,14 @@ pub(crate) fn render_project_section(
     let avatar = ConstrainedBox::new(
         Container::new(
             Align::new(
-                Text::new(letter, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                    .with_style(Properties::default().weight(Weight::Bold))
-                    .with_color(theme.accent)
-                    .finish(),
+                Text::new(
+                    letter,
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
+                )
+                .with_style(Properties::default().weight(Weight::Bold))
+                .with_color(theme.accent)
+                .finish(),
             )
             .finish(),
         )
@@ -410,11 +430,15 @@ pub(crate) fn render_project_section(
                             .finish(),
                     )
                     .with_child(
-                        Text::new(path_label(&project.path), ui, crate::theme::text_size(PATH_SIZE))
-                            .with_color(theme.sub_text())
-                            .soft_wrap(false)
-                            .with_clip(ClipConfig::ellipsis())
-                            .finish(),
+                        Text::new(
+                            path_label(&project.path),
+                            ui,
+                            crate::theme::text_size(PATH_SIZE),
+                        )
+                        .with_color(theme.sub_text())
+                        .soft_wrap(false)
+                        .with_clip(ClipConfig::ellipsis())
+                        .finish(),
                     )
                     .finish(),
             )
@@ -539,9 +563,13 @@ fn render_error_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
             .with_child(
-                Text::new(truncate(&err.message, 32), crate::fonts::ui_role(mono), crate::theme::text_size(SCRIPT_CMD_SIZE))
-                    .with_color(accent)
-                    .finish(),
+                Text::new(
+                    truncate(&err.message, 32),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::text_size(SCRIPT_CMD_SIZE),
+                )
+                .with_color(accent)
+                .finish(),
             )
             .with_child(
                 Container::new(
@@ -595,10 +623,14 @@ pub(crate) fn section_title(label: &str, ui: FamilyId, theme: &Theme) -> Box<dyn
 }
 
 pub(crate) fn section_title_inline(label: &str, ui: FamilyId, theme: &Theme) -> Box<dyn Element> {
-    Text::new(label.to_uppercase(), ui, crate::theme::text_size(SECTION_SIZE))
-        .with_style(Properties::default().weight(Weight::Bold))
-        .with_color(theme.disabled_text())
-        .finish()
+    Text::new(
+        label.to_uppercase(),
+        ui,
+        crate::theme::text_size(SECTION_SIZE),
+    )
+    .with_style(Properties::default().weight(Weight::Bold))
+    .with_color(theme.disabled_text())
+    .finish()
 }
 
 fn empty_label(text: &str, ui: FamilyId, theme: &Theme) -> Box<dyn Element> {
@@ -608,13 +640,17 @@ fn empty_label(text: &str, ui: FamilyId, theme: &Theme) -> Box<dyn Element> {
 }
 
 fn count_badge(label: String, color: ColorU, ui: FamilyId) -> Box<dyn Element> {
-    Container::new(Text::new(label, ui, crate::theme::text_size(BADGE_SIZE)).with_color(color).finish())
-        .with_padding_left(5.0)
-        .with_padding_right(5.0)
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
-        .with_background_color(with_alpha(color, 0.08))
-        .with_border(Border::all(1.0).with_border_color(with_alpha(color, 0.15)))
-        .finish()
+    Container::new(
+        Text::new(label, ui, crate::theme::text_size(BADGE_SIZE))
+            .with_color(color)
+            .finish(),
+    )
+    .with_padding_left(5.0)
+    .with_padding_right(5.0)
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
+    .with_background_color(with_alpha(color, 0.08))
+    .with_border(Border::all(1.0).with_border_color(with_alpha(color, 0.15)))
+    .finish()
 }
 
 fn kv_row(

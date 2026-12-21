@@ -11,7 +11,7 @@ use crate::mcp_config::McpServerEntry;
 
 use super::http::{self, Request};
 use super::token;
-use super::{GatewayState, encode_path_segment, error_body, json_headers};
+use super::{encode_path_segment, error_body, json_headers, GatewayState};
 
 /// Connecting to a slow server shouldn't hang an agent for minutes; a
 /// connected request is left without a read timeout so long tool calls and

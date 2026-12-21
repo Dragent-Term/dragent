@@ -167,7 +167,10 @@ pub(in crate::workspace) fn prompt_agent_command(binary: &str) -> Option<String>
 /// passes share one set so a full refresh costs one shell probe, not one per
 /// agent.
 #[cfg(not(target_os = "windows"))]
-pub(in crate::workspace) fn prompt_agent_command_in(binary: &str, dirs: &[PathBuf]) -> Option<String> {
+pub(in crate::workspace) fn prompt_agent_command_in(
+    binary: &str,
+    dirs: &[PathBuf],
+) -> Option<String> {
     find_executable_in(binary, dirs)
         .and_then(|path| path.to_str().map(str::to_string))
         .map(|path| crate::terminal::view::terminal_helpers::shell_quote(&path))
@@ -176,7 +179,10 @@ pub(in crate::workspace) fn prompt_agent_command_in(binary: &str, dirs: &[PathBu
 /// Windows has no shared dir set (`where` owns resolution); the precomputed
 /// argument is ignored so call sites stay uniform across platforms.
 #[cfg(target_os = "windows")]
-pub(in crate::workspace) fn prompt_agent_command_in(binary: &str, _dirs: &[PathBuf]) -> Option<String> {
+pub(in crate::workspace) fn prompt_agent_command_in(
+    binary: &str,
+    _dirs: &[PathBuf],
+) -> Option<String> {
     prompt_agent_command(binary)
 }
 
@@ -370,7 +376,9 @@ fn read_head(path: &Path, limit: u64) -> Option<Vec<u8>> {
     Some(head)
 }
 
-pub(crate) fn prompt_agent_launch_command(agent: super::super::action::PromptAgent) -> Option<String> {
+pub(crate) fn prompt_agent_launch_command(
+    agent: super::super::action::PromptAgent,
+) -> Option<String> {
     if agent == super::super::action::PromptAgent::Rovo {
         prompt_agent_command("rovodev").or_else(|| prompt_agent_command("acli"))
     } else {
@@ -425,7 +433,9 @@ pub(crate) fn default_agent_command_config(
         super::super::action::PromptAgent::Cline => ("--yolo", false),
         super::super::action::PromptAgent::CodeBuddy => ("--dangerously-skip-permissions", false),
         super::super::action::PromptAgent::Codebuff => ("", false),
-        super::super::action::PromptAgent::CommandCode => ("--trust --skip-onboarding --yolo", false),
+        super::super::action::PromptAgent::CommandCode => {
+            ("--trust --skip-onboarding --yolo", false)
+        }
         super::super::action::PromptAgent::Continue => ("--auto", false),
         super::super::action::PromptAgent::Freebuff => ("", false),
         // Goose has a distinct non-interactive prompt subcommand. Keeping
@@ -437,7 +447,9 @@ pub(crate) fn default_agent_command_config(
         super::super::action::PromptAgent::Letta => ("--yolo", false),
         super::super::action::PromptAgent::MiMoCode => ("--prompt", false),
         super::super::action::PromptAgent::Muse => ("", false),
-        super::super::action::PromptAgent::OhMyPi | super::super::action::PromptAgent::Pi => ("", false),
+        super::super::action::PromptAgent::OhMyPi | super::super::action::PromptAgent::Pi => {
+            ("", false)
+        }
         super::super::action::PromptAgent::PrimeAgent => ("", false),
         super::super::action::PromptAgent::Qoder => ("--yolo", false),
         super::super::action::PromptAgent::Qwen => ("--approval-mode=yolo -i", false),

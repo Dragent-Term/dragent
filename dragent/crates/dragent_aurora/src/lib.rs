@@ -115,7 +115,11 @@ const CURTAINS: [Curtain; 2] = [
     // accent rising from the right...
     Curtain {
         hem: 0.66,
-        waves: [(0.07, 0.9, 53.0, 3.1), (0.035, 2.1, 31.0, 5.2), (0.014, 4.9, 19.0, 0.4)],
+        waves: [
+            (0.07, 0.9, 53.0, 3.1),
+            (0.035, 2.1, 31.0, 5.2),
+            (0.014, 4.9, 19.0, 0.4),
+        ],
         reach: 0.4,
         span: (0.22, 1.15),
         strength: 0.95,
@@ -127,7 +131,11 @@ const CURTAINS: [Curtain; 2] = [
     // overlap like near and far mountains.
     Curtain {
         hem: 0.8,
-        waves: [(0.05, 1.4, 61.0, 0.9), (0.025, 3.2, 41.0, 2.8), (0.01, 6.7, 25.0, 4.6)],
+        waves: [
+            (0.05, 1.4, 61.0, 0.9),
+            (0.025, 3.2, 41.0, 2.8),
+            (0.01, 6.7, 25.0, 4.6),
+        ],
         reach: 0.3,
         span: (-0.15, 0.7),
         strength: 0.8,
@@ -141,13 +149,27 @@ const CURTAINS: [Curtain; 2] = [
 /// 0-6, lowercase rows 2-6, descenders reach row 8), `#` lit.
 fn glyph(letter: char) -> Option<[&'static str; 9]> {
     Some(match letter {
-        'D' => ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####.", ".....", "....."],
-        'r' => [".....", ".....", "#.##.", "##..#", "#....", "#....", "#....", ".....", "....."],
-        'a' => [".....", ".....", ".###.", "....#", ".####", "#...#", ".####", ".....", "....."],
-        'g' => [".....", ".....", ".####", "#...#", "#...#", ".####", "....#", "....#", ".###."],
-        'e' => [".....", ".....", ".###.", "#...#", "#####", "#....", ".###.", ".....", "....."],
-        'n' => [".....", ".....", "#.##.", "##..#", "#...#", "#...#", "#...#", ".....", "....."],
-        't' => [".#...", ".#...", "####.", ".#...", ".#...", ".#..#", "..##.", ".....", "....."],
+        'D' => [
+            "####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####.", ".....", ".....",
+        ],
+        'r' => [
+            ".....", ".....", "#.##.", "##..#", "#....", "#....", "#....", ".....", ".....",
+        ],
+        'a' => [
+            ".....", ".....", ".###.", "....#", ".####", "#...#", ".####", ".....", ".....",
+        ],
+        'g' => [
+            ".....", ".....", ".####", "#...#", "#...#", ".####", "....#", "....#", ".###.",
+        ],
+        'e' => [
+            ".....", ".....", ".###.", "#...#", "#####", "#....", ".###.", ".....", ".....",
+        ],
+        'n' => [
+            ".....", ".....", "#.##.", "##..#", "#...#", "#...#", "#...#", ".....", ".....",
+        ],
+        't' => [
+            ".#...", ".#...", "####.", ".#...", ".#...", ".#..#", "..##.", ".....", ".....",
+        ],
         _ => return None,
     })
 }
@@ -204,7 +226,10 @@ impl Banner {
     /// [`Banner::light`] with the column's sway given, and its shimmer
     /// asked for only on a lit letter pixel.
     fn light_with(&self, x: f32, y: f32, sway: f32, shimmer: impl FnOnce() -> f32) -> f32 {
-        let (u, v) = ((x - self.x0) / self.pixel, (y - self.y0 - sway) / self.pixel);
+        let (u, v) = (
+            (x - self.x0) / self.pixel,
+            (y - self.y0 - sway) / self.pixel,
+        );
         if u < 0.0 || v < 0.0 || v >= 9.0 {
             return 0.0;
         }
@@ -213,7 +238,9 @@ impl Banner {
         if within >= 5 {
             return 0.0;
         }
-        let Some(Some(rows)) = self.letters.get(letter) else { return 0.0 };
+        let Some(Some(rows)) = self.letters.get(letter) else {
+            return 0.0;
+        };
         if rows[row].as_bytes()[within] != b'#' {
             return 0.0;
         }
@@ -230,7 +257,9 @@ impl Banner {
         let width = (self.letters.len() * BANNER_ADVANCE - 1) as f32 * self.pixel;
         let pad = self.pixel * 1.5;
         let dx = (self.x0 - pad - x).max(x - self.x0 - width - pad).max(0.0);
-        let dy = (self.y0 - pad - y).max(y - self.y0 - self.pixel * 9.0 - pad).max(0.0);
+        let dy = (self.y0 - pad - y)
+            .max(y - self.y0 - self.pixel * 9.0 - pad)
+            .max(0.0);
         let edge = self.pixel * 4.0;
         // Well clear of the word (the distance is at least each of dx and
         // dy, the margin covers rounding): the full sky, skipping the root.
@@ -275,7 +304,9 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 
 /// A stable pseudo-random number in [0, 1) for an integer pair.
 fn hash(x: i32, y: i32, salt: u32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ salt.wrapping_mul(0xcb1a_b31f);
+    let mut h = (x as u32).wrapping_mul(0x8da6_b343)
+        ^ (y as u32).wrapping_mul(0xd816_3841)
+        ^ salt.wrapping_mul(0xcb1a_b31f);
     h ^= h >> 15;
     h = h.wrapping_mul(0x2c1b_3c6d);
     h ^= h >> 12;
@@ -300,7 +331,8 @@ fn noise2(x: f32, y: f32, salt: u32) -> f32 {
     let (ix, iy) = (ix as i32, iy as i32);
     let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
     let top = hash(ix, iy, salt) + (hash(ix + 1, iy, salt) - hash(ix, iy, salt)) * sx;
-    let bottom = hash(ix, iy + 1, salt) + (hash(ix + 1, iy + 1, salt) - hash(ix, iy + 1, salt)) * sx;
+    let bottom =
+        hash(ix, iy + 1, salt) + (hash(ix + 1, iy + 1, salt) - hash(ix, iy + 1, salt)) * sx;
     top + (bottom - top) * sy
 }
 
@@ -308,8 +340,12 @@ fn noise2(x: f32, y: f32, salt: u32) -> f32 {
 fn quiet(zones: &[Zone], x: f32, y: f32) -> f32 {
     let mut keep: f32 = 1.0;
     for zone in zones {
-        let dx = (zone.x0 - ZONE_PAD - x).max(x - zone.x1 - ZONE_PAD).max(0.0);
-        let dy = (zone.y0 - ZONE_PAD - y).max(y - zone.y1 - ZONE_PAD).max(0.0);
+        let dx = (zone.x0 - ZONE_PAD - x)
+            .max(x - zone.x1 - ZONE_PAD)
+            .max(0.0);
+        let dy = (zone.y0 - ZONE_PAD - y)
+            .max(y - zone.y1 - ZONE_PAD)
+            .max(0.0);
         // Past the feather (the distance is at least each of dx and dy, the
         // margin covers rounding) the zone leaves the sky as it is.
         if dx > ZONE_FEATHER + 1.0 || dy > ZONE_FEATHER + 1.0 {
@@ -343,7 +379,9 @@ fn column(curtain: &Curtain, index: u32, x: f32, frame: &Frame) -> Column {
     let wave: f32 = curtain
         .waves
         .iter()
-        .map(|&(amplitude, count, period, phase)| amplitude * (tau * (count * u + t / period) + phase).sin())
+        .map(|&(amplitude, count, period, phase)| {
+            amplitude * (tau * (count * u + t / period) + phase).sin()
+        })
         .sum();
     let salt = 7 + index * 13;
     // Rays: fine vertical streaks a few points wide, slowly sliding along
@@ -410,7 +448,11 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
     let (width, height) = (cols * CELL, rows * CELL);
     let mut pixels = vec![0u8; (width * height * 4) as usize];
     if cols == 0 || rows == 0 {
-        return Raster { width, height, pixels };
+        return Raster {
+            width,
+            height,
+            pixels,
+        };
     }
     let cell = CELL as f32;
     let h = frame.height;
@@ -431,7 +473,9 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
     // The banner's sway depends on the column only: one sine per column
     // instead of one per cell.
     let sways: Vec<f32> = match banner {
-        Some(_) => (0..cols).map(|cx| Banner::sway((cx as f32 + 0.5) * cell, frame.time)).collect(),
+        Some(_) => (0..cols)
+            .map(|cx| Banner::sway((cx as f32 + 0.5) * cell, frame.time))
+            .collect(),
         None => Vec::new(),
     };
 
@@ -449,7 +493,11 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
                 let curtain = &CURTAINS[i];
                 // Up from the hem for the sky's curtains, down from it for
                 // the ridges at the foot.
-                let from_hem = if curtain.ridge { y - col.hem } else { col.hem - y };
+                let from_hem = if curtain.ridge {
+                    y - col.hem
+                } else {
+                    col.hem - y
+                };
                 let light = curtain_light(col, from_hem);
                 if light > 0.0 {
                     dark *= 1.0 - light.min(1.0);
@@ -459,7 +507,11 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
                     weight += light;
                 }
             }
-            let calm = if frame.zones.is_empty() { 1.0 } else { quiet(frame.zones, x, y) };
+            let calm = if frame.zones.is_empty() {
+                1.0
+            } else {
+                quiet(frame.zones, x, y)
+            };
             let hush = banner.as_ref().map_or(1.0, |b| b.hush(x, y));
             let aurora = (1.0 - dark) * vertical * calm * hush;
             let at = row + (cx * CELL * 4) as usize;
@@ -467,7 +519,14 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
                 let rgb = rgb.map(|v| (v / weight).round().clamp(0.0, 255.0) as u8);
                 // On a pale page ink reads weaker than light does in the
                 // dark, so light themes fill more cells.
-                let density = (aurora * MAX_DENSITY * if palette.light { LIGHT_DENSITY_BOOST } else { 1.0 }).min(MAX_DENSITY);
+                let density = (aurora
+                    * MAX_DENSITY
+                    * if palette.light {
+                        LIGHT_DENSITY_BOOST
+                    } else {
+                        1.0
+                    })
+                .min(MAX_DENSITY);
                 let threshold = (BAYER[(cy & 7) as usize][(cx & 7) as usize] as f32 + 0.5) / 64.0;
                 let dot = if density > DENSITY_FLOOR && density > threshold {
                     let base = if palette.light { 0.8 } else { 0.6 };
@@ -475,7 +534,14 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
                 } else {
                     0.0
                 };
-                paint_cell(&mut pixels, at, stride, rgb, dot, palette.haze_alpha * aurora);
+                paint_cell(
+                    &mut pixels,
+                    at,
+                    stride,
+                    rgb,
+                    dot,
+                    palette.haze_alpha * aurora,
+                );
             }
             // The word in the sky: denser than the curtains, its colour
             // sweeping from the first curtain's to the second's.
@@ -487,9 +553,18 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
                 if written > threshold {
                     let mix = banner.as_ref().map_or(0.0, |b| b.across(x));
                     let rgb = [0, 1, 2].map(|k| {
-                        (curtain_rgb[0][k] + (curtain_rgb[1][k] - curtain_rgb[0][k]) * mix).round().clamp(0.0, 255.0) as u8
+                        (curtain_rgb[0][k] + (curtain_rgb[1][k] - curtain_rgb[0][k]) * mix)
+                            .round()
+                            .clamp(0.0, 255.0) as u8
                     });
-                    paint_cell(&mut pixels, at, stride, rgb, palette.curtain_alpha * (0.75 + 0.25 * written), palette.haze_alpha * written);
+                    paint_cell(
+                        &mut pixels,
+                        at,
+                        stride,
+                        rgb,
+                        palette.curtain_alpha * (0.75 + 0.25 * written),
+                        palette.haze_alpha * written,
+                    );
                 }
                 continue;
             }
@@ -501,7 +576,12 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
                 let twinkle_phase = std::f32::consts::TAU * hash(cx as i32, cy as i32, 4);
                 let twinkle = 0.72 + 0.28 * (frame.time * twinkle_speed + twinkle_phase).sin();
                 let shine = (0.3 + 0.7 * size * size * size) * twinkle;
-                let alpha = palette.star_alpha * shine * star_fade * calm * hush * (1.0 - 0.85 * aurora).max(0.0);
+                let alpha = palette.star_alpha
+                    * shine
+                    * star_fade
+                    * calm
+                    * hush
+                    * (1.0 - 0.85 * aurora).max(0.0);
                 if alpha > 0.04 && alpha > pixel_alpha(&pixels, at) {
                     paint_cell(&mut pixels, at, stride, star_rgb, alpha, 0.0);
                 }
@@ -525,7 +605,11 @@ pub fn render(frame: &Frame, palette: &Palette) -> Raster {
             }
         }
     }
-    Raster { width, height, pixels }
+    Raster {
+        width,
+        height,
+        pixels,
+    }
 }
 
 fn pixel_alpha(pixels: &[u8], at: usize) -> f32 {
@@ -586,7 +670,16 @@ mod tests {
 
     #[test]
     fn covers_the_whole_screen_in_whole_cells() {
-        let raster = render(&Frame { width: 801.0, height: 600.0, time: 0.0, zones: &[], banner: None }, &palette());
+        let raster = render(
+            &Frame {
+                width: 801.0,
+                height: 600.0,
+                time: 0.0,
+                zones: &[],
+                banner: None,
+            },
+            &palette(),
+        );
         assert_eq!(raster.width, 802);
         assert_eq!(raster.height, 600);
         assert_eq!(raster.pixels.len(), 802 * 600 * 4);
@@ -594,7 +687,16 @@ mod tests {
 
     #[test]
     fn draws_a_sky_with_room_to_breathe() {
-        let raster = render(&Frame { width: 1200.0, height: 800.0, time: 3.0, zones: &[], banner: None }, &palette());
+        let raster = render(
+            &Frame {
+                width: 1200.0,
+                height: 800.0,
+                time: 3.0,
+                zones: &[],
+                banner: None,
+            },
+            &palette(),
+        );
         let cells = (raster.width / CELL * raster.height / CELL) as usize;
         let dots = lit(&raster);
         assert!(dots > cells / 40, "too empty: {dots} of {cells}");
@@ -603,16 +705,48 @@ mod tests {
 
     #[test]
     fn the_sky_reaches_the_bottom_of_the_screen() {
-        let raster = render(&Frame { width: 1200.0, height: 800.0, time: 0.0, zones: &[], banner: None }, &palette());
+        let raster = render(
+            &Frame {
+                width: 1200.0,
+                height: 800.0,
+                time: 0.0,
+                zones: &[],
+                banner: None,
+            },
+            &palette(),
+        );
         let lower_quarter = &raster.pixels[raster.pixels.len() * 3 / 4..];
         assert!(lower_quarter.chunks(4).any(|p| p[3] > 0));
     }
 
     #[test]
     fn quiet_zones_dim_the_sky() {
-        let zone = Zone { x0: 300.0, y0: 100.0, x1: 900.0, y1: 300.0 };
-        let open = render(&Frame { width: 1200.0, height: 800.0, time: 0.0, zones: &[], banner: None }, &palette());
-        let quieted = render(&Frame { width: 1200.0, height: 800.0, time: 0.0, zones: &[zone], banner: None }, &palette());
+        let zone = Zone {
+            x0: 300.0,
+            y0: 100.0,
+            x1: 900.0,
+            y1: 300.0,
+        };
+        let open = render(
+            &Frame {
+                width: 1200.0,
+                height: 800.0,
+                time: 0.0,
+                zones: &[],
+                banner: None,
+            },
+            &palette(),
+        );
+        let quieted = render(
+            &Frame {
+                width: 1200.0,
+                height: 800.0,
+                time: 0.0,
+                zones: &[zone],
+                banner: None,
+            },
+            &palette(),
+        );
         let count = |r: &Raster| {
             let mut n = 0;
             for y in (120..280).step_by(2) {
@@ -622,20 +756,52 @@ mod tests {
             }
             n
         };
-        assert!(count(&quieted) * 2 < count(&open), "{} vs {}", count(&quieted), count(&open));
+        assert!(
+            count(&quieted) * 2 < count(&open),
+            "{} vs {}",
+            count(&quieted),
+            count(&open)
+        );
     }
 
     #[test]
     fn stars_stay_put_between_frames() {
-        let a = render(&Frame { width: 600.0, height: 400.0, time: 0.0, zones: &[], banner: None }, &palette());
-        let b = render(&Frame { width: 600.0, height: 400.0, time: 0.0, zones: &[], banner: None }, &palette());
+        let a = render(
+            &Frame {
+                width: 600.0,
+                height: 400.0,
+                time: 0.0,
+                zones: &[],
+                banner: None,
+            },
+            &palette(),
+        );
+        let b = render(
+            &Frame {
+                width: 600.0,
+                height: 400.0,
+                time: 0.0,
+                zones: &[],
+                banner: None,
+            },
+            &palette(),
+        );
         assert_eq!(a.pixels, b.pixels);
     }
 
     #[test]
     fn only_theme_colours_are_painted() {
         let p = palette();
-        let raster = render(&Frame { width: 900.0, height: 700.0, time: 11.0, zones: &[], banner: None }, &p);
+        let raster = render(
+            &Frame {
+                width: 900.0,
+                height: 700.0,
+                time: 11.0,
+                zones: &[],
+                banner: None,
+            },
+            &p,
+        );
         let mut allowed: Vec<Rgb> = p.curtains.to_vec();
         allowed.push(p.stars);
         for px in raster.pixels.chunks(4).filter(|px| px[3] > 0) {
@@ -664,11 +830,42 @@ mod tests {
 
     #[test]
     fn the_banner_writes_its_word_near_the_top() {
-        let plain = render(&Frame { width: 1200.0, height: 800.0, time: 0.0, zones: &[], banner: None }, &palette());
-        let written = render(&Frame { width: 1200.0, height: 800.0, time: 0.0, zones: &[], banner: Some("Dragent") }, &palette());
-        let banner = Banner::new("Dragent", &Frame { width: 1200.0, height: 800.0, time: 0.0, zones: &[], banner: None }).unwrap();
+        let plain = render(
+            &Frame {
+                width: 1200.0,
+                height: 800.0,
+                time: 0.0,
+                zones: &[],
+                banner: None,
+            },
+            &palette(),
+        );
+        let written = render(
+            &Frame {
+                width: 1200.0,
+                height: 800.0,
+                time: 0.0,
+                zones: &[],
+                banner: Some("Dragent"),
+            },
+            &palette(),
+        );
+        let banner = Banner::new(
+            "Dragent",
+            &Frame {
+                width: 1200.0,
+                height: 800.0,
+                time: 0.0,
+                zones: &[],
+                banner: None,
+            },
+        )
+        .unwrap();
         // The D's left stroke: the middle of a lit letter pixel.
-        let (x, y) = (banner.x0 + banner.pixel * 0.5, banner.y0 + banner.pixel * 3.5);
+        let (x, y) = (
+            banner.x0 + banner.pixel * 0.5,
+            banner.y0 + banner.pixel * 3.5,
+        );
         assert!(banner.light(x, y + 3.0 * (x / 70.0).sin(), 0.0) > 0.0);
         assert_ne!(plain.pixels, written.pixels);
         // It stays in the top quarter.
@@ -683,7 +880,16 @@ mod tests {
 
     #[test]
     fn empty_screen_draws_nothing() {
-        let raster = render(&Frame { width: 0.0, height: 0.0, time: 0.0, zones: &[], banner: None }, &palette());
+        let raster = render(
+            &Frame {
+                width: 0.0,
+                height: 0.0,
+                time: 0.0,
+                zones: &[],
+                banner: None,
+            },
+            &palette(),
+        );
         assert_eq!((raster.width, raster.height), (0, 0));
         assert!(raster.pixels.is_empty());
     }
@@ -692,37 +898,80 @@ mod tests {
     /// full formulas give: the sky's pixels don't change.
     #[test]
     fn fast_paths_match_the_full_formulas() {
-        let zones = [Zone { x0: 300.0, y0: 250.0, x1: 1100.0, y1: 450.0 }, Zone { x0: 500.0, y0: 500.0, x1: 900.0, y1: 600.0 }];
+        let zones = [
+            Zone {
+                x0: 300.0,
+                y0: 250.0,
+                x1: 1100.0,
+                y1: 450.0,
+            },
+            Zone {
+                x0: 500.0,
+                y0: 500.0,
+                x1: 900.0,
+                y1: 600.0,
+            },
+        ];
         let full_quiet = |x: f32, y: f32| {
             let mut keep: f32 = 1.0;
             for zone in &zones {
-                let dx = (zone.x0 - ZONE_PAD - x).max(x - zone.x1 - ZONE_PAD).max(0.0);
-                let dy = (zone.y0 - ZONE_PAD - y).max(y - zone.y1 - ZONE_PAD).max(0.0);
-                keep = keep.min(ZONE_FLOOR + (1.0 - ZONE_FLOOR) * smoothstep(0.0, ZONE_FEATHER, (dx * dx + dy * dy).sqrt()));
+                let dx = (zone.x0 - ZONE_PAD - x)
+                    .max(x - zone.x1 - ZONE_PAD)
+                    .max(0.0);
+                let dy = (zone.y0 - ZONE_PAD - y)
+                    .max(y - zone.y1 - ZONE_PAD)
+                    .max(0.0);
+                keep = keep.min(
+                    ZONE_FLOOR
+                        + (1.0 - ZONE_FLOOR)
+                            * smoothstep(0.0, ZONE_FEATHER, (dx * dx + dy * dy).sqrt()),
+                );
             }
             keep
         };
-        let frame = Frame { width: 1480.0, height: 956.0, time: 3.7, zones: &zones, banner: Some("Dragent") };
+        let frame = Frame {
+            width: 1480.0,
+            height: 956.0,
+            time: 3.7,
+            zones: &zones,
+            banner: Some("Dragent"),
+        };
         let banner = Banner::new("Dragent", &frame).unwrap();
         let full_hush = |x: f32, y: f32| {
             let width = (banner.letters.len() * BANNER_ADVANCE - 1) as f32 * banner.pixel;
             let pad = banner.pixel * 1.5;
-            let dx = (banner.x0 - pad - x).max(x - banner.x0 - width - pad).max(0.0);
-            let dy = (banner.y0 - pad - y).max(y - banner.y0 - banner.pixel * 9.0 - pad).max(0.0);
+            let dx = (banner.x0 - pad - x)
+                .max(x - banner.x0 - width - pad)
+                .max(0.0);
+            let dy = (banner.y0 - pad - y)
+                .max(y - banner.y0 - banner.pixel * 9.0 - pad)
+                .max(0.0);
             0.08 + 0.92 * smoothstep(0.0, banner.pixel * 4.0, (dx * dx + dy * dy).sqrt())
         };
         let mut y = 0.25;
         while y < 956.0 {
             let mut x = 0.25;
             while x < 1480.0 {
-                assert_eq!(quiet(&zones, x, y).to_bits(), full_quiet(x, y).to_bits(), "quiet at {x},{y}");
-                assert_eq!(banner.hush(x, y).to_bits(), full_hush(x, y).to_bits(), "hush at {x},{y}");
+                assert_eq!(
+                    quiet(&zones, x, y).to_bits(),
+                    full_quiet(x, y).to_bits(),
+                    "quiet at {x},{y}"
+                );
+                assert_eq!(
+                    banner.hush(x, y).to_bits(),
+                    full_hush(x, y).to_bits(),
+                    "hush at {x},{y}"
+                );
                 let t = 3.7;
                 let full_light = {
                     let sway = 3.0 * (t / 3.1 + x / 70.0).sin();
                     banner.light_with(x, y, sway, || (t * 0.9 - x / 90.0).sin())
                 };
-                assert_eq!(banner.light(x, y, t).to_bits(), full_light.to_bits(), "light at {x},{y}");
+                assert_eq!(
+                    banner.light(x, y, t).to_bits(),
+                    full_light.to_bits(),
+                    "light at {x},{y}"
+                );
                 x += 1.5;
             }
             y += 1.5;

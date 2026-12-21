@@ -1178,7 +1178,12 @@ mod empty_caret_tests {
     use super::*;
     use crate::theme::Theme;
 
-    const CARET: ColorU = ColorU { r: 1, g: 2, b: 3, a: 255 };
+    const CARET: ColorU = ColorU {
+        r: 1,
+        g: 2,
+        b: 3,
+        a: 255,
+    };
 
     /// An empty multi-line input in a box much taller than one line.
     struct Harness {
@@ -1220,7 +1225,10 @@ mod empty_caret_tests {
                         ColorU::white(),
                         CARET,
                         Theme::dark(),
-                        InputMode::MultiLine { key: "caret_test".into(), max_height: 88 },
+                        InputMode::MultiLine {
+                            key: "caret_test".into(),
+                            max_height: 88,
+                        },
                         ec.focus_handle(),
                     )
                 });

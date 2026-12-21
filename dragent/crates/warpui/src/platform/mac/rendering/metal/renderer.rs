@@ -441,11 +441,8 @@ impl<'a> Frame<'a> {
         // only large ones need a buffer. Allocating a GPU buffer for every
         // image, icon and rect batch on every frame was a visible share of
         // frame time.
-        let _per_rect_uniforms_buffer = bind_rect_uniforms(
-            self.command_encoder,
-            self.ctx.device,
-            &per_rect_uniforms,
-        );
+        let _per_rect_uniforms_buffer =
+            bind_rect_uniforms(self.command_encoder, self.ctx.device, &per_rect_uniforms);
 
         // SAFETY: the per-rect uniforms (inline or buffer) and `uniforms` value outlive this
         // encoded draw call, and the bound byte sizes and indices match the shader bindings.
@@ -665,11 +662,8 @@ impl<'a> Frame<'a> {
         // only large ones need a buffer. Allocating a GPU buffer for every
         // image, icon and rect batch on every frame was a visible share of
         // frame time.
-        let _per_rect_uniforms_buffer = bind_rect_uniforms(
-            self.command_encoder,
-            self.ctx.device,
-            &per_rect_uniforms,
-        );
+        let _per_rect_uniforms_buffer =
+            bind_rect_uniforms(self.command_encoder, self.ctx.device, &per_rect_uniforms);
 
         // SAFETY: the per-rect uniforms (inline or buffer) and `uniforms` value outlive this
         // encoded draw call, and the bound byte sizes and indices match the shader bindings.

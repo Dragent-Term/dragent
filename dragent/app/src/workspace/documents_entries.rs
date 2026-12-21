@@ -373,7 +373,10 @@ fn move_out_for_deletion(root: &Path, path: &Path) -> Option<PathBuf> {
 fn erase_in_background(moved: PathBuf) {
     let erase = |moved: &Path| {
         if let Err(error) = fs::remove_dir_all(moved) {
-            log::warn!("[explorer] erasing deleted folder {}: {error}", moved.display());
+            log::warn!(
+                "[explorer] erasing deleted folder {}: {error}",
+                moved.display()
+            );
         }
         if let Some(bin) = moved.parent() {
             for leftover in fs::read_dir(bin).into_iter().flatten().flatten() {

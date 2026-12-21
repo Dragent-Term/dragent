@@ -167,7 +167,12 @@ pub(crate) struct EditorViewState {
 
 #[derive(Clone, Debug)]
 pub enum InputEditorEvent {
-    DiffCommentSelection { start: usize, end: usize, start_deleted: bool, end_deleted: bool },
+    DiffCommentSelection {
+        start: usize,
+        end: usize,
+        start_deleted: bool,
+        end_deleted: bool,
+    },
     Changed {
         text: String,
         cursor: usize,
@@ -200,13 +205,20 @@ pub enum InputEditorEvent {
     /// the menu itself, so it must redraw).
     MentionMenuChanged,
     /// A file picked from an agent chat's `@`: attach it to the message.
-    MentionAttach { path: std::path::PathBuf },
+    MentionAttach {
+        path: std::path::PathBuf,
+    },
     /// A command picked at the start of an empty message in an agent chat:
     /// run it (the text is gone from the input).
-    MentionRun { command: String },
+    MentionRun {
+        command: String,
+    },
     /// An action, a kind of linked work or a linked item picked from an
     /// agent chat's `@` menu.
-    MentionPick { kind: crate::console::mention_popup::MentionKind, payload: String },
+    MentionPick {
+        kind: crate::console::mention_popup::MentionKind,
+        payload: String,
+    },
     /// A context-menu command owned by the document workspace rather than the
     /// text buffer itself (for example Markdown preview or the document
     /// terminal). Clipboard and edit commands are executed directly by the
@@ -723,7 +735,10 @@ pub enum InputMode {
     RenameTab(usize),
     /// Inline rename of a subgroup (folder) heading; commits via
     /// `CommitWorkspaceGroupRename`.
-    RenameGroup { root: String, group: String },
+    RenameGroup {
+        root: String,
+        group: String,
+    },
     /// Inline rename of a top-level workspace tab (header strip). Carries
     /// the surface id; commits via `CommitRenameWorkspaceTab`.
     RenameWorkspaceTab(usize),

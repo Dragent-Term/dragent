@@ -9,8 +9,8 @@ use super::super::machines_store::{
 use super::{Confirmation, MachineAction, MachineTab, SettingsView};
 use crate::icons::{render_icon, AppIcon};
 use crate::machine_ui::{self as mui, Size, Tone, Variant};
-use crate::settings::SettingsAction;
 use crate::settings::tool_catalog::{self, Os};
+use crate::settings::SettingsAction;
 use crate::theme::Theme;
 use dragent_host::development::{Elevation, ToolStatus};
 use dragent_host::host_tools;
@@ -60,7 +60,14 @@ impl SettingsView {
             .with_child(mui::spacer(24.0));
         if let Some(notice) = &self.machines.notice {
             page = page
-                .with_child(mui::notice(theme, ui, Tone::Error, "Something went wrong", Some(notice.clone()), None))
+                .with_child(mui::notice(
+                    theme,
+                    ui,
+                    Tone::Error,
+                    "Something went wrong",
+                    Some(notice.clone()),
+                    None,
+                ))
                 .with_child(mui::spacer(16.0));
         }
         if let Some(problem) = self.connection_problem(theme, machine, connection) {
@@ -75,7 +82,9 @@ impl SettingsView {
             MachineTab::Sessions => self.sessions_tab(theme, store, machine, connection),
             MachineTab::Agents => self.agents_tab(theme, machine, connection),
         };
-        page.with_child(section).with_child(mui::spacer(32.0)).finish()
+        page.with_child(section)
+            .with_child(mui::spacer(32.0))
+            .finish()
     }
 
     fn breadcrumb(&self, theme: &Theme, name: &str) -> Box<dyn Element> {
@@ -92,12 +101,18 @@ impl SettingsView {
                     ui,
                     "Machines",
                     12.5,
-                    if state.is_hovered() { theme_c.main_text() } else { theme_c.sub_text() },
+                    if state.is_hovered() {
+                        theme_c.main_text()
+                    } else {
+                        theme_c.sub_text()
+                    },
                 ))
                 .finish()
         })
         .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, act(MachineAction::ShowList)))
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(view_id, act(MachineAction::ShowList))
+        })
         .finish();
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -156,7 +171,13 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(10.0)
             .with_child(mui::status_pill(theme, ui, status))
-            .with_child(Expanded::new(1.0, mui::line(ui, facts.join("  ·  "), 12.5, theme.sub_text())).finish())
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    mui::line(ui, facts.join("  ·  "), 12.5, theme.sub_text()),
+                )
+                .finish(),
+            )
             .finish();
 
         let ssh = connection.map(|c| c.ssh).unwrap_or(SshState::Disconnected);
@@ -171,7 +192,11 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:disconnect"),
                 Some(AppIcon::Power),
-                if ssh == SshState::Connecting { "Cancel" } else { "Disconnect" },
+                if ssh == SshState::Connecting {
+                    "Cancel"
+                } else {
+                    "Disconnect"
+                },
                 Variant::Secondary,
                 Size::Md,
                 true,
@@ -184,7 +209,11 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:connect"),
                 Some(AppIcon::Plug),
-                if status == MachineStatus::Error { "Try again" } else { "Connect" },
+                if status == MachineStatus::Error {
+                    "Try again"
+                } else {
+                    "Connect"
+                },
                 Variant::Primary,
                 Size::Md,
                 true,
@@ -394,8 +423,18 @@ impl SettingsView {
             .unwrap_or(0);
         let tabs = [
             (MachineTab::System, AppIcon::Activity, "Overview", None),
-            (MachineTab::Workspaces, AppIcon::FolderGit, "Projects", Some(projects)),
-            (MachineTab::Sessions, AppIcon::Terminal, "Sessions", Some(sessions)),
+            (
+                MachineTab::Workspaces,
+                AppIcon::FolderGit,
+                "Projects",
+                Some(projects),
+            ),
+            (
+                MachineTab::Sessions,
+                AppIcon::Terminal,
+                "Sessions",
+                Some(sessions),
+            ),
             (MachineTab::Agents, AppIcon::Agent, "Agents", None),
         ]
         .into_iter()
@@ -431,14 +470,19 @@ impl SettingsView {
             .with_child(self.group_title_at(theme, "Connection", None, 0.0))
             .with_child(mui::list_card(
                 theme,
-                vec![self.ssh_row(theme, machine, connection), self.runtime_row(theme, connection)],
+                vec![
+                    self.ssh_row(theme, machine, connection),
+                    self.runtime_row(theme, connection),
+                ],
             ))
             .with_child(mui::spacer(8.0))
-            .with_child(super::super::settings_tasks_hosts::render_host_override_card(
-                self,
-                theme,
-                &machine.id,
-            ));
+            .with_child(
+                super::super::settings_tasks_hosts::render_host_override_card(
+                    self,
+                    theme,
+                    &machine.id,
+                ),
+            );
         if running {
             column = column
                 .with_child(self.group_title(theme, "Resources", None))
@@ -450,7 +494,10 @@ impl SettingsView {
                 ui,
                 Tone::Neutral,
                 "Connect to see resources and tools",
-                Some("CPU, memory, disk and installed tools appear once the machine is connected.".into()),
+                Some(
+                    "CPU, memory, disk and installed tools appear once the machine is connected."
+                        .into(),
+                ),
                 None,
             ));
         }
@@ -462,7 +509,13 @@ impl SettingsView {
         self.group_title_at(theme, label, note, 28.0)
     }
 
-    fn group_title_at(&self, theme: &Theme, label: &str, note: Option<String>, top: f32) -> Box<dyn Element> {
+    fn group_title_at(
+        &self,
+        theme: &Theme,
+        label: &str,
+        note: Option<String>,
+        top: f32,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -477,7 +530,12 @@ impl SettingsView {
             .finish()
     }
 
-    fn ssh_row(&self, theme: &Theme, machine: &Machine, connection: Option<&MachineConnection>) -> Box<dyn Element> {
+    fn ssh_row(
+        &self,
+        theme: &Theme,
+        machine: &Machine,
+        connection: Option<&MachineConnection>,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let ssh = connection.map(|c| c.ssh).unwrap_or(SshState::Disconnected);
         let badge = match ssh {
@@ -500,7 +558,9 @@ impl SettingsView {
             Authentication::Key => match &host.identity_file {
                 Some(key) => format!(
                     "Key {}",
-                    key.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                    key.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
                 ),
                 None => "SSH key".into(),
             },
@@ -532,10 +592,16 @@ impl SettingsView {
         )
     }
 
-    fn runtime_row(&self, theme: &Theme, connection: Option<&MachineConnection>) -> Box<dyn Element> {
+    fn runtime_row(
+        &self,
+        theme: &Theme,
+        connection: Option<&MachineConnection>,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let connected = connection.is_some_and(|c| c.ssh == SshState::Connected);
-        let runtime = connection.map(|c| c.runtime).unwrap_or(RuntimeState::Unknown);
+        let runtime = connection
+            .map(|c| c.runtime)
+            .unwrap_or(RuntimeState::Unknown);
         let pending = connection.and_then(|c| c.pending);
         let badge = if !connected {
             mui::pill(theme, ui, "Offline", Tone::Neutral)
@@ -552,11 +618,14 @@ impl SettingsView {
             }
         };
         let detail = if !connected {
-            "Runs projects, terminals and agents on the machine. Starts when you connect.".to_string()
+            "Runs projects, terminals and agents on the machine. Starts when you connect."
+                .to_string()
         } else {
             match runtime {
                 RuntimeState::Starting => "Installing and starting the runtime…".into(),
-                RuntimeState::Stopped => "Stopped. Start it to use projects, terminals and agents.".into(),
+                RuntimeState::Stopped => {
+                    "Stopped. Start it to use projects, terminals and agents.".into()
+                }
                 RuntimeState::Unknown => "Checking the runtime…".into(),
                 _ => {
                     let mut parts = Vec::new();
@@ -590,7 +659,14 @@ impl SettingsView {
         } else {
             None
         };
-        self.overview_row(theme, AppIcon::Activity, "Workspace runtime", badge, detail, control)
+        self.overview_row(
+            theme,
+            AppIcon::Activity,
+            "Workspace runtime",
+            badge,
+            detail,
+            control,
+        )
     }
 
     /// An icon tile, title + badge over a detail line, and a trailing control.
@@ -704,14 +780,20 @@ impl SettingsView {
         )
     }
 
-    fn resource_tiles(&self, theme: &Theme, connection: Option<&MachineConnection>) -> Box<dyn Element> {
+    fn resource_tiles(
+        &self,
+        theme: &Theme,
+        connection: Option<&MachineConnection>,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let metrics = connection.and_then(|c| c.metrics);
         let tile = |icon: AppIcon, label: &str, fraction: Option<f32>, detail: String| {
             let value = fraction
                 .map(|f| format!("{}%", (f * 100.0).round()))
                 .unwrap_or_else(|| "—".into());
-            let color = fraction.map(|f| mui::usage_color(theme, f)).unwrap_or(theme.surface_3());
+            let color = fraction
+                .map(|f| mui::usage_color(theme, f))
+                .unwrap_or(theme.surface_3());
             Expanded::new(
                 1.0,
                 mui::card(
@@ -724,7 +806,13 @@ impl SettingsView {
                                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                                 .with_spacing(8.0)
                                 .with_child(render_icon(icon, theme.sub_text(), 14.0))
-                                .with_child(Expanded::new(1.0, mui::medium(ui, label, 12.5, theme.sub_text())).finish())
+                                .with_child(
+                                    Expanded::new(
+                                        1.0,
+                                        mui::medium(ui, label, 12.5, theme.sub_text()),
+                                    )
+                                    .finish(),
+                                )
                                 .with_child(mui::semibold(ui, value, 15.0, theme.main_text()))
                                 .finish(),
                         )
@@ -738,17 +826,28 @@ impl SettingsView {
         let ratio = |used: u64, total: u64| (total > 0).then(|| used as f32 / total as f32);
         let (cpu, memory, disk) = match metrics {
             Some(m) => (
-                (Some(m.cpu_percent as f32 / 100.0), "Across all cores".to_string()),
+                (
+                    Some(m.cpu_percent as f32 / 100.0),
+                    "Across all cores".to_string(),
+                ),
                 (
                     ratio(m.memory_used, m.memory_total),
-                    format!("{} of {}", format_bytes(m.memory_used), format_bytes(m.memory_total)),
+                    format!(
+                        "{} of {}",
+                        format_bytes(m.memory_used),
+                        format_bytes(m.memory_total)
+                    ),
                 ),
                 (
                     ratio(m.disk_used, m.disk_total),
                     if m.disk_total == 0 {
                         "Unavailable".to_string()
                     } else {
-                        format!("{} of {}", format_bytes(m.disk_used), format_bytes(m.disk_total))
+                        format!(
+                            "{} of {}",
+                            format_bytes(m.disk_used),
+                            format_bytes(m.disk_total)
+                        )
                     },
                 ),
             ),
@@ -770,7 +869,11 @@ impl SettingsView {
     /// System tools as a grid of chips: version (or what's wrong) for
     /// installed ones, Install for missing ones. A chip's name opens the
     /// tool's sheet: copies, install methods, update and remove.
-    fn dependencies(&self, theme: &Theme, connection: Option<&MachineConnection>) -> Box<dyn Element> {
+    fn dependencies(
+        &self,
+        theme: &Theme,
+        connection: Option<&MachineConnection>,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let os = connection.map(|c| c.os()).unwrap_or(Os::Linux);
         // Agents have their own tab; this grid is the machine's system tools.
@@ -783,7 +886,11 @@ impl SettingsView {
             .collect();
         // Required first, then missing (actionable), then alphabetical.
         tools.sort_by_key(|(tool, installed)| {
-            (!REQUIRED_TOOLS.contains(&tool.as_str()), *installed, tool.clone())
+            (
+                !REQUIRED_TOOLS.contains(&tool.as_str()),
+                *installed,
+                tool.clone(),
+            )
         });
         let installed = tools.iter().filter(|(_, ok)| *ok).count();
         let installable = tools
@@ -810,13 +917,26 @@ impl SettingsView {
             let mut names = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(1.0)
-                .with_child(mui::line(ui, tool.clone(), 13.0, if *ok { theme.main_text() } else { theme.sub_text() }));
+                .with_child(mui::line(
+                    ui,
+                    tool.clone(),
+                    13.0,
+                    if *ok {
+                        theme.main_text()
+                    } else {
+                        theme.sub_text()
+                    },
+                ));
             if let Some(note) = note {
                 names = names.with_child(mui::line(
                     ui,
                     note,
                     11.0,
-                    if broken { theme.ui_yellow() } else { theme.disabled_text() },
+                    if broken {
+                        theme.ui_yellow()
+                    } else {
+                        theme.disabled_text()
+                    },
                 ));
             }
             let summary = Flex::row()
@@ -827,12 +947,15 @@ impl SettingsView {
                 .finish();
             let view_id = self.view_id;
             let open = tool.clone();
-            let summary = warpui_core::elements::Hoverable::new(self.hover(&format!("machines:tool:{tool}")), |_| summary)
-                .with_cursor(warpui_core::platform::Cursor::PointingHand)
-                .on_click(move |ectx, _, _| {
-                    ectx.dispatch_typed_action_for(view_id, act(MachineAction::ShowTool(open.clone())))
-                })
-                .finish();
+            let summary = warpui_core::elements::Hoverable::new(
+                self.hover(&format!("machines:tool:{tool}")),
+                |_| summary,
+            )
+            .with_cursor(warpui_core::platform::Cursor::PointingHand)
+            .on_click(move |ectx, _, _| {
+                ectx.dispatch_typed_action_for(view_id, act(MachineAction::ShowTool(open.clone())))
+            })
+            .finish();
             let mut chip = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
@@ -842,7 +965,12 @@ impl SettingsView {
             }
             if report.is_some_and(|r| r.copies.len() > 1) {
                 let copies = report.map(|r| r.copies.len()).unwrap_or_default();
-                chip = chip.with_child(mui::text(ui, format!("{copies} copies"), 11.0, theme.disabled_text()));
+                chip = chip.with_child(mui::text(
+                    ui,
+                    format!("{copies} copies"),
+                    11.0,
+                    theme.disabled_text(),
+                ));
             }
             if !ok && tool_catalog::can_install(tool, os) {
                 chip = chip.with_child(mui::button(
@@ -877,7 +1005,11 @@ impl SettingsView {
                         .with_min_height(mui::CONTROL_HEIGHT_SM)
                         .finish(),
                 )
-                .with_border(Border::all(1.0).with_border_color(if broken { theme.ui_yellow() } else { theme.outline() }))
+                .with_border(Border::all(1.0).with_border_color(if broken {
+                    theme.ui_yellow()
+                } else {
+                    theme.outline()
+                }))
                 .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
                     warpui_core::scene::Radius::Pixels(mui::RADIUS_CONTROL + 2.0),
                 ))
@@ -897,7 +1029,9 @@ impl SettingsView {
         while chips.peek().is_some() {
             let mut row = Flex::row().with_spacing(8.0);
             for _ in 0..COLUMNS {
-                row = row.with_child(Expanded::new(1.0, chips.next().unwrap_or_else(|| mui::spacer(0.0))).finish());
+                row = row.with_child(
+                    Expanded::new(1.0, chips.next().unwrap_or_else(|| mui::spacer(0.0))).finish(),
+                );
             }
             grid = grid.with_child(row.finish());
         }
@@ -905,7 +1039,12 @@ impl SettingsView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(10.0)
             .with_child(Expanded::new(1.0, mui::eyebrow(ui, theme, "System tools")).finish())
-            .with_child(mui::text(ui, format!("{installed} of {} installed", tools.len()), 12.0, theme.sub_text()));
+            .with_child(mui::text(
+                ui,
+                format!("{installed} of {} installed", tools.len()),
+                12.0,
+                theme.sub_text(),
+            ));
         if installable > 0 {
             header = header.with_child(mui::button(
                 theme,
@@ -913,7 +1052,11 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:install-all"),
                 Some(AppIcon::Download),
-                if installable == 1 { "Install missing" } else { "Install all missing" },
+                if installable == 1 {
+                    "Install missing"
+                } else {
+                    "Install all missing"
+                },
                 Variant::Secondary,
                 Size::Xs,
                 true,
@@ -976,7 +1119,10 @@ impl SettingsView {
                 ui,
                 AppIcon::FolderGit,
                 "No projects on this machine",
-                &format!("Open a folder or clone a repository on {}. Its files stay on the machine.", machine.name()),
+                &format!(
+                    "Open a folder or clone a repository on {}. Its files stay on the machine.",
+                    machine.name()
+                ),
                 Some(add),
             );
         }
@@ -985,11 +1131,19 @@ impl SettingsView {
             .map(|project| {
                 let count = sessions
                     .iter()
-                    .filter(|s| path_within(&s.cwd, &project.root) && matches!(s.state, dragent_host::TerminalState::Running))
+                    .filter(|s| {
+                        path_within(&s.cwd, &project.root)
+                            && matches!(s.state, dragent_host::TerminalState::Running)
+                    })
                     .count();
                 let mut trailing = Vec::new();
                 if count > 0 {
-                    trailing.push(mui::pill(theme, ui, &mui::count(count, "session", "sessions"), Tone::Success));
+                    trailing.push(mui::pill(
+                        theme,
+                        ui,
+                        &mui::count(count, "session", "sessions"),
+                        Tone::Success,
+                    ));
                 }
                 trailing.push(mui::button(
                     theme,
@@ -1116,11 +1270,17 @@ impl SettingsView {
                     Some(mui::icon_tile(theme, AppIcon::Terminal, 32.0, None)),
                     mui::medium(
                         ui,
-                        project.map(|p| p.name()).unwrap_or_else(|| "Terminal".into()),
+                        project
+                            .map(|p| p.name())
+                            .unwrap_or_else(|| "Terminal".into()),
                         13.5,
                         theme.main_text(),
                     ),
-                    Some(format!("{}  ·  started {}", session.cwd, started_ago(session.created_at_unix_ms))),
+                    Some(format!(
+                        "{}  ·  started {}",
+                        session.cwd,
+                        started_ago(session.created_at_unix_ms)
+                    )),
                     trailing,
                 )
             })
@@ -1141,7 +1301,12 @@ impl SettingsView {
 
     // ── Agents ────────────────────────────────────────────────────────────
 
-    fn agents_tab(&self, theme: &Theme, machine: &Machine, connection: Option<&MachineConnection>) -> Box<dyn Element> {
+    fn agents_tab(
+        &self,
+        theme: &Theme,
+        machine: &Machine,
+        connection: Option<&MachineConnection>,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let Some(connection) = connection.filter(|c| c.ready()) else {
             return mui::empty_state(
@@ -1164,7 +1329,10 @@ impl SettingsView {
             .agents
             .iter()
             .map(|a| {
-                let command = std::iter::once(a.command.clone()).chain(a.args.iter().cloned()).collect::<Vec<_>>().join(" ");
+                let command = std::iter::once(a.command.clone())
+                    .chain(a.args.iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 (a.label.clone(), command, a.preset_id.is_none())
             })
             .collect();
@@ -1177,8 +1345,15 @@ impl SettingsView {
         let os = connection.os();
         let mut rows = Vec::new();
         for (index, (label, command, custom)) in agents.iter().enumerate() {
-            let executable = command.split_whitespace().next().unwrap_or_default().to_string();
-            let detected = tools.iter().find(|(tool, _)| *tool == executable).map(|(_, found)| *found);
+            let executable = command
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            let detected = tools
+                .iter()
+                .find(|(tool, _)| *tool == executable)
+                .map(|(_, found)| *found);
             let report = connection.reports.get(&executable);
             let mut trailing = Vec::new();
             let mut detail = command.clone();
@@ -1205,19 +1380,23 @@ impl SettingsView {
                         }
                     }
                 }
-                (Some(false), _) if tool_catalog::can_install(&executable, os) => trailing.push(mui::button(
-                    theme,
-                    ui,
-                    self.view_id,
-                    self.hover(&format!("machines:agent-install:{index}:{executable}")),
-                    Some(AppIcon::Download),
-                    "Install",
-                    Variant::Secondary,
-                    Size::Xs,
-                    true,
-                    act(MachineAction::InstallTool(executable.clone())),
-                )),
-                (Some(false), _) => trailing.push(mui::pill(theme, ui, "Not installed", Tone::Neutral)),
+                (Some(false), _) if tool_catalog::can_install(&executable, os) => {
+                    trailing.push(mui::button(
+                        theme,
+                        ui,
+                        self.view_id,
+                        self.hover(&format!("machines:agent-install:{index}:{executable}")),
+                        Some(AppIcon::Download),
+                        "Install",
+                        Variant::Secondary,
+                        Size::Xs,
+                        true,
+                        act(MachineAction::InstallTool(executable.clone())),
+                    ))
+                }
+                (Some(false), _) => {
+                    trailing.push(mui::pill(theme, ui, "Not installed", Tone::Neutral))
+                }
                 (None, _) => {}
             }
             if *custom {
@@ -1278,8 +1457,20 @@ impl SettingsView {
                     Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::End)
                         .with_spacing(12.0)
-                        .with_child(Expanded::new(1.0, mui::field(ui, theme, "Name", input("agent_name"), None)).finish())
-                        .with_child(Expanded::new(1.0, mui::field(ui, theme, "Command", input("agent_command"), None)).finish())
+                        .with_child(
+                            Expanded::new(
+                                1.0,
+                                mui::field(ui, theme, "Name", input("agent_name"), None),
+                            )
+                            .finish(),
+                        )
+                        .with_child(
+                            Expanded::new(
+                                1.0,
+                                mui::field(ui, theme, "Command", input("agent_command"), None),
+                            )
+                            .finish(),
+                        )
                         .with_child(mui::button(
                             theme,
                             ui,
@@ -1437,11 +1628,17 @@ fn agent_icon(executable: &str) -> Option<AppIcon> {
 
 /// Agent brand marks on a quiet tile.
 fn agent_tile(theme: &Theme, icon: AppIcon) -> Box<dyn Element> {
-    Container::new(mui::sized(render_icon(icon, theme.main_text(), 16.0), 32.0, 32.0))
-        .with_background_color(theme.surface_2())
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(warpui_core::scene::CornerRadius::with_all(warpui_core::scene::Radius::Pixels(9.0)))
-        .finish()
+    Container::new(mui::sized(
+        render_icon(icon, theme.main_text(), 16.0),
+        32.0,
+        32.0,
+    ))
+    .with_background_color(theme.surface_2())
+    .with_border(Border::all(1.0).with_border_color(theme.outline()))
+    .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
+        warpui_core::scene::Radius::Pixels(9.0),
+    ))
+    .finish()
 }
 
 /// Session cwd lies inside a project root (string paths on the remote host).

@@ -78,7 +78,9 @@ pub fn scan_listening_ports() -> Vec<ListeningPortInfo> {
                 .map(|e| e.to_string_lossy().into_owned());
             // Its own folder, else the nearest parent's (a server its
             // launcher started from the project folder).
-            let mut cwd = process.and_then(|p| p.cwd()).map(|c| c.to_string_lossy().into_owned());
+            let mut cwd = process
+                .and_then(|p| p.cwd())
+                .map(|c| c.to_string_lossy().into_owned());
             let mut up = process.and_then(|p| p.parent());
             for _ in 0..8 {
                 if cwd.is_some() {
@@ -96,7 +98,13 @@ pub fn scan_listening_ports() -> Vec<ListeningPortInfo> {
                 if parents.len() == PARENTS {
                     break;
                 }
-                parents.push(parent.cmd().iter().map(|w| w.to_string_lossy().into_owned()).collect());
+                parents.push(
+                    parent
+                        .cmd()
+                        .iter()
+                        .map(|w| w.to_string_lossy().into_owned())
+                        .collect(),
+                );
                 up = parent.parent();
             }
             ListeningPortInfo {
@@ -127,10 +135,7 @@ fn scan_raw() -> Vec<(u16, u32, String, String)> {
             }
         }
         #[cfg(target_os = "linux")]
-        if let Ok(out) = crate::host_tools::command("ss")
-            .args(["-ltnpH"])
-            .output()
-        {
+        if let Ok(out) = crate::host_tools::command("ss").args(["-ltnpH"]).output() {
             return parse_ss(&String::from_utf8_lossy(&out.stdout));
         }
         Vec::new()
@@ -337,9 +342,10 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         // Minimal rows from a scanner that cannot read cwd/cmd still parse.
-        let minimal: ListeningPortInfo =
-            serde_json::from_str(r#"{"port":8000,"pid":7,"address":"127.0.0.1:8000","program":"python3"}"#)
-                .unwrap();
+        let minimal: ListeningPortInfo = serde_json::from_str(
+            r#"{"port":8000,"pid":7,"address":"127.0.0.1:8000","program":"python3"}"#,
+        )
+        .unwrap();
         assert_eq!(minimal.cwd, None);
         assert!(minimal.command.is_empty());
         assert!(minimal.parents.is_empty());

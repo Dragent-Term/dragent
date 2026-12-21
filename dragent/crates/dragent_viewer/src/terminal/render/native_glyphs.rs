@@ -122,7 +122,15 @@ fn arms(
     NativeRects { rects, alpha: 1.0 }
 }
 
-fn dashed(x: f32, y: f32, w: f32, h: f32, vertical: bool, stroke: Stroke, segments: usize) -> NativeRects {
+fn dashed(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    vertical: bool,
+    stroke: Stroke,
+    segments: usize,
+) -> NativeRects {
     let t = stroke_t(stroke, w, h);
     let cx = x + w / 2.0;
     let cy = y + h / 2.0;
@@ -169,7 +177,12 @@ fn powerline_triangle(x: f32, y: f32, w: f32, h: f32, pointing_right: bool) -> N
         let half = 1.0 - (2.0 * f - 1.0).abs();
         let sw = w * half.max(0.25);
         let sx = if pointing_right { x } else { x + w - sw };
-        rects.push(rect(sx, y + h * (i as f32 / STRIPS as f32), sw, h / STRIPS as f32));
+        rects.push(rect(
+            sx,
+            y + h * (i as f32 / STRIPS as f32),
+            sw,
+            h / STRIPS as f32,
+        ));
     }
     NativeRects { rects, alpha: 1.0 }
 }
@@ -185,18 +198,18 @@ pub fn native_cell_rects(ch: char, x: f32, y: f32, w: f32, h: f32) -> Option<Nat
         '\u{2501}' => plain(arms(x, y, w, h, Some(H), Some(H), None, None)), // ━
         '\u{2502}' => plain(arms(x, y, w, h, None, None, Some(L), Some(L))), // │
         '\u{2503}' => plain(arms(x, y, w, h, None, None, Some(H), Some(H))), // ┃
-        '\u{2504}' => plain(dashed(x, y, w, h, false, L, 3)),               // ┄
-        '\u{2505}' => plain(dashed(x, y, w, h, false, H, 3)),               // ┅
-        '\u{2506}' => plain(dashed(x, y, w, h, true, L, 3)),                // ┆
-        '\u{2507}' => plain(dashed(x, y, w, h, true, H, 3)),                // ┇
-        '\u{2508}' => plain(dashed(x, y, w, h, false, L, 4)),               // ┈
-        '\u{2509}' => plain(dashed(x, y, w, h, false, H, 4)),               // ┉
-        '\u{250A}' => plain(dashed(x, y, w, h, true, L, 4)),                // ┊
-        '\u{250B}' => plain(dashed(x, y, w, h, true, H, 4)),                // ┋
-        '\u{254C}' => plain(dashed(x, y, w, h, false, L, 2)),               // ╌
-        '\u{254D}' => plain(dashed(x, y, w, h, false, H, 2)),               // ╍
-        '\u{254E}' => plain(dashed(x, y, w, h, true, L, 2)),                // ╎
-        '\u{254F}' => plain(dashed(x, y, w, h, true, H, 2)),                // ╏
+        '\u{2504}' => plain(dashed(x, y, w, h, false, L, 3)),                // ┄
+        '\u{2505}' => plain(dashed(x, y, w, h, false, H, 3)),                // ┅
+        '\u{2506}' => plain(dashed(x, y, w, h, true, L, 3)),                 // ┆
+        '\u{2507}' => plain(dashed(x, y, w, h, true, H, 3)),                 // ┇
+        '\u{2508}' => plain(dashed(x, y, w, h, false, L, 4)),                // ┈
+        '\u{2509}' => plain(dashed(x, y, w, h, false, H, 4)),                // ┉
+        '\u{250A}' => plain(dashed(x, y, w, h, true, L, 4)),                 // ┊
+        '\u{250B}' => plain(dashed(x, y, w, h, true, H, 4)),                 // ┋
+        '\u{254C}' => plain(dashed(x, y, w, h, false, L, 2)),                // ╌
+        '\u{254D}' => plain(dashed(x, y, w, h, false, H, 2)),                // ╍
+        '\u{254E}' => plain(dashed(x, y, w, h, true, L, 2)),                 // ╎
+        '\u{254F}' => plain(dashed(x, y, w, h, true, H, 2)),                 // ╏
 
         // ── corners (per Unicode names) ───────────────────────────────────
         '\u{250C}' => plain(arms(x, y, w, h, None, Some(L), None, Some(L))), // ┌
@@ -310,41 +323,107 @@ pub fn native_cell_rects(ch: char, x: f32, y: f32, w: f32, h: f32) -> Option<Nat
         '\u{257F}' => plain(arms(x, y, w, h, None, None, Some(H), Some(L))), // ╿
 
         // ── block elements ────────────────────────────────────────────────
-        '\u{2580}' => plain(NativeRects { rects: vec![rect(x, y, w, h / 2.0)], alpha: 1.0 }), // ▀
-        '\u{2581}' => plain(NativeRects { rects: vec![rect(x, y + h * 7.0 / 8.0, w, h / 8.0)], alpha: 1.0 }),
-        '\u{2582}' => plain(NativeRects { rects: vec![rect(x, y + h * 3.0 / 4.0, w, h / 4.0)], alpha: 1.0 }),
-        '\u{2583}' => plain(NativeRects { rects: vec![rect(x, y + h * 5.0 / 8.0, w, h * 3.0 / 8.0)], alpha: 1.0 }),
-        '\u{2584}' => plain(NativeRects { rects: vec![rect(x, y + h / 2.0, w, h / 2.0)], alpha: 1.0 }), // ▄
-        '\u{2585}' => plain(NativeRects { rects: vec![rect(x, y + h * 3.0 / 8.0, w, h * 5.0 / 8.0)], alpha: 1.0 }),
-        '\u{2586}' => plain(NativeRects { rects: vec![rect(x, y + h / 4.0, w, h * 3.0 / 4.0)], alpha: 1.0 }),
-        '\u{2587}' => plain(NativeRects { rects: vec![rect(x, y + h / 8.0, w, h * 7.0 / 8.0)], alpha: 1.0 }),
-        '\u{2588}' => plain(NativeRects { rects: vec![rect(x, y, w, h)], alpha: 1.0 }), // █
-        '\u{2589}' => plain(NativeRects { rects: vec![rect(x, y, w * 7.0 / 8.0, h)], alpha: 1.0 }),
-        '\u{258A}' => plain(NativeRects { rects: vec![rect(x, y, w * 3.0 / 4.0, h)], alpha: 1.0 }),
-        '\u{258B}' => plain(NativeRects { rects: vec![rect(x, y, w * 5.0 / 8.0, h)], alpha: 1.0 }),
-        '\u{258C}' => plain(NativeRects { rects: vec![rect(x, y, w / 2.0, h)], alpha: 1.0 }), // ▌
-        '\u{258D}' => plain(NativeRects { rects: vec![rect(x, y, w * 3.0 / 8.0, h)], alpha: 1.0 }),
-        '\u{258E}' => plain(NativeRects { rects: vec![rect(x, y, w / 4.0, h)], alpha: 1.0 }),
-        '\u{258F}' => plain(NativeRects { rects: vec![rect(x, y, w / 8.0, h)], alpha: 1.0 }),
-        '\u{2590}' => plain(NativeRects { rects: vec![rect(x + w / 2.0, y, w / 2.0, h)], alpha: 1.0 }), // ▐
-        '\u{2591}' => plain(NativeRects { rects: vec![rect(x, y, w, h)], alpha: 0.25 }), // ░
-        '\u{2592}' => plain(NativeRects { rects: vec![rect(x, y, w, h)], alpha: 0.5 }),  // ▒
-        '\u{2593}' => plain(NativeRects { rects: vec![rect(x, y, w, h)], alpha: 0.75 }), // ▓
-        '\u{2594}' => plain(NativeRects { rects: vec![rect(x, y, w, h / 8.0)], alpha: 1.0 }),
-        '\u{2595}' => plain(NativeRects { rects: vec![rect(x + w * 7.0 / 8.0, y, w / 8.0, h)], alpha: 1.0 }),
-        '\u{2596}' => plain(quadrant(x, y, w, h, false, false, true, false)),  // ▖
-        '\u{2597}' => plain(quadrant(x, y, w, h, false, false, false, true)),  // ▗
-        '\u{2598}' => plain(quadrant(x, y, w, h, true, false, false, false)),  // ▘
-        '\u{2599}' => plain(quadrant(x, y, w, h, true, false, true, true)),    // ▙
-        '\u{259A}' => plain(quadrant(x, y, w, h, true, false, false, true)),   // ▚
-        '\u{259B}' => plain(quadrant(x, y, w, h, true, true, true, false)),    // ▛
-        '\u{259C}' => plain(quadrant(x, y, w, h, true, true, false, true)),    // ▜
-        '\u{259D}' => plain(quadrant(x, y, w, h, false, true, false, false)),  // ▝
-        '\u{259E}' => plain(quadrant(x, y, w, h, false, true, true, false)),   // ▞
-        '\u{259F}' => plain(quadrant(x, y, w, h, false, true, true, true)),    // ▟
+        '\u{2580}' => plain(NativeRects {
+            rects: vec![rect(x, y, w, h / 2.0)],
+            alpha: 1.0,
+        }), // ▀
+        '\u{2581}' => plain(NativeRects {
+            rects: vec![rect(x, y + h * 7.0 / 8.0, w, h / 8.0)],
+            alpha: 1.0,
+        }),
+        '\u{2582}' => plain(NativeRects {
+            rects: vec![rect(x, y + h * 3.0 / 4.0, w, h / 4.0)],
+            alpha: 1.0,
+        }),
+        '\u{2583}' => plain(NativeRects {
+            rects: vec![rect(x, y + h * 5.0 / 8.0, w, h * 3.0 / 8.0)],
+            alpha: 1.0,
+        }),
+        '\u{2584}' => plain(NativeRects {
+            rects: vec![rect(x, y + h / 2.0, w, h / 2.0)],
+            alpha: 1.0,
+        }), // ▄
+        '\u{2585}' => plain(NativeRects {
+            rects: vec![rect(x, y + h * 3.0 / 8.0, w, h * 5.0 / 8.0)],
+            alpha: 1.0,
+        }),
+        '\u{2586}' => plain(NativeRects {
+            rects: vec![rect(x, y + h / 4.0, w, h * 3.0 / 4.0)],
+            alpha: 1.0,
+        }),
+        '\u{2587}' => plain(NativeRects {
+            rects: vec![rect(x, y + h / 8.0, w, h * 7.0 / 8.0)],
+            alpha: 1.0,
+        }),
+        '\u{2588}' => plain(NativeRects {
+            rects: vec![rect(x, y, w, h)],
+            alpha: 1.0,
+        }), // █
+        '\u{2589}' => plain(NativeRects {
+            rects: vec![rect(x, y, w * 7.0 / 8.0, h)],
+            alpha: 1.0,
+        }),
+        '\u{258A}' => plain(NativeRects {
+            rects: vec![rect(x, y, w * 3.0 / 4.0, h)],
+            alpha: 1.0,
+        }),
+        '\u{258B}' => plain(NativeRects {
+            rects: vec![rect(x, y, w * 5.0 / 8.0, h)],
+            alpha: 1.0,
+        }),
+        '\u{258C}' => plain(NativeRects {
+            rects: vec![rect(x, y, w / 2.0, h)],
+            alpha: 1.0,
+        }), // ▌
+        '\u{258D}' => plain(NativeRects {
+            rects: vec![rect(x, y, w * 3.0 / 8.0, h)],
+            alpha: 1.0,
+        }),
+        '\u{258E}' => plain(NativeRects {
+            rects: vec![rect(x, y, w / 4.0, h)],
+            alpha: 1.0,
+        }),
+        '\u{258F}' => plain(NativeRects {
+            rects: vec![rect(x, y, w / 8.0, h)],
+            alpha: 1.0,
+        }),
+        '\u{2590}' => plain(NativeRects {
+            rects: vec![rect(x + w / 2.0, y, w / 2.0, h)],
+            alpha: 1.0,
+        }), // ▐
+        '\u{2591}' => plain(NativeRects {
+            rects: vec![rect(x, y, w, h)],
+            alpha: 0.25,
+        }), // ░
+        '\u{2592}' => plain(NativeRects {
+            rects: vec![rect(x, y, w, h)],
+            alpha: 0.5,
+        }), // ▒
+        '\u{2593}' => plain(NativeRects {
+            rects: vec![rect(x, y, w, h)],
+            alpha: 0.75,
+        }), // ▓
+        '\u{2594}' => plain(NativeRects {
+            rects: vec![rect(x, y, w, h / 8.0)],
+            alpha: 1.0,
+        }),
+        '\u{2595}' => plain(NativeRects {
+            rects: vec![rect(x + w * 7.0 / 8.0, y, w / 8.0, h)],
+            alpha: 1.0,
+        }),
+        '\u{2596}' => plain(quadrant(x, y, w, h, false, false, true, false)), // ▖
+        '\u{2597}' => plain(quadrant(x, y, w, h, false, false, false, true)), // ▗
+        '\u{2598}' => plain(quadrant(x, y, w, h, true, false, false, false)), // ▘
+        '\u{2599}' => plain(quadrant(x, y, w, h, true, false, true, true)),   // ▙
+        '\u{259A}' => plain(quadrant(x, y, w, h, true, false, false, true)),  // ▚
+        '\u{259B}' => plain(quadrant(x, y, w, h, true, true, true, false)),   // ▛
+        '\u{259C}' => plain(quadrant(x, y, w, h, true, true, false, true)),   // ▜
+        '\u{259D}' => plain(quadrant(x, y, w, h, false, true, false, false)), // ▝
+        '\u{259E}' => plain(quadrant(x, y, w, h, false, true, true, false)),  // ▞
+        '\u{259F}' => plain(quadrant(x, y, w, h, false, true, true, true)),   // ▟
 
         // ── powerline separators ──────────────────────────────────────────
-        '\u{E0B0}' => plain(powerline_triangle(x, y, w, h, true)),  // 
+        '\u{E0B0}' => plain(powerline_triangle(x, y, w, h, true)), // 
         '\u{E0B2}' => plain(powerline_triangle(x, y, w, h, false)), // 
         '\u{E0B1}' | '\u{E0B3}' => plain(NativeRects {
             rects: vec![rect(x + w * 0.35, y, w * 0.3, h)],
@@ -370,20 +449,34 @@ mod tests {
         r.origin().y() + r.size().y()
     }
     fn covers(r: &RectF, px: f32, py: f32) -> bool {
-        r.origin().x() - 0.01 <= px && px <= right(r) + 0.01 && r.origin().y() - 0.01 <= py && py <= bottom(r) + 0.01
+        r.origin().x() - 0.01 <= px
+            && px <= right(r) + 0.01
+            && r.origin().y() - 0.01 <= py
+            && py <= bottom(r) + 0.01
     }
 
     #[test]
     fn horizontal_line_spans_the_full_cell_width() {
         let (x, y, w, h) = cell();
         let n = native_cell_rects('─', x, y, w, h).expect("─ is native");
-        let min_x = n.rects.iter().map(|r| r.origin().x()).fold(f32::MAX, f32::min);
+        let min_x = n
+            .rects
+            .iter()
+            .map(|r| r.origin().x())
+            .fold(f32::MAX, f32::min);
         let max_r = n.rects.iter().map(right).fold(f32::MIN, f32::max);
         assert!((min_x - x).abs() < 0.01, "left edge reaches cell left");
-        assert!((max_r - (x + w)).abs() < 0.01, "right edge reaches cell right");
+        assert!(
+            (max_r - (x + w)).abs() < 0.01,
+            "right edge reaches cell right"
+        );
         // Neighbouring cells butt together with no seam.
         let n2 = native_cell_rects('─', x + w, y, w, h).unwrap();
-        let min2 = n2.rects.iter().map(|r| r.origin().x()).fold(f32::MAX, f32::min);
+        let min2 = n2
+            .rects
+            .iter()
+            .map(|r| r.origin().x())
+            .fold(f32::MAX, f32::min);
         assert!((min2 - max_r).abs() < 0.01);
     }
 
@@ -407,7 +500,11 @@ mod tests {
         let n = native_cell_rects('═', x, y, w, h).unwrap();
         // Left+right arms each contribute a pair (overlapping at the
         // centre); the distinct stroke rows must be exactly two.
-        let mut ys: Vec<i32> = n.rects.iter().map(|r| r.origin().y().round() as i32).collect();
+        let mut ys: Vec<i32> = n
+            .rects
+            .iter()
+            .map(|r| r.origin().y().round() as i32)
+            .collect();
         ys.sort();
         ys.dedup();
         assert_eq!(ys.len(), 2);
@@ -463,7 +560,10 @@ mod tests {
             let n = native_cell_rects(ch, x, y, w, h).unwrap();
             let cx = x + w / 2.0;
             let cy = y + h / 2.0;
-            assert!(n.rects.iter().any(|r| covers(r, cx, cy)), "{ch} should cover the centre");
+            assert!(
+                n.rects.iter().any(|r| covers(r, cx, cy)),
+                "{ch} should cover the centre"
+            );
         }
         // ╬ is a double cross: its centre is the hollow square between
         // the paired strokes, but all four arms must reach the edges.

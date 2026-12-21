@@ -5,9 +5,9 @@
 
 pub mod alt_screen_element;
 pub mod block_grid_painter;
-pub mod cell_painter;
 pub mod block_output;
 pub mod block_render_context;
+pub mod cell_painter;
 pub mod color_sampler;
 pub mod dir_listing_paint;
 pub mod glyph_cache;

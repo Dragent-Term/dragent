@@ -61,7 +61,14 @@ impl WorkspaceView {
         let label = definition.name.clone();
         let definition_id = definition.id.clone();
         if matches!(account, dragent_host::agent_accounts::Selection::System) {
-            self.submit_remote_agent_command(label, remote_line, project_root, definition_id, extras, ctx);
+            self.submit_remote_agent_command(
+                label,
+                remote_line,
+                project_root,
+                definition_id,
+                extras,
+                ctx,
+            );
             return;
         }
         // The tab is opened before the machine is asked anything: a launch
@@ -349,8 +356,7 @@ impl WorkspaceView {
                 let mut accounts_changed = false;
                 match result {
                     Ok((profiles, defaults)) => {
-                        accounts_changed =
-                            entry.profiles != profiles || entry.defaults != defaults;
+                        accounts_changed = entry.profiles != profiles || entry.defaults != defaults;
                         entry.profiles = profiles;
                         entry.defaults = defaults;
                         entry.error = None;
@@ -388,12 +394,20 @@ impl WorkspaceView {
 
     /// Move a tab onto `target`'s slot in the strip of the workspace that
     /// holds both: after it when moving right, before it when moving left.
-    pub(super) fn move_workspace_tab_onto(&mut self, workspace_tab_id: usize, target: usize) -> bool {
+    pub(super) fn move_workspace_tab_onto(
+        &mut self,
+        workspace_tab_id: usize,
+        target: usize,
+    ) -> bool {
         self.workspaces
             .iter_mut()
             .find(|workspace| workspace.tab_ids.contains(&workspace_tab_id))
             .is_some_and(|workspace| {
-                super::super::left_panel::move_onto(&mut workspace.tab_ids, &workspace_tab_id, &target)
+                super::super::left_panel::move_onto(
+                    &mut workspace.tab_ids,
+                    &workspace_tab_id,
+                    &target,
+                )
             })
     }
 
@@ -458,7 +472,8 @@ impl WorkspaceView {
                 self.host_mirror = None;
             }
             self.clear_setup_running_on_tab_close(tab.id);
-            self.project_action_runs.retain(|_, run| run.tab_id != tab.id);
+            self.project_action_runs
+                .retain(|_, run| run.tab_id != tab.id);
             if !tab.pane.is_settings() {
                 let pane_uuid = tab.pane.pane_uuid(ctx);
                 if let Some(root) = &tab.project_root {
@@ -557,7 +572,9 @@ impl WorkspaceView {
                             // Recipe `destroy` before the folder goes, under
                             // the same folder-content gate. Failure warns;
                             // teardown still proceeds.
-                            if super::super::workspace_setup::anchor_cleanup_trusted(&anchor, &config) {
+                            if super::super::workspace_setup::anchor_cleanup_trusted(
+                                &anchor, &config,
+                            ) {
                                 let destroy_root = task_root.clone();
                                 let destroy_anchor = anchor.clone();
                                 let destroy_config = config.clone();
@@ -589,7 +606,9 @@ impl WorkspaceView {
                         }
                         (root_result, recipe_warning)
                     },
-                    move |view, (result, recipe_warning): (Result<(), String>, Option<String>), ctx| match result {
+                    move |view,
+                          (result, recipe_warning): (Result<(), String>, Option<String>),
+                          ctx| match result {
                         Ok(()) => {
                             data.forget(&view.persistence_writer);
                             view.persistence_writer.delete_workspace_project(
@@ -679,43 +698,45 @@ impl WorkspaceView {
                         recipe_warning,
                     )
                 },
-                move |view, (result, recipe_warning): (Result<(), String>, Option<String>), ctx| match result {
-                    Ok(()) => {
-                        data.forget(&view.persistence_writer);
-                        view.persistence_writer.delete_workspace_project(
-                            dragent_workspace_model::Project::new_for_organisation(
-                                &view.organisation_id,
-                                removed_project.clone(),
-                                0,
-                            )
-                            .id,
-                        );
-                        view.open_project_roots
-                            .retain(|open| open != &removed_project);
-                        if view.prompt_selected_worktree.as_ref() == Some(&removed_project) {
-                            view.prompt_selected_worktree = None;
-                            view.prompt_branch = None;
+                move |view, (result, recipe_warning): (Result<(), String>, Option<String>), ctx| {
+                    match result {
+                        Ok(()) => {
+                            data.forget(&view.persistence_writer);
+                            view.persistence_writer.delete_workspace_project(
+                                dragent_workspace_model::Project::new_for_organisation(
+                                    &view.organisation_id,
+                                    removed_project.clone(),
+                                    0,
+                                )
+                                .id,
+                            );
+                            view.open_project_roots
+                                .retain(|open| open != &removed_project);
+                            if view.prompt_selected_worktree.as_ref() == Some(&removed_project) {
+                                view.prompt_selected_worktree = None;
+                                view.prompt_branch = None;
+                            }
+                            view.save_session(ctx);
+                            if let Some(warning) = recipe_warning {
+                                view.show_error_notice(
+                                    "Environment recipe warning",
+                                    format!("{}\n{warning}", removed_project.display()),
+                                    ctx,
+                                );
+                            }
+                            ctx.notify();
                         }
-                        view.save_session(ctx);
-                        if let Some(warning) = recipe_warning {
+                        Err(error) => {
+                            // The workspace has already left the window, so
+                            // nothing else would say its folder is still there.
                             view.show_error_notice(
-                                "Environment recipe warning",
-                                format!("{}\n{warning}", removed_project.display()),
+                                "Couldn’t delete workspace folder",
+                                format!("{}\n{error}", removed_project.display()),
                                 ctx,
                             );
+                            view.close_workspace_tab_error = Some(error);
+                            ctx.notify();
                         }
-                        ctx.notify();
-                    }
-                    Err(error) => {
-                        // The workspace has already left the window, so
-                        // nothing else would say its folder is still there.
-                        view.show_error_notice(
-                            "Couldn’t delete workspace folder",
-                            format!("{}\n{error}", removed_project.display()),
-                            ctx,
-                        );
-                        view.close_workspace_tab_error = Some(error);
-                        ctx.notify();
                     }
                 },
             );
@@ -737,7 +758,10 @@ pub(crate) fn agent_launch_line(
                 .agent_command_configs
                 .contains_key(agent.command_key())
                 || settings.agent_commands.contains_key(agent.command_key());
-            if local && !configured && super::super::action_projects::prompt_agent_launch_command(agent).is_none() {
+            if local
+                && !configured
+                && super::super::action_projects::prompt_agent_launch_command(agent).is_none()
+            {
                 return None;
             }
             let config = super::super::action_projects::agent_command_config(agent, settings);
@@ -778,7 +802,11 @@ pub(crate) fn apply_picker_launch_flags(
         }
     }
     let mut flags: Vec<String> = Vec::new();
-    if let Some(model) = extras.model.as_deref().filter(|m| !m.is_empty() && *m != "default") {
+    if let Some(model) = extras
+        .model
+        .as_deref()
+        .filter(|m| !m.is_empty() && *m != "default")
+    {
         if matches!(
             provider_key,
             "claude" | "codex" | "gemini" | "qwen" | "opencode" | "cursor-agent" | "copilot"
@@ -787,7 +815,11 @@ pub(crate) fn apply_picker_launch_flags(
             flags.push(quote(model));
         }
     }
-    if let Some(level) = extras.effort.as_deref().filter(|l| !l.is_empty() && *l != "default") {
+    if let Some(level) = extras
+        .effort
+        .as_deref()
+        .filter(|l| !l.is_empty() && *l != "default")
+    {
         match provider_key {
             "codex" => {
                 flags.push("-c".to_string());
@@ -826,7 +858,11 @@ pub(crate) fn prefix_remote_launch_line(
     remote_line: &str,
     env: &dragent_host::agent_accounts::LaunchEnv,
 ) -> String {
-    format!("{}{}", dragent_host::agent_accounts::posix_prefix(env), remote_line)
+    format!(
+        "{}{}",
+        dragent_host::agent_accounts::posix_prefix(env),
+        remote_line
+    )
 }
 
 impl WorkspaceView {
@@ -840,7 +876,9 @@ impl WorkspaceView {
             .or_else(|| self.selected_project_root())
             .filter(|root| root.is_dir());
         match root {
-            Some(root) => self.handle_action(&WorkspaceAction::OpenProjectWorkspacePrompt { root }, ctx),
+            Some(root) => {
+                self.handle_action(&WorkspaceAction::OpenProjectWorkspacePrompt { root }, ctx)
+            }
             None => self.choose_project_folder(super::super::ProjectFolderIntent::OpenFolder, ctx),
         }
         self.prompt_team = true;
@@ -923,8 +961,13 @@ impl WorkspaceView {
             // Pane labels and header surface names are stored separately.
             self.active_workspace_tab_name = label.to_string();
         }
-        let new_tab =
-            self.create_tab_with_cwd(ctx, label.map(str::to_string), shell, cwd.clone(), project_root);
+        let new_tab = self.create_tab_with_cwd(
+            ctx,
+            label.map(str::to_string),
+            shell,
+            cwd.clone(),
+            project_root,
+        );
         if let (Some(command), WorkspacePane::Terminal(terminal)) = (command, &new_tab.pane) {
             // Local backend selection (Hosts settings): WSL wraps the shell
             // command so local agent runs execute in the chosen distro.
@@ -1001,11 +1044,17 @@ mod remote_account_launch_tests {
     pub(super) fn system_selection_leaves_the_remote_line_unchanged() {
         // `System` resolves to an empty env: no prefix.
         assert_eq!(
-            prefix_remote_launch_line("claude --dangerously-skip-permissions", &LaunchEnv::default()),
+            prefix_remote_launch_line(
+                "claude --dangerously-skip-permissions",
+                &LaunchEnv::default()
+            ),
             "claude --dangerously-skip-permissions"
         );
         assert_eq!(
-            prefix_remote_launch_line("'/opt/claude beta/bin/claude' --flag", &LaunchEnv::default()),
+            prefix_remote_launch_line(
+                "'/opt/claude beta/bin/claude' --flag",
+                &LaunchEnv::default()
+            ),
             "'/opt/claude beta/bin/claude' --flag"
         );
     }

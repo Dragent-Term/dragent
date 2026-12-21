@@ -160,7 +160,9 @@ pub enum AccountsRequest {
         patch: crate::agent_accounts::AccountPatch,
     },
     /// Forget a default account's accent and on/off choice.
-    ResetSystem { provider: String },
+    ResetSystem {
+        provider: String,
+    },
     /// Check one account only (a running sign-in asks every few seconds).
     Status {
         provider: String,
@@ -618,7 +620,7 @@ mod runtime {
             std::os::unix::fs::symlink(target, to).map_err(|e| e.to_string())?;
             #[cfg(windows)]
             {
-                use std::os::windows::fs::{FileTypeExt, symlink_dir, symlink_file};
+                use std::os::windows::fs::{symlink_dir, symlink_file, FileTypeExt};
                 if link.file_type().is_symlink_dir() {
                     symlink_dir(target, to)
                 } else {
@@ -889,8 +891,18 @@ mod runtime {
             .and_then(|p| p.config.binary_path.clone())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(crate::provider_accounts::cli(provider)));
-        match registry.resolve(provider, None, &crate::agent_accounts::Selection::Profile(id)) {
-            Ok(binding) => Ok(AccountJob { target, provider: provider.into(), kind, binding, exe }),
+        match registry.resolve(
+            provider,
+            None,
+            &crate::agent_accounts::Selection::Profile(id),
+        ) {
+            Ok(binding) => Ok(AccountJob {
+                target,
+                provider: provider.into(),
+                kind,
+                binding,
+                exe,
+            }),
             Err(error) => Err(AccountIdentityView {
                 target,
                 provider: provider.into(),
@@ -980,8 +992,11 @@ mod runtime {
                 let registry = Registry::load()?;
                 crate::agent_accounts::refresh_commands();
                 let machine_id = registry.machine_id;
-                let profiles: Vec<AccountProfileView> =
-                    registry.profiles.iter().map(AccountProfileView::of).collect();
+                let profiles: Vec<AccountProfileView> = registry
+                    .profiles
+                    .iter()
+                    .map(AccountProfileView::of)
+                    .collect();
                 let defaults = registry.defaults.clone();
                 // Profiles whose binding no longer resolves still appear, with the error.
                 let mut identities: Vec<AccountIdentityView> = Vec::new();
@@ -1021,8 +1036,10 @@ mod runtime {
                 let (jobs, mut identities) = identity_jobs(&registry);
                 // Probes run in parallel threads; an error becomes `error`, never fails the list.
                 let probed: Vec<AccountIdentityView> = std::thread::scope(|s| {
-                    let handles: Vec<_> =
-                        jobs.into_iter().map(|job| s.spawn(move || probe_account(job))).collect();
+                    let handles: Vec<_> = jobs
+                        .into_iter()
+                        .map(|job| s.spawn(move || probe_account(job)))
+                        .collect();
                     handles
                         .into_iter()
                         .map(|h| {
@@ -1035,7 +1052,9 @@ mod runtime {
                         .collect()
                 });
                 identities.extend(probed);
-                Ok(DevelopmentResponse::Accounts(AccountsResponse::Identities(identities)))
+                Ok(DevelopmentResponse::Accounts(AccountsResponse::Identities(
+                    identities,
+                )))
             }
             AccountsRequest::Status { provider, target } => {
                 let registry = Registry::load()?;
@@ -1043,7 +1062,9 @@ mod runtime {
                     Ok(job) => probe_account(job),
                     Err(view) => view,
                 };
-                Ok(DevelopmentResponse::Accounts(AccountsResponse::Status(view)))
+                Ok(DevelopmentResponse::Accounts(AccountsResponse::Status(
+                    view,
+                )))
             }
             AccountsRequest::Add {
                 provider,
@@ -1055,7 +1076,13 @@ mod runtime {
                     AccountProfileView::of(&profile),
                 )))
             }
-            AccountsRequest::Create { provider, label, instance_id, accent, config } => {
+            AccountsRequest::Create {
+                provider,
+                label,
+                instance_id,
+                accent,
+                config,
+            } => {
                 let profile = Registry::update(|r| {
                     r.create(
                         &provider,

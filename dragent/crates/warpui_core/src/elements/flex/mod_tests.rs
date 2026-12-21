@@ -710,10 +710,6 @@ fn test_flex_keeps_min_size_room_after_children_by_default() {
             TestDynamicView::new(|_| min_height_column(false))
         });
         test_view.update(app, |_, ctx| ctx.notify());
-        assert_bounds_of_rects(
-            app,
-            window_id,
-            [RectF::new(vec2f(0., 0.), vec2f(40., 30.))],
-        );
+        assert_bounds_of_rects(app, window_id, [RectF::new(vec2f(0., 0.), vec2f(40., 30.))]);
     })
 }

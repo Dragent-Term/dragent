@@ -50,8 +50,12 @@ pub(crate) fn parse_osc52_write(rest: &str) -> Option<String> {
     if data.is_empty() || data == "?" || data.len() > OSC52_MAX_ENCODED_LEN {
         return None;
     }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
-    String::from_utf8(bytes).ok().filter(|text| !text.is_empty())
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.is_empty())
 }
 
 /// The selection targets of an OSC 52 read query (`<targets> ; ?`), if
@@ -203,7 +207,10 @@ mod tests {
         // The reply bytes: targets echoed, text base64-encoded, BEL ending.
         assert_eq!(osc52_read_report("c", "hello"), b"\x1b]52;c;aGVsbG8=\x07");
         assert_eq!(osc52_read_report("", "hello"), b"\x1b]52;c;aGVsbG8=\x07");
-        assert_eq!(osc52_read_report("cxxp", "hello"), b"\x1b]52;cp;aGVsbG8=\x07");
+        assert_eq!(
+            osc52_read_report("cxxp", "hello"),
+            b"\x1b]52;cp;aGVsbG8=\x07"
+        );
     }
 
     #[test]
@@ -583,7 +590,10 @@ mod tests {
         let ops = emu.feed_recorded(b"\x1b[?2026hhel");
         assert_eq!(ops.len(), 1, "only the toggle is recorded so far");
         let rev = emu.render_revision();
-        assert!(emu.feed_recorded(b"lo").is_empty(), "held bytes record nothing");
+        assert!(
+            emu.feed_recorded(b"lo").is_empty(),
+            "held bytes record nothing"
+        );
         assert_eq!(emu.render_revision(), rev);
         let ops = emu.feed_recorded(b" world\x1b[?2026l");
         assert!(!ops.is_empty());
@@ -656,8 +666,12 @@ mod tests {
         }
         // Dotted/dashed patterns keep UNDERLINE set so legacy painters
         // degrade to a single underline instead of none.
-        assert!(first_span_style(b"\x1b[4:4mA").flags.contains(Flags::UNDERLINE));
-        assert!(first_span_style(b"\x1b[4:5mA").flags.contains(Flags::UNDERLINE));
+        assert!(first_span_style(b"\x1b[4:4mA")
+            .flags
+            .contains(Flags::UNDERLINE));
+        assert!(first_span_style(b"\x1b[4:5mA")
+            .flags
+            .contains(Flags::UNDERLINE));
     }
 
     #[test]
@@ -674,9 +688,15 @@ mod tests {
         let mut emu = Emulator::new(2, 40);
         emu.feed(b"\x1b[4:4mA\x1b[24mB\x1b[4:5mC\x1b[0mD");
         let line = emu.grid().screen_styled_lines()[0].clone();
-        assert_eq!(line.spans[0].style.underline_style(), UnderlineStyle::Dotted);
+        assert_eq!(
+            line.spans[0].style.underline_style(),
+            UnderlineStyle::Dotted
+        );
         assert_eq!(line.spans[1].style.underline_style(), UnderlineStyle::None);
-        assert_eq!(line.spans[2].style.underline_style(), UnderlineStyle::Dashed);
+        assert_eq!(
+            line.spans[2].style.underline_style(),
+            UnderlineStyle::Dashed
+        );
         assert_eq!(line.spans[3].style.underline_style(), UnderlineStyle::None);
     }
 
@@ -695,7 +715,10 @@ mod tests {
         let mut emu = Emulator::new(2, 40);
         emu.feed(b"\x1b[58;5;99mA\x1b[59mB");
         let line = emu.grid().screen_styled_lines()[0].clone();
-        assert_eq!(line.spans[0].style.underline_color, Some(Color::Indexed(99)));
+        assert_eq!(
+            line.spans[0].style.underline_color,
+            Some(Color::Indexed(99))
+        );
         assert_eq!(line.spans[1].style.underline_color, None);
     }
 

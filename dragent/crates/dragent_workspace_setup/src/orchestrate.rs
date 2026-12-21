@@ -491,11 +491,7 @@ pub fn run_refresh_steps(
     worktree: &Path,
     root_path: Option<&Path>,
 ) -> Vec<StepResult> {
-    run_steps(
-        &config.refresh,
-        worktree,
-        &runtime_env(worktree, root_path),
-    )
+    run_steps(&config.refresh, worktree, &runtime_env(worktree, root_path))
 }
 
 pub struct CleanupOutcome {

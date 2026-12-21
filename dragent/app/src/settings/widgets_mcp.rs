@@ -45,9 +45,13 @@ pub fn mcp_status_dot(theme: &Theme, enabled: bool, has_token: bool) -> Box<dyn 
 /// Small transport-type badge ("stdio" or "SSE").
 fn mcp_transport_badge(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_string(), ui_font, crate::theme::type_scale::caption())
-            .with_color(theme.sub_text())
-            .finish(),
+        Text::new(
+            label.to_string(),
+            ui_font,
+            crate::theme::type_scale::caption(),
+        )
+        .with_color(theme.sub_text())
+        .finish(),
     )
     .with_background_color(theme.surface_2())
     .with_border(Border::all(1.0).with_border_color(theme.outline()))
@@ -81,13 +85,17 @@ pub fn mcp_server_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(mcp_status_dot(theme, enabled, has_oauth_token))
         .with_child(
-            Text::new(name_owned.clone(), ui_font, crate::theme::type_scale::large())
-                .with_color(if enabled {
-                    theme.main_text()
-                } else {
-                    theme.sub_text()
-                })
-                .finish(),
+            Text::new(
+                name_owned.clone(),
+                ui_font,
+                crate::theme::type_scale::large(),
+            )
+            .with_color(if enabled {
+                theme.main_text()
+            } else {
+                theme.sub_text()
+            })
+            .finish(),
         )
         .with_child(mcp_transport_badge(theme, ui_font, transport_label))
         .finish();
@@ -204,9 +212,13 @@ pub fn mcp_gallery_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(name_owned.clone(), ui_font, crate::theme::type_scale::large())
-                .with_color(theme.main_text())
-                .finish(),
+            Text::new(
+                name_owned.clone(),
+                ui_font,
+                crate::theme::type_scale::large(),
+            )
+            .with_color(theme.main_text())
+            .finish(),
         )
         .with_child(
             Container::new(
@@ -280,9 +292,13 @@ pub fn mcp_preset_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(name_owned.clone(), ui_font, crate::theme::type_scale::large())
-                .with_color(theme.main_text())
-                .finish(),
+            Text::new(
+                name_owned.clone(),
+                ui_font,
+                crate::theme::type_scale::large(),
+            )
+            .with_color(theme.main_text())
+            .finish(),
         )
         .with_child(
             Container::new(

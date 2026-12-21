@@ -183,12 +183,16 @@ fn sky_painter() -> Option<&'static SkyPainter> {
             .name("aurora-sky".into())
             .spawn(move || loop {
                 let key = {
-                    let Ok(mut request) = painter.request.lock() else { return };
+                    let Ok(mut request) = painter.request.lock() else {
+                        return;
+                    };
                     loop {
                         if let Some(key) = request.take() {
                             break key;
                         }
-                        let Ok(next) = painter.wake.wait(request) else { return };
+                        let Ok(next) = painter.wake.wait(request) else {
+                            return;
+                        };
                         request = next;
                     }
                 };
@@ -227,7 +231,9 @@ fn sky(size: Vector2F, theme: &Theme, t: f32, zones: Vec<Zone>) -> Option<Arc<St
                 let finished = painter.done.lock().ok().and_then(|mut done| done.take());
                 if let Some((done_key, raster)) = finished {
                     if done_key.same_scene(&key) && done_key.step > cached_key.step {
-                        if let Some(image) = StaticImage::from_rgba(raster.width, raster.height, raster.pixels) {
+                        if let Some(image) =
+                            StaticImage::from_rgba(raster.width, raster.height, raster.pixels)
+                        {
                             shown = (done_key, Arc::new(image));
                             SKY.with(|sky| *sky.borrow_mut() = Some(shown.clone()));
                         }
@@ -244,7 +250,11 @@ fn sky(size: Vector2F, theme: &Theme, t: f32, zones: Vec<Zone>) -> Option<Arc<St
         }
     }
     let raster = draw_sky(&key);
-    let image = Arc::new(StaticImage::from_rgba(raster.width, raster.height, raster.pixels)?);
+    let image = Arc::new(StaticImage::from_rgba(
+        raster.width,
+        raster.height,
+        raster.pixels,
+    )?);
     SKY.with(|sky| *sky.borrow_mut() = Some((key, image.clone())));
     Some(image)
 }
@@ -267,7 +277,8 @@ fn paint_sky(origin: Vector2F, size: Vector2F, theme: &Theme, t: f32, ctx: &mut 
     if let Some(image) = sky(size, theme, t, zones) {
         // One pixel per point: drawn at its own size in points.
         let bounds = RectF::new(origin, vec2f(image.width() as f32, image.height() as f32));
-        ctx.scene.draw_image(bounds, image, 1.0, CornerRadius::default());
+        ctx.scene
+            .draw_image(bounds, image, 1.0, CornerRadius::default());
     }
 }
 
@@ -281,12 +292,22 @@ pub(crate) struct AmbientBackground {
 
 impl AmbientBackground {
     pub(crate) fn new(child: Box<dyn Element>, theme: &Theme) -> Self {
-        Self { child, theme: *theme, origin: None, size: None }
+        Self {
+            child,
+            theme: *theme,
+            origin: None,
+            size: None,
+        }
     }
 }
 
 impl Element for AmbientBackground {
-    fn layout(&mut self, constraint: SizeConstraint, ctx: &mut LayoutContext, app: &AppContext) -> Vector2F {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
         let size = self.child.layout(constraint, ctx, app);
         self.size = Some(size);
         size
@@ -338,7 +359,8 @@ impl Element for AmbientBackground {
             }
             return;
         }
-        let recent_input = LAST_INPUT.with(|at| at.get().is_some_and(|at| at.elapsed() < IDLE_AFTER));
+        let recent_input =
+            LAST_INPUT.with(|at| at.get().is_some_and(|at| at.elapsed() < IDLE_AFTER));
         let next = if zones_moved {
             // The content moved: put the quiet zones behind it now.
             Duration::from_millis(16)
@@ -352,13 +374,21 @@ impl Element for AmbientBackground {
         ctx.repaint_after(next);
     }
 
-    fn dispatch_event(&mut self, event: &DispatchedEvent, ctx: &mut EventContext, app: &AppContext) -> bool {
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
         // The frame loop re-sends the last mouse position after every frame
         // (to refresh hover states); that is not someone using the screen,
         // and counting it kept the sky at the active rate forever.
         let synthetic = matches!(
             event.raw_event(),
-            warpui_core::Event::MouseMoved { is_synthetic: true, .. }
+            warpui_core::Event::MouseMoved {
+                is_synthetic: true,
+                ..
+            }
         );
         if !synthetic {
             LAST_INPUT.with(|at| at.set(Some(Instant::now())));
@@ -388,7 +418,12 @@ impl QuietZone {
 }
 
 impl Element for QuietZone {
-    fn layout(&mut self, constraint: SizeConstraint, ctx: &mut LayoutContext, app: &AppContext) -> Vector2F {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
         self.child.layout(constraint, ctx, app)
     }
 
@@ -411,7 +446,12 @@ impl Element for QuietZone {
         self.child.paint(origin, ctx, app);
     }
 
-    fn dispatch_event(&mut self, event: &DispatchedEvent, ctx: &mut EventContext, app: &AppContext) -> bool {
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
         self.child.dispatch_event(event, ctx, app)
     }
 
@@ -437,8 +477,14 @@ mod tests {
     fn sky_colours_come_from_the_theme() {
         let dark = palette(&Theme::dark());
         let theme = Theme::dark();
-        assert_eq!(dark.curtains[0], [theme.accent.r, theme.accent.g, theme.accent.b]);
-        assert_eq!(dark.curtains[1], [theme.link().r, theme.link().g, theme.link().b]);
+        assert_eq!(
+            dark.curtains[0],
+            [theme.accent.r, theme.accent.g, theme.accent.b]
+        );
+        assert_eq!(
+            dark.curtains[1],
+            [theme.link().r, theme.link().g, theme.link().b]
+        );
         assert!(!dark.light);
         let light = palette(&Theme::light());
         assert!(light.light);

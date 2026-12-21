@@ -19,9 +19,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::console::dir_listing::DirView;
-use dragent_viewer::terminal::model::finished_rows::FinishedRows;
 use crate::terminal::model::block::Block;
 use crate::theme::Theme;
+use dragent_viewer::terminal::model::finished_rows::FinishedRows;
 
 /// Global inputs that can change any completed block's estimate.
 /// Changing any of them invalidates the whole cache.
@@ -106,9 +106,7 @@ impl CachedEstimate {
     }
 }
 
-fn dir_entries_fingerprint(
-    block: &Block,
-) -> Option<(usize, usize, String, String)> {
+fn dir_entries_fingerprint(block: &Block) -> Option<(usize, usize, String, String)> {
     let entries = block.dir_entries.as_ref()?;
     let name_len_sum = entries.iter().map(|e| e.name.len()).sum();
     let first = entries.first().map(|e| e.name.clone()).unwrap_or_default();
@@ -254,7 +252,11 @@ mod tests {
         assert_eq!(computes.get(), 2, "collapse must re-derive");
 
         block.expanded = true;
-        block.finished = Arc::new(FinishedRows::from_colored_lines(&[line("a"), line("b"), line("c")]));
+        block.finished = Arc::new(FinishedRows::from_colored_lines(&[
+            line("a"),
+            line("b"),
+            line("c"),
+        ]));
         estimate(&mut cache, &block);
         assert_eq!(computes.get(), 3, "replaced snapshot must re-derive");
     }

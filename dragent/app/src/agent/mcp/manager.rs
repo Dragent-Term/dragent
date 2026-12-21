@@ -126,7 +126,10 @@ impl McpRuntime {
                 .build()
                 .expect("MCP tokio runtime"),
         );
-        Self { handle: own.handle().clone(), _own: Some(own) }
+        Self {
+            handle: own.handle().clone(),
+            _own: Some(own),
+        }
     }
 
     pub(crate) fn block_on<F: std::future::Future>(&self, future: F) -> F::Output {
@@ -153,10 +156,7 @@ impl McpRuntimeManager {
                     Err(e) => {
                         log::warn!("[mcp] '{}' failed to connect: {e}", cfg.name);
                         let message = e.to_string();
-                        states.insert(
-                            cfg.name.clone(),
-                            classify_connect_error(is_url, &message),
-                        );
+                        states.insert(cfg.name.clone(), classify_connect_error(is_url, &message));
                         failed.push((cfg.name.clone(), message));
                     }
                 }
@@ -1062,10 +1062,7 @@ mod tests {
         assert_eq!(McpServerState::Connected.label(), "Connected");
         assert_eq!(McpServerState::Connecting.label(), "Connecting…");
         assert_eq!(McpServerState::NeedsSignIn.label(), "Needs sign-in");
-        assert_eq!(
-            McpServerState::CommandNotFound.label(),
-            "Command not found"
-        );
+        assert_eq!(McpServerState::CommandNotFound.label(), "Command not found");
         assert_eq!(McpServerState::Unreachable.label(), "Can't reach");
         assert_eq!(
             McpServerState::Failed("boom".into()).label(),

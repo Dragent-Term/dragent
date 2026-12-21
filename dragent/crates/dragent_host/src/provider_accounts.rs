@@ -129,7 +129,12 @@ fn is_slug(id: &str) -> bool {
 }
 
 fn truncate(value: &str, max: usize) -> String {
-    value.chars().take(max).collect::<String>().trim_end_matches(['_', '-']).to_string()
+    value
+        .chars()
+        .take(max)
+        .collect::<String>()
+        .trim_end_matches(['_', '-'])
+        .to_string()
 }
 
 fn capitalise_words(value: &str) -> String {
@@ -161,7 +166,12 @@ pub fn fallback_label(provider: &str, instance_id: &str, is_default: bool) -> St
 /// The account's terminal command: the CLI itself for the default account,
 /// `<cli>-<rest of the ID>` for an extra one (`claude_work` → `claude-work`),
 /// unless the person chose their own.
-pub fn command_name(provider: &str, instance_id: &str, is_default: bool, alias: Option<&str>) -> String {
+pub fn command_name(
+    provider: &str,
+    instance_id: &str,
+    is_default: bool,
+    alias: Option<&str>,
+) -> String {
     if let Some(alias) = alias.map(str::trim).filter(|a| !a.is_empty()) {
         return alias.to_string();
     }
@@ -181,8 +191,7 @@ pub fn command_name(provider: &str, instance_id: &str, is_default: bool, alias: 
 pub const COMMAND_INVALID: &str = "1–64 characters: letters, numbers, dashes or underscores. Give just a command name, with no spaces or path.";
 pub const COMMAND_TAKEN: &str =
     "Another account already uses this command. Enter one that isn't taken.";
-pub const COMMAND_OK: &str =
-    "Available in Dragent terminals for zsh, bash, fish and PowerShell.";
+pub const COMMAND_OK: &str = "Available in Dragent terminals for zsh, bash, fish and PowerShell.";
 
 /// Check a command override against the shape rule and every other
 /// account's command. Empty means "use the derived one" and is fine.
@@ -198,7 +207,10 @@ pub fn validate_command(command: &str, others: &[String]) -> Result<(), &'static
     {
         return Err(COMMAND_INVALID);
     }
-    if others.iter().any(|other| other.eq_ignore_ascii_case(command)) {
+    if others
+        .iter()
+        .any(|other| other.eq_ignore_ascii_case(command))
+    {
         return Err(COMMAND_TAKEN);
     }
     Ok(())
@@ -239,7 +251,12 @@ pub fn sign_in(provider: &str) -> Option<SignIn> {
         "pi" | "omp" => (&[], Flow::Interactive, "Answer any startup questions, then open Sign-in options, pick a model provider and log in.", true),
         _ => return None,
     };
-    Some(SignIn { args, flow, instructions, slash_login })
+    Some(SignIn {
+        args,
+        flow,
+        instructions,
+        slash_login,
+    })
 }
 
 /// Drop terminal escape sequences (colours, cursor moves, OSC titles).
@@ -325,7 +342,10 @@ pub fn parse_cursor_status(output: &str, success: bool) -> (bool, Option<String>
     {
         return (false, None, false);
     }
-    if lower.contains("logged in") || lower.contains("login successful") || lower.contains("authenticated") {
+    if lower.contains("logged in")
+        || lower.contains("login successful")
+        || lower.contains("authenticated")
+    {
         let email = plain.lines().find_map(|line| {
             let lower = line.to_lowercase();
             let start = lower.find("logged in as")? + "logged in as".len();
@@ -352,9 +372,18 @@ pub fn asks_for_code(output: &str) -> bool {
         start += 1;
     }
     let tail = &text[start..];
-    ["paste code", "paste the code", "paste your code", "enter the code", "enter code", "authorization code", "code here", "paste it here"]
-        .iter()
-        .any(|needle| tail.contains(needle))
+    [
+        "paste code",
+        "paste the code",
+        "paste your code",
+        "enter the code",
+        "enter code",
+        "authorization code",
+        "code here",
+        "paste it here",
+    ]
+    .iter()
+    .any(|needle| tail.contains(needle))
 }
 
 /// Bytes kept from a sign-in's output.
@@ -426,7 +455,15 @@ pub struct Attempt {
 
 impl Attempt {
     pub fn new(flow: Flow, baseline: Option<Probe>) -> Self {
-        Self { flow, phase: Phase::Waiting, baseline, exited: false, checking: false, email: None, problem: None }
+        Self {
+            flow,
+            phase: Phase::Waiting,
+            baseline,
+            exited: false,
+            checking: false,
+            email: None,
+            problem: None,
+        }
     }
 
     fn running(&self) -> bool {
@@ -438,7 +475,9 @@ impl Attempt {
         if !probe.signed_in {
             return false;
         }
-        let Some(baseline) = &self.baseline else { return true };
+        let Some(baseline) = &self.baseline else {
+            return true;
+        };
         if !baseline.signed_in || probe.email != baseline.email || probe.error != baseline.error {
             return true;
         }
@@ -466,7 +505,11 @@ impl Attempt {
             return;
         }
         if self.exited {
-            self.phase = if probe.unknown { Phase::Unverified } else { Phase::Ended };
+            self.phase = if probe.unknown {
+                Phase::Unverified
+            } else {
+                Phase::Ended
+            };
             self.problem = probe.error.clone().filter(|_| probe.unknown);
         }
     }
@@ -527,15 +570,24 @@ mod tests {
     #[test]
     fn ids_derive_from_names_and_validate() {
         assert_eq!(derive_account_id("codex", "Work"), "codex_work");
-        assert_eq!(derive_account_id("claude", " My  Personal! "), "claude_my_personal");
+        assert_eq!(
+            derive_account_id("claude", " My  Personal! "),
+            "claude_my_personal"
+        );
         assert_eq!(derive_account_id("cursor-agent", "Team A"), "cursor_team_a");
         assert_eq!(derive_account_id("claude", ""), "claude");
         assert!(derive_account_id("claude", &"x".repeat(100)).len() <= ID_MAX);
         let none = |_: &str| false;
         assert_eq!(validate_account_id("", &none).unwrap_err(), ID_REQUIRED);
         assert_eq!(validate_account_id("1work", &none).unwrap_err(), ID_INVALID);
-        assert_eq!(validate_account_id("work space", &none).unwrap_err(), ID_INVALID);
-        assert_eq!(validate_account_id(&format!("a{}", "b".repeat(64)), &none).unwrap_err(), ID_TOO_LONG);
+        assert_eq!(
+            validate_account_id("work space", &none).unwrap_err(),
+            ID_INVALID
+        );
+        assert_eq!(
+            validate_account_id(&format!("a{}", "b".repeat(64)), &none).unwrap_err(),
+            ID_TOO_LONG
+        );
         let taken = |id: &str| id == "claude_work";
         assert_eq!(
             validate_account_id("claude_work", &taken).unwrap_err(),
@@ -554,9 +606,18 @@ mod tests {
     #[test]
     fn terminal_commands_follow_the_id() {
         assert_eq!(command_name("claude", "claude", true, None), "claude");
-        assert_eq!(command_name("claude", "claude_work", false, None), "claude-work");
-        assert_eq!(command_name("cursor-agent", "cursor_team_a", false, None), "cursor-agent-team-a");
-        assert_eq!(command_name("codex", "codex_work", false, Some(" cw ")), "cw");
+        assert_eq!(
+            command_name("claude", "claude_work", false, None),
+            "claude-work"
+        );
+        assert_eq!(
+            command_name("cursor-agent", "cursor_team_a", false, None),
+            "cursor-agent-team-a"
+        );
+        assert_eq!(
+            command_name("codex", "codex_work", false, Some(" cw ")),
+            "cw"
+        );
         assert_eq!(fallback_label("codex", "codex_work", false), "Codex Work");
         assert_eq!(fallback_label("codex", "codex", true), "Codex");
     }
@@ -569,8 +630,14 @@ mod tests {
         assert_eq!(validate_command("Claude-Work", &others), Err(COMMAND_TAKEN));
         assert_eq!(validate_command("claude", &others), Err(COMMAND_TAKEN));
         assert_eq!(validate_command("my cmd", &others), Err(COMMAND_INVALID));
-        assert_eq!(validate_command("/usr/bin/x", &others), Err(COMMAND_INVALID));
-        assert_eq!(validate_command(&"a".repeat(65), &others), Err(COMMAND_INVALID));
+        assert_eq!(
+            validate_command("/usr/bin/x", &others),
+            Err(COMMAND_INVALID)
+        );
+        assert_eq!(
+            validate_command(&"a".repeat(65), &others),
+            Err(COMMAND_INVALID)
+        );
     }
 
     #[test]
@@ -585,7 +652,11 @@ mod tests {
         // Menus drawn with multi-byte characters must not crash the check,
         // whatever byte the last 800 starts on.
         for pad in 0..4 {
-            let menu = format!("{}{}", "x".repeat(pad), "│ ● Anthropic ┃ ◆ OpenAI ─ ".repeat(80));
+            let menu = format!(
+                "{}{}",
+                "x".repeat(pad),
+                "│ ● Anthropic ┃ ◆ OpenAI ─ ".repeat(80)
+            );
             assert!(!asks_for_code(&menu));
             assert!(asks_for_code(&format!("{menu}Paste the code ▸ ")));
         }
@@ -600,7 +671,11 @@ mod tests {
     }
 
     fn signed_in(email: &str) -> Probe {
-        Probe { signed_in: true, email: Some(email.into()), ..Probe::default() }
+        Probe {
+            signed_in: true,
+            email: Some(email.into()),
+            ..Probe::default()
+        }
     }
 
     #[test]
@@ -619,11 +694,17 @@ mod tests {
 
     #[test]
     fn signing_in_again_waits_for_a_change() {
-        let before = Probe { changed_at: Some(100), ..signed_in("me@example.com") };
+        let before = Probe {
+            changed_at: Some(100),
+            ..signed_in("me@example.com")
+        };
         let mut attempt = Attempt::new(Flow::Browser, Some(before.clone()));
         attempt.on_probe(&before);
         assert_eq!(attempt.phase, Phase::Waiting);
-        attempt.on_probe(&Probe { changed_at: Some(200), ..before.clone() });
+        attempt.on_probe(&Probe {
+            changed_at: Some(200),
+            ..before.clone()
+        });
         assert_eq!(attempt.phase, Phase::Connected);
         let mut other = Attempt::new(Flow::Browser, Some(before.clone()));
         other.on_probe(&signed_in("other@example.com"));
@@ -639,7 +720,10 @@ mod tests {
         assert_eq!(attempt.phase, Phase::Ended);
         let mut unsure = Attempt::new(Flow::Interactive, None);
         unsure.on_exit();
-        unsure.on_probe(&Probe { unknown: true, ..Probe::default() });
+        unsure.on_probe(&Probe {
+            unknown: true,
+            ..Probe::default()
+        });
         assert_eq!(unsure.phase, Phase::Unverified);
         // Exit then a signed-in answer still connects.
         let mut late = Attempt::new(Flow::Browser, None);

@@ -385,7 +385,12 @@ pub(crate) fn has(name: &str) -> bool {
 /// CLI and MCP command launches share the same placement default. An explicit
 /// tab or side always wins; a command must stay visible beside its caller.
 pub(crate) fn pane_open_place(arguments: &Value) -> &str {
-    let text = |key: &str| arguments[key].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let text = |key: &str| {
+        arguments[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    };
     if let Some(place) = text("place") {
         return place;
     }
@@ -492,7 +497,10 @@ mod tests {
                 place
             );
         }
-        assert_eq!(pane_open_place(&json!({"command": "cargo test", "place": " tab "})), "tab");
+        assert_eq!(
+            pane_open_place(&json!({"command": "cargo test", "place": " tab "})),
+            "tab"
+        );
         for arguments in [
             json!({}),
             json!({"command": "  "}),
@@ -518,10 +526,18 @@ mod tests {
             .iter()
             .find(|tool| tool["name"] == "browser_close")
             .unwrap();
-        assert!(close_browser["inputSchema"]["required"].as_array().is_none_or(Vec::is_empty));
-        let close = catalog.iter().find(|tool| tool["name"] == "pane_close").unwrap();
+        assert!(close_browser["inputSchema"]["required"]
+            .as_array()
+            .is_none_or(Vec::is_empty));
+        let close = catalog
+            .iter()
+            .find(|tool| tool["name"] == "pane_close")
+            .unwrap();
         assert_eq!(close["annotations"]["destructiveHint"], json!(true));
-        let list = catalog.iter().find(|tool| tool["name"] == "panes_list").unwrap();
+        let list = catalog
+            .iter()
+            .find(|tool| tool["name"] == "panes_list")
+            .unwrap();
         assert_eq!(list["annotations"]["readOnlyHint"], json!(true));
     }
 
@@ -533,7 +549,14 @@ mod tests {
                 &json!({ "project": "/code/app", "prompt": "-v flag", "local": true })
             )
             .unwrap(),
-            ["workspaces", "create", "--project=/code/app", "--prompt=-v flag", "--local", "--json"]
+            [
+                "workspaces",
+                "create",
+                "--project=/code/app",
+                "--prompt=-v flag",
+                "--local",
+                "--json"
+            ]
         );
         assert_eq!(
             command_line("agent_send", &json!({ "id": "ab12", "text": "keep going" })).unwrap(),

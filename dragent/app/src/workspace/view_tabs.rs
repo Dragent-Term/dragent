@@ -411,7 +411,9 @@ impl WorkspaceView {
         let pane = self.create_host_auxiliary_pane(cwd.clone(), ctx);
         #[cfg(test)]
         let pane = WorkspacePane::spawn_new(ctx, self.theme, self.ui_font, cwd.clone());
-        let owner_root = self.current_document_root(ctx).unwrap_or_else(|| cwd.clone());
+        let owner_root = self
+            .current_document_root(ctx)
+            .unwrap_or_else(|| cwd.clone());
         pane.set_theme(self.document_workspace_theme(&owner_root), ctx);
         if let WorkspacePane::Terminal(terminal) = &pane {
             subscribe_terminal_pane(None, terminal, self.persistence_writer.sender(), false, ctx);
@@ -877,11 +879,14 @@ impl WorkspaceView {
         // This item's Principal turn was cut short when the app stopped
         // (a turn still running in the background keeps it pending).
         if self.shape_interrupted_turn.is_some() && !self.shape_principal_pending {
-            ctx.spawn(Timer::after(Duration::from_millis(300)), move |view, _, ctx| {
-                if view.workspace_work_item_id == target_id {
-                    view.resume_interrupted_shape_turn(ctx);
-                }
-            });
+            ctx.spawn(
+                Timer::after(Duration::from_millis(300)),
+                move |view, _, ctx| {
+                    if view.workspace_work_item_id == target_id {
+                        view.resume_interrupted_shape_turn(ctx);
+                    }
+                },
+            );
         }
         if self.workspace_execution_runtime.active_count() > 0 {
             self.workspace_execution_poll_scheduled = false;

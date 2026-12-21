@@ -31,7 +31,8 @@ impl TeamsView {
                         .ceil() as u32,
                 },
                 inner.focus_handle(),
-            ).into_prompt()
+            )
+            .into_prompt()
         });
         ctx.subscribe_to_view(&message_editor, |view, editor, _event, ctx| {
             let text = ctx.update_view(&editor, |editor, _| editor.get_text().to_string());
@@ -250,7 +251,12 @@ impl TeamsView {
     }
 
     /// Run team operation `tool` as the person, then look again.
-    pub(super) fn act(&mut self, tool: &'static str, args: serde_json::Value, ctx: &mut ViewContext<Self>) {
+    pub(super) fn act(
+        &mut self,
+        tool: &'static str,
+        args: serde_json::Value,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let selected = self.selected.clone();
         let sent_message = self.message.clone();
         ctx.spawn(
@@ -464,7 +470,12 @@ impl TeamsView {
 
     /// A one-click answer (a choice, a permission prompt) as the person.
     /// Unlike typing a message, it leaves the message box's draft alone.
-    pub(super) fn answer(&mut self, tool: &'static str, args: serde_json::Value, ctx: &mut ViewContext<Self>) {
+    pub(super) fn answer(
+        &mut self,
+        tool: &'static str,
+        args: serde_json::Value,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let selected = self.selected.clone();
         ctx.spawn(
             async move {

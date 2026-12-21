@@ -114,7 +114,10 @@ impl TerminalView {
     ) -> Self {
         Self::new_inner(
             cwd,
-            super::terminal_session::TerminalBackend::Local { preferred_shell, env },
+            super::terminal_session::TerminalBackend::Local {
+                preferred_shell,
+                env,
+            },
             ctx,
         )
     }

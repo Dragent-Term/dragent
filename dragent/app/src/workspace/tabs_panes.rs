@@ -1054,7 +1054,6 @@ impl WorkspaceView {
                 .set_theme(self.document_workspace_theme(&tab.owner_root), ctx);
         }
     }
-
 }
 
 /// The known checkout holding `folder` whose recorded branch isn't

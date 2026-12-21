@@ -286,6 +286,11 @@ if args[:1]==['create-chat']:
     open(os.path.join(here,'minted'),'a').write(minted+'\n')
     print(minted,flush=True)
     sys.exit(0)
+# Codex's config probe (`codex -c … features list`) loads the overrides and
+# exits: it starts no session, so it fires no hook.
+if provider=='codex' and args[-2:]==['features','list']:
+    print('hooks stable true',flush=True)
+    sys.exit(0)
 id=None
 for flag in ['--resume','--session','-s','--session-id']:
     if flag in args: id=args[args.index(flag)+1]

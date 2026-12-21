@@ -19,10 +19,10 @@ use warpui::elements::{
     ParentElement, ScrollbarWidth, Text,
 };
 use warpui::fonts::FamilyId;
+use warpui::geometry::vector::vec2f;
 use warpui::{EntityId, TypedActionView, UpdateView, ViewContext, ViewHandle};
 use warpui_core::elements::{Highlight, Hoverable, MouseStateHandle};
 use warpui_core::platform::Cursor;
-use warpui::geometry::vector::vec2f;
 use warpui_core::scene::{Border, CornerRadius, DropShadow, Radius};
 use warpui_core::text_layout::{ClipConfig, TextStyle};
 
@@ -54,26 +54,38 @@ const ICON: f32 = 15.0;
 const TILE: f32 = 28.0;
 
 fn with_alpha(color: ColorU, alpha: f32) -> ColorU {
-    ColorU::new(color.r, color.g, color.b, (color.a as f32 * alpha).round() as u8)
+    ColorU::new(
+        color.r,
+        color.g,
+        color.b,
+        (color.a as f32 * alpha).round() as u8,
+    )
 }
 
 /// The window's width and list height for an app window of `window` size.
 fn palette_size(window: Option<warpui::geometry::vector::Vector2F>) -> (f32, f32, f32) {
     let (w, h) = window.map_or((1280.0, 820.0), |s| (s.x(), s.y()));
-    let width = (w * 0.5).clamp(MIN_WIDTH, MAX_WIDTH).min((w - 32.0).max(320.0));
+    let width = (w * 0.5)
+        .clamp(MIN_WIDTH, MAX_WIDTH)
+        .min((w - 32.0).max(320.0));
     let top = (h * 0.13).clamp(48.0, 140.0);
-    let list = (h - top - INPUT_HEIGHT - FOOTER_HEIGHT - 64.0).clamp(MIN_LIST_HEIGHT, MAX_LIST_HEIGHT);
+    let list =
+        (h - top - INPUT_HEIGHT - FOOTER_HEIGHT - 64.0).clamp(MIN_LIST_HEIGHT, MAX_LIST_HEIGHT);
     (width, list, top)
 }
 
 #[derive(Clone, Debug)]
 pub enum SearchPaletteAction {
     Close,
-    Move { down: bool },
+    Move {
+        down: bool,
+    },
     Hover(usize),
     Choose(usize),
     /// Enter; `modifier` is ⌘/Ctrl (add the folder path when browsing).
-    ChooseHighlighted { modifier: bool },
+    ChooseHighlighted {
+        modifier: bool,
+    },
 }
 
 /// What a row does when chosen.
@@ -260,8 +272,14 @@ impl WorkspaceView {
         ctx.notify();
     }
 
-    pub(crate) fn search_palette_query_changed(&mut self, text: String, ctx: &mut ViewContext<Self>) {
-        let Some(state) = self.search_palette.as_mut() else { return };
+    pub(crate) fn search_palette_query_changed(
+        &mut self,
+        text: String,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let Some(state) = self.search_palette.as_mut() else {
+            return;
+        };
         if state.query == text {
             return;
         }
@@ -273,7 +291,9 @@ impl WorkspaceView {
 
     /// Rebuild the sections for the current query, fetching what it needs.
     fn refresh_search_palette(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(query) = self.search_palette.as_ref().map(|s| s.query.clone()) else { return };
+        let Some(query) = self.search_palette.as_ref().map(|s| s.query.clone()) else {
+            return;
+        };
         if logic::is_path_query(&query) {
             self.refresh_search_browse(&query, ctx);
         } else {
@@ -296,7 +316,9 @@ impl WorkspaceView {
     /// read once per opening, off the UI thread.
     #[cfg(not(target_family = "wasm"))]
     fn load_search_past_sessions(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(state) = self.search_palette.as_mut() else { return };
+        let Some(state) = self.search_palette.as_mut() else {
+            return;
+        };
         if state.past.is_some() {
             return;
         }
@@ -320,7 +342,9 @@ impl WorkspaceView {
                         if let Some(state) = view.search_palette.as_mut() {
                             state.sections = sections;
                             let count = state.row_count();
-                            state.highlight = highlight.filter(|i| *i < count).or((count > 0).then_some(0));
+                            state.highlight = highlight
+                                .filter(|i| *i < count)
+                                .or((count > 0).then_some(0));
                         }
                         ctx.notify();
                     }
@@ -333,14 +357,20 @@ impl WorkspaceView {
     /// whenever the part before the last `/` changes.
     fn refresh_search_browse(&mut self, query: &str, ctx: &mut ViewContext<Self>) {
         let (dir, leaf) = logic::split_browse(query);
-        let Some(state) = self.search_palette.as_mut() else { return };
+        let Some(state) = self.search_palette.as_mut() else {
+            return;
+        };
         let same_dir = state.browse.as_ref().is_some_and(|b| b.dir == dir);
         if same_dir {
             if let Some(browse) = state.browse.as_mut() {
                 browse.leaf = leaf;
             }
         } else {
-            state.browse = Some(Browse { dir: dir.clone(), leaf, names: None });
+            state.browse = Some(Browse {
+                dir: dir.clone(),
+                leaf,
+                names: None,
+            });
             let home = dirs::home_dir().unwrap_or_default();
             let path = logic::expand_home(&dir, &home);
             let wanted = dir.clone();
@@ -374,11 +404,17 @@ impl WorkspaceView {
         state.highlight = None;
     }
 
-    pub(crate) fn handle_search_palette_action(&mut self, action: &SearchPaletteAction, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn handle_search_palette_action(
+        &mut self,
+        action: &SearchPaletteAction,
+        ctx: &mut ViewContext<Self>,
+    ) {
         match action {
             SearchPaletteAction::Close => self.close_search_palette(true, ctx),
             SearchPaletteAction::Move { down } => {
-                let Some(state) = self.search_palette.as_mut() else { return };
+                let Some(state) = self.search_palette.as_mut() else {
+                    return;
+                };
                 state.highlight = logic::step_highlight(state.highlight, state.row_count(), *down);
                 if let Some(index) = state.highlight {
                     keep_in_view(state, index);
@@ -386,7 +422,9 @@ impl WorkspaceView {
                 ctx.notify();
             }
             SearchPaletteAction::Hover(index) => {
-                let Some(state) = self.search_palette.as_mut() else { return };
+                let Some(state) = self.search_palette.as_mut() else {
+                    return;
+                };
                 if state.highlight != Some(*index) {
                     state.highlight = Some(*index);
                     ctx.notify();
@@ -394,7 +432,9 @@ impl WorkspaceView {
             }
             SearchPaletteAction::Choose(index) => self.choose_search_row(*index, false, ctx),
             SearchPaletteAction::ChooseHighlighted { modifier } => {
-                let Some(state) = self.search_palette.as_ref() else { return };
+                let Some(state) = self.search_palette.as_ref() else {
+                    return;
+                };
                 if state.browse.is_some() {
                     match (state.highlight, *modifier) {
                         (Some(index), false) => self.choose_search_row(index, false, ctx),
@@ -411,7 +451,14 @@ impl WorkspaceView {
     /// Run a row. `add` (⌘Enter on a folder) adds that folder as a project
     /// instead of browsing into it.
     fn choose_search_row(&mut self, index: usize, add: bool, ctx: &mut ViewContext<Self>) {
-        let Some(row) = self.search_palette.as_ref().and_then(|s| s.row(index)).cloned() else { return };
+        let Some(row) = self
+            .search_palette
+            .as_ref()
+            .and_then(|s| s.row(index))
+            .cloned()
+        else {
+            return;
+        };
         if let Target::Folder(path) = &row.target {
             if add {
                 self.add_search_path(Some(path.clone()), ctx);
@@ -419,7 +466,9 @@ impl WorkspaceView {
                 // Browse into it: the field shows the folder's path.
                 let editor = self.search_palette_editor.clone();
                 let path = path.clone();
-                ctx.update_view(&editor, |editor, editor_ctx| editor.set_text(&path, editor_ctx));
+                ctx.update_view(&editor, |editor, editor_ctx| {
+                    editor.set_text(&path, editor_ctx)
+                });
                 self.search_palette_query_changed(path, ctx);
             }
             return;
@@ -444,10 +493,12 @@ impl WorkspaceView {
         // Close first, giving the keyboard back; the action may take it.
         self.close_search_palette(true, ctx);
         match row.target {
-            Target::Workspace(workspace_id) => {
-                self.handle_action(&WorkspaceAction::SelectProjectWorkspace { workspace_id }, ctx)
-            }
-            Target::Past(_) => {
+            Target::Workspace(workspace_id) => self.handle_action(
+                &WorkspaceAction::SelectProjectWorkspace { workspace_id },
+                ctx,
+            ),
+            Target::Past(_) =>
+            {
                 #[cfg(not(target_family = "wasm"))]
                 if let Some(session) = past {
                     if let Err(error) = self.resume_session(session, ctx) {
@@ -474,7 +525,9 @@ impl WorkspaceView {
             ActionId::NewTab => WorkspaceAction::NewTab,
             ActionId::NewAgentTab => WorkspaceAction::NewAgentTab,
             ActionId::AddProject => {
-                WorkspaceAction::AddProject(super::add_project::AddProjectAction::Open { machine: None })
+                WorkspaceAction::AddProject(super::add_project::AddProjectAction::Open {
+                    machine: None,
+                })
             }
             ActionId::CloneRepository => WorkspaceAction::ShowProjectClone,
             ActionId::PastSessions => WorkspaceAction::OpenPastSessions,
@@ -490,7 +543,10 @@ impl WorkspaceView {
                 {
                     let page = self.automations_view.clone();
                     ctx.update_view(&page, |page, page_ctx| {
-                        page.handle_action(&crate::automations::view::AutomationsAction::NewAutomation, page_ctx)
+                        page.handle_action(
+                            &crate::automations::view::AutomationsAction::NewAutomation,
+                            page_ctx,
+                        )
                     });
                 }
                 return;
@@ -510,7 +566,10 @@ impl WorkspaceView {
         ctx.update_view(&settings, |settings, settings_ctx| match mode {
             ThemeMode::System => {
                 if !ui.sync_os {
-                    settings.handle_theme(&crate::settings::SettingsAction::ToggleThemeSyncOs, settings_ctx);
+                    settings.handle_theme(
+                        &crate::settings::SettingsAction::ToggleThemeSyncOs,
+                        settings_ctx,
+                    );
                 }
             }
             ThemeMode::Light => settings.handle_theme(
@@ -527,14 +586,19 @@ impl WorkspaceView {
     fn select_theme_from_search(&mut self, id: String, ctx: &mut ViewContext<Self>) {
         let settings = self.settings_view.clone();
         ctx.update_view(&settings, |settings, settings_ctx| {
-            settings.handle_theme(&crate::settings::SettingsAction::SelectTheme(id), settings_ctx)
+            settings.handle_theme(
+                &crate::settings::SettingsAction::SelectTheme(id),
+                settings_ctx,
+            )
         });
     }
 
     /// Add the typed path (or `path`) as a project; a folder that isn't
     /// there yet is created first. Closes only once it worked.
     fn add_search_path(&mut self, path: Option<String>, ctx: &mut ViewContext<Self>) {
-        let Some(state) = self.search_palette.as_mut() else { return };
+        let Some(state) = self.search_palette.as_mut() else {
+            return;
+        };
         if state.adding {
             return;
         }
@@ -544,7 +608,11 @@ impl WorkspaceView {
         }
         let home = dirs::home_dir().unwrap_or_default();
         let target = logic::expand_home(typed.trim_end_matches('/'), &home);
-        let target = if target.as_os_str().is_empty() { PathBuf::from("/") } else { target };
+        let target = if target.as_os_str().is_empty() {
+            PathBuf::from("/")
+        } else {
+            target
+        };
         state.adding = true;
         state.error = None;
         ctx.notify();
@@ -554,8 +622,9 @@ impl WorkspaceView {
                     return Err(format!("{} is a file, not a folder.", target.display()));
                 }
                 if !target.exists() {
-                    std::fs::create_dir_all(&target)
-                        .map_err(|error| format!("Could not create {}: {error}", target.display()))?;
+                    std::fs::create_dir_all(&target).map_err(|error| {
+                        format!("Could not create {}: {error}", target.display())
+                    })?;
                 }
                 Ok(target)
             },
@@ -566,7 +635,11 @@ impl WorkspaceView {
                 match result {
                     Ok(root) => {
                         view.close_search_palette(false, ctx);
-                        view.receive_project_folder(root, super::ProjectFolderIntent::OpenFolder, ctx);
+                        view.receive_project_folder(
+                            root,
+                            super::ProjectFolderIntent::OpenFolder,
+                            ctx,
+                        );
                     }
                     Err(error) => {
                         if let Some(state) = view.search_palette.as_mut() {
@@ -586,14 +659,21 @@ impl WorkspaceView {
         let _ = ctx;
         self.workspaces
             .iter()
-            .filter(|w| !self.workspace_trust.is_hidden(&self.project_root_of(&w.root)))
+            .filter(|w| {
+                !self
+                    .workspace_trust
+                    .is_hidden(&self.project_root_of(&w.root))
+            })
             .map(|workspace| {
                 let mut tabs = Vec::new();
                 for surface in &workspace.tab_ids {
                     let panes = if *surface == self.active_workspace_tab_id {
                         Some(&self.tabs)
                     } else {
-                        self.parked_workspace_tabs.iter().find(|p| p.id == *surface).map(|p| &p.panes)
+                        self.parked_workspace_tabs
+                            .iter()
+                            .find(|p| p.id == *surface)
+                            .map(|p| &p.panes)
                     };
                     for pane in panes.into_iter().flatten() {
                         let label = pane.display_label().to_string();
@@ -615,7 +695,9 @@ impl WorkspaceView {
                 logic::WorkspaceItem {
                     id: workspace.id,
                     title: workspace.title.clone(),
-                    project: super::project_naming::sidebar_project_label(&self.project_root_of(&workspace.root)),
+                    project: super::project_naming::sidebar_project_label(
+                        &self.project_root_of(&workspace.root),
+                    ),
                     tabs,
                     visited_ms,
                 }
@@ -623,7 +705,10 @@ impl WorkspaceView {
             .collect()
     }
 
-    fn search_actions(&self, app: &warpui::AppContext) -> Vec<(ActionId, logic::ActionItem, AppIcon, Option<String>)> {
+    fn search_actions(
+        &self,
+        app: &warpui::AppContext,
+    ) -> Vec<(ActionId, logic::ActionItem, AppIcon, Option<String>)> {
         let orgs = super::org_menu::OrgSummary::read(app);
         let others: Vec<(String, String)> = orgs
             .organisations
@@ -631,7 +716,11 @@ impl WorkspaceView {
             .filter(|(id, _)| orgs.active_id.as_deref() != Some(id.as_str()))
             .cloned()
             .collect();
-        action_list(!self.sidebar_project_roots().is_empty(), orgs.signed_in, &others)
+        action_list(
+            !self.sidebar_project_roots().is_empty(),
+            orgs.signed_in,
+            &others,
+        )
     }
 
     fn search_sections(&self, query: &str, ctx: &ViewContext<Self>) -> Vec<Section> {
@@ -647,7 +736,9 @@ impl WorkspaceView {
                 (
                     logic::PastItem {
                         title: s.title.clone(),
-                        project: super::project_naming::sidebar_project_label(&self.project_root_of(&s.cwd)),
+                        project: super::project_naming::sidebar_project_label(
+                            &self.project_root_of(&s.cwd),
+                        ),
                         updated_ms: (s.updated_at.max(0) as u64).saturating_mul(1000),
                     },
                     super::past_sessions::agent_of(&s.provider),
@@ -705,33 +796,138 @@ pub(crate) fn action_list(
         requires_query: false,
     };
     let mut out = vec![
-        (ActionId::NewWorkspace, item("New workspace", &["chat", "thread", "worktree", "start", "prompt", "create"]), AppIcon::Plus, None),
-        (ActionId::NewTab, item("New tab", &["terminal", "shell"]), AppIcon::Terminal, shortcut("new-tab")),
-        (ActionId::NewAgentTab, item("New agent tab", &["agent", "chat", "claude", "codex"]), AppIcon::Agent, shortcut("new-agent-tab")),
-        (ActionId::AddProject, item("Add project…", &["folder", "open", "repository", "import"]), AppIcon::FolderPlus, None),
-        (ActionId::CloneRepository, item("Clone repository…", &["git", "clone", "url", "github", "import"]), AppIcon::GitBranch, None),
-        (ActionId::PastSessions, item("Past sessions…", &["history", "resume", "conversation", "import"]), AppIcon::History, None),
-        (ActionId::NewWindow, item("New window", &["window"]), AppIcon::Maximize2, shortcut("new-window")),
-        (ActionId::Screen(Screen::Home), item("Go to Home", &["home", "workspace"]), AppIcon::Home, None),
-        (ActionId::Screen(Screen::Tasks), item("Go to Tasks", &["tasks", "issues", "board"]), AppIcon::TaskList, None),
-        (ActionId::Screen(Screen::CodeReviews), item("Go to Code reviews", &["pull requests", "prs", "review"]), AppIcon::PullRequest, None),
-        (ActionId::Screen(Screen::Automations), item("Go to Automations", &["automations", "schedule", "cron"]), AppIcon::Clock, None),
-        (ActionId::Screen(Screen::Coordination), item("Go to Agent Coordination", &["teams", "coordination", "lead", "workers"]), AppIcon::Layers, None),
+        (
+            ActionId::NewWorkspace,
+            item(
+                "New workspace",
+                &["chat", "thread", "worktree", "start", "prompt", "create"],
+            ),
+            AppIcon::Plus,
+            None,
+        ),
+        (
+            ActionId::NewTab,
+            item("New tab", &["terminal", "shell"]),
+            AppIcon::Terminal,
+            shortcut("new-tab"),
+        ),
+        (
+            ActionId::NewAgentTab,
+            item("New agent tab", &["agent", "chat", "claude", "codex"]),
+            AppIcon::Agent,
+            shortcut("new-agent-tab"),
+        ),
+        (
+            ActionId::AddProject,
+            item("Add project…", &["folder", "open", "repository", "import"]),
+            AppIcon::FolderPlus,
+            None,
+        ),
+        (
+            ActionId::CloneRepository,
+            item(
+                "Clone repository…",
+                &["git", "clone", "url", "github", "import"],
+            ),
+            AppIcon::GitBranch,
+            None,
+        ),
+        (
+            ActionId::PastSessions,
+            item(
+                "Past sessions…",
+                &["history", "resume", "conversation", "import"],
+            ),
+            AppIcon::History,
+            None,
+        ),
+        (
+            ActionId::NewWindow,
+            item("New window", &["window"]),
+            AppIcon::Maximize2,
+            shortcut("new-window"),
+        ),
+        (
+            ActionId::Screen(Screen::Home),
+            item("Go to Home", &["home", "workspace"]),
+            AppIcon::Home,
+            None,
+        ),
+        (
+            ActionId::Screen(Screen::Tasks),
+            item("Go to Tasks", &["tasks", "issues", "board"]),
+            AppIcon::TaskList,
+            None,
+        ),
+        (
+            ActionId::Screen(Screen::CodeReviews),
+            item("Go to Code reviews", &["pull requests", "prs", "review"]),
+            AppIcon::PullRequest,
+            None,
+        ),
+        (
+            ActionId::Screen(Screen::Automations),
+            item("Go to Automations", &["automations", "schedule", "cron"]),
+            AppIcon::Clock,
+            None,
+        ),
+        (
+            ActionId::Screen(Screen::Coordination),
+            item(
+                "Go to Agent Coordination",
+                &["teams", "coordination", "lead", "workers"],
+            ),
+            AppIcon::Layers,
+            None,
+        ),
     ];
     if has_projects {
-        out.push((ActionId::NewAutomation, item("New automation", &["automation", "schedule", "cron"]), AppIcon::Clock, None));
+        out.push((
+            ActionId::NewAutomation,
+            item("New automation", &["automation", "schedule", "cron"]),
+            AppIcon::Clock,
+            None,
+        ));
     }
     if signed_in {
-        out.push((ActionId::NewOrganisation, item("New organisation", &["organization", "space", "team"]), AppIcon::Plus, None));
+        out.push((
+            ActionId::NewOrganisation,
+            item("New organisation", &["organization", "space", "team"]),
+            AppIcon::Plus,
+            None,
+        ));
         for (id, name) in others {
-            let mut switch = item(&format!("Switch to {name}"), &["organisation", "organization", "space"]);
+            let mut switch = item(
+                &format!("Switch to {name}"),
+                &["organisation", "organization", "space"],
+            );
             switch.requires_query = true;
-            out.push((ActionId::SwitchOrganisation(id.clone()), switch, AppIcon::Layers, None));
+            out.push((
+                ActionId::SwitchOrganisation(id.clone()),
+                switch,
+                AppIcon::Layers,
+                None,
+            ));
         }
     }
-    out.push((ActionId::Feedback, item("Feedback", &["bug", "report", "idea", "help"]), AppIcon::MessageSquare, None));
-    out.push((ActionId::Settings, item("Settings", &["preferences", "options", "config"]), AppIcon::Settings, shortcut("open-settings")));
-    out.push((ActionId::UsageSettings, item("Usage settings", &["usage", "limits", "tokens", "cost"]), AppIcon::Activity, None));
+    out.push((
+        ActionId::Feedback,
+        item("Feedback", &["bug", "report", "idea", "help"]),
+        AppIcon::MessageSquare,
+        None,
+    ));
+    out.push((
+        ActionId::Settings,
+        item("Settings", &["preferences", "options", "config"]),
+        AppIcon::Settings,
+        shortcut("open-settings"),
+    ));
+    out.push((
+        ActionId::UsageSettings,
+        item("Usage settings", &["usage", "limits", "tokens", "cost"]),
+        AppIcon::Activity,
+        None,
+    ));
     out
 }
 
@@ -759,7 +955,16 @@ fn theme_items(active: &str) -> Vec<logic::ThemeItem> {
 }
 
 fn plain_row(target: Target, icon: RowIcon, title: String, meta: String) -> Row {
-    Row { target, icon, title, mark_title: false, meta, detail: None, shortcut: None, check: false }
+    Row {
+        target,
+        icon,
+        title,
+        mark_title: false,
+        meta,
+        detail: None,
+        shortcut: None,
+        check: false,
+    }
 }
 
 /// The sections for `query`, in the order they show.
@@ -773,7 +978,9 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
     for hit in logic::match_threads(&inputs.workspaces, &past, query) {
         match hit.target {
             ThreadRef::Workspace(id) => {
-                let Some(item) = inputs.workspaces.iter().find(|w| w.id == id) else { continue };
+                let Some(item) = inputs.workspaces.iter().find(|w| w.id == id) else {
+                    continue;
+                };
                 let detail = hit.note.as_ref().map(|note| match note {
                     logic::MatchNote::Tab { name, .. } => (name.clone(), note.label()),
                     logic::MatchNote::Project => (String::new(), note.label()),
@@ -781,7 +988,12 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
                 rows.push(Row {
                     mark_title: true,
                     detail,
-                    ..plain_row(Target::Workspace(id), RowIcon::App(AppIcon::GitBranch), item.title.clone(), item.project.clone())
+                    ..plain_row(
+                        Target::Workspace(id),
+                        RowIcon::App(AppIcon::GitBranch),
+                        item.title.clone(),
+                        item.project.clone(),
+                    )
                 });
             }
             ThreadRef::Past(i) => {
@@ -800,19 +1012,36 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
         }
     }
     if !rows.is_empty() {
-        sections.push(Section { heading: if typing { "Workspaces" } else { "Recent workspaces" }.into(), rows });
+        sections.push(Section {
+            heading: if typing {
+                "Workspaces"
+            } else {
+                "Recent workspaces"
+            }
+            .into(),
+            rows,
+        });
     }
 
     // Actions; while idle, the settings ones form their own group.
     let items: Vec<logic::ActionItem> = inputs.actions.iter().map(|a| a.1.clone()).collect();
-    let settings_ids = [ActionId::Settings, ActionId::UsageSettings, ActionId::Feedback];
+    let settings_ids = [
+        ActionId::Settings,
+        ActionId::UsageSettings,
+        ActionId::Feedback,
+    ];
     let mut quick = Vec::new();
     let mut settings_group = Vec::new();
     for i in logic::match_actions(&items, query) {
         let (id, item, icon, shortcut) = &inputs.actions[i];
         let row = Row {
             shortcut: shortcut.clone(),
-            ..plain_row(Target::Action(id.clone()), RowIcon::App(*icon), item.label.clone(), String::new())
+            ..plain_row(
+                Target::Action(id.clone()),
+                RowIcon::App(*icon),
+                item.label.clone(),
+                String::new(),
+            )
         };
         if !typing && settings_ids.contains(id) {
             settings_group.push(row);
@@ -821,17 +1050,27 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
         }
     }
     if !quick.is_empty() {
-        sections.push(Section { heading: if typing { "Actions" } else { "Quick actions" }.into(), rows: quick });
+        sections.push(Section {
+            heading: if typing { "Actions" } else { "Quick actions" }.into(),
+            rows: quick,
+        });
     }
     if !settings_group.is_empty() {
-        sections.push(Section { heading: "Settings".into(), rows: settings_group });
+        sections.push(Section {
+            heading: "Settings".into(),
+            rows: settings_group,
+        });
     }
 
     // Settings pages.
     let entries = crate::settings::settings_search_entries();
     let items: Vec<logic::SettingsItem> = entries
         .iter()
-        .map(|e| logic::SettingsItem { title: e.title.into(), keywords: e.keywords.into(), group: e.group.into() })
+        .map(|e| logic::SettingsItem {
+            title: e.title.into(),
+            keywords: e.keywords.into(),
+            group: e.group.into(),
+        })
         .collect();
     let rows: Vec<Row> = logic::match_settings(&items, query)
         .into_iter()
@@ -845,7 +1084,10 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
         })
         .collect();
     if !rows.is_empty() {
-        sections.push(Section { heading: "Settings".into(), rows });
+        sections.push(Section {
+            heading: "Settings".into(),
+            rows,
+        });
     }
 
     // Projects.
@@ -853,11 +1095,19 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
         .into_iter()
         .map(|i| {
             let p = &inputs.projects[i];
-            plain_row(Target::Project(p.root.clone()), RowIcon::App(AppIcon::Folder), p.name.clone(), p.path_label.clone())
+            plain_row(
+                Target::Project(p.root.clone()),
+                RowIcon::App(AppIcon::Folder),
+                p.name.clone(),
+                p.path_label.clone(),
+            )
         })
         .collect();
     if !rows.is_empty() {
-        sections.push(Section { heading: "Projects".into(), rows });
+        sections.push(Section {
+            heading: "Projects".into(),
+            rows,
+        });
     }
 
     // Appearance: modes when asked for, then themes of the showing kind.
@@ -883,18 +1133,41 @@ pub(crate) fn build_sections(inputs: &SearchInputs, query: &str) -> Vec<Section>
         })
         .collect();
     if !rows.is_empty() {
-        sections.push(Section { heading: "Configure".into(), rows });
+        sections.push(Section {
+            heading: "Configure".into(),
+            rows,
+        });
     }
-    let kind = if dark_now { "Dark color theme" } else { "Light color theme" };
+    let kind = if dark_now {
+        "Dark color theme"
+    } else {
+        "Light color theme"
+    };
     let rows: Vec<Row> = logic::match_themes(&inputs.themes, query, dark_now)
         .into_iter()
         .map(|i| {
             let t = &inputs.themes[i];
-            Row { check: t.active, ..plain_row(Target::Theme(t.id.clone()), RowIcon::Theme(t.id.clone()), t.name.clone(), kind.into()) }
+            Row {
+                check: t.active,
+                ..plain_row(
+                    Target::Theme(t.id.clone()),
+                    RowIcon::Theme(t.id.clone()),
+                    t.name.clone(),
+                    kind.into(),
+                )
+            }
         })
         .collect();
     if !rows.is_empty() {
-        sections.push(Section { heading: if dark_now { "Dark themes" } else { "Light themes" }.into(), rows });
+        sections.push(Section {
+            heading: if dark_now {
+                "Dark themes"
+            } else {
+                "Light themes"
+            }
+            .into(),
+            rows,
+        });
     }
     sections
 }
@@ -928,12 +1201,17 @@ fn browse_sections(browse: &Browse) -> Vec<Section> {
             });
         }
     }
-    vec![Section { heading: String::new(), rows }]
+    vec![Section {
+        heading: String::new(),
+        rows,
+    }]
 }
 
 /// A row shows a second line only when it has a snippet to show.
 fn has_snippet(row: &Row) -> bool {
-    row.detail.as_ref().is_some_and(|(snippet, _)| !snippet.trim().is_empty())
+    row.detail
+        .as_ref()
+        .is_some_and(|(snippet, _)| !snippet.trim().is_empty())
 }
 
 fn row_height(row: &Row) -> f32 {
@@ -961,7 +1239,9 @@ fn keep_in_view(state: &SearchPaletteState, index: usize) {
                 if top < start {
                     state.scroll.scroll_to(warpui_core::units::Pixels::new(top));
                 } else if bottom > start + view {
-                    state.scroll.scroll_to(warpui_core::units::Pixels::new(bottom - view));
+                    state
+                        .scroll
+                        .scroll_to(warpui_core::units::Pixels::new(bottom - view));
                 }
                 return;
             }
@@ -978,7 +1258,15 @@ fn mouse(states: &RefCell<HashMap<String, MouseStateHandle>>, key: String) -> Mo
 }
 
 /// `text` with the query's words marked.
-fn marked_text(text: &str, query: &str, mark: bool, ui: FamilyId, size: f32, color: ColorU, theme: &Theme) -> Box<dyn Element> {
+fn marked_text(
+    text: &str,
+    query: &str,
+    mark: bool,
+    ui: FamilyId,
+    size: f32,
+    color: ColorU,
+    theme: &Theme,
+) -> Box<dyn Element> {
     let mut element = Text::new(text.to_string(), ui, size)
         .with_color(color)
         .soft_wrap(false)
@@ -987,7 +1275,8 @@ fn marked_text(text: &str, query: &str, mark: bool, ui: FamilyId, size: f32, col
         let indices = logic::mark_indices(text, query);
         if !indices.is_empty() {
             let style = TextStyle::new().with_background_color(theme.search_match_fill());
-            element = element.with_single_highlight(Highlight::new().with_text_style(style), indices);
+            element =
+                element.with_single_highlight(Highlight::new().with_text_style(style), indices);
         }
     }
     element.finish()
@@ -995,14 +1284,21 @@ fn marked_text(text: &str, query: &str, mark: bool, ui: FamilyId, size: f32, col
 
 fn row_icon(icon: &RowIcon, highlighted: bool, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
     let slot = |child: Box<dyn Element>, size: f32| {
-        ConstrainedBox::new(Align::new(child).finish()).with_width(size).with_height(size).finish()
+        ConstrainedBox::new(Align::new(child).finish())
+            .with_width(size)
+            .with_height(size)
+            .finish()
     };
     // App icons and agents sit in a small rounded tile, tinted with the
     // accent on the highlighted row.
     let tile = |child: Box<dyn Element>| {
         ConstrainedBox::new(
             Container::new(Align::new(child).finish())
-                .with_background_color(if highlighted { with_alpha(theme.accent, 0.16) } else { with_alpha(theme.main_text(), 0.06) })
+                .with_background_color(if highlighted {
+                    with_alpha(theme.accent, 0.16)
+                } else {
+                    with_alpha(theme.main_text(), 0.06)
+                })
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
                 .finish(),
         )
@@ -1011,7 +1307,15 @@ fn row_icon(icon: &RowIcon, highlighted: bool, theme: &Theme, ui: FamilyId) -> B
         .finish()
     };
     match icon {
-        RowIcon::App(icon) => tile(render_icon(*icon, if highlighted { theme.accent } else { theme.sub_text() }, ICON)),
+        RowIcon::App(icon) => tile(render_icon(
+            *icon,
+            if highlighted {
+                theme.accent
+            } else {
+                theme.sub_text()
+            },
+            ICON,
+        )),
         RowIcon::Agent(agent) => tile(super::project_prompt::agent_image(*agent, theme, ICON, 1.0)),
         RowIcon::Blank => slot(Empty::new().finish(), TILE),
         RowIcon::Theme(id) => {
@@ -1038,8 +1342,12 @@ fn row_icon(icon: &RowIcon, highlighted: bool, theme: &Theme, ui: FamilyId) -> B
 fn kbd(label: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
     ConstrainedBox::new(
         Container::new(
-            Align::new(Text::new(label.to_string(), ui, crate::theme::type_scale::caption()).with_color(theme.sub_text()).finish())
-                .finish(),
+            Align::new(
+                Text::new(label.to_string(), ui, crate::theme::type_scale::caption())
+                    .with_color(theme.sub_text())
+                    .finish(),
+            )
+            .finish(),
         )
         .with_background_color(with_alpha(theme.main_text(), 0.05))
         .with_border(Border::all(1.0).with_border_color(theme.outline()))
@@ -1055,14 +1363,19 @@ fn kbd(label: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
 
 /// A small rounded tag, e.g. what kind of match a row is.
 fn tag(label: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
-    Container::new(Text::new(label.to_string(), ui, crate::theme::type_scale::caption()).with_color(theme.sub_text()).soft_wrap(false).finish())
-        .with_background_color(with_alpha(theme.main_text(), 0.07))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
-        .with_padding_left(7.0)
-        .with_padding_right(7.0)
-        .with_padding_top(2.0)
-        .with_padding_bottom(2.0)
-        .finish()
+    Container::new(
+        Text::new(label.to_string(), ui, crate::theme::type_scale::caption())
+            .with_color(theme.sub_text())
+            .soft_wrap(false)
+            .finish(),
+    )
+    .with_background_color(with_alpha(theme.main_text(), 0.07))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
+    .with_padding_left(7.0)
+    .with_padding_right(7.0)
+    .with_padding_top(2.0)
+    .with_padding_bottom(2.0)
+    .finish()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1086,7 +1399,15 @@ fn render_row(
             .with_child(
                 Expanded::new(
                     1.0,
-                    marked_text(&row.title, &query, row.mark_title, ui, crate::theme::type_scale::large(), theme.main_text(), &theme),
+                    marked_text(
+                        &row.title,
+                        &query,
+                        row.mark_title,
+                        ui,
+                        crate::theme::type_scale::large(),
+                        theme.main_text(),
+                        &theme,
+                    ),
                 )
                 .finish(),
             );
@@ -1128,7 +1449,15 @@ fn render_row(
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(3.0)
                 .with_child(first.finish())
-                .with_child(marked_text(snippet, &query, true, ui, crate::theme::type_scale::body(), theme.disabled_text(), &theme))
+                .with_child(marked_text(
+                    snippet,
+                    &query,
+                    true,
+                    ui,
+                    crate::theme::type_scale::body(),
+                    theme.disabled_text(),
+                    &theme,
+                ))
                 .finish(),
             None => first.finish(),
         };
@@ -1140,7 +1469,11 @@ fn render_row(
             .finish();
         ConstrainedBox::new(
             Container::new(Align::new(line).left().finish())
-                .with_background_color(if highlighted { theme.sidebar_menu_hover() } else { ColorU::transparent_black() })
+                .with_background_color(if highlighted {
+                    theme.sidebar_menu_hover()
+                } else {
+                    ColorU::transparent_black()
+                })
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
                 .with_padding_left(8.0)
                 .with_padding_right(10.0)
@@ -1152,11 +1485,17 @@ fn render_row(
     .with_cursor(Cursor::PointingHand)
     .on_hover(move |hovered, ctx, _, _| {
         if hovered {
-            ctx.dispatch_typed_action_for(view_id, WorkspaceAction::SearchPalette(SearchPaletteAction::Hover(index)));
+            ctx.dispatch_typed_action_for(
+                view_id,
+                WorkspaceAction::SearchPalette(SearchPaletteAction::Hover(index)),
+            );
         }
     })
     .on_click(move |ctx, _, _| {
-        ctx.dispatch_typed_action_for(view_id, WorkspaceAction::SearchPalette(SearchPaletteAction::Choose(index)));
+        ctx.dispatch_typed_action_for(
+            view_id,
+            WorkspaceAction::SearchPalette(SearchPaletteAction::Choose(index)),
+        );
     })
     .finish()
 }
@@ -1164,9 +1503,13 @@ fn render_row(
 fn heading(text: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
     ConstrainedBox::new(
         Container::new(
-            Align::new(Text::new(text.to_uppercase(), ui, crate::theme::type_scale::caption()).with_color(theme.disabled_text()).finish())
-                .bottom_left()
-                .finish(),
+            Align::new(
+                Text::new(text.to_uppercase(), ui, crate::theme::type_scale::caption())
+                    .with_color(theme.disabled_text())
+                    .finish(),
+            )
+            .bottom_left()
+            .finish(),
         )
         .with_padding_left(10.0)
         .with_padding_bottom(6.0)
@@ -1181,10 +1524,19 @@ fn status_line(left: &str, right: &str, theme: &Theme, ui: FamilyId) -> Box<dyn 
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
-                Expanded::new(1.0, Text::new(left.to_string(), ui, crate::theme::type_scale::body()).with_color(theme.disabled_text()).finish())
+                Expanded::new(
+                    1.0,
+                    Text::new(left.to_string(), ui, crate::theme::type_scale::body())
+                        .with_color(theme.disabled_text())
+                        .finish(),
+                )
+                .finish(),
+            )
+            .with_child(
+                Text::new(right.to_string(), ui, crate::theme::type_scale::body())
+                    .with_color(theme.disabled_text())
                     .finish(),
             )
-            .with_child(Text::new(right.to_string(), ui, crate::theme::type_scale::body()).with_color(theme.disabled_text()).finish())
             .finish(),
     )
     .with_padding_left(16.0)
@@ -1194,17 +1546,27 @@ fn status_line(left: &str, right: &str, theme: &Theme, ui: FamilyId) -> Box<dyn 
     .finish()
 }
 
-fn boxed_note(text: &str, color: ColorU, border: ColorU, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
+fn boxed_note(
+    text: &str,
+    color: ColorU,
+    border: ColorU,
+    theme: &Theme,
+    ui: FamilyId,
+) -> Box<dyn Element> {
     let _ = theme;
     Container::new(
-        Container::new(Text::new(text.to_string(), ui, crate::theme::type_scale::body()).with_color(color).finish())
-            .with_border(Border::all(1.0).with_border_color(border))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
-            .with_padding_left(10.0)
-            .with_padding_right(10.0)
-            .with_padding_top(7.0)
-            .with_padding_bottom(7.0)
-            .finish(),
+        Container::new(
+            Text::new(text.to_string(), ui, crate::theme::type_scale::body())
+                .with_color(color)
+                .finish(),
+        )
+        .with_border(Border::all(1.0).with_border_color(border))
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+        .with_padding_left(10.0)
+        .with_padding_right(10.0)
+        .with_padding_top(7.0)
+        .with_padding_bottom(7.0)
+        .finish(),
     )
     .with_padding_left(8.0)
     .with_padding_right(8.0)
@@ -1225,22 +1587,32 @@ pub(crate) struct SearchPaletteProps<'a> {
 
 /// A hairline across the window.
 fn divider(theme: &Theme) -> Box<dyn Element> {
-    ConstrainedBox::new(Container::new(Empty::new().finish()).with_background_color(theme.outline()).finish())
-        .with_height(1.0)
-        .finish()
+    ConstrainedBox::new(
+        Container::new(Empty::new().finish())
+            .with_background_color(theme.outline())
+            .finish(),
+    )
+    .with_height(1.0)
+    .finish()
 }
 
 /// The keys along the bottom: move, open, close.
 fn footer(theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
     let hint = |keys: &[&str], label: &str| {
-        let mut row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(4.0);
+        let mut row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(4.0);
         for key in keys {
             row = row.with_child(kbd(key, theme, ui));
         }
         row.with_child(
-            Container::new(Text::new(label.to_string(), ui, crate::theme::type_scale::small()).with_color(theme.disabled_text()).finish())
-                .with_padding_left(2.0)
-                .finish(),
+            Container::new(
+                Text::new(label.to_string(), ui, crate::theme::type_scale::small())
+                    .with_color(theme.disabled_text())
+                    .finish(),
+            )
+            .with_padding_left(2.0)
+            .finish(),
         )
         .finish()
     };
@@ -1264,7 +1636,14 @@ fn footer(theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
 
 /// The window over a dimmed app, a little above the middle.
 pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn Element> {
-    let SearchPaletteProps { state, editor, theme, ui, view_id, window } = props;
+    let SearchPaletteProps {
+        state,
+        editor,
+        theme,
+        ui,
+        view_id,
+        window,
+    } = props;
     let (width, list_height, top) = palette_size(window);
     state.list_height.set(list_height);
     let query = state.query.as_str();
@@ -1278,7 +1657,16 @@ pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn E
             list = list.with_child(heading(&section.heading, theme, ui));
         }
         for row in &section.rows {
-            list = list.with_child(render_row(index, row, state.highlight == Some(index), query, theme, ui, view_id, &state.mouse));
+            list = list.with_child(render_row(
+                index,
+                row,
+                state.highlight == Some(index),
+                query,
+                theme,
+                ui,
+                view_id,
+                &state.mouse,
+            ));
             index += 1;
         }
     }
@@ -1289,7 +1677,13 @@ pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn E
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(10.0)
                 .with_child(render_icon(AppIcon::Search, theme.sub_text(), 17.0))
-                .with_child(Expanded::new(1.0, Align::new(ChildView::new(editor).finish()).left().finish()).finish())
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        Align::new(ChildView::new(editor).finish()).left().finish(),
+                    )
+                    .finish(),
+                )
                 .with_child(kbd("esc", theme, ui))
                 .finish(),
         )
@@ -1331,7 +1725,10 @@ pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn E
             card = card.with_child(boxed_note(error, theme.ui_red(), theme.ui_red(), theme, ui));
         } else if state.missing_leaf() {
             card = card.with_child(boxed_note(
-                &format!("Press Enter to create {} and add it as a project", state.query.trim()),
+                &format!(
+                    "Press Enter to create {} and add it as a project",
+                    state.query.trim()
+                ),
                 theme.sub_text(),
                 theme.outline(),
                 theme,
@@ -1342,18 +1739,31 @@ pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn E
         } else if matches!(&browse.names, Some(Ok(_))) && index <= 1 && !browse.leaf.is_empty() {
             card = card.with_child(status_line("No matching folders.", "", theme, ui));
         }
-        let left = if state.adding { "Adding project…" } else { "Type a path to navigate folders" };
+        let left = if state.adding {
+            "Adding project…"
+        } else {
+            "Type a path to navigate folders"
+        };
         let right = match state.highlight.and_then(|i| state.row(i)) {
             None => "Enter to add project".to_string(),
             Some(row) if row.title == ".." => "Enter to go up".to_string(),
-            Some(_) => format!("{} Enter to add · Enter to open", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" }),
+            Some(_) => format!(
+                "{} Enter to add · Enter to open",
+                if cfg!(target_os = "macos") {
+                    "⌘"
+                } else {
+                    "Ctrl+"
+                }
+            ),
         };
         card = card.with_child(status_line(left, &right, theme, ui));
     } else {
         if index == 0 && !logic::normalize(query).is_empty() {
             card = card.with_child(empty_results(query, theme, ui));
         }
-        card = card.with_child(divider(theme)).with_child(footer(theme, ui));
+        card = card
+            .with_child(divider(theme))
+            .with_child(footer(theme, ui));
     }
     let card = ConstrainedBox::new(
         Container::new(card.finish())
@@ -1376,7 +1786,9 @@ pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn E
             let action = match keystroke.key.as_str() {
                 "up" if !keystroke.shift => SearchPaletteAction::Move { down: false },
                 "down" if !keystroke.shift => SearchPaletteAction::Move { down: true },
-                "enter" => SearchPaletteAction::ChooseHighlighted { modifier: keystroke.cmd || keystroke.ctrl },
+                "enter" => SearchPaletteAction::ChooseHighlighted {
+                    modifier: keystroke.cmd || keystroke.ctrl,
+                },
                 "escape" => SearchPaletteAction::Close,
                 _ => return DispatchEventResult::PropagateToParent,
             };
@@ -1394,7 +1806,10 @@ pub(crate) fn search_palette_overlay(props: SearchPaletteProps<'_>) -> Box<dyn E
             .finish(),
     )
     .on_left_mouse_down(move |ctx, _, _| {
-        ctx.dispatch_typed_action_for(view_id, WorkspaceAction::SearchPalette(SearchPaletteAction::Close));
+        ctx.dispatch_typed_action_for(
+            view_id,
+            WorkspaceAction::SearchPalette(SearchPaletteAction::Close),
+        );
         DispatchEventResult::StopPropagation
     })
     .finish()
@@ -1408,14 +1823,22 @@ fn empty_results(query: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
             .with_spacing(6.0)
             .with_child(render_icon(AppIcon::Search, theme.disabled_text(), 22.0))
             .with_child(
-                Text::new(format!("No results for \u{201c}{}\u{201d}", query.trim()), ui, crate::theme::type_scale::body())
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    format!("No results for \u{201c}{}\u{201d}", query.trim()),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .with_child(
-                Text::new("Try a workspace, project, setting or command.".to_string(), ui, crate::theme::type_scale::small())
-                    .with_color(theme.disabled_text())
-                    .finish(),
+                Text::new(
+                    "Try a workspace, project, setting or command.".to_string(),
+                    ui,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.disabled_text())
+                .finish(),
             )
             .finish(),
     )
@@ -1428,12 +1851,14 @@ fn empty_results(query: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
 /// typed in a `dark` or light theme.
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 pub(crate) fn preview_state(query: &str, dark: bool) -> SearchPaletteState {
-    let ws = |id: usize, title: &str, project: &str, tabs: &[&str], visited_ms: u64| logic::WorkspaceItem {
-        id,
-        title: title.into(),
-        project: project.into(),
-        tabs: tabs.iter().map(|t| t.to_string()).collect(),
-        visited_ms,
+    let ws = |id: usize, title: &str, project: &str, tabs: &[&str], visited_ms: u64| {
+        logic::WorkspaceItem {
+            id,
+            title: title.into(),
+            project: project.into(),
+            tabs: tabs.iter().map(|t| t.to_string()).collect(),
+            visited_ms,
+        }
     };
     let project = |root: &str, name: &str| logic::ProjectItem {
         root: root.into(),
@@ -1443,13 +1868,35 @@ pub(crate) fn preview_state(query: &str, dark: bool) -> SearchPaletteState {
     };
     let inputs = SearchInputs {
         workspaces: vec![
-            ws(1, "Search window", "Dragent", &["Claude Code", "Terminal"], 50),
-            ws(2, "Fix login redirect", "web-app", &["Codex", "Dev server"], 40),
+            ws(
+                1,
+                "Search window",
+                "Dragent",
+                &["Claude Code", "Terminal"],
+                50,
+            ),
+            ws(
+                2,
+                "Fix login redirect",
+                "web-app",
+                &["Codex", "Dev server"],
+                40,
+            ),
             ws(3, "Release notes", "Dragent", &["Terminal"], 30),
-            ws(4, "Billing webhooks", "api", &["Claude Code: retry failed login webhooks"], 20),
+            ws(
+                4,
+                "Billing webhooks",
+                "api",
+                &["Claude Code: retry failed login webhooks"],
+                20,
+            ),
         ],
         past: vec![(
-            logic::PastItem { title: "Make the login form remember the email".into(), project: "web-app".into(), updated_ms: 10 },
+            logic::PastItem {
+                title: "Make the login form remember the email".into(),
+                project: "web-app".into(),
+                updated_ms: 10,
+            },
             Some(PromptAgent::Claude),
         )],
         actions: action_list(true, true, &[("org-2".into(), "Acme Labs".into())]),

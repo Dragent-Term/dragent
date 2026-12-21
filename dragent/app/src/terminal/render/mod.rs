@@ -24,16 +24,15 @@ pub mod self_heal_element;
 // Shell-render files moved to dragent_viewer.
 pub use dragent_viewer::terminal::render::{
     alt_screen_element, block_grid_painter, block_output, color_sampler, dir_listing_paint,
-    glyph_cache, grid_metrics, grid_renderer, markdown, mermaid_render, scrim_overlay,
-    term_colors, terminal_size_element,
+    glyph_cache, grid_metrics, grid_renderer, markdown, mermaid_render, scrim_overlay, term_colors,
+    terminal_size_element,
 };
 // …and their re-exported items.
 pub use dragent_viewer::terminal::render::{
     build_alt_screen_ui, build_alt_screen_ui_with_cursor_shape, char_index_at_terminal_column,
-    line_terminal_column_count,
-    sample_ai_chrome, terminal_char_width, terminal_column_at_char_index, terminal_column_center_x,
-    x_to_terminal_column, AiChromeColors, CellGlyphCache, CellMetrics, DiagramCanvasState,
-    TerminalSizeElement,
+    line_terminal_column_count, sample_ai_chrome, terminal_char_width,
+    terminal_column_at_char_index, terminal_column_center_x, x_to_terminal_column, AiChromeColors,
+    CellGlyphCache, CellMetrics, DiagramCanvasState, TerminalSizeElement,
 };
 // The render context is generic over the in-block editor type; the app always
 // uses its `InputEditor`, so alias it so existing `BlockRenderContext<'a>` paths

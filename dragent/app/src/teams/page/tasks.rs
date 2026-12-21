@@ -55,7 +55,11 @@ pub(crate) fn task_style(
         ),
         // Finished work: how far it got towards the person's checkout.
         TaskStatus::Done => match task.stage(team) {
-            "integrated" => (AppIcon::GitBranch, theme.ansi_blue(), "in your checkout".into()),
+            "integrated" => (
+                AppIcon::GitBranch,
+                theme.ansi_blue(),
+                "in your checkout".into(),
+            ),
             "qa_passed" => (AppIcon::CircleCheck, theme.ui_green(), "passed QA".into()),
             "review_approved" => (AppIcon::CircleCheck, theme.ui_green(), "approved".into()),
             _ => (AppIcon::CircleCheck, theme.ui_green(), "done".into()),
@@ -102,7 +106,9 @@ pub(super) fn plan(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn Elem
         .with_child(head);
     if team.tasks.is_empty() {
         // Planning: the same loader as the Board's Up next column.
-        let inner: Box<dyn Element> = if !needs_lead(view, team) && team.status == TeamStatus::Planning {
+        let inner: Box<dyn Element> = if !needs_lead(view, team)
+            && team.status == TeamStatus::Planning
+        {
             super::super::board::planning_card(view, theme, team)
         } else {
             let empty = if needs_lead(view, team) {
@@ -134,7 +140,11 @@ pub(super) fn plan(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn Elem
 }
 
 /// How the whole run went: the first thing to read on its page.
-pub(super) fn summary_card(view: &TeamsView, theme: &Theme, team: &Team) -> Option<Box<dyn Element>> {
+pub(super) fn summary_card(
+    view: &TeamsView,
+    theme: &Theme,
+    team: &Team,
+) -> Option<Box<dyn Element>> {
     if team.tasks.is_empty() && team.outcome.is_none() {
         return None;
     }
@@ -157,19 +167,40 @@ pub(super) fn summary_card(view: &TeamsView, theme: &Theme, team: &Team) -> Opti
         let open = view.expanded.contains(LEAD_DETAILS);
         let message = view.replies.lead.as_deref().unwrap_or_default().trim();
         body = body
-            .with_child(label(ui, "The lead's last message", 11.5, theme.disabled_text()))
-            .with_child(if open { prose(view, theme, message, 13.0) } else { label(ui, &preview, 13.0, theme.sub_text()) });
+            .with_child(label(
+                ui,
+                "The lead's last message",
+                11.5,
+                theme.disabled_text(),
+            ))
+            .with_child(if open {
+                prose(view, theme, message, 13.0)
+            } else {
+                label(ui, &preview, 13.0, theme.sub_text())
+            });
         if more {
-            body = body.with_child(left(details_button(view, theme, LEAD_DETAILS, open, "full message")));
+            body = body.with_child(left(details_button(
+                view,
+                theme,
+                LEAD_DETAILS,
+                open,
+                "full message",
+            )));
         }
     }
     let (files, checks) = summary::totals(team);
     let mut counts = Vec::new();
     if files > 0 {
-        counts.push(format!("{files} {} changed", if files == 1 { "file" } else { "files" }));
+        counts.push(format!(
+            "{files} {} changed",
+            if files == 1 { "file" } else { "files" }
+        ));
     }
     if checks > 0 {
-        counts.push(format!("{checks} {} run", if checks == 1 { "check" } else { "checks" }));
+        counts.push(format!(
+            "{checks} {} run",
+            if checks == 1 { "check" } else { "checks" }
+        ));
     }
     if !counts.is_empty() {
         body = body.with_child(label(ui, &counts.join(" · "), 12.0, theme.disabled_text()));
@@ -209,13 +240,23 @@ pub(super) fn left(child: Box<dyn Element>) -> Box<dyn Element> {
     Flex::row().with_child(child).finish()
 }
 
-pub(super) fn details_button(view: &TeamsView, theme: &Theme, key: &str, open: bool, what: &str) -> Box<dyn Element> {
+pub(super) fn details_button(
+    view: &TeamsView,
+    theme: &Theme,
+    key: &str,
+    open: bool,
+    what: &str,
+) -> Box<dyn Element> {
     button(
         theme,
         view.ui_font,
         view.view_id,
         view.mouse(&format!("details-{key}")),
-        Some(if open { AppIcon::ChevronUp } else { AppIcon::ChevronDown }),
+        Some(if open {
+            AppIcon::ChevronUp
+        } else {
+            AppIcon::ChevronDown
+        }),
         &format!("{} {what}", if open { "Hide" } else { "Show" }),
         ButtonKind::Ghost,
         Some(TeamsAction::ToggleDetails(key.to_string())),
@@ -223,7 +264,12 @@ pub(super) fn details_button(view: &TeamsView, theme: &Theme, key: &str, open: b
 }
 
 /// One labelled part of a task's details.
-pub(super) fn detail_section(view: &TeamsView, theme: &Theme, title: &str, body: Box<dyn Element>) -> Box<dyn Element> {
+pub(super) fn detail_section(
+    view: &TeamsView,
+    theme: &Theme,
+    title: &str,
+    body: Box<dyn Element>,
+) -> Box<dyn Element> {
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(3.0)
@@ -237,7 +283,9 @@ pub(super) fn task_details(view: &TeamsView, theme: &Theme, task: &Task) -> Box<
     let ui = view.ui_font;
     let text = |value: &str| prose(view, theme, value.trim(), 12.5);
     let list = |items: &[String], font| {
-        let mut column = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(2.0);
+        let mut column = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(2.0);
         for item in items.iter().take(DETAIL_LIST_LIMIT) {
             column = column.with_child(label(font, item, 11.5, theme.sub_text()));
         }
@@ -257,13 +305,27 @@ pub(super) fn task_details(view: &TeamsView, theme: &Theme, task: &Task) -> Box<
     if let Some(result) = &task.result {
         let reported = result.summary.trim();
         if summary::headline(reported, task.branch.as_deref()) != reported {
-            column = column.with_child(detail_section(view, theme, "What the agent reported", text(reported)));
+            column = column.with_child(detail_section(
+                view,
+                theme,
+                "What the agent reported",
+                text(reported),
+            ));
         }
-        if let Some(notes) = result.details.as_deref().filter(|notes| !notes.trim().is_empty()) {
+        if let Some(notes) = result
+            .details
+            .as_deref()
+            .filter(|notes| !notes.trim().is_empty())
+        {
             column = column.with_child(detail_section(view, theme, "Technical notes", text(notes)));
         }
         if !result.checks.is_empty() {
-            column = column.with_child(detail_section(view, theme, "Checks", list(&result.checks, ui)));
+            column = column.with_child(detail_section(
+                view,
+                theme,
+                "Checks",
+                list(&result.checks, ui),
+            ));
         }
         if !result.files.is_empty() {
             column = column.with_child(detail_section(
@@ -275,13 +337,28 @@ pub(super) fn task_details(view: &TeamsView, theme: &Theme, task: &Task) -> Box<
         }
     }
     if let Some(reply) = view.replies.tasks.get(&task.id) {
-        column = column.with_child(detail_section(view, theme, "The agent's last message", text(reply)));
+        column = column.with_child(detail_section(
+            view,
+            theme,
+            "The agent's last message",
+            text(reply),
+        ));
     }
     if !task.prompt.trim().is_empty() {
-        column = column.with_child(detail_section(view, theme, "What it was asked to do", text(&task.prompt)));
+        column = column.with_child(detail_section(
+            view,
+            theme,
+            "What it was asked to do",
+            text(&task.prompt),
+        ));
     }
     if let Some(branch) = &task.branch {
-        column = column.with_child(detail_section(view, theme, "Branch", one_line(view.mono_font, branch, 11.5, theme.sub_text())));
+        column = column.with_child(detail_section(
+            view,
+            theme,
+            "Branch",
+            one_line(view.mono_font, branch, 11.5, theme.sub_text()),
+        ));
     }
     Container::new(column.finish())
         .with_background_color(theme.surface_2())
@@ -291,7 +368,12 @@ pub(super) fn task_details(view: &TeamsView, theme: &Theme, task: &Task) -> Box<
         .finish()
 }
 
-pub(super) fn task_row(view: &TeamsView, theme: &Theme, team: &Team, task: &Task) -> Box<dyn Element> {
+pub(super) fn task_row(
+    view: &TeamsView,
+    theme: &Theme,
+    team: &Team,
+    task: &Task,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let worker = view.workers.get(&task.id).copied();
     let (icon, color, state) = task_style(theme, team, task, worker);
@@ -411,7 +493,11 @@ pub(super) fn task_row(view: &TeamsView, theme: &Theme, team: &Team, task: &Task
             ui,
             &line,
             12.5,
-            if reported { theme.main_text() } else { theme.sub_text() },
+            if reported {
+                theme.main_text()
+            } else {
+                theme.sub_text()
+            },
         ));
     }
     let mut footer = Flex::row()
@@ -422,11 +508,19 @@ pub(super) fn task_row(view: &TeamsView, theme: &Theme, team: &Team, task: &Task
         footer = footer.with_child(agent_icon(theme, agent, 12.0));
     }
     footer = footer.with_child(
-        Expanded::new(1.0, one_line(ui, &meta.join(" · "), 11.0, theme.disabled_text())).finish(),
+        Expanded::new(
+            1.0,
+            one_line(ui, &meta.join(" · "), 11.0, theme.disabled_text()),
+        )
+        .finish(),
     );
     // The model can only change for work that hasn't finished.
     if !task.status.is_finished()
-        && task.agent.as_deref().and_then(crate::automations::executor::prompt_agent).is_some()
+        && task
+            .agent
+            .as_deref()
+            .and_then(crate::automations::executor::prompt_agent)
+            .is_some()
     {
         let model_button = button(
             theme,
@@ -441,7 +535,11 @@ pub(super) fn task_row(view: &TeamsView, theme: &Theme, team: &Team, task: &Task
                 } else {
                     task.model.as_deref().unwrap_or("Agent default")
                 },
-                if task.model_locked { " · Your choice" } else { "" }
+                if task.model_locked {
+                    " · Your choice"
+                } else {
+                    ""
+                }
             ),
             ButtonKind::Ghost,
             Some(TeamsAction::ChooseTaskModel(task.id.clone())),
@@ -467,7 +565,11 @@ pub(super) fn task_row(view: &TeamsView, theme: &Theme, team: &Team, task: &Task
             .with_spacing(4.0)
             .with_child(title)
             // Under the title, past the status icon.
-            .with_child(Container::new(text.finish()).with_padding_left(26.0).finish())
+            .with_child(
+                Container::new(text.finish())
+                    .with_padding_left(26.0)
+                    .finish(),
+            )
             .finish(),
     )
     .with_padding_left(14.0)
@@ -514,7 +616,12 @@ pub(super) fn facts(view: &TeamsView, theme: &Theme, team: &Team, rows: bool) ->
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(5.0)
                     .with_child(agent_icon(theme, &entry.agent, 12.0))
-                    .with_child(label(ui, &agent_label(&entry.agent), 11.5, theme.main_text()))
+                    .with_child(label(
+                        ui,
+                        &agent_label(&entry.agent),
+                        11.5,
+                        theme.main_text(),
+                    ))
                     .finish(),
             )
             .with_background_color(theme.surface_2())
@@ -597,7 +704,11 @@ pub(super) fn facts(view: &TeamsView, theme: &Theme, team: &Team, rows: bool) ->
             view.view_id,
             view.mouse("auto-start"),
             None,
-            if team.auto_start { "Turn off" } else { "Turn on" },
+            if team.auto_start {
+                "Turn off"
+            } else {
+                "Turn on"
+            },
             ButtonKind::Ghost,
             Some(TeamsAction::SetAutoStart(!team.auto_start)),
         ));
@@ -625,7 +736,11 @@ pub(super) fn facts(view: &TeamsView, theme: &Theme, team: &Team, rows: bool) ->
             view.view_id,
             view.mouse("lead-answers"),
             None,
-            if team.lead_answers_prompts { "Turn off" } else { "Turn on" },
+            if team.lead_answers_prompts {
+                "Turn off"
+            } else {
+                "Turn on"
+            },
             ButtonKind::Ghost,
             Some(TeamsAction::SetLeadAnswers(!team.lead_answers_prompts)),
         ));
@@ -639,7 +754,16 @@ pub(super) fn facts(view: &TeamsView, theme: &Theme, team: &Team, rows: bool) ->
                 .finish(),
         ));
     }
-    entries.push(("Machine", one_line(ui, &crate::remote_fs::machine_name(std::path::Path::new(&team.project_root)).unwrap_or_else(||"This computer".into()), 11.5, theme.main_text())));
+    entries.push((
+        "Machine",
+        one_line(
+            ui,
+            &crate::remote_fs::machine_name(std::path::Path::new(&team.project_root))
+                .unwrap_or_else(|| "This computer".into()),
+            11.5,
+            theme.main_text(),
+        ),
+    ));
     entries.push((
         "Project",
         one_line(
@@ -717,14 +841,16 @@ pub(super) fn progress_bar(theme: &Theme, team: &Team) -> Box<dyn Element> {
 
 // ── Activity ─────────────────────────────────────────────────────────────────
 
-
 /// "Board · 2 need you" when something waits on the person: the same
 /// tasks as the board's Needs you column.
 pub(super) fn board_label(view: &TeamsView, team: &Team) -> String {
     let waiting = team
         .tasks
         .iter()
-        .filter(|task| super::super::board::column_of(task, view.workers.get(&task.id).copied()) == Some(super::super::board::Column::NeedsYou))
+        .filter(|task| {
+            super::super::board::column_of(task, view.workers.get(&task.id).copied())
+                == Some(super::super::board::Column::NeedsYou)
+        })
         .count();
     match waiting {
         0 => "Board".into(),

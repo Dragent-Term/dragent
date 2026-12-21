@@ -318,13 +318,17 @@ fn git_sync_chip(
         .clone();
     Hoverable::new(mouse, move |state| {
         let chip = Container::new(
-            Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
-                .with_color(if busy {
-                    theme.accent
-                } else {
-                    theme.main_text()
-                })
-                .finish(),
+            Text::new(
+                label.clone(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::caption(),
+            )
+            .with_color(if busy {
+                theme.accent
+            } else {
+                theme.main_text()
+            })
+            .finish(),
         )
         .with_padding_left(7.0)
         .with_padding_right(7.0)
@@ -718,9 +722,13 @@ fn status_item(
             );
         if let Some(badge) = badge.as_ref() {
             row = row.with_child(
-                Text::new(badge.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::tiny())
-                    .with_color(theme.accent)
-                    .finish(),
+                Text::new(
+                    badge.clone(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::tiny(),
+                )
+                .with_color(theme.accent)
+                .finish(),
             );
         }
         let item = Container::new(row.finish())
@@ -784,9 +792,13 @@ fn port_row(
             .with_child(
                 Expanded::new(
                     1.0,
-                    Text::new(truncate(&url, 72), mono, crate::theme::type_scale::caption())
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        truncate(&url, 72),
+                        mono,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .finish(),
             )
@@ -1247,9 +1259,13 @@ fn listening_row(
                             .finish(),
                         )
                         .with_child(
-                            Text::new(row.address.clone(), mono, crate::theme::type_scale::caption())
-                                .with_color(theme.disabled_text())
-                                .finish(),
+                            Text::new(
+                                row.address.clone(),
+                                mono,
+                                crate::theme::type_scale::caption(),
+                            )
+                            .with_color(theme.disabled_text())
+                            .finish(),
                         )
                         .finish(),
                 )

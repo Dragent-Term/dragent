@@ -82,7 +82,11 @@ impl WorkspaceTrustStore {
             return true;
         }
         let root = normalized(root);
-        let trusted = |path: &Path| self.trusted_roots.iter().any(|trusted| path.starts_with(trusted));
+        let trusted = |path: &Path| {
+            self.trusted_roots
+                .iter()
+                .any(|trusted| path.starts_with(trusted))
+        };
         if trusted(&root) {
             return true;
         }
@@ -161,7 +165,11 @@ impl WorkspaceTrustStore {
             .filter(|name| groups.iter().any(|known| known == *name))
             .cloned()
             .collect();
-        let missing: Vec<String> = groups.iter().filter(|name| !next.contains(name)).cloned().collect();
+        let missing: Vec<String> = groups
+            .iter()
+            .filter(|name| !next.contains(name))
+            .cloned()
+            .collect();
         next.extend(missing);
         *groups = next;
         self.save();
@@ -312,14 +320,14 @@ impl WorkspaceTrustStore {
     /// re-prompts even though the user already trusted it.
     pub fn forget_project(&mut self, root: &Path) {
         let root = normalized(root);
-        self.recent_roots.retain(|recent| !super::project_naming::belongs_to_project(recent, &root));
+        self.recent_roots
+            .retain(|recent| !super::project_naming::belongs_to_project(recent, &root));
         self.hidden_roots.remove(&root);
         self.project_groups.remove(&root);
         self.group_colors.remove(&root);
         self.hidden_groups.remove(&root);
-        self.workspace_groups.retain(|workspace, _| {
-            !super::project_naming::belongs_to_project(workspace, &root)
-        });
+        self.workspace_groups
+            .retain(|workspace, _| !super::project_naming::belongs_to_project(workspace, &root));
         self.save();
     }
 
@@ -419,10 +427,7 @@ mod tests {
         assert!(store.is_group_hidden(project, "Subgroup"));
         assert!(store.rename_group(project, "Subgroup", "Renamed"));
         assert_eq!(store.groups(project), vec!["Renamed".to_string()]);
-        assert_eq!(
-            store.workspace_group(project),
-            Some("Renamed")
-        );
+        assert_eq!(store.workspace_group(project), Some("Renamed"));
         assert_eq!(store.group_color(project, "Renamed"), Some("orange"));
         assert!(store.is_group_hidden(project, "Renamed"));
         assert!(!store.rename_group(project, "Renamed", "Renamed"));
@@ -542,7 +547,11 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         let git_dir = main.join(".git/worktrees/feature");
         std::fs::create_dir_all(&git_dir).unwrap();
-        std::fs::write(linked.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+        std::fs::write(
+            linked.join(".git"),
+            format!("gitdir: {}\n", git_dir.display()),
+        )
+        .unwrap();
 
         let mut store = WorkspaceTrustStore::default();
         assert!(!store.is_trusted(&linked), "nothing trusted yet");
@@ -559,18 +568,31 @@ mod tests {
         std::fs::create_dir_all(&linked).unwrap();
         let git_dir = main.join(".git/worktrees/run-1");
         std::fs::create_dir_all(&git_dir).unwrap();
-        std::fs::write(linked.join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
+        std::fs::write(
+            linked.join(".git"),
+            format!("gitdir: {}\n", git_dir.display()),
+        )
+        .unwrap();
         let (main, linked) = (main.canonicalize().unwrap(), linked.canonicalize().unwrap());
 
         let mut store = WorkspaceTrustStore::default();
-        store.project_groups.insert(main.clone(), vec!["Automation".into()]);
-        store.project_groups.insert(linked.clone(), vec!["automation".into(), "nightly".into()]);
-        store.workspace_groups.insert(linked.clone(), "automation".into());
+        store
+            .project_groups
+            .insert(main.clone(), vec!["Automation".into()]);
+        store
+            .project_groups
+            .insert(linked.clone(), vec!["automation".into(), "nightly".into()]);
+        store
+            .workspace_groups
+            .insert(linked.clone(), "automation".into());
         assert!(store.move_worktree_folders_to_their_projects());
         assert_eq!(store.groups(&main), vec!["Automation", "nightly"]);
         assert!(store.groups(&linked).is_empty());
         assert_eq!(store.workspace_group(&linked), Some("automation"));
-        assert!(!store.move_worktree_folders_to_their_projects(), "nothing left to move");
+        assert!(
+            !store.move_worktree_folders_to_their_projects(),
+            "nothing left to move"
+        );
     }
 
     #[test]

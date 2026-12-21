@@ -4,8 +4,8 @@ use super::transport::{Listener, Stream};
 use std::collections::HashMap;
 
 use std::sync::{
-    Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    Arc, Mutex,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -48,7 +48,10 @@ pub(crate) fn forget_index(root: std::path::PathBuf) {
 /// first). Daemon transport errors surface as-is; shape mismatches are the
 /// caller's to report.
 #[cfg(not(target_family = "wasm"))]
-pub(crate) fn daemon_call(shared: &Shared, request: DaemonRequest) -> Result<DaemonResponse, String> {
+pub(crate) fn daemon_call(
+    shared: &Shared,
+    request: DaemonRequest,
+) -> Result<DaemonResponse, String> {
     let conn = shared
         .pty
         .ensure()
@@ -94,7 +97,8 @@ impl super::team_courier::Sessions for TeamSessions {
             active: record.active && !exited,
             reachable,
             lost: false,
-            activity: super::agent_sessions::load_activity(pane).map(|activity| (activity.event, activity.at_ms)),
+            activity: super::agent_sessions::load_activity(pane)
+                .map(|activity| (activity.event, activity.at_ms)),
             last_input_ms: super::team_courier::last_input_ms(&record.terminal_id),
             asleep: super::agent_sessions::is_asleep(pane),
             held: super::agent_sessions::is_waiting(pane)
@@ -127,7 +131,11 @@ impl super::team_courier::Sessions for TeamSessions {
 
     /// A paste, then Enter in a write of its own once it landed (sent
     /// together, some agents keep the text in their input box).
-    fn type_text(&self, session: &super::team_courier::SessionView, text: &str) -> Result<(), String> {
+    fn type_text(
+        &self,
+        session: &super::team_courier::SessionView,
+        text: &str,
+    ) -> Result<(), String> {
         let text: String = text
             .chars()
             .filter(|ch| !ch.is_control() || *ch == '\n' || *ch == '\t')
@@ -282,7 +290,9 @@ pub(crate) fn answer_start(
 ) -> super::protocol::StartAnswer {
     let org_dir = super::pty_supervisor::org_dir();
     // Read before the line is locked: counting agents looks at processes.
-    let capped = super::resources::ResourceLimits::load(&org_dir).max_agents().is_some();
+    let capped = super::resources::ResourceLimits::load(&org_dir)
+        .max_agents()
+        .is_some();
     let held = super::resources::held_now(&org_dir);
     shared
         .start_gate

@@ -449,10 +449,7 @@ mod tests {
         );
         let mut ks = keystroke("A");
         ks.shift = true;
-        assert_eq!(
-            encode_keystroke(&ks, kitty_mode(1)),
-            Some(b"A".to_vec())
-        );
+        assert_eq!(encode_keystroke(&ks, kitty_mode(1)), Some(b"A".to_vec()));
         // Ctrl+C is delivered as CSI u instead of the interrupt byte.
         let mut ks = keystroke("c");
         ks.ctrl = true;

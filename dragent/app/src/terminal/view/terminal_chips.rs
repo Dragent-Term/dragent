@@ -207,8 +207,12 @@ impl TerminalView {
             }
             if !label.is_empty() {
                 inner = inner.with_child(Box::new(
-                    Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::text_size(CHIP_FONT))
-                        .with_color(color),
+                    Text::new(
+                        label.clone(),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::text_size(CHIP_FONT),
+                    )
+                    .with_color(color),
                 ));
             }
             let hot = active || (clickable && state.is_hovered());
@@ -362,9 +366,13 @@ impl TerminalView {
             None => {
                 list = list.with_child(
                     Container::new(
-                        Text::new("Loading…".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                            .with_color(theme.disabled_text())
-                            .finish(),
+                        Text::new(
+                            "Loading…".to_string(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.disabled_text())
+                        .finish(),
                     )
                     .with_uniform_padding(8.0)
                     .finish(),
@@ -677,13 +685,17 @@ impl TerminalView {
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(5.0)
                         .with_child(
-                            Text::new(mode_label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                                .with_color(theme_t.accent)
-                                .with_style(warpui::fonts::Properties {
-                                    weight: warpui::fonts::Weight::Medium,
-                                    ..Default::default()
-                                })
-                                .finish(),
+                            Text::new(
+                                mode_label.clone(),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::type_scale::small(),
+                            )
+                            .with_color(theme_t.accent)
+                            .with_style(warpui::fonts::Properties {
+                                weight: warpui::fonts::Weight::Medium,
+                                ..Default::default()
+                            })
+                            .finish(),
                         )
                         .finish(),
                 )
@@ -720,7 +732,8 @@ impl TerminalView {
             let ms = self
                 .block_render_context(app)
                 .mouse_state(&format!("mode-row-{}", row.label));
-            let (row_label, row_subtitle, row_action, row_then) = (row.label, row.subtitle, row.action, row.then);
+            let (row_label, row_subtitle, row_action, row_then) =
+                (row.label, row.subtitle, row.action, row.then);
             let row = EventHandler::new(
                 Hoverable::new(ms, move |state| {
                     let hovered = state.is_hovered();
@@ -746,13 +759,17 @@ impl TerminalView {
                             .with_cross_axis_alignment(CrossAxisAlignment::Start)
                             .with_spacing(1.0)
                             .with_child(
-                                Text::new(row_label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                                    .with_color(name_color)
-                                    .with_style(warpui::fonts::Properties {
-                                        weight: warpui::fonts::Weight::Medium,
-                                        ..Default::default()
-                                    })
-                                    .finish(),
+                                Text::new(
+                                    row_label.clone(),
+                                    crate::fonts::ui_role(mono),
+                                    crate::theme::type_scale::body(),
+                                )
+                                .with_color(name_color)
+                                .with_style(warpui::fonts::Properties {
+                                    weight: warpui::fonts::Weight::Medium,
+                                    ..Default::default()
+                                })
+                                .finish(),
                             )
                             .with_child(
                                 Text::new(
@@ -839,7 +856,9 @@ impl TerminalView {
     ) -> Option<Box<dyn Element>> {
         use crate::terminal::view::terminal_helpers::SlashCommandKind;
         let _ = mono;
-        let text = self.command_editor.read(app, |e, _| e.get_text().to_string());
+        let text = self
+            .command_editor
+            .read(app, |e, _| e.get_text().to_string());
         let candidates = slash_command_candidates(&text, &self.cwd(app))?;
         if candidates.is_empty() {
             return None;
@@ -858,20 +877,30 @@ impl TerminalView {
         let theme = *theme;
         let ui = crate::fonts::ui_role(self.mono_family);
         let dim = |text: String, size: f32| -> Box<dyn Element> {
-            Text::new(text, ui, crate::theme::text_size(size)).with_color(theme.sub_text()).finish()
+            Text::new(text, ui, crate::theme::text_size(size))
+                .with_color(theme.sub_text())
+                .finish()
         };
-        let is_skill = |c: &crate::terminal::view::terminal_helpers::SlashCommand| matches!(c.kind, SlashCommandKind::Skill(_));
-        let both = candidates.iter().any(|c| is_skill(c)) && candidates.iter().any(|c| !is_skill(c));
-        let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(1.0);
+        let is_skill = |c: &crate::terminal::view::terminal_helpers::SlashCommand| {
+            matches!(c.kind, SlashCommandKind::Skill(_))
+        };
+        let both =
+            candidates.iter().any(|c| is_skill(c)) && candidates.iter().any(|c| !is_skill(c));
+        let mut list = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(1.0);
         for (idx, cmd) in candidates.iter().enumerate().skip(offset).take(VISIBLE) {
             let skill = is_skill(cmd);
             if both && (idx == offset || is_skill(&candidates[idx - 1]) != skill) {
                 list = list.with_child(
-                    Container::new(dim(if skill { "Skills" } else { "Commands" }.to_string(), 11.0))
-                        .with_padding_left(8.0)
-                        .with_padding_top(if idx == offset { 2.0 } else { 6.0 })
-                        .with_padding_bottom(2.0)
-                        .finish(),
+                    Container::new(dim(
+                        if skill { "Skills" } else { "Commands" }.to_string(),
+                        11.0,
+                    ))
+                    .with_padding_left(8.0)
+                    .with_padding_top(if idx == offset { 2.0 } else { 6.0 })
+                    .with_padding_bottom(2.0)
+                    .finish(),
                 );
             }
             let tag = match &cmd.kind {
@@ -883,54 +912,76 @@ impl TerminalView {
                 _ => "",
             };
             let name = cmd.name.clone();
-            let description: String = cmd.description.lines().next().unwrap_or_default().chars().take(120).collect();
+            let description: String = cmd
+                .description
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(120)
+                .collect();
             let click_name = name.clone();
             let is_selected = idx == selected;
-            let row = Hoverable::new(self.block_render_context(app).mouse_state(&format!("slash-row-{name}")), move |state| {
-                let mut line = Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_spacing(8.0)
-                    .with_child(
-                        ConstrainedBox::new(if skill {
-                            crate::icons::render_icon(crate::icons::AppIcon::Sparkle, theme.sub_text(), 13.0)
-                        } else {
-                            warpui::elements::Empty::new().finish()
-                        })
-                        .with_width(14.0)
-                        .finish(),
-                    )
-                    .with_child(
-                        Text::new(name.clone(), ui, crate::theme::type_scale::body())
-                            .with_color(theme.main_text())
-                            .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium))
+            let row = Hoverable::new(
+                self.block_render_context(app)
+                    .mouse_state(&format!("slash-row-{name}")),
+                move |state| {
+                    let mut line = Flex::row()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_spacing(8.0)
+                        .with_child(
+                            ConstrainedBox::new(if skill {
+                                crate::icons::render_icon(
+                                    crate::icons::AppIcon::Sparkle,
+                                    theme.sub_text(),
+                                    13.0,
+                                )
+                            } else {
+                                warpui::elements::Empty::new().finish()
+                            })
+                            .with_width(14.0)
                             .finish(),
-                    )
-                    .with_child(Box::new(Expanded::new(
-                        1.0,
-                        warpui::elements::Clipped::new(dim(description.clone(), 12.0)).finish(),
-                    )));
-                if !tag.is_empty() {
-                    line = line.with_child(dim(tag.to_string(), 11.0));
-                }
-                let mut cell = Container::new(line.finish())
-                    .with_padding_left(8.0)
-                    .with_padding_right(8.0)
-                    .with_padding_top(6.0)
-                    .with_padding_bottom(6.0)
-                    .with_corner_radius(warpui_core::scene::CornerRadius::with_all(warpui_core::scene::Radius::Pixels(6.0)));
-                if is_selected {
-                    cell = cell.with_background_color(theme.accent_overlay());
-                } else if state.is_hovered() {
-                    cell = cell.with_background_color(theme.surface_2());
-                }
-                cell.finish()
-            })
+                        )
+                        .with_child(
+                            Text::new(name.clone(), ui, crate::theme::type_scale::body())
+                                .with_color(theme.main_text())
+                                .with_style(
+                                    warpui::fonts::Properties::default()
+                                        .weight(warpui::fonts::Weight::Medium),
+                                )
+                                .finish(),
+                        )
+                        .with_child(Box::new(Expanded::new(
+                            1.0,
+                            warpui::elements::Clipped::new(dim(description.clone(), 12.0)).finish(),
+                        )));
+                    if !tag.is_empty() {
+                        line = line.with_child(dim(tag.to_string(), 11.0));
+                    }
+                    let mut cell = Container::new(line.finish())
+                        .with_padding_left(8.0)
+                        .with_padding_right(8.0)
+                        .with_padding_top(6.0)
+                        .with_padding_bottom(6.0)
+                        .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
+                            warpui_core::scene::Radius::Pixels(6.0),
+                        ));
+                    if is_selected {
+                        cell = cell.with_background_color(theme.accent_overlay());
+                    } else if state.is_hovered() {
+                        cell = cell.with_background_color(theme.surface_2());
+                    }
+                    cell.finish()
+                },
+            )
             .with_cursor(Cursor::PointingHand)
             .finish();
             list = list.with_child(
                 EventHandler::new(row)
                     .on_left_mouse_down(move |event_ctx, _app, _pos| {
-                        event_ctx.dispatch_typed_action(TerminalAction::RunSlashCommand { name: click_name.clone() });
+                        event_ctx.dispatch_typed_action(TerminalAction::RunSlashCommand {
+                            name: click_name.clone(),
+                        });
                         DispatchEventResult::StopPropagation
                     })
                     .finish(),
@@ -939,8 +990,12 @@ impl TerminalView {
         let card = EventHandler::new(
             Container::new(list.finish())
                 .with_background_color(theme.surface_1())
-                .with_border(warpui_core::scene::Border::all(1.0).with_border_color(theme.outline()))
-                .with_corner_radius(warpui_core::scene::CornerRadius::with_all(warpui_core::scene::Radius::Pixels(10.0)))
+                .with_border(
+                    warpui_core::scene::Border::all(1.0).with_border_color(theme.outline()),
+                )
+                .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
+                    warpui_core::scene::Radius::Pixels(10.0),
+                ))
                 .with_drop_shadow(warpui_core::scene::DropShadow {
                     color: theme.shadow(30),
                     offset: warpui::geometry::vector::vec2f(0.0, 3.0),
@@ -953,7 +1008,9 @@ impl TerminalView {
         .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
         .on_scroll_wheel(|event_ctx, _app, _pos, delta, _precise, _mods| {
             if delta.y().abs() > 0.5 {
-                event_ctx.dispatch_typed_action(TerminalAction::SlashPaletteMove { forward: delta.y() < 0.0 });
+                event_ctx.dispatch_typed_action(TerminalAction::SlashPaletteMove {
+                    forward: delta.y() < 0.0,
+                });
             }
             DispatchEventResult::StopPropagation
         })
@@ -1010,9 +1067,13 @@ impl TerminalView {
 
         Some(
             Container::new(
-                Text::new(label, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                    .with_color(color)
-                    .finish(),
+                Text::new(
+                    label,
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(color)
+                .finish(),
             )
             .with_padding_left(4.0)
             .with_padding_right(4.0)

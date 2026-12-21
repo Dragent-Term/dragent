@@ -341,9 +341,13 @@ impl WorkspaceView {
         };
         list = list.with_child(
             Container::new(
-                Text::new(title.to_string(), ui_font, crate::theme::type_scale::small())
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    title.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_left(4.0)
             .with_padding_top(2.0)

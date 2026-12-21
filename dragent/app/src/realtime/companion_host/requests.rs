@@ -34,8 +34,12 @@ impl NewTabRequest {
 }
 
 pub(super) trait TabOpener: Send + Sync {
-    fn open(&self, account: &AccountKey, workspace_id: usize, kind: NewTabKind)
-        -> Result<u64, Failure>;
+    fn open(
+        &self,
+        account: &AccountKey,
+        workspace_id: usize,
+        kind: NewTabKind,
+    ) -> Result<u64, Failure>;
     /// False once the window's stream is gone (window closed).
     fn live(&self) -> bool {
         true
@@ -142,11 +146,16 @@ impl DeleteWorkspaceRequest {
 }
 
 /// A window starts taking phones' requests to delete its workspaces.
-pub(crate) fn delete_workspace_requests(contributor: String) -> async_channel::Receiver<DeleteWorkspaceRequest> {
+pub(crate) fn delete_workspace_requests(
+    contributor: String,
+) -> async_channel::Receiver<DeleteWorkspaceRequest> {
     delete_workspace_requests_for(&core(), &contributor)
 }
 
-pub(super) fn delete_workspace_requests_for(core: &Core, contributor: &str) -> async_channel::Receiver<DeleteWorkspaceRequest> {
+pub(super) fn delete_workspace_requests_for(
+    core: &Core,
+    contributor: &str,
+) -> async_channel::Receiver<DeleteWorkspaceRequest> {
     let (requests, receiver) = async_channel::bounded(4);
     let mut deleters = core.deleters.lock().unwrap_or_else(|e| e.into_inner());
     deleters.retain(|_, sender| !sender.is_closed());
@@ -243,9 +252,8 @@ fn valid_notify_blob(blob: &str) -> bool {
     if blob.len() != NOTIFY_BLOB_CHARS {
         return false;
     }
-    blob.bytes().all(|c| {
-        c.is_ascii_alphanumeric() || c == b'-' || c == b'_'
-    })
+    blob.bytes()
+        .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
 /// Sealed pushes waiting for the host socket. Beyond this the oldest is
@@ -305,4 +313,3 @@ pub(crate) fn queued_notifies_for_test() -> Vec<(String, String)> {
 pub(crate) fn note_signed_out(contributor: &str) {
     note_removed(contributor);
 }
-

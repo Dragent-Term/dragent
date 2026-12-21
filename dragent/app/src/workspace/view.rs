@@ -563,8 +563,9 @@ pub struct WorkspaceView {
     /// The sidebar's Scripts section is folded.
     pub(crate) scripts_collapsed: bool,
     /// Hover state of the tour's own controls.
-    pub(crate) tour_mouse_states:
-        std::cell::RefCell<std::collections::HashMap<String, warpui_core::elements::MouseStateHandle>>,
+    pub(crate) tour_mouse_states: std::cell::RefCell<
+        std::collections::HashMap<String, warpui_core::elements::MouseStateHandle>,
+    >,
     /// The docked editor (right of the explorer) fills the main panes'
     /// space until restored.
     pub(crate) editor_expanded: bool,

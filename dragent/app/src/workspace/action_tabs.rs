@@ -723,7 +723,9 @@ impl WorkspaceView {
                         // Environment overlay brings the overlay back.
                         self.overlay_before_sidebar = false;
                         self.handle_action(
-                            &WorkspaceAction::SetEnvironmentPage { page: EnvironmentPage::Home },
+                            &WorkspaceAction::SetEnvironmentPage {
+                                page: EnvironmentPage::Home,
+                            },
                             ctx,
                         );
                     }

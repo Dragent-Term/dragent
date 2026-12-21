@@ -15,7 +15,11 @@ use warpui_core::elements::Hoverable;
 use warpui_core::platform::Cursor;
 
 impl SettingsView {
-    pub(super) fn render_machine_list(&self, theme: &Theme, store: &MachinesStore) -> Box<dyn Element> {
+    pub(super) fn render_machine_list(
+        &self,
+        theme: &Theme,
+        store: &MachinesStore,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let mut page = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -126,7 +130,11 @@ impl SettingsView {
         let (connected, other): (Vec<&Machine>, Vec<&Machine>) = machines
             .into_iter()
             .partition(|m| store.connection(&m.id).is_some_and(|c| c.active()));
-        let other_label = if connected.is_empty() { "Saved machines" } else { "Other machines" };
+        let other_label = if connected.is_empty() {
+            "Saved machines"
+        } else {
+            "Other machines"
+        };
         // The saved-machine rows below come first; the default-host
         // picker and the Advanced routing disclosure sit under the list.
         let picker_entries: Vec<(String, String)> = store
@@ -166,11 +174,13 @@ impl SettingsView {
                     .with_padding_bottom(10.0)
                     .finish(),
             )
-            .with_child(super::super::settings_tasks_hosts::render_default_host_card(
-                self,
-                theme,
-                &picker_entries,
-            ))
+            .with_child(
+                super::super::settings_tasks_hosts::render_default_host_card(
+                    self,
+                    theme,
+                    &picker_entries,
+                ),
+            )
             .with_child(self.render_routing_advanced(theme, &picker_entries));
         page.with_child(mui::spacer(24.0)).finish()
     }
@@ -223,48 +233,64 @@ impl SettingsView {
             .finish()
     }
 
-    fn render_machine_row(&self, theme: &Theme, store: &MachinesStore, machine: &Machine) -> Box<dyn Element> {
+    fn render_machine_row(
+        &self,
+        theme: &Theme,
+        store: &MachinesStore,
+        machine: &Machine,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let theme = *theme;
         let status = store.status(&machine.id);
-        let name = crate::settings::settings_tasks_hosts::display_name_for(&machine.id, &machine.name());
+        let name =
+            crate::settings::settings_tasks_hosts::display_name_for(&machine.id, &machine.name());
         let mut detail = endpoint_label(machine);
-        if let Some(env) = store.connection(&machine.id).and_then(|c| c.environment.as_ref()) {
+        if let Some(env) = store
+            .connection(&machine.id)
+            .and_then(|c| c.environment.as_ref())
+        {
             detail = format!("{detail}  ·  {}", mui::platform_label(&env.os, &env.arch));
         }
         let projects = store.projects_for(&machine.id).len();
         let view_id = self.view_id;
         let action = SettingsAction::Machine(MachineAction::Open(machine.id.clone()));
-        Hoverable::new(self.hover(&format!("machines:row:{}", machine.id)), move |state| {
-            let hovered = state.is_hovered();
-            let mut trailing = Vec::new();
-            if projects > 0 {
-                trailing.push(mui::text(
-                    ui,
-                    mui::count(projects, "project", "projects"),
-                    12.0,
-                    theme.sub_text(),
+        Hoverable::new(
+            self.hover(&format!("machines:row:{}", machine.id)),
+            move |state| {
+                let hovered = state.is_hovered();
+                let mut trailing = Vec::new();
+                if projects > 0 {
+                    trailing.push(mui::text(
+                        ui,
+                        mui::count(projects, "project", "projects"),
+                        12.0,
+                        theme.sub_text(),
+                    ));
+                }
+                trailing.push(mui::status_pill(&theme, ui, status));
+                trailing.push(render_icon(
+                    AppIcon::ChevronRight,
+                    if hovered {
+                        theme.sub_text()
+                    } else {
+                        theme.disabled_text()
+                    },
+                    13.0,
                 ));
-            }
-            trailing.push(mui::status_pill(&theme, ui, status));
-            trailing.push(render_icon(
-                AppIcon::ChevronRight,
-                if hovered { theme.sub_text() } else { theme.disabled_text() },
-                13.0,
-            ));
-            mui::inset_hover(
-                &theme,
-                hovered,
-                mui::list_row(
-                    ui,
+                mui::inset_hover(
                     &theme,
-                    Some(mui::machine_avatar(&theme, status, 36.0)),
-                    mui::medium(ui, name.clone(), 13.5, theme.main_text()),
-                    Some(detail.clone()),
-                    trailing,
-                ),
-            )
-        })
+                    hovered,
+                    mui::list_row(
+                        ui,
+                        &theme,
+                        Some(mui::machine_avatar(&theme, status, 36.0)),
+                        mui::medium(ui, name.clone(), 13.5, theme.main_text()),
+                        Some(detail.clone()),
+                        trailing,
+                    ),
+                )
+            },
+        )
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, action.clone()))
         .finish()

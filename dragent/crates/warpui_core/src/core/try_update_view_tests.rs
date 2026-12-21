@@ -51,7 +51,9 @@ fn try_update_reports_window_closed_after_the_window_closes() {
             app.add_window(WindowStyle::NotStealFocus, |_| TestView::default());
         let view = app.add_view(window_id, |_| TestView::default());
 
-        app.update(|ctx| { ctx.handle_window_closed(window_id); });
+        app.update(|ctx| {
+            ctx.handle_window_closed(window_id);
+        });
 
         let closure_ran = Rc::new(RefCell::new(false));
         let closure_ran_inner = closure_ran.clone();

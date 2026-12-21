@@ -19,9 +19,7 @@ use dragent_host::development::{
     DevelopmentRequest as Request, DevelopmentResponse as Response, FileEntry,
 };
 use warpui::r#async::Timer;
-use warpui::{
-    ReadView, SingletonEntity, TypedActionView, UpdateView, ViewContext,
-};
+use warpui::{ReadView, SingletonEntity, TypedActionView, UpdateView, ViewContext};
 use warpui_core::platform::FilePickerConfiguration;
 
 use super::project_prompt::this_computer_label;
@@ -61,7 +59,10 @@ impl MoveDestination {
 #[derive(Clone, Debug)]
 pub enum WorkspaceMoveAction {
     /// Open the dialog for a workspace (from its row menu).
-    Open { workspace_id: usize, root: PathBuf },
+    Open {
+        workspace_id: usize,
+        root: PathBuf,
+    },
     PickDestination(MoveDestination),
     Close,
     ChooseFolder,
@@ -78,12 +79,31 @@ pub enum WorkspaceMoveAction {
 #[derive(Clone)]
 pub enum MoveStage {
     PickDestination,
-    Locating { dest: MoveDestination },
-    ChooseFolder { dest: MoveDestination, browser: Option<RemoteBrowser> },
-    Confirm { dest: MoveDestination, dest_project: PathBuf },
-    Moving { dest: MoveDestination, dest_project: PathBuf, progress: String },
-    Failed { dest: MoveDestination, dest_project: PathBuf, error: String },
-    Done { dest: MoveDestination, dest_worktree: PathBuf },
+    Locating {
+        dest: MoveDestination,
+    },
+    ChooseFolder {
+        dest: MoveDestination,
+        browser: Option<RemoteBrowser>,
+    },
+    Confirm {
+        dest: MoveDestination,
+        dest_project: PathBuf,
+    },
+    Moving {
+        dest: MoveDestination,
+        dest_project: PathBuf,
+        progress: String,
+    },
+    Failed {
+        dest: MoveDestination,
+        dest_project: PathBuf,
+        error: String,
+    },
+    Done {
+        dest: MoveDestination,
+        dest_worktree: PathBuf,
+    },
 }
 
 /// The add-project remote folder picker's leaner cousin: one folder at
@@ -139,9 +159,9 @@ impl WorkspaceView {
     }
 
     fn dialog_matches(&self, workspace_id: usize, generation: u64) -> bool {
-        self.workspace_move
-            .as_ref()
-            .is_some_and(|dialog| dialog.workspace_id == workspace_id && dialog.generation == generation)
+        self.workspace_move.as_ref().is_some_and(|dialog| {
+            dialog.workspace_id == workspace_id && dialog.generation == generation
+        })
     }
 
     pub(crate) fn handle_workspace_move_action(
@@ -190,9 +210,9 @@ impl WorkspaceView {
             WorkspaceMoveAction::StartMove => self.start_move(ctx),
             WorkspaceMoveAction::RetryMove => {
                 let retry = match self.workspace_move.as_ref().map(|d| &d.stage) {
-                    Some(MoveStage::Failed { dest, dest_project, .. }) => {
-                        Some((dest.clone(), dest_project.clone()))
-                    }
+                    Some(MoveStage::Failed {
+                        dest, dest_project, ..
+                    }) => Some((dest.clone(), dest_project.clone())),
                     _ => None,
                 };
                 if let Some((dest, dest_project)) = retry {
@@ -339,7 +359,10 @@ impl WorkspaceView {
         if dest.is_current_location(&dialog.source_root.clone()) {
             return;
         }
-        let origin = dialog.source.as_ref().and_then(|source| source.origin.clone());
+        let origin = dialog
+            .source
+            .as_ref()
+            .and_then(|source| source.origin.clone());
         let candidates = self.candidate_projects(&dest, ctx);
         let workspace_id = dialog.workspace_id;
         if let Some(dialog) = self.workspace_move.as_mut() {
@@ -360,13 +383,22 @@ impl WorkspaceView {
                     return;
                 }
                 let next = match result {
-                    Ok(Some(project)) => MoveStage::Confirm { dest, dest_project: project },
-                    Ok(None) => MoveStage::ChooseFolder { dest, browser: None },
+                    Ok(Some(project)) => MoveStage::Confirm {
+                        dest,
+                        dest_project: project,
+                    },
+                    Ok(None) => MoveStage::ChooseFolder {
+                        dest,
+                        browser: None,
+                    },
                     Err(error) => {
                         if let Some(dialog) = view.workspace_move.as_mut() {
                             dialog.choose_error = Some(error);
                         }
-                        MoveStage::ChooseFolder { dest, browser: None }
+                        MoveStage::ChooseFolder {
+                            dest,
+                            browser: None,
+                        }
                     }
                 };
                 if let Some(dialog) = view.workspace_move.as_mut() {
@@ -389,13 +421,9 @@ impl WorkspaceView {
                     move |result, ctx| {
                         if let Ok(paths) = result {
                             if let Some(path) = paths.into_iter().next() {
-                                ctx.dispatch_typed_action_deferred(
-                                    WorkspaceAction::WorkspaceMove(
-                                        WorkspaceMoveAction::LocalFolderChosen(PathBuf::from(
-                                            path,
-                                        )),
-                                    ),
-                                );
+                                ctx.dispatch_typed_action_deferred(WorkspaceAction::WorkspaceMove(
+                                    WorkspaceMoveAction::LocalFolderChosen(PathBuf::from(path)),
+                                ));
                             }
                         }
                     },
@@ -456,10 +484,10 @@ impl WorkspaceView {
         let client = match crate::remote_fs::client(&machine_id) {
             Ok(client) => client,
             Err(error) => {
-                if let Some(MoveStage::ChooseFolder { browser: Some(browser), .. }) =
-                    self.workspace_move
-                        .as_mut()
-                        .map(|d| &mut d.stage)
+                if let Some(MoveStage::ChooseFolder {
+                    browser: Some(browser),
+                    ..
+                }) = self.workspace_move.as_mut().map(|d| &mut d.stage)
                 {
                     browser.loading = false;
                     browser.error = Some(error);
@@ -488,10 +516,10 @@ impl WorkspaceView {
                 if !view.dialog_matches(workspace_id, dialog_generation) {
                     return;
                 }
-                if let Some(MoveStage::ChooseFolder { browser: Some(browser), .. }) =
-                    view.workspace_move
-                        .as_mut()
-                        .map(|d| &mut d.stage)
+                if let Some(MoveStage::ChooseFolder {
+                    browser: Some(browser),
+                    ..
+                }) = view.workspace_move.as_mut().map(|d| &mut d.stage)
                 {
                     if browser.generation != generation {
                         return;
@@ -537,7 +565,10 @@ impl WorkspaceView {
             return;
         };
         let workspace_id = dialog.workspace_id;
-        let origin = dialog.source.as_ref().and_then(|source| source.origin.clone());
+        let origin = dialog
+            .source
+            .as_ref()
+            .and_then(|source| source.origin.clone());
         let dest = match &dialog.stage {
             MoveStage::ChooseFolder { dest, .. } => dest.clone(),
             _ => return,
@@ -558,7 +589,10 @@ impl WorkspaceView {
                 match result {
                     Ok(project) => {
                         if let Some(dialog) = view.workspace_move.as_mut() {
-                            dialog.stage = MoveStage::Confirm { dest, dest_project: project };
+                            dialog.stage = MoveStage::Confirm {
+                                dest,
+                                dest_project: project,
+                            };
                             dialog.choose_error = None;
                         }
                     }
@@ -593,8 +627,7 @@ impl WorkspaceView {
             source_label,
             dest_label: dest.label(),
         };
-        let progress: Arc<Mutex<String>> =
-            Arc::new(Mutex::new("Preparing…".to_string()));
+        let progress: Arc<Mutex<String>> = Arc::new(Mutex::new("Preparing…".to_string()));
         if let Some(dialog) = self.workspace_move.as_mut() {
             dialog.stage = MoveStage::Moving {
                 dest,
@@ -626,11 +659,12 @@ impl WorkspaceView {
                     Ok(outcome) => outcome,
                     Err(error) => {
                         if let Some(dialog) = view.workspace_move.as_mut() {
-                            let stage = std::mem::replace(
-                                &mut dialog.stage,
-                                MoveStage::PickDestination,
-                            );
-                            if let MoveStage::Moving { dest, dest_project, .. } = stage {
+                            let stage =
+                                std::mem::replace(&mut dialog.stage, MoveStage::PickDestination);
+                            if let MoveStage::Moving {
+                                dest, dest_project, ..
+                            } = stage
+                            {
                                 dialog.stage = MoveStage::Failed {
                                     dest,
                                     dest_project,
@@ -671,10 +705,9 @@ impl WorkspaceView {
             move |view, _, ctx| {
                 let mut still_moving = false;
                 if view.dialog_matches(workspace_id, generation) {
-                    if let Some(MoveStage::Moving { progress: label, .. }) =
-                        view.workspace_move
-                            .as_mut()
-                            .map(|dialog| &mut dialog.stage)
+                    if let Some(MoveStage::Moving {
+                        progress: label, ..
+                    }) = view.workspace_move.as_mut().map(|dialog| &mut dialog.stage)
                     {
                         if let Ok(current) = progress.lock() {
                             *label = current.clone();
@@ -701,7 +734,8 @@ impl WorkspaceView {
     ) {
         let root = outcome.dest_worktree.clone();
         if !self.open_project_roots.contains(&outcome.dest_project_root) {
-            self.open_project_roots.push(outcome.dest_project_root.clone());
+            self.open_project_roots
+                .push(outcome.dest_project_root.clone());
         }
         if let Some(id) = self.workspace_for(&root) {
             self.handle_action(

@@ -241,10 +241,14 @@ pub(crate) fn filter_menu_rows(
     let mut column = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
     column = column.with_child(
         Container::new(
-            Text::new("Machines".to_string(), ui, crate::theme::type_scale::small())
-                .with_color(theme.sub_text())
-                .with_style(Properties::default().weight(Weight::Medium))
-                .finish(),
+            Text::new(
+                "Machines".to_string(),
+                ui,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(theme.sub_text())
+            .with_style(Properties::default().weight(Weight::Medium))
+            .finish(),
         )
         .with_padding_left(9.0)
         .with_padding_right(9.0)
@@ -267,7 +271,10 @@ pub(crate) fn filter_menu_rows(
         let chosen = choice.filter.clone();
         column = column.with_child(
             Hoverable::new(
-                sidebar_mouse(mouse_states, format!("machine-filter-{}", choice_key(&choice.filter))),
+                sidebar_mouse(
+                    mouse_states,
+                    format!("machine-filter-{}", choice_key(&choice.filter)),
+                ),
                 move |state| {
                     Container::new(
                         Flex::row()
@@ -278,15 +285,11 @@ pub(crate) fn filter_menu_rows(
                             .with_child(
                                 Expanded::new(
                                     1.0,
-                                    Text::new(
-                                        label.clone(),
-                                        ui,
-                                        crate::theme::type_scale::body(),
-                                    )
-                                    .with_color(theme.main_text())
-                                    .soft_wrap(false)
-                                    .with_clip(ClipConfig::ellipsis())
-                                    .finish(),
+                                    Text::new(label.clone(), ui, crate::theme::type_scale::body())
+                                        .with_color(theme.main_text())
+                                        .soft_wrap(false)
+                                        .with_clip(ClipConfig::ellipsis())
+                                        .finish(),
                                 )
                                 .finish(),
                             )
@@ -345,7 +348,14 @@ pub(crate) fn sort_menu_machine_rows(
 ) -> Option<Box<dyn Element>> {
     let store = MachinesStore::handle(app);
     let choices = machine_choices(projects, store.as_ref(app))?;
-    Some(filter_menu_rows(ui, theme, panel_id, mouse_states, filter, &choices))
+    Some(filter_menu_rows(
+        ui,
+        theme,
+        panel_id,
+        mouse_states,
+        filter,
+        &choices,
+    ))
 }
 
 /// The machine behind a project root, for its context menu.
@@ -371,7 +381,10 @@ mod tests {
     fn state_labels_word_each_status_and_hide_the_connected_one() {
         assert_eq!(state_label(MachineStatus::Connected), None);
         assert_eq!(state_label(MachineStatus::Connecting), Some("Connecting…"));
-        assert_eq!(state_label(MachineStatus::Reconnecting), Some("Reconnecting…"));
+        assert_eq!(
+            state_label(MachineStatus::Reconnecting),
+            Some("Reconnecting…")
+        );
         assert_eq!(state_label(MachineStatus::Error), Some("Unreachable"));
         assert_eq!(state_label(MachineStatus::Idle), Some("Not connected"));
     }

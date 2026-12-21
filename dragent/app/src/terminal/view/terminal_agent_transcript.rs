@@ -4,8 +4,8 @@ use super::terminal_view::TerminalView;
 use crate::agent::controller::block::AgentBlockKind;
 use crate::terminal::render::build_agent_block_element;
 use warpui::elements::{
-    ClippedScrollable, Container, CrossAxisAlignment, Element, Flex, ParentElement,
-    ScrollbarWidth, SelectableArea, Text,
+    ClippedScrollable, Container, CrossAxisAlignment, Element, Flex, ParentElement, ScrollbarWidth,
+    SelectableArea, Text,
 };
 use warpui::{AppContext, ReadModel};
 
@@ -56,9 +56,15 @@ impl TerminalView {
             // The shared chat layout: your message, the turn timer, replies,
             // steps on the guide line, grouped steps, changed files. Cards
             // that need you keep their own renderer and buttons.
-            let working = self.agent_controller.read(app, |controller, _| controller.is_busy());
+            let working = self
+                .agent_controller
+                .read(app, |controller, _| controller.is_busy());
             let entries = crate::chat::dragent::entries_from_blocks(&blocks);
-            let lines = crate::chat::layout::layout(&entries, working, crate::chat::dragent::waiting_on_you(&blocks));
+            let lines = crate::chat::layout::layout(
+                &entries,
+                working,
+                crate::chat::dragent::waiting_on_you(&blocks),
+            );
             let ui = crate::fonts::ui_role(self.mono_family);
             let extras = |id: &str| -> Option<Box<dyn Element>> {
                 let id: usize = id.parse().ok()?;
@@ -72,7 +78,11 @@ impl TerminalView {
                 ui,
                 mono: self.mono_family,
                 now_ms: chrono::Utc::now().timestamp_millis(),
-                open: if self.chat_open.is_empty() { &empty_open } else { &self.chat_open },
+                open: if self.chat_open.is_empty() {
+                    &empty_open
+                } else {
+                    &self.chat_open
+                },
                 you_extras: Some(&extras),
             };
             let card = |block: &crate::agent::controller::block::AgentBlock| {
@@ -139,44 +149,70 @@ fn you_extras(
     if !restorable && attachments.is_empty() {
         return None;
     }
-    let mut row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
+    let mut row = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(6.0);
     for attachment in attachments {
         row = row.with_child(
             Container::new(
-                Text::new(attachment.name.clone(), ui, crate::theme::type_scale::small()).with_color(theme.sub_text()).finish(),
+                Text::new(
+                    attachment.name.clone(),
+                    ui,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_left(6.0)
             .with_padding_right(6.0)
             .with_padding_top(2.0)
             .with_padding_bottom(2.0)
             .with_background_color(theme.surface_2())
-            .with_corner_radius(warpui_core::scene::CornerRadius::with_all(warpui_core::scene::Radius::Pixels(5.0)))
+            .with_corner_radius(warpui_core::scene::CornerRadius::with_all(
+                warpui_core::scene::Radius::Pixels(5.0),
+            ))
             .finish(),
         );
     }
     if restorable {
         let block_id = block.id;
-        let button = Hoverable::new(ctx.mouse_state(&format!("restore-msg-{block_id}")), move |state| {
-            Container::new(crate::icons::render_icon(
-                crate::icons::AppIcon::Undo2,
-                if state.is_hovered() { theme.accent } else { theme.sub_text() },
-                crate::icons::ICON_SIZE_SM,
-            ))
-            .with_padding_left(4.0)
-            .with_padding_right(4.0)
-            .with_padding_top(3.0)
-            .with_padding_bottom(3.0)
-            .finish()
-        })
+        let button = Hoverable::new(
+            ctx.mouse_state(&format!("restore-msg-{block_id}")),
+            move |state| {
+                Container::new(crate::icons::render_icon(
+                    crate::icons::AppIcon::Undo2,
+                    if state.is_hovered() {
+                        theme.accent
+                    } else {
+                        theme.sub_text()
+                    },
+                    crate::icons::ICON_SIZE_SM,
+                ))
+                .with_padding_left(4.0)
+                .with_padding_right(4.0)
+                .with_padding_top(3.0)
+                .with_padding_bottom(3.0)
+                .finish()
+            },
+        )
         .with_cursor(warpui::platform::Cursor::PointingHand)
-        .on_click(move |event, _, _| event.dispatch_typed_action(TerminalAction::ToggleCheckpointPreview { block_id }));
+        .on_click(move |event, _, _| {
+            event.dispatch_typed_action(TerminalAction::ToggleCheckpointPreview { block_id })
+        });
         // The restore preview anchors to this position.
-        row = row.with_child(SavePosition::new(Box::new(button), &format!("checkpoint_btn_{block_id}")).finish());
+        row = row.with_child(
+            SavePosition::new(Box::new(button), &format!("checkpoint_btn_{block_id}")).finish(),
+        );
     }
     Some(row.finish())
 }
 
-pub(crate) fn follow_transition(offset: f32, previous: f32, maximum: f32, following: bool) -> (bool, f32) {
+pub(crate) fn follow_transition(
+    offset: f32,
+    previous: f32,
+    maximum: f32,
+    following: bool,
+) -> (bool, f32) {
     if offset >= 1e30 {
         return (following, previous);
     }

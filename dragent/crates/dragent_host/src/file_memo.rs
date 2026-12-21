@@ -107,7 +107,10 @@ mod tests {
         assert_eq!(*read(), "three");
         assert_eq!(calls.get(), 2);
         std::fs::remove_file(&path).unwrap();
-        assert!(parsed(&path, |_| Some(())).is_err(), "a removed file reports its error");
+        assert!(
+            parsed(&path, |_| Some(())).is_err(),
+            "a removed file reports its error"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

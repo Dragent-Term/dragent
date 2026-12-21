@@ -42,7 +42,10 @@ pub(crate) fn dev_server_kind(lineage: &[Vec<String>]) -> Option<&'static str> {
         "redis-server",
         "memcached",
     ];
-    if names.first().is_some_and(|own| STORES.contains(&own.as_str())) {
+    if names
+        .first()
+        .is_some_and(|own| STORES.contains(&own.as_str()))
+    {
         return None;
     }
 
@@ -59,7 +62,8 @@ pub(crate) fn dev_server_kind(lineage: &[Vec<String>]) -> Option<&'static str> {
     if has("expo") || text.contains("/node_modules/@expo/cli/") {
         return Some("Expo");
     }
-    if has("metro") || text.contains("/node_modules/metro/") || follows("react-native", &["start"]) {
+    if has("metro") || text.contains("/node_modules/metro/") || follows("react-native", &["start"])
+    {
         return Some("Metro");
     }
     if has("next-server") || follows("next", &["dev", "start"]) {
@@ -168,9 +172,9 @@ fn tool_name(word: &str) -> String {
 /// Package script names that start a server: `dev`, `serve`, `start`,
 /// and their `dev:web` / `web-dev` / `start:api` variants.
 fn is_serving_script(script: &str) -> bool {
-    script.split([':', '-', '_']).any(|part| {
-        matches!(part, "dev" | "serve" | "start" | "preview" | "watch")
-    })
+    script
+        .split([':', '-', '_'])
+        .any(|part| matches!(part, "dev" | "serve" | "start" | "preview" | "watch"))
 }
 
 /// One running development server.
@@ -220,8 +224,8 @@ pub(crate) fn servers_in(ports: &[ListeningPort]) -> Vec<DevServer> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use crate::workspace::listening_ports::Role;
+    use std::path::PathBuf;
 
     fn line(words: &str) -> Vec<String> {
         words.split(' ').map(str::to_string).collect()
@@ -245,9 +249,15 @@ mod tests {
             dev_server_kind(&[line("node server.js"), line("npm run dev:web")]),
             Some("Dev server")
         );
-        assert_eq!(dev_server_kind(&[line("python3 -m http.server 8000")]), Some("Python"));
+        assert_eq!(
+            dev_server_kind(&[line("python3 -m http.server 8000")]),
+            Some("Python")
+        );
         assert_eq!(dev_server_kind(&[line("openclaw-gateway")]), None);
-        assert_eq!(dev_server_kind(&[line("postgres -D /data"), line("npm run dev")]), None);
+        assert_eq!(
+            dev_server_kind(&[line("postgres -D /data"), line("npm run dev")]),
+            None
+        );
         assert_eq!(dev_server_kind(&[line("npm run build")]), None);
     }
 
@@ -305,7 +315,10 @@ mod tests {
         crate::workspace::listening_ports::wait_for_first_scan();
         for server in crate::workspace::listening_ports::dev_servers() {
             let title = crate::browser::local_servers::page_title(&server);
-            println!("{:?} {} {:?} {:?}", server.ports, server.kind, title, server.folder);
+            println!(
+                "{:?} {} {:?} {:?}",
+                server.ports, server.kind, title, server.folder
+            );
         }
     }
 }

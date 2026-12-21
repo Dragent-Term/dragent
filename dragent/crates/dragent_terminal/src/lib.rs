@@ -15,25 +15,25 @@
 
 pub mod bell;
 pub mod cell;
+pub mod checkpoint_format;
 pub mod color;
 mod emu_actor;
 mod emu_events;
 mod emu_interpreter;
 mod emu_surface;
-mod sync_output;
 pub mod emulator;
 pub mod flags;
 pub mod grid;
 pub mod ime;
 pub mod kitty_graphics;
 pub mod mouse;
-pub mod parser;
-pub mod checkpoint_format;
 pub mod operations;
 mod operations_wire;
+pub mod parser;
 pub mod scrollback;
 pub mod shell_integration;
 pub mod sixel;
+mod sync_output;
 pub mod tab_stops;
 pub mod term_mode;
 
@@ -76,7 +76,7 @@ pub use kitty_graphics::{KittyAction, KittyCommand, KittyFormat, KittyImage, Kit
 
 // Scrollback B+ tree types.
 pub use scrollback::{
-    ByteOffset, RowCount, RowSummary, Scrollback, VisibleRowCount, normalize_scrollback_lines,
+    normalize_scrollback_lines, ByteOffset, RowCount, RowSummary, Scrollback, VisibleRowCount,
     SCROLLBACK_DEFAULT_LINES, SCROLLBACK_MAX_LINES, SCROLLBACK_MIN_LINES,
 };
 

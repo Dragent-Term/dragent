@@ -3,9 +3,9 @@
 //! blocks, neighbouring blocks painted with the same background (the pane
 //! background, or the same error tint) stay distinguishable by this line.
 
-use warpui::PaintContext;
 use warpui::geometry::rect::RectF;
-use warpui::geometry::vector::{Vector2F, vec2f};
+use warpui::geometry::vector::{vec2f, Vector2F};
+use warpui::PaintContext;
 
 use crate::theme::Theme;
 

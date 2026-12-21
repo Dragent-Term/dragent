@@ -370,7 +370,10 @@ impl Emulator {
             self.interp.screens.inactive_grid.resize(rows, cols);
         } else {
             self.interp.screens.grid.resize(rows, cols);
-            self.interp.screens.inactive_grid.resize_dims_only(rows, cols);
+            self.interp
+                .screens
+                .inactive_grid
+                .resize_dims_only(rows, cols);
         }
     }
 

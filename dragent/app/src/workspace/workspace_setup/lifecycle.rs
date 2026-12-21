@@ -2,15 +2,17 @@
 //! 1500-line limit; private items raised to `pub(super)`, `super::`
 //! paths repointed one level up). No behaviour change.
 
-use std::path::{Path, PathBuf};
-use std::collections::BTreeMap;
-use serde::{Deserialize, Serialize};
-use warpui::{TypedActionView as _, UpdateView as _};
+use super::super::WorkspaceView;
+use super::{
+    auto_init::*, card::*, detected::*, project_actions::*, recipes::*, setup_run::*, trust::*,
+};
 use dragent_workspace_setup::config::{
     missing_env, parse_bytes, WorkspaceConfig, CONFIG_REL, LOCAL_REL, VERSION,
 };
-use super::super::WorkspaceView;
-use super::{auto_init::*, card::*, detected::*, project_actions::*, recipes::*, setup_run::*, trust::*};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use warpui::{TypedActionView as _, UpdateView as _};
 
 // ── Script lifecycle records (default tabs, refresh) ────────────────
 
@@ -70,7 +72,11 @@ impl ScriptLifecycle {
     /// Claim a refresh run for one commit of one workspace. True
     /// only when this commit has not run yet for this root.
     pub(super) fn claim_refresh(&mut self, root: &str, commit: &str) -> bool {
-        if self.refresh_last_commit.get(root).is_some_and(|seen| seen == commit) {
+        if self
+            .refresh_last_commit
+            .get(root)
+            .is_some_and(|seen| seen == commit)
+        {
             return false;
         }
         self.refresh_last_commit
@@ -109,7 +115,10 @@ pub(crate) fn planned_default_tabs(
 }
 
 /// Map a config colour role to a colour from the active theme.
-pub(super) fn tab_color_for_role(theme: &crate::theme::Theme, role: &str) -> Option<warpui::color::ColorU> {
+pub(super) fn tab_color_for_role(
+    theme: &crate::theme::Theme,
+    role: &str,
+) -> Option<warpui::color::ColorU> {
     let ansi = |index: usize| theme.ansi_normal.get(index).copied();
     match role {
         "accent" => Some(theme.accent),
@@ -135,7 +144,9 @@ pub(super) fn load_merged_at(root: &Path) -> Option<WorkspaceConfig> {
     // [`load_merged_at_peek`] or [`WorkspaceView::with_effective_config`].
     let _guard = dragent_host::ui_thread::blocking("workspace config load");
     if !crate::remote_fs::is_remote(root) {
-        return dragent_workspace_setup::config::load_merged(root).ok().flatten();
+        return dragent_workspace_setup::config::load_merged(root)
+            .ok()
+            .flatten();
     }
     let shared = crate::remote_fs::read_to_string_cached(&root.join(CONFIG_REL));
     let local = crate::remote_fs::read_to_string_cached(&root.join(LOCAL_REL));
@@ -152,7 +163,10 @@ fn merge_remote_config(
     let parse = |text: &str| match parse_bytes(text.as_bytes()) {
         Ok(config) => Some(config),
         Err(error) => {
-            log::warn!("[workspace-setup] remote config at {}: {error}", root.display());
+            log::warn!(
+                "[workspace-setup] remote config at {}: {error}",
+                root.display()
+            );
             None
         }
     };
@@ -181,7 +195,10 @@ fn merge_remote_config(
                 let overlay = parse(text)?;
                 merged.merge_overlay(overlay);
                 if let Err(error) = merged.validate() {
-                    log::warn!("[workspace-setup] remote config at {}: {error}", root.display());
+                    log::warn!(
+                        "[workspace-setup] remote config at {}: {error}",
+                        root.display()
+                    );
                     return None;
                 }
             }
@@ -382,9 +399,7 @@ impl WorkspaceView {
             let Some(config) = config else {
                 return;
             };
-            if config.init.is_empty()
-                || !policy_asks(&config)
-                || setup_may_run(&root_buf, &config)
+            if config.init.is_empty() || !policy_asks(&config) || setup_may_run(&root_buf, &config)
             {
                 return;
             }
@@ -543,60 +558,72 @@ impl WorkspaceView {
         let root_buf = root.to_path_buf();
         let commit = commit.to_string();
         self.with_effective_config(root, ctx, move |view, config, ctx| {
-        let Some(config) = config else {
-            return;
-        };
-        if config.refresh.is_empty() || !setup_may_run(&root_buf, &config) {
-            return;
-        }
-        let mut lifecycle = ScriptLifecycle::load();
-        if !lifecycle.claim_refresh(&lifecycle_key(&root_buf), &commit) {
-            return;
-        }
-        lifecycle.save();
-        if crate::remote_fs::is_remote(&root_buf) {
-            // The headless runner executes on this machine, so a
-            // remote workspace's refresh runs visibly in a terminal
-            // on its own machine instead — the same visible-script
-            // path a manual setup run uses, with the session env
-            // translated to that machine's paths. Trust above gates
-            // it exactly like a local refresh; the required-env
-            // check is the remote shell's own environment, so it is
-            // not duplicated against this process.
-            let shell = setup_shell_for(&root_buf);
-            let script = visible_refresh_script(&root_buf, &config, &shell);
-            let main = super::super::task_folder::anchor_for_task_folder(&root_buf)
-                .unwrap_or_else(|| main_key(&root_buf));
-            let (main_env, workspace_env) = env_path_strings(&root_buf, &main);
-            if view.open_setup_terminal(
-                root_buf.clone(),
-                "Refresh",
-                Some(script),
-                dragent_env(&main_env, &workspace_env),
-                ctx,
-            ).is_none() {
-                log::warn!("[workspace-setup] refresh terminal did not open for {}", root_buf.display());
+            let Some(config) = config else {
+                return;
+            };
+            if config.refresh.is_empty() || !setup_may_run(&root_buf, &config) {
+                return;
             }
-            return;
-        }
-        if !missing_env(&config.env_required).is_empty() {
-            log::warn!("[workspace-setup] refresh skipped for {}: missing required environment", root_buf.display());
-            return;
-        }
-        let worktree = root_buf.clone();
-        let root_path = super::super::task_folder::anchor_for_task_folder(&root_buf);
-        std::thread::spawn(move || {
-            let results = dragent_workspace_setup::orchestrate::run_refresh_steps(
-                &config,
-                &worktree,
-                root_path.as_deref(),
-            );
-            if results.iter().all(|step| step.ok) {
-                log::info!("[workspace-setup] refresh ran for {}", worktree.display());
-            } else {
-                log::warn!("[workspace-setup] refresh failed for {}", worktree.display());
+            let mut lifecycle = ScriptLifecycle::load();
+            if !lifecycle.claim_refresh(&lifecycle_key(&root_buf), &commit) {
+                return;
             }
-        });
+            lifecycle.save();
+            if crate::remote_fs::is_remote(&root_buf) {
+                // The headless runner executes on this machine, so a
+                // remote workspace's refresh runs visibly in a terminal
+                // on its own machine instead — the same visible-script
+                // path a manual setup run uses, with the session env
+                // translated to that machine's paths. Trust above gates
+                // it exactly like a local refresh; the required-env
+                // check is the remote shell's own environment, so it is
+                // not duplicated against this process.
+                let shell = setup_shell_for(&root_buf);
+                let script = visible_refresh_script(&root_buf, &config, &shell);
+                let main = super::super::task_folder::anchor_for_task_folder(&root_buf)
+                    .unwrap_or_else(|| main_key(&root_buf));
+                let (main_env, workspace_env) = env_path_strings(&root_buf, &main);
+                if view
+                    .open_setup_terminal(
+                        root_buf.clone(),
+                        "Refresh",
+                        Some(script),
+                        dragent_env(&main_env, &workspace_env),
+                        ctx,
+                    )
+                    .is_none()
+                {
+                    log::warn!(
+                        "[workspace-setup] refresh terminal did not open for {}",
+                        root_buf.display()
+                    );
+                }
+                return;
+            }
+            if !missing_env(&config.env_required).is_empty() {
+                log::warn!(
+                    "[workspace-setup] refresh skipped for {}: missing required environment",
+                    root_buf.display()
+                );
+                return;
+            }
+            let worktree = root_buf.clone();
+            let root_path = super::super::task_folder::anchor_for_task_folder(&root_buf);
+            std::thread::spawn(move || {
+                let results = dragent_workspace_setup::orchestrate::run_refresh_steps(
+                    &config,
+                    &worktree,
+                    root_path.as_deref(),
+                );
+                if results.iter().all(|step| step.ok) {
+                    log::info!("[workspace-setup] refresh ran for {}", worktree.display());
+                } else {
+                    log::warn!(
+                        "[workspace-setup] refresh failed for {}",
+                        worktree.display()
+                    );
+                }
+            });
         });
     }
 }
@@ -629,10 +656,7 @@ mod tests {
     #[test]
     fn remote_peek_known_missing_is_no_config() {
         let root = Path::new("/remote/root");
-        assert_eq!(
-            merge_remote_peek(root, Some(None), Some(None)),
-            Some(None)
-        );
+        assert_eq!(merge_remote_peek(root, Some(None), Some(None)), Some(None));
     }
 
     #[test]

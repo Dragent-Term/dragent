@@ -341,7 +341,9 @@ impl WorkspaceView {
                 match page {
                     // The explorer and Changes open on their first tab
                     // unless the column already shows one of their pair.
-                    EnvironmentPage::Files | EnvironmentPage::Changes | EnvironmentPage::Browser => {
+                    EnvironmentPage::Files
+                    | EnvironmentPage::Changes
+                    | EnvironmentPage::Browser => {
                         let current = self
                             .project_sidebar_view
                             .read(ctx, |view, _| view.sidebar_tab);
@@ -380,7 +382,11 @@ impl WorkspaceView {
             }
             WorkspaceAction::MoveSidebarTab { source, target } => {
                 let mut settings = (*crate::settings::AppSettings::global()).clone();
-                let order = super::project_sidebar::move_sidebar_tab(&settings.sidebar_tab_order, *source, *target);
+                let order = super::project_sidebar::move_sidebar_tab(
+                    &settings.sidebar_tab_order,
+                    *source,
+                    *target,
+                );
                 if order != settings.sidebar_tab_order {
                     settings.sidebar_tab_order = order;
                     settings.save();

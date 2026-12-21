@@ -256,7 +256,13 @@ fn run_isolated(test: &str, what: &str) {
     let stdout = std::fs::File::create(&output).unwrap();
     let stderr = stdout.try_clone().unwrap();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--ignored", "--nocapture", "--test-threads=1"])
+        .args([
+            "--exact",
+            test,
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env("DRAGENT_HOME", sandbox.path())
         .stdout(stdout)
         .stderr(stderr)
@@ -274,7 +280,11 @@ fn run_isolated(test: &str, what: &str) {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
-    assert!(status.success(), "{}", std::fs::read_to_string(output).unwrap());
+    assert!(
+        status.success(),
+        "{}",
+        std::fs::read_to_string(output).unwrap()
+    );
 }
 
 /// A lead's workspace on screen, a worker's workspace in the background:
@@ -338,7 +348,10 @@ fn isolated_switch_back_from_a_worker_surface() {
             view.persists_session_snapshot = false;
             view.project_start_visible = false;
             view.work_item_tab_open = false;
-            let mut make = |view: &mut WorkspaceView, ctx: &mut warpui::ViewContext<WorkspaceView>, root: &std::path::Path, title: &str| {
+            let mut make = |view: &mut WorkspaceView,
+                            ctx: &mut warpui::ViewContext<WorkspaceView>,
+                            root: &std::path::Path,
+                            title: &str| {
                 let terminal = ctx.add_typed_action_view(|ctx| {
                     TerminalView::new_remote(root.to_path_buf(), Arc::new(|_| {}), ctx)
                 });
@@ -433,10 +446,17 @@ fn isolated_switch_back_from_a_worker_surface() {
             // page closes (focusing the pane on screen, the lead) and the
             // worker's tab is selected, which queues its focus behind it.
             view.close_teams(ctx);
-            view.handle_action(&super::action::WorkspaceAction::SelectTab { tab_id: worker.0 }, ctx);
+            view.handle_action(
+                &super::action::WorkspaceAction::SelectTab { tab_id: worker.0 },
+                ctx,
+            );
         });
         draw(&mut app);
-        assert!(events.get() < 50, "opening the worker kept refocusing: {}", events.get());
+        assert!(
+            events.get() < 50,
+            "opening the worker kept refocusing: {}",
+            events.get()
+        );
         assert!(worker.1.read(&app, |view, app| view.pane_has_focus(app)));
         assert!(!lead.1.read(&app, |view, app| view.pane_has_focus(app)));
         // The page is opened again on top, as happened before the switch.
@@ -455,7 +475,11 @@ fn isolated_switch_back_from_a_worker_surface() {
         });
         draw(&mut app);
         draw(&mut app);
-        assert!(events.get() < 50, "switching back kept refocusing: {}", events.get());
+        assert!(
+            events.get() < 50,
+            "switching back kept refocusing: {}",
+            events.get()
+        );
         assert_eq!(workspace.read(&app, |view, _| view.active_tab_id), lead.0);
         assert!(lead.1.read(&app, |view, app| view.pane_has_focus(app)));
         assert!(!worker.1.read(&app, |view, app| view.pane_has_focus(app)));
@@ -576,20 +600,32 @@ fn isolated_select_tab_leaves_full_window_screen() {
         assert!(workspace.read(&app, |view, _| view.full_window_screen()));
 
         workspace.update(&mut app, |view, ctx| {
-            view.handle_action(&super::action::WorkspaceAction::SelectTab { tab_id: worker_id }, ctx);
+            view.handle_action(
+                &super::action::WorkspaceAction::SelectTab { tab_id: worker_id },
+                ctx,
+            );
         });
         workspace.read(&app, |view, _| {
-            assert!(!view.full_window_screen(), "the full-window screen stayed open");
+            assert!(
+                !view.full_window_screen(),
+                "the full-window screen stayed open"
+            );
             assert!(!view.teams_open);
             assert_eq!(view.active_tab_id, worker_id);
         });
 
         workspace.update(&mut app, |view, ctx| view.open_teams(None, ctx));
         workspace.update(&mut app, |view, ctx| {
-            view.handle_action(&super::action::WorkspaceAction::SelectTab { tab_id: lead_id }, ctx);
+            view.handle_action(
+                &super::action::WorkspaceAction::SelectTab { tab_id: lead_id },
+                ctx,
+            );
         });
         workspace.read(&app, |view, _| {
-            assert!(!view.full_window_screen(), "the full-window screen stayed open");
+            assert!(
+                !view.full_window_screen(),
+                "the full-window screen stayed open"
+            );
             assert_eq!(view.active_tab_id, lead_id);
         });
     });

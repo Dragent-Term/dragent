@@ -432,13 +432,17 @@ impl TerminalView {
 
         // ── Header: HISTORY label ─────────────────────────────────────────────
         let header = Container::new(
-            Text::new("HISTORY".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                .with_color(theme.sub_text())
-                .with_style(warpui::fonts::Properties {
-                    weight: warpui::fonts::Weight::Bold,
-                    ..Default::default()
-                })
-                .finish(),
+            Text::new(
+                "HISTORY".to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.sub_text())
+            .with_style(warpui::fonts::Properties {
+                weight: warpui::fonts::Weight::Bold,
+                ..Default::default()
+            })
+            .finish(),
         )
         .with_padding_left(14.0)
         .with_padding_right(14.0)
@@ -486,13 +490,17 @@ impl TerminalView {
                         .finish(),
                 )))
                 .with_child(
-                    Text::new(ago, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                        .with_color(theme.sub_text())
-                        .with_style(warpui::fonts::Properties {
-                            weight: warpui::fonts::Weight::Bold,
-                            ..Default::default()
-                        })
-                        .finish(),
+                    Text::new(
+                        ago,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.sub_text())
+                    .with_style(warpui::fonts::Properties {
+                        weight: warpui::fonts::Weight::Bold,
+                        ..Default::default()
+                    })
+                    .finish(),
                 )
                 .finish();
             let mut row = Container::new(row_inner)
@@ -526,9 +534,13 @@ impl TerminalView {
         // ── Footer hint ───────────────────────────────────────────────────────
         let footer_pill = |label: &str| -> Box<dyn Element> {
             Container::new(
-                Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    label.to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::caption(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_left(5.0)
             .with_padding_right(5.0)
@@ -593,9 +605,17 @@ impl TerminalView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min);
         let inner = if below {
-            inner.with_child(header).with_child(list).with_child(footer).with_child(grip)
+            inner
+                .with_child(header)
+                .with_child(list)
+                .with_child(footer)
+                .with_child(grip)
         } else {
-            inner.with_child(grip).with_child(header).with_child(list).with_child(footer)
+            inner
+                .with_child(grip)
+                .with_child(header)
+                .with_child(list)
+                .with_child(footer)
         }
         .finish();
 
@@ -802,7 +822,8 @@ impl TerminalView {
 
     fn refresh_workflow_search(&mut self, ctx: &mut ViewContext<Self>) {
         let extra = self.quick_workflow_matches(ctx);
-        self.workflow_search.refresh_with(&self.workflow_store, extra);
+        self.workflow_search
+            .refresh_with(&self.workflow_store, extra);
     }
 
     /// Run a quick command chosen in the palette: terminal commands submit
@@ -895,7 +916,11 @@ impl TerminalView {
         if let Some(id) = workflow
             .command
             .strip_prefix(crate::settings::quick_commands::QUICK_TERMINAL_PREFIX)
-            .or_else(|| workflow.command.strip_prefix(crate::settings::quick_commands::QUICK_AGENT_PREFIX))
+            .or_else(|| {
+                workflow
+                    .command
+                    .strip_prefix(crate::settings::quick_commands::QUICK_AGENT_PREFIX)
+            })
         {
             let id = id.to_string();
             self.run_quick_command(&id, ctx);

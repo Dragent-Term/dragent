@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use crate::protocol::{
-    PROTOCOL_VERSION, Request, RequestEnvelope, Response, ResponseEnvelope, ServiceEndpoint,
+    Request, RequestEnvelope, Response, ResponseEnvelope, ServiceEndpoint, PROTOCOL_VERSION,
 };
 use crate::transport::{Address, Stream};
 
@@ -105,8 +105,7 @@ impl Pool {
     }
 
     fn fresh(endpoint: &ServiceEndpoint) -> Result<Stream, String> {
-        Stream::connect(&endpoint.address(), CONNECT_TIMEOUT)
-            .map_err(|e| format!("connect: {e}"))
+        Stream::connect(&endpoint.address(), CONNECT_TIMEOUT).map_err(|e| format!("connect: {e}"))
     }
 
     /// A pooled connection to hand to a long-lived stream (the subscribe
@@ -122,10 +121,17 @@ impl Pool {
     /// reply. The host processes the frame exactly as for a waited RPC;
     /// only the acknowledgement is skipped. A pooled connection is tried
     /// first, then one fresh connection.
-    pub fn send(&self, endpoint: &ServiceEndpoint, envelope: &RequestEnvelope) -> Result<(), String> {
+    pub fn send(
+        &self,
+        endpoint: &ServiceEndpoint,
+        envelope: &RequestEnvelope,
+    ) -> Result<(), String> {
         self.aim(endpoint);
         let mut last_error = None;
-        for stream in [self.take(), Self::fresh(endpoint).ok()].into_iter().flatten() {
+        for stream in [self.take(), Self::fresh(endpoint).ok()]
+            .into_iter()
+            .flatten()
+        {
             let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
             let mut out = &stream;
             match crate::protocol::write_message(&mut out, envelope) {
@@ -148,7 +154,10 @@ impl Pool {
     ) -> Result<Response, String> {
         let _blocking = crate::ui_thread::blocking("pooled machine request");
         self.aim(endpoint);
-        let stream = self.take().map(Ok).unwrap_or_else(|| Self::fresh(endpoint))?;
+        let stream = self
+            .take()
+            .map(Ok)
+            .unwrap_or_else(|| Self::fresh(endpoint))?;
         stream
             .set_read_timeout(Some(timeout))
             .map_err(|e| e.to_string())?;
@@ -193,7 +202,10 @@ fn refill(inner: Weak<Inner>) {
             .clone();
         if let Some((address, _token)) = target {
             let mut conns = inner.conns.lock().unwrap_or_else(|p| p.into_inner());
-            while conns.front().is_some_and(|(opened, _)| opened.elapsed() > MAX_AGE) {
+            while conns
+                .front()
+                .is_some_and(|(opened, _)| opened.elapsed() > MAX_AGE)
+            {
                 conns.pop_front();
             }
             while conns.len() < TARGET {
@@ -228,7 +240,9 @@ mod tests {
     /// A stand-in host: one request per connection, replies, closes.
     fn fake_host(listener: Listener, seen: Arc<Mutex<Vec<String>>>) -> std::thread::JoinHandle<()> {
         std::thread::spawn(move || loop {
-            let Ok(stream) = listener.accept() else { return };
+            let Ok(stream) = listener.accept() else {
+                return;
+            };
             let seen = seen.clone();
             std::thread::spawn(move || {
                 let Ok(env) = crate::protocol::read_message::<RequestEnvelope>(&mut &stream) else {
@@ -286,7 +300,10 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(*seen.lock().unwrap(), vec!["ping".to_string(), "input".to_string()]);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec!["ping".to_string(), "input".to_string()]
+        );
         drop(pool);
         std::thread::sleep(Duration::from_millis(100));
         // The fake host keeps accepting; closing the listener isn't

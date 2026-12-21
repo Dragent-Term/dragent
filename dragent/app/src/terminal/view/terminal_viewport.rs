@@ -469,10 +469,14 @@ impl TerminalView {
                     self.rich_input_active = false;
                     self.current_running_command = None;
                     self.last_dims = None;
-                    if owns_focus { self.ensure_command_input_focused(ctx); }
+                    if owns_focus {
+                        self.ensure_command_input_focused(ctx);
+                    }
                 } else if !still_running {
                     self.current_running_command = None;
-                    if owns_focus { self.ensure_command_input_focused(ctx); }
+                    if owns_focus {
+                        self.ensure_command_input_focused(ctx);
+                    }
                     // Re-classify whatever is in the buffer now that input is idle again (AC-6.3).
                     let buffer = self
                         .command_editor
@@ -510,7 +514,9 @@ impl TerminalView {
                         self.command_input_passthrough
                             .store(false, std::sync::atomic::Ordering::Relaxed);
                         self.current_running_command = None;
-                        if owns_focus { self.focus_command_editor(ctx); }
+                        if owns_focus {
+                            self.focus_command_editor(ctx);
+                        }
                     }
                 } else {
                     // Local: restore only when nothing is running (mirrors
@@ -520,7 +526,9 @@ impl TerminalView {
                         .store(still_running, std::sync::atomic::Ordering::Relaxed);
                     if !still_running {
                         self.current_running_command = None;
-                        if owns_focus { self.ensure_command_input_focused(ctx); }
+                        if owns_focus {
+                            self.ensure_command_input_focused(ctx);
+                        }
                     }
                 }
                 ctx.notify();
@@ -666,8 +674,7 @@ impl TerminalView {
         }
 
         let total_h = self.block_height_index.total_height_px();
-        let scroll_top =
-            self.effective_chron_scroll_top(total_h, self.output_viewport_height_px);
+        let scroll_top = self.effective_chron_scroll_top(total_h, self.output_viewport_height_px);
 
         let entries = self.model.read(ctx, |m, _| {
             m.with_core(|core| {
@@ -892,9 +899,7 @@ impl TerminalView {
     /// path goes through `sync_height_index` instead (see
     /// `height_sync.rs`).
     pub(crate) fn rebuild_height_index(&mut self, ctx: &mut ViewContext<Self>) {
-        use super::height_sync::{
-            view_block_estimate, GapIdentity, HeightSyncInstall,
-        };
+        use super::height_sync::{view_block_estimate, GapIdentity, HeightSyncInstall};
         use crate::terminal::model::block_height_cache::HeightCacheEpoch;
         let cell_h = self.cell_metrics.height;
         let theme = self.theme;
@@ -910,7 +915,14 @@ impl TerminalView {
         // build_block_list_child (paint path) to keep the two in sync.
         // Running block (has a live emulator) captured for the height diagnostic log.
         let mut running_dbg: Option<(usize, f32, usize)> = None;
-        let (block_data, bootstrap_line_count, prompt_lines, shell_count, shell_first_id, shell_last_id) = self.model.read(ctx, |m, _| {
+        let (
+            block_data,
+            bootstrap_line_count,
+            prompt_lines,
+            shell_count,
+            shell_first_id,
+            shell_last_id,
+        ) = self.model.read(ctx, |m, _| {
             m.with_core(|core| {
                 // The `clear`/`cls` command's own block: the active gap already
                 // stands in for it visually, so it must not ALSO get a block
@@ -1122,8 +1134,7 @@ impl TerminalView {
         let gap_anchor_time = gap_trigger
             .or(gap_before)
             .and_then(|id| shell_blocks_created.get(&id).copied());
-        let mut cache_ids: std::collections::HashSet<usize> =
-            heights_map.keys().copied().collect();
+        let mut cache_ids: std::collections::HashSet<usize> = heights_map.keys().copied().collect();
         if let Some(trigger_id) = gap_trigger {
             cache_ids.insert(trigger_id);
         }

@@ -230,10 +230,7 @@ impl super::session_core_types::TerminalSessionCore {
                 .and_then(|id| self.blocks.get(id))
                 .and_then(|b| b.emulator.as_deref())
                 .unwrap_or(&self.session);
-            (
-                emu.primary_cursor_shape(),
-                emu.cursor_shape(),
-            )
+            (emu.primary_cursor_shape(), emu.cursor_shape())
         };
         self.alt_ui.primary_app_cursor_shape = shape_or_none(primary);
         self.alt_ui.app_cursor_shape = shape_or_none(active);
@@ -282,7 +279,11 @@ impl super::session_core_types::TerminalSessionCore {
     }
 
     /// Apply a measured viewport size and optionally resize the emulator grid.
-    pub fn apply_size_update(&mut self, update: SizeUpdate, mut send_sigwinch: impl FnMut(u16, u16)) {
+    pub fn apply_size_update(
+        &mut self,
+        update: SizeUpdate,
+        mut send_sigwinch: impl FnMut(u16, u16),
+    ) {
         use super::session_core_types::HostResizeGate;
         if self.host_resize_gate == HostResizeGate::AwaitingView {
             return;
@@ -300,8 +301,10 @@ impl super::session_core_types::TerminalSessionCore {
                 block.resize(rows as usize, cols as usize);
             }
             send_sigwinch(rows, cols);
-            self.pending_effects.push(SessionEffect::Ui(TerminalEvent::SizeChanged));
-            self.pending_effects.push(SessionEffect::Ui(TerminalEvent::OutputAppended));
+            self.pending_effects
+                .push(SessionEffect::Ui(TerminalEvent::SizeChanged));
+            self.pending_effects
+                .push(SessionEffect::Ui(TerminalEvent::OutputAppended));
             return;
         }
         // An alt-screen transition must push through even when pixel size is

@@ -15,9 +15,27 @@ pub(crate) struct WorkspaceNames {
 
 /// Words a request starts with that say nothing about the work.
 const LEAD_INS: [&str; 22] = [
-    "hi", "hey", "hello", "ok", "okay", "so", "please", "can you", "could you", "would you",
-    "i want you to", "i want to", "i would like to", "i'd like to", "i need you to", "i need to",
-    "we need to", "we want to", "we are working on", "we're working on", "i am working on",
+    "hi",
+    "hey",
+    "hello",
+    "ok",
+    "okay",
+    "so",
+    "please",
+    "can you",
+    "could you",
+    "would you",
+    "i want you to",
+    "i want to",
+    "i would like to",
+    "i'd like to",
+    "i need you to",
+    "i need to",
+    "we need to",
+    "we want to",
+    "we are working on",
+    "we're working on",
+    "i am working on",
     "i'm working on",
 ];
 
@@ -41,7 +59,11 @@ const WAITED_NAMING_TIMEOUT: Duration = Duration::from_secs(25);
 
 /// The request's first sentence, without the words leading up to the work.
 fn request_subject(prompt: &str) -> String {
-    let line = prompt.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let line = prompt
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
     let mut subject = line
         .split_inclusive(['.', '?', '!'])
         .next()
@@ -85,7 +107,9 @@ fn fallback_names(prompt: &str) -> WorkspaceNames {
     let title = match title.char_indices().nth(REQUEST_TITLE_LIMIT) {
         Some((end, _)) => {
             let cut = &title[..end];
-            cut.rsplit_once(' ').map_or(cut, |(words, _)| words).to_string()
+            cut.rsplit_once(' ')
+                .map_or(cut, |(words, _)| words)
+                .to_string()
         }
         None => title,
     };
@@ -304,7 +328,11 @@ async fn name_with_cli(prompt: &str, agent: PromptAgent) -> Option<WorkspaceName
         .then(|| parse_names(&String::from_utf8_lossy(&result.stdout)))
         .flatten();
     if names.is_none() {
-        log::info!("[workspace] {} gave no name (exit {:?})", agent.label(), result.status.code());
+        log::info!(
+            "[workspace] {} gave no name (exit {:?})",
+            agent.label(),
+            result.status.code()
+        );
     }
     names
 }
@@ -321,7 +349,8 @@ pub(crate) async fn agent_names(prompt: &str, agent: PromptAgent) -> Option<Work
         }
     }
     let request = prompt.to_string();
-    if let Ok(Some(names)) = tokio::task::spawn_blocking(move || name_with_dragent(&request)).await {
+    if let Ok(Some(names)) = tokio::task::spawn_blocking(move || name_with_dragent(&request)).await
+    {
         return Some(names);
     }
     for backup in [PromptAgent::Claude, PromptAgent::Codex] {
@@ -337,7 +366,11 @@ pub(crate) async fn agent_names(prompt: &str, agent: PromptAgent) -> Option<Work
 /// Give a worktree's branch the name it should have had: only while it's still
 /// checked out there under `from` and hasn't been pushed, so nothing that
 /// already refers to it breaks. Returns the name it ended up with.
-pub(crate) fn rename_worktree_branch(root: &Path, from: &str, desired: &str) -> Result<String, String> {
+pub(crate) fn rename_worktree_branch(
+    root: &Path,
+    from: &str,
+    desired: &str,
+) -> Result<String, String> {
     if from == desired {
         return Ok(from.to_string());
     }
@@ -345,7 +378,10 @@ pub(crate) fn rename_worktree_branch(root: &Path, from: &str, desired: &str) -> 
     if String::from_utf8_lossy(&head.stdout).trim() != from {
         return Err(format!("{from} is no longer checked out there"));
     }
-    let upstream = git_output(root, &["rev-parse", "--abbrev-ref", &format!("{from}@{{upstream}}")])?;
+    let upstream = git_output(
+        root,
+        &["rev-parse", "--abbrev-ref", &format!("{from}@{{upstream}}")],
+    )?;
     if upstream.status.success() {
         return Err(format!("{from} has already been pushed"));
     }
@@ -355,7 +391,15 @@ pub(crate) fn rename_worktree_branch(root: &Path, from: &str, desired: &str) -> 
         } else {
             format!("{desired}-{number}")
         };
-        let taken = git_output(root, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{candidate}")])?;
+        let taken = git_output(
+            root,
+            &[
+                "show-ref",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{candidate}"),
+            ],
+        )?;
         if taken.status.success() {
             continue;
         }
@@ -398,10 +442,7 @@ pub(crate) fn latest_start_point(
     selected_base: Option<&str>,
 ) -> Result<String, String> {
     // Per-project base-ref override wins, then the selected base.
-    let effective = crate::settings::git_consumers::effective_base_ref(
-        Some(root),
-        selected_base,
-    );
+    let effective = crate::settings::git_consumers::effective_base_ref(Some(root), selected_base);
     let base = effective
         .or_else(|| super::project_naming::local_branch_name(root))
         .unwrap_or_else(|| "HEAD".into());
@@ -499,7 +540,12 @@ pub(crate) fn create_worktree(
                     // Split 'Name <email>' or use whole string as name.
                     let (name, email) = identity
                         .rsplit_once('<')
-                        .map(|(n, e)| (n.trim().trim_end_matches('(').trim(), e.trim().trim_end_matches('>').trim()))
+                        .map(|(n, e)| {
+                            (
+                                n.trim().trim_end_matches('(').trim(),
+                                e.trim().trim_end_matches('>').trim(),
+                            )
+                        })
                         .unwrap_or((identity.as_str(), ""));
                     if !name.is_empty() {
                         let _ = git_output(&path, &["config", "user.name", name]);
@@ -841,7 +887,10 @@ mod review_worktree_tests {
         let long = "add-a-very-long-explanation-of-the-mobile-build-feasibility-work";
         let branch = clean_branch(long).unwrap();
         assert!(branch.len() <= BRANCH_LIMIT, "{branch}");
-        assert!(long.starts_with(&format!("{branch}-")), "cut mid-word: {branch}");
+        assert!(
+            long.starts_with(&format!("{branch}-")),
+            "cut mid-word: {branch}"
+        );
     }
 
     #[test]
@@ -849,7 +898,10 @@ mod review_worktree_tests {
         let names = fallback_names(
             "we are working on a mobile build feasibility study, can you check the desktop app",
         );
-        assert_eq!(names.title, "A mobile build feasibility study, can you check the desktop");
+        assert_eq!(
+            names.title,
+            "A mobile build feasibility study, can you check the desktop"
+        );
         assert_eq!(names.branch, "mobile-build-feasibility-study-can-you");
         let names = fallback_names("Hi, please fix the login page. It breaks on Safari.");
         assert_eq!(names.title, "Fix the login page");
@@ -867,16 +919,35 @@ mod review_worktree_tests {
         git(&root, &["branch", branch]);
         git(&root, &["checkout", "-b", "temporary-name"]);
         // Taken names get a number; the name it ended up with is returned.
-        assert_eq!(rename_worktree_branch(&root, "temporary-name", branch).unwrap(), format!("{branch}-2"));
-        assert_eq!(git(&root, &["symbolic-ref", "--short", "HEAD"]), format!("{branch}-2"));
+        assert_eq!(
+            rename_worktree_branch(&root, "temporary-name", branch).unwrap(),
+            format!("{branch}-2")
+        );
+        assert_eq!(
+            git(&root, &["symbolic-ref", "--short", "HEAD"]),
+            format!("{branch}-2")
+        );
         // No longer checked out under that name: left alone.
         assert!(rename_worktree_branch(&root, "temporary-name", "other").is_err());
         // Pushed: left alone, since the remote has the old name.
-        git(&root, &["config", &format!("branch.{branch}-2.remote"), "."]);
-        git(&root, &["config", &format!("branch.{branch}-2.merge"), &format!("refs/heads/{branch}")]);
+        git(
+            &root,
+            &["config", &format!("branch.{branch}-2.remote"), "."],
+        );
+        git(
+            &root,
+            &[
+                "config",
+                &format!("branch.{branch}-2.merge"),
+                &format!("refs/heads/{branch}"),
+            ],
+        );
         git(&root, &["branch", "-f", branch, "HEAD"]);
         assert!(rename_worktree_branch(&root, &format!("{branch}-2"), "other").is_err());
-        assert_eq!(git(&root, &["symbolic-ref", "--short", "HEAD"]), format!("{branch}-2"));
+        assert_eq!(
+            git(&root, &["symbolic-ref", "--short", "HEAD"]),
+            format!("{branch}-2")
+        );
     }
 
     #[test]

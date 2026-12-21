@@ -15,7 +15,10 @@ use dragent_workspace_setup::config::WorkspaceConfig;
 use warpui::ViewContext;
 
 use super::super::WorkspaceView;
-use super::{effective_config, launch_profiles_for, setup_card_for, LaunchProfileRow, ProjectActionRow, SetupCardState};
+use super::{
+    effective_config, launch_profiles_for, setup_card_for, LaunchProfileRow, ProjectActionRow,
+    SetupCardState,
+};
 
 /// How long a built card is reused before it is rebuilt, in minutes.
 fn minute_bucket() -> i64 {
@@ -73,7 +76,11 @@ impl WorkspaceView {
         &self,
         root: &Path,
         ctx: &mut ViewContext<Self>,
-    ) -> (Option<SetupCardState>, Vec<LaunchProfileRow>, Vec<ProjectActionRow>) {
+    ) -> (
+        Option<SetupCardState>,
+        Vec<LaunchProfileRow>,
+        Vec<ProjectActionRow>,
+    ) {
         let bucket = minute_bucket();
         let start = {
             let mut cache = self.remote_setup.borrow_mut();
@@ -91,7 +98,13 @@ impl WorkspaceView {
                         let card = setup_card_for(&job_root, None);
                         let profiles = launch_profiles_for(&job_root);
                         let config = effective_config(&job_root);
-                        RemoteCard { root: job_root, bucket, card, profiles, config }
+                        RemoteCard {
+                            root: job_root,
+                            bucket,
+                            card,
+                            profiles,
+                            config,
+                        }
                     })
                     .await
                     .ok()

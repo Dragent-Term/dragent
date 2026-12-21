@@ -259,4 +259,3 @@ pub(super) fn run(core: Arc<Core>) {
         }
     }
 }
-

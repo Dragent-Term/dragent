@@ -15,8 +15,8 @@ use crate::theme::Theme;
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, danger_button, group_label, page_header, primary_button, row_field, secondary_button,
-    segmented_control, setting_row, SegmentOption,
+    card_rows, danger_button, group_label, page_header, primary_button, row_field,
+    secondary_button, segmented_control, setting_row, SegmentOption,
 };
 use super::super::SettingsEvent;
 
@@ -85,7 +85,13 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
 
     let mut form_rows: Vec<Box<dyn Element>> = Vec::new();
     if let Some(editor) = &view.quick_label_editor {
-        form_rows.push(setting_row(theme, ui, "Label", Some("Name shown in the terminal palette."), row_field(theme, editor)));
+        form_rows.push(setting_row(
+            theme,
+            ui,
+            "Label",
+            Some("Name shown in the terminal palette."),
+            row_field(theme, editor),
+        ));
     }
     if let Some(editor) = &view.quick_command_editor {
         form_rows.push(setting_row(
@@ -114,7 +120,9 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         ));
     }
     // Project picker: known projects plus the current one.
-    let mut picker = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(8.0);
+    let mut picker = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(8.0);
     let mut seen: Vec<PathBuf> = Vec::new();
     for entry in &view.projects {
         if entry.remote || seen.contains(&entry.root) {
@@ -127,7 +135,9 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             id,
             view.hover(&format!("quick_project_{}", entry.root.display())),
             &entry.name,
-            act(QuickCommandAction::SetScopeProject(entry.root.to_string_lossy().into_owned())),
+            act(QuickCommandAction::SetScopeProject(
+                entry.root.to_string_lossy().into_owned(),
+            )),
         ));
     }
     if !seen.contains(&view.project_root) && !view.project_root.as_os_str().is_empty() {
@@ -144,13 +154,19 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
     }
     form_rows.push(setting_row(theme, ui, "Use project", None, picker.finish()));
 
-    let mut buttons = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(8.0);
+    let mut buttons = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(8.0);
     buttons = buttons.with_child(primary_button(
         theme,
         ui,
         id,
         view.hover("quick_save"),
-        if editing { "Save changes" } else { "Add quick command" },
+        if editing {
+            "Save changes"
+        } else {
+            "Add quick command"
+        },
         act(QuickCommandAction::Save),
     ));
     if editing {
@@ -163,7 +179,13 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             act(QuickCommandAction::CancelEdit),
         ));
     }
-    form_rows.push(setting_row(theme, ui, if editing { "Editing" } else { "New command" }, None, buttons.finish()));
+    form_rows.push(setting_row(
+        theme,
+        ui,
+        if editing { "Editing" } else { "New command" },
+        None,
+        buttons.finish(),
+    ));
 
     if let Some(error) = &view.quick_error {
         form_rows.push(setting_row(
@@ -194,7 +216,9 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
     for cmd in &view.app_settings.quick_commands {
         match &cmd.scope {
             QuickCommandScope::Global => global.push(cmd),
-            QuickCommandScope::Project { root } => by_project.entry(root.clone()).or_default().push(cmd),
+            QuickCommandScope::Project { root } => {
+                by_project.entry(root.clone()).or_default().push(cmd)
+            }
         }
     }
 
@@ -216,7 +240,11 @@ pub fn render_quick_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                 ui,
                 id,
                 view.hover(&format!("quick_delete_{}", cmd.id)),
-                if confirming { "Confirm delete" } else { "Delete" },
+                if confirming {
+                    "Confirm delete"
+                } else {
+                    "Delete"
+                },
                 act(QuickCommandAction::Delete(cmd.id.clone())),
             ))
             .finish();
@@ -272,7 +300,8 @@ impl SettingsView {
     pub(crate) fn ensure_quick_editors(&mut self, ctx: &mut ViewContext<Self>) {
         if self.quick_label_editor.is_none() {
             let initial = self.quick_draft_label.clone();
-            self.quick_label_editor = Some(self.make_text_editor(ctx, "Git status", "quick_label", &initial, false));
+            self.quick_label_editor =
+                Some(self.make_text_editor(ctx, "Git status", "quick_label", &initial, false));
         }
         if self.quick_command_editor.is_none() {
             let initial = self.quick_draft_command.clone();
@@ -281,8 +310,13 @@ impl SettingsView {
         }
         if self.quick_scope_editor.is_none() {
             let initial = self.quick_draft_scope_path.clone();
-            self.quick_scope_editor =
-                Some(self.make_text_editor(ctx, "/path/to/project (empty = Global)", "quick_scope_path", &initial, false));
+            self.quick_scope_editor = Some(self.make_text_editor(
+                ctx,
+                "/path/to/project (empty = Global)",
+                "quick_scope_path",
+                &initial,
+                false,
+            ));
         }
     }
 
@@ -347,7 +381,13 @@ impl SettingsView {
             }
             QuickCommandAction::CancelEdit => self.clear_quick_draft(ctx),
             QuickCommandAction::Edit(id) => {
-                if let Some(cmd) = self.app_settings.quick_commands.iter().find(|c| &c.id == id).cloned() {
+                if let Some(cmd) = self
+                    .app_settings
+                    .quick_commands
+                    .iter()
+                    .find(|c| &c.id == id)
+                    .cloned()
+                {
                     self.quick_draft_label = cmd.label;
                     self.quick_draft_command = cmd.command;
                     self.quick_draft_action = cmd.action;
@@ -392,7 +432,9 @@ impl SettingsView {
                 let scope = if scope_path.is_empty() {
                     QuickCommandScope::Global
                 } else {
-                    QuickCommandScope::Project { root: PathBuf::from(scope_path) }
+                    QuickCommandScope::Project {
+                        root: PathBuf::from(scope_path),
+                    }
                 };
                 let mut cmd = match &self.quick_editing_id {
                     Some(id) => TerminalQuickCommand {
@@ -417,7 +459,12 @@ impl SettingsView {
                 }
                 match self.quick_editing_id.clone() {
                     Some(id) => {
-                        if let Some(slot) = self.app_settings.quick_commands.iter_mut().find(|c| c.id == id) {
+                        if let Some(slot) = self
+                            .app_settings
+                            .quick_commands
+                            .iter_mut()
+                            .find(|c| c.id == id)
+                        {
                             *slot = cmd.clone();
                         } else {
                             self.app_settings.quick_commands.push(cmd.clone());

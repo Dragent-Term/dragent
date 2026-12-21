@@ -64,10 +64,7 @@ fn expected_visible(
     out
 }
 
-fn expected_first_visible(
-    expected: &[BlockListEntry],
-    scroll_top: f32,
-) -> Option<(usize, f32)> {
+fn expected_first_visible(expected: &[BlockListEntry], scroll_top: f32) -> Option<(usize, f32)> {
     let mut y = 0.0f32;
     for entry in expected {
         if let BlockListEntry::Block { block_id, .. } = entry {
@@ -80,11 +77,7 @@ fn expected_first_visible(
     None
 }
 
-fn assert_matches_oracle(
-    incremental: &BlockHeightIndex,
-    expected: &[BlockListEntry],
-    step: usize,
-) {
+fn assert_matches_oracle(incremental: &BlockHeightIndex, expected: &[BlockListEntry], step: usize) {
     assert_eq!(
         incremental
             .entries_snapshot()
@@ -100,15 +93,37 @@ fn assert_matches_oracle(
         "entry_count diverged at step {step}"
     );
     let expected_total: f32 = expected.iter().map(|e| e.height_px()).sum();
-    assert_close(incremental.total_height_px(), expected_total, "total_height_px");
+    assert_close(
+        incremental.total_height_px(),
+        expected_total,
+        "total_height_px",
+    );
 
-    for scroll_top in [0.0, 1.0, expected_total * 0.37, expected_total * 0.99, expected_total, expected_total + 50.0] {
+    for scroll_top in [
+        0.0,
+        1.0,
+        expected_total * 0.37,
+        expected_total * 0.99,
+        expected_total,
+        expected_total + 50.0,
+    ] {
         let got = incremental.visible_entries(scroll_top, 500.0);
         let want = expected_visible(expected, scroll_top, 500.0);
-        assert_eq!(got.len(), want.len(), "visible len at scroll {scroll_top}, step {step}");
+        assert_eq!(
+            got.len(),
+            want.len(),
+            "visible len at scroll {scroll_top}, step {step}"
+        );
         for (g, (w_idx, w_entry, w_top, w_part)) in got.iter().zip(want.iter()) {
-            assert_eq!(g.tree_index, *w_idx, "tree_index at scroll {scroll_top}, step {step}");
-            assert_eq!(entry_key(&g.entry), *w_entry, "visible entry at scroll {scroll_top}, step {step}");
+            assert_eq!(
+                g.tree_index, *w_idx,
+                "tree_index at scroll {scroll_top}, step {step}"
+            );
+            assert_eq!(
+                entry_key(&g.entry),
+                *w_entry,
+                "visible entry at scroll {scroll_top}, step {step}"
+            );
             assert_close(g.content_top_px, *w_top, "content_top_px");
             assert_close(g.partial_offset_px, *w_part, "partial_offset_px");
         }
@@ -117,18 +132,32 @@ fn assert_matches_oracle(
     let mut y = 0.0f32;
     for entry in expected {
         match entry {
-            BlockListEntry::Block { block_id, height_px } => {
+            BlockListEntry::Block {
+                block_id,
+                height_px,
+            } => {
                 // Entry heights are TOTAL (content + inner bottom padding);
                 // the content getter subtracts the padding back off.
-                assert_eq!(incremental.block_height_px(*block_id), Some(*height_px), "block height {block_id}, step {step}");
+                assert_eq!(
+                    incremental.block_height_px(*block_id),
+                    Some(*height_px),
+                    "block height {block_id}, step {step}"
+                );
                 assert_eq!(
                     incremental.block_content_height_px(*block_id),
                     Some(height_px - BLOCK_BOTTOM_PADDING_PX),
                     "block content height {block_id}, step {step}"
                 );
-                assert_close(incremental.block_top_px(*block_id).unwrap(), y, "block_top_px");
+                assert_close(
+                    incremental.block_top_px(*block_id).unwrap(),
+                    y,
+                    "block_top_px",
+                );
             }
-            BlockListEntry::AgentBlock { agent_block_id, height_px } => {
+            BlockListEntry::AgentBlock {
+                agent_block_id,
+                height_px,
+            } => {
                 assert_eq!(
                     incremental.agent_block_height_px(*agent_block_id),
                     Some(*height_px),
@@ -141,10 +170,18 @@ fn assert_matches_oracle(
                 );
             }
             BlockListEntry::Bootstrap { .. } => {
-                assert_close(incremental.block_top_px(usize::MAX).unwrap(), y, "bootstrap top");
+                assert_close(
+                    incremental.block_top_px(usize::MAX).unwrap(),
+                    y,
+                    "bootstrap top",
+                );
             }
             BlockListEntry::LivePrompt { .. } => {
-                assert_close(incremental.block_top_px(usize::MAX - 1).unwrap(), y, "live prompt top");
+                assert_close(
+                    incremental.block_top_px(usize::MAX - 1).unwrap(),
+                    y,
+                    "live prompt top",
+                );
             }
             _ => {}
         }
@@ -177,7 +214,10 @@ fn assert_matches_oracle(
             expected_first_visible(expected, scroll_top),
         ) {
             (Some((g_id, g_partial)), Some((w_id, w_partial))) => {
-                assert_eq!(g_id, w_id, "first visible block id at {scroll_top}, step {step}");
+                assert_eq!(
+                    g_id, w_id,
+                    "first visible block id at {scroll_top}, step {step}"
+                );
                 assert_close(g_partial, w_partial, "first visible partial");
             }
             (g, w) => assert_eq!(g, w, "first_visible_block_at {scroll_top}, step {step}"),
@@ -207,20 +247,22 @@ impl Mirror {
             .entries
             .iter()
             .map(|entry| match *entry {
-                ChronologicalEntryData::Block { block_id, order_ms, .. } => {
-                    ChronologicalEntryData::Block {
-                        block_id,
-                        height_px: self.shell_heights[&block_id],
-                        order_ms,
-                    }
-                }
-                ChronologicalEntryData::AgentBlock { agent_block_id, order_ms, .. } => {
-                    ChronologicalEntryData::AgentBlock {
-                        agent_block_id,
-                        height_px: self.agent_heights[&agent_block_id],
-                        order_ms,
-                    }
-                }
+                ChronologicalEntryData::Block {
+                    block_id, order_ms, ..
+                } => ChronologicalEntryData::Block {
+                    block_id,
+                    height_px: self.shell_heights[&block_id],
+                    order_ms,
+                },
+                ChronologicalEntryData::AgentBlock {
+                    agent_block_id,
+                    order_ms,
+                    ..
+                } => ChronologicalEntryData::AgentBlock {
+                    agent_block_id,
+                    height_px: self.agent_heights[&agent_block_id],
+                    order_ms,
+                },
             })
             .collect();
         let mut index = BlockHeightIndex::new();
@@ -247,7 +289,11 @@ impl Mirror {
     fn apply_shell(&mut self, block_id: usize, height_px: f32) {
         self.shell_heights.insert(block_id, height_px);
         for entry in &mut self.expected {
-            if let BlockListEntry::Block { block_id: id, height_px: h } = entry {
+            if let BlockListEntry::Block {
+                block_id: id,
+                height_px: h,
+            } = entry
+            {
                 if *id == block_id {
                     // Oracle stores TOTAL heights, like the index entry.
                     *h = height_px + BLOCK_BOTTOM_PADDING_PX;
@@ -259,7 +305,11 @@ impl Mirror {
     fn apply_agent(&mut self, agent_block_id: usize, height_px: f32) {
         self.agent_heights.insert(agent_block_id, height_px);
         for entry in &mut self.expected {
-            if let BlockListEntry::AgentBlock { agent_block_id: id, height_px: h } = entry {
+            if let BlockListEntry::AgentBlock {
+                agent_block_id: id,
+                height_px: h,
+            } = entry
+            {
                 if *id == agent_block_id {
                     *h = height_px + BLOCK_BOTTOM_PADDING_PX;
                 }
@@ -446,7 +496,10 @@ fn incremental_splices_match_full_rebuild_on_random_sequences() {
     run_scenario(0x0bad_5eed_0ddc_0ffe, false, Some(0));
 }
 
-fn build_index(block_count: usize, height_px: f32) -> (BlockHeightIndex, Vec<ChronologicalEntryData>) {
+fn build_index(
+    block_count: usize,
+    height_px: f32,
+) -> (BlockHeightIndex, Vec<ChronologicalEntryData>) {
     let entries: Vec<ChronologicalEntryData> = (1..=block_count)
         .map(|i| ChronologicalEntryData::Block {
             block_id: i,
@@ -455,7 +508,16 @@ fn build_index(block_count: usize, height_px: f32) -> (BlockHeightIndex, Vec<Chr
         })
         .collect();
     let mut index = BlockHeightIndex::new();
-    index.rebuild_from_entries(0.0, 0.0, None, false, 0.0, None, &entries, BLOCK_BOTTOM_PADDING_PX);
+    index.rebuild_from_entries(
+        0.0,
+        0.0,
+        None,
+        false,
+        0.0,
+        None,
+        &entries,
+        BLOCK_BOTTOM_PADDING_PX,
+    );
     (index, entries)
 }
 
@@ -482,7 +544,16 @@ fn best_splice_seconds(block_count: usize) -> (f64, f64) {
         let started = Instant::now();
         for _ in 0..200 {
             let mut fresh = BlockHeightIndex::new();
-            fresh.rebuild_from_entries(0.0, 0.0, None, false, 0.0, None, &entries, BLOCK_BOTTOM_PADDING_PX);
+            fresh.rebuild_from_entries(
+                0.0,
+                0.0,
+                None,
+                false,
+                0.0,
+                None,
+                &entries,
+                BLOCK_BOTTOM_PADDING_PX,
+            );
             std::hint::black_box(fresh.total_height_px());
         }
         best_rebuild = best_rebuild.min(started.elapsed().as_secs_f64());

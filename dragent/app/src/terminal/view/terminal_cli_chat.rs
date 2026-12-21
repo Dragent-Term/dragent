@@ -51,7 +51,9 @@ pub(crate) fn busy_from_output(
     sent_at: Option<web_time::Instant>,
 ) -> bool {
     let drawing = match (output_at, run_since) {
-        (Some(at), Some(since)) => now.duration_since(at) <= RUN_GAP && at.duration_since(since) >= RUN_MIN,
+        (Some(at), Some(since)) => {
+            now.duration_since(at) <= RUN_GAP && at.duration_since(since) >= RUN_MIN
+        }
         _ => false,
     };
     drawing || sent_at.is_some_and(|sent| now.duration_since(sent) <= SENT_GRACE)
@@ -136,12 +138,18 @@ enum Place {
 
 /// The conversation of an agent on an SSH machine, as received so far.
 /// `None` for a pane on this computer.
-fn remote_place(ask: &ChatAsk, record: Option<&dragent_host::agent_sessions::AgentSession>) -> Option<Place> {
+fn remote_place(
+    ask: &ChatAsk,
+    record: Option<&dragent_host::agent_sessions::AgentSession>,
+) -> Option<Place> {
     use dragent_host::agent_accounts::Selection;
     use dragent_host::remote_transcript::{view, Target, View};
     let remote = crate::remote_fs::resolve(&ask.cwd);
-    let client = crate::remote_agent_sync::client_of(ask.pane)
-        .or_else(|| remote.as_ref().and_then(|at| crate::remote_fs::client(&at.machine_id).ok()));
+    let client = crate::remote_agent_sync::client_of(ask.pane).or_else(|| {
+        remote
+            .as_ref()
+            .and_then(|at| crate::remote_fs::client(&at.machine_id).ok())
+    });
     let Some(client) = client else {
         // A remote tab whose machine isn't connected never reads this disk.
         return remote.map(|_| Place::Waiting);
@@ -149,15 +157,22 @@ fn remote_place(ask: &ChatAsk, record: Option<&dragent_host::agent_sessions::Age
     let connection = client.remote_connection()?;
     let target = Target {
         provider: ask.provider.clone(),
-        conversation: record.and_then(|r| r.conversation_id.clone()).filter(|id| !id.is_empty()),
+        conversation: record
+            .and_then(|r| r.conversation_id.clone())
+            .filter(|id| !id.is_empty()),
         // The mirrored record names the folder as its machine does.
-        cwd: record.map(|r| r.cwd.as_path()).filter(|cwd| !crate::remote_fs::is_remote(cwd)).map_or_else(
-            || remote.map_or_else(|| ask.cwd.to_string_lossy().into_owned(), |at| at.path),
-            |cwd| cwd.to_string_lossy().into_owned(),
-        ),
-        profile: record.and_then(|r| r.account.as_ref()).and_then(|account| match account.selection {
-            Selection::Profile(id) => Some(id),
-            _ => None,
+        cwd: record
+            .map(|r| r.cwd.as_path())
+            .filter(|cwd| !crate::remote_fs::is_remote(cwd))
+            .map_or_else(
+                || remote.map_or_else(|| ask.cwd.to_string_lossy().into_owned(), |at| at.path),
+                |cwd| cwd.to_string_lossy().into_owned(),
+            ),
+        profile: record.and_then(|r| r.account.as_ref()).and_then(|account| {
+            match account.selection {
+                Selection::Profile(id) => Some(id),
+                _ => None,
+            }
         }),
     };
     Some(match view(ask.pane, connection, target) {
@@ -178,10 +193,19 @@ fn read_chat(ask: ChatAsk) -> Option<ChatRead> {
     // Working is read from the terminal (see `busy_from_output`): only some
     // agents report their turns. What they do report, a permission prompt or
     // the end of a turn, overrules it.
-    let activity = record.as_ref().and_then(|_| agent_sessions::load_activity(ask.pane));
-    let waiting = activity.as_ref().is_some_and(|activity| activity.event == "PermissionRequest");
+    let activity = record
+        .as_ref()
+        .and_then(|_| agent_sessions::load_activity(ask.pane));
+    let waiting = activity
+        .as_ref()
+        .is_some_and(|activity| activity.event == "PermissionRequest");
     let ended_ms = activity
-        .filter(|a| matches!(a.event.as_str(), "Stop" | "Failed" | agent_sessions::ACTIVITY_QUIET))
+        .filter(|a| {
+            matches!(
+                a.event.as_str(),
+                "Stop" | "Failed" | agent_sessions::ACTIVITY_QUIET
+            )
+        })
         .map(|a| a.at_ms);
     let place = remote_place(&ask, record.as_ref()).unwrap_or_else(|| {
         // The record may not name the conversation (it does once the
@@ -204,7 +228,9 @@ fn read_chat(ask: ChatAsk) -> Option<ChatRead> {
         Place::Unreadable => (None, true),
         Place::Waiting => return None,
     };
-    let mut stamp = source.as_ref().and_then(|src| agent_transcript::signature(src).map(|sig| (src.clone(), sig)));
+    let mut stamp = source
+        .as_ref()
+        .and_then(|src| agent_transcript::signature(src).map(|sig| (src.clone(), sig)));
     let rows = match &source {
         Some(_) if stamp.is_some() && stamp == ask.seen => None,
         Some(src) => match agent_transcript::read_source(src, agent_transcript::Extent::Full) {
@@ -222,7 +248,15 @@ fn read_chat(ask: ChatAsk) -> Option<ChatRead> {
         (Some(_), "claude", Some(src)) => last_claude_model(&src.path),
         _ => None,
     };
-    Some(ChatRead { rows, model, waiting, ended_ms, unreadable, seen: stamp, took: started.elapsed() })
+    Some(ChatRead {
+        rows,
+        model,
+        waiting,
+        ended_ms,
+        unreadable,
+        seen: stamp,
+        took: started.elapsed(),
+    })
 }
 
 impl TerminalView {
@@ -246,13 +280,19 @@ impl TerminalView {
             return Some(id.to_string());
         }
         let now = web_time::Instant::now();
-        if let Some(cli) = self.active_ai_tool(ctx).map(|tool| tool.cli()).filter(|cli| supported(cli)) {
+        if let Some(cli) = self
+            .active_ai_tool(ctx)
+            .map(|tool| tool.cli())
+            .filter(|cli| supported(cli))
+        {
             self.cli_chat_seen.set(Some((cli, now)));
             return Some(cli.to_string());
         }
         // No agent running this instant (a pick restarting or redrawing it):
         // still its chat for a few seconds, or until a restart is over.
-        let restarting = self.chat_relaunch.is_some_and(|since| since.elapsed() < Duration::from_secs(30));
+        let restarting = self
+            .chat_relaunch
+            .is_some_and(|since| since.elapsed() < Duration::from_secs(30));
         self.cli_chat_seen
             .get()
             .filter(|(_, at)| restarting || now.duration_since(*at) < Duration::from_secs(4))
@@ -277,19 +317,32 @@ impl TerminalView {
             let core = self.session_core.lock();
             core.drawing_run()
         };
-        if self.cli_chat.as_ref().is_some_and(|chat| turn_is_over(chat.ended_ms, self.cli_chat_sent_ms)) {
+        if self
+            .cli_chat
+            .as_ref()
+            .is_some_and(|chat| turn_is_over(chat.ended_ms, self.cli_chat_sent_ms))
+        {
             return false;
         }
         let waiting = self.cli_chat.as_ref().is_some_and(|chat| chat.waiting);
         !waiting
-            && busy_from_output(web_time::Instant::now(), output_at, run_since, self.cli_chat_sent.as_ref().map(|s| s.at))
+            && busy_from_output(
+                web_time::Instant::now(),
+                output_at,
+                run_since,
+                self.cli_chat_sent.as_ref().map(|s| s.at),
+            )
     }
 
     /// A message went out from the chat: show it at once (the agent may
     /// write it to its conversation only seconds later) and read again now.
     pub(crate) fn note_cli_chat_sent(&mut self, text: String, ctx: &mut ViewContext<Self>) {
         let rows_before = self.cli_chat.as_ref().map_or(0, |chat| chat.rows.len());
-        self.cli_chat_sent = Some(SentPrompt { text, at: web_time::Instant::now(), rows_before });
+        self.cli_chat_sent = Some(SentPrompt {
+            text,
+            at: web_time::Instant::now(),
+            rows_before,
+        });
         self.cli_chat_sent_ms = now_ms();
         self.agent_transcript_follow.set(true);
         self.cli_chat_generation = self.cli_chat_generation.wrapping_add(1);
@@ -311,35 +364,50 @@ impl TerminalView {
         self.manager.writer().write(keys[0]);
         if let Some(second) = keys.get(1).copied() {
             // Sent apart, so it reads as a second press, not one sequence.
-            ctx.spawn(Timer::after(Duration::from_millis(150)), move |view, _, _| {
-                view.manager.writer().write(second);
-            });
+            ctx.spawn(
+                Timer::after(Duration::from_millis(150)),
+                move |view, _, _| {
+                    view.manager.writer().write(second);
+                },
+            );
         }
         self.cli_chat_sent = None;
         ctx.notify();
     }
 
     /// The one terminal / quick chat button, the same in both views.
-    pub(crate) fn view_switch(&self, app: &AppContext) -> crate::console::ai_toolbar::ViewSwitch<crate::terminal::view::actions::TerminalAction> {
+    pub(crate) fn view_switch(
+        &self,
+        app: &AppContext,
+    ) -> crate::console::ai_toolbar::ViewSwitch<crate::terminal::view::actions::TerminalAction>
+    {
         use crate::terminal::view::actions::TerminalAction;
         crate::console::ai_toolbar::ViewSwitch {
             chat: self.cli_chat_on,
             show_chat: TerminalAction::SetChatView { chat: true },
             show_terminal: TerminalAction::SetChatView { chat: false },
-            mouse: self.block_render_context(app).mouse_state("chat-view-switch"),
+            mouse: self
+                .block_render_context(app)
+                .mouse_state("chat-view-switch"),
             tooltip: self.branch_diff_tooltip_styles(),
         }
     }
 
     /// The input panel's actions, with the CLI / Chat switch when this
     /// tab's agent can be shown as a chat.
-    pub(crate) fn ai_panel_actions_with_view(&self, app: &AppContext) -> crate::console::ai_toolbar::AiPanelActions<crate::terminal::view::actions::TerminalAction> {
+    pub(crate) fn ai_panel_actions_with_view(
+        &self,
+        app: &AppContext,
+    ) -> crate::console::ai_toolbar::AiPanelActions<crate::terminal::view::actions::TerminalAction>
+    {
         use crate::terminal::view::actions::TerminalAction;
         let mut actions = Self::ai_panel_actions();
         if self.cli_chat_available(app) {
             actions.view_switch = Some(self.view_switch(app));
             if self.cli_chat_on {
-                let has_text = self.rich_input_editor.read(app, |editor, _| !editor.get_text().trim().is_empty());
+                let has_text = self
+                    .rich_input_editor
+                    .read(app, |editor, _| !editor.get_text().trim().is_empty());
                 actions.send = Some(crate::console::ai_toolbar::SendButton {
                     busy: self.cli_chat_busy(app),
                     has_text,
@@ -397,11 +465,14 @@ impl TerminalView {
             if self.acp_chat.as_ref().is_some_and(|chat| chat.working) {
                 ctx.notify();
             }
-            ctx.spawn(Timer::after(Duration::from_millis(1000)), move |view, _, ctx| {
-                if view.cli_chat_generation == generation && view.showing_cli_chat(ctx) {
-                    view.read_cli_chat(generation, ctx);
-                }
-            });
+            ctx.spawn(
+                Timer::after(Duration::from_millis(1000)),
+                move |view, _, ctx| {
+                    if view.cli_chat_generation == generation && view.showing_cli_chat(ctx) {
+                        view.read_cli_chat(generation, ctx);
+                    }
+                },
+            );
             return;
         }
         let pane = self.pane_uuid;
@@ -409,7 +480,11 @@ impl TerminalView {
             return;
         };
         // Another agent runs here now: nothing of the last one's stays.
-        if self.cli_chat.as_ref().is_some_and(|chat| chat.provider != provider) {
+        if self
+            .cli_chat
+            .as_ref()
+            .is_some_and(|chat| chat.provider != provider)
+        {
             self.cli_chat = None;
             if let Some(sent) = self.cli_chat_sent.as_mut() {
                 sent.rows_before = 0;
@@ -421,8 +496,16 @@ impl TerminalView {
         let seen = self.cli_chat.as_ref().and_then(|chat| chat.seen.clone());
         ctx.spawn(
             async move {
-                let ask = ChatAsk { pane, provider, cwd, seen };
-                tokio::task::spawn_blocking(move || read_chat(ask)).await.ok().flatten()
+                let ask = ChatAsk {
+                    pane,
+                    provider,
+                    cwd,
+                    seen,
+                };
+                tokio::task::spawn_blocking(move || read_chat(ask))
+                    .await
+                    .ok()
+                    .flatten()
             },
             move |view, read, ctx| {
                 if view.cli_chat_generation != generation || !view.showing_cli_chat(ctx) {
@@ -430,8 +513,13 @@ impl TerminalView {
                 }
                 let mut changed = false;
                 if let Some(read) = &read {
-                    let chat = view.cli_chat.get_or_insert_with(|| CliChat { provider: running, ..Default::default() });
-                    changed = read.rows.is_some() || chat.waiting != read.waiting || chat.unreadable != read.unreadable;
+                    let chat = view.cli_chat.get_or_insert_with(|| CliChat {
+                        provider: running,
+                        ..Default::default()
+                    });
+                    changed = read.rows.is_some()
+                        || chat.waiting != read.waiting
+                        || chat.unreadable != read.unreadable;
                     if let Some(rows) = read.rows.clone() {
                         chat.rows = rows;
                     }
@@ -447,8 +535,14 @@ impl TerminalView {
                 }
                 // The sent message is in the conversation now (or never will be).
                 if let Some(sent) = &view.cli_chat_sent {
-                    let rows = view.cli_chat.as_ref().map_or(&[][..], |chat| &chat.rows[..]);
-                    let arrived = rows.iter().skip(sent.rows_before).any(|row| row.role == "user");
+                    let rows = view
+                        .cli_chat
+                        .as_ref()
+                        .map_or(&[][..], |chat| &chat.rows[..]);
+                    let arrived = rows
+                        .iter()
+                        .skip(sent.rows_before)
+                        .any(|row| row.role == "user");
                     if arrived || sent.at.elapsed() > SENT_GIVE_UP {
                         view.cli_chat_sent = None;
                         changed = true;
@@ -463,7 +557,11 @@ impl TerminalView {
                 if changed || working {
                     ctx.notify();
                 }
-                let base = if working || view.cli_chat_sent.is_some() { READ_WORKING } else { READ_IDLE };
+                let base = if working || view.cli_chat_sent.is_some() {
+                    READ_WORKING
+                } else {
+                    READ_IDLE
+                };
                 // A huge conversation takes a while to read: never spend more
                 // than about a third of the time reading it.
                 let next = read.as_ref().map_or(base, |r| base.max(r.took * 3));
@@ -475,7 +573,6 @@ impl TerminalView {
             },
         );
     }
-
 }
 
 /// An agent's name as the app shows it.
@@ -548,9 +645,18 @@ pub(crate) fn composer_send(
         .with_height(13.0)
         .finish()
     } else {
-        crate::icons::render_icon(crate::icons::AppIcon::ArrowUp, theme.solid_background(), 19.0)
+        crate::icons::render_icon(
+            crate::icons::AppIcon::ArrowUp,
+            theme.solid_background(),
+            19.0,
+        )
     };
-    Some(composer_round_button(glyph, Some(theme.main_text()), None, if stop_mode { stop } else { send }))
+    Some(composer_round_button(
+        glyph,
+        Some(theme.main_text()),
+        None,
+        if stop_mode { stop } else { send },
+    ))
 }
 
 pub(crate) fn composer_round_button(
@@ -561,8 +667,9 @@ pub(crate) fn composer_round_button(
 ) -> Box<dyn Element> {
     use warpui::elements::{Align, ConstrainedBox, DispatchEventResult, EventHandler};
     use warpui_core::scene::{Border, CornerRadius, Radius};
-    let mut circle = Container::new(Align::new(glyph).finish())
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(COMPOSER_CONTROL / 2.0)));
+    let mut circle = Container::new(Align::new(glyph).finish()).with_corner_radius(
+        CornerRadius::with_all(Radius::Pixels(COMPOSER_CONTROL / 2.0)),
+    );
     if let Some(fill) = fill {
         circle = circle.with_background_color(fill);
     }
@@ -584,12 +691,20 @@ pub(crate) fn composer_round_button(
 /// An agent's models as picker choices, without waiting for the agent: its
 /// default first, then its own list (or the catalog).
 pub(crate) fn instant_choices(key: &str) -> Vec<dragent_acp::Choice> {
-    let mut choices = vec![dragent_acp::Choice { id: "default".into(), name: "Default".into(), description: None }];
+    let mut choices = vec![dragent_acp::Choice {
+        id: "default".into(),
+        name: "Default".into(),
+        description: None,
+    }];
     choices.extend(
         crate::teams::models::choices_for_key(key)
             .into_iter()
             .filter(|(id, _)| id != "default")
-            .map(|(id, name)| dragent_acp::Choice { id, name, description: None }),
+            .map(|(id, name)| dragent_acp::Choice {
+                id,
+                name,
+                description: None,
+            }),
     );
     choices
 }
@@ -600,7 +715,11 @@ pub(crate) fn known_efforts(key: &str) -> Option<Vec<dragent_acp::Choice>> {
     matches!(key, "claude" | "codex").then(|| {
         ["low", "medium", "high", "xhigh", "max"]
             .into_iter()
-            .map(|level| dragent_acp::Choice { id: level.into(), name: level.into(), description: None })
+            .map(|level| dragent_acp::Choice {
+                id: level.into(),
+                name: level.into(),
+                description: None,
+            })
             .collect()
     })
 }
@@ -622,33 +741,67 @@ mod busy_tests {
     fn a_spinner_drawing_steadily_reads_as_working_and_silence_as_done() {
         let start = web_time::Instant::now();
         // Drawing for 5 s, last frame just now: working.
-        assert!(busy_from_output(start + ms(5000), Some(start + ms(4950)), Some(start), None));
+        assert!(busy_from_output(
+            start + ms(5000),
+            Some(start + ms(4950)),
+            Some(start),
+            None
+        ));
         // Through a quiet stretch of a long tool call (under 3.5 s): still working.
-        assert!(busy_from_output(start + ms(8000), Some(start + ms(5000)), Some(start), None));
+        assert!(busy_from_output(
+            start + ms(8000),
+            Some(start + ms(5000)),
+            Some(start),
+            None
+        ));
         // Silent past that: done.
-        assert!(!busy_from_output(start + ms(9000), Some(start + ms(5000)), Some(start), None));
+        assert!(!busy_from_output(
+            start + ms(9000),
+            Some(start + ms(5000)),
+            Some(start),
+            None
+        ));
     }
 
     #[test]
     fn a_single_redraw_is_not_work() {
         let start = web_time::Instant::now();
         // A resize or echo: one short burst.
-        assert!(!busy_from_output(start + ms(200), Some(start + ms(100)), Some(start), None));
+        assert!(!busy_from_output(
+            start + ms(200),
+            Some(start + ms(100)),
+            Some(start),
+            None
+        ));
         assert!(!busy_from_output(start, None, None, None));
     }
 
     #[test]
     fn a_reported_end_outranks_drawing_until_the_next_message() {
-        assert!(turn_is_over(Some(2_000), 1_000), "answered: idle, whatever it draws");
-        assert!(!turn_is_over(Some(2_000), 3_000), "a newer message: its turn may be on");
-        assert!(!turn_is_over(None, 0), "working, or an agent that reports nothing");
+        assert!(
+            turn_is_over(Some(2_000), 1_000),
+            "answered: idle, whatever it draws"
+        );
+        assert!(
+            !turn_is_over(Some(2_000), 3_000),
+            "a newer message: its turn may be on"
+        );
+        assert!(
+            !turn_is_over(None, 0),
+            "working, or an agent that reports nothing"
+        );
     }
 
     #[test]
     fn a_redraw_this_app_asked_for_is_not_work() {
         use crate::terminal::model::TerminalSessionCore;
         let size = crate::terminal::model::SizeInfo {
-            cols: 20, rows: 4, cell_width: 8.0, cell_height: 14.0, viewport_width_px: 160.0, viewport_height_px: 56.0,
+            cols: 20,
+            rows: 4,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 160.0,
+            viewport_height_px: 56.0,
         };
         let mut core = TerminalSessionCore::new("/tmp".into(), size, true);
         let asked = web_time::Instant::now();

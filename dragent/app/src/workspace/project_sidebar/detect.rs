@@ -83,7 +83,10 @@ pub fn find_git_root(start: &Path) -> Option<PathBuf> {
     // Never climb into the home folder (a dotfiles repository there would
     // make every unversioned folder "in" it) or Dragent's own data folder;
     // git is held to the same ceilings.
-    git_root_below(&normalize_path(start), &dragent_host::git_discovery_ceilings())
+    git_root_below(
+        &normalize_path(start),
+        &dragent_host::git_discovery_ceilings(),
+    )
 }
 
 /// The nearest folder from `start` up holding `.git`, without climbing into
@@ -541,9 +544,8 @@ pub fn project_name(dir: &Path, git_root: &Path) -> String {
     // package.json
     let package = std::fs::read_to_string(dir.join("package.json")).ok();
     // Cargo.toml workspace or root
-    let cargo = [dir.join("Cargo.toml"), git_root.join("Cargo.toml")].map(|candidate| {
-        std::fs::read_to_string(candidate).ok()
-    });
+    let cargo = [dir.join("Cargo.toml"), git_root.join("Cargo.toml")]
+        .map(|candidate| std::fs::read_to_string(candidate).ok());
     name_from_manifests(package.as_deref(), cargo, git_root)
 }
 
@@ -796,7 +798,10 @@ mod git_root_tests {
         let ceilings = [home.clone()];
 
         assert_eq!(git_root_below(&session, &ceilings), None);
-        assert_eq!(git_root_below(&project.join("src"), &ceilings), Some(project));
+        assert_eq!(
+            git_root_below(&project.join("src"), &ceilings),
+            Some(project)
+        );
         // Opening the home folder itself still finds its repository.
         assert_eq!(git_root_below(&home, &ceilings), Some(home.clone()));
         // Without the ceiling the session folder would have been "in" it.
@@ -809,20 +814,30 @@ mod git_root_tests {
     fn git_does_not_climb_past_the_ceiling() {
         let home = tempfile::tempdir().unwrap();
         let home = normalize_path(home.path());
-        let init = Command::new("git").arg("init").arg("-q").arg(&home).status().unwrap();
+        let init = Command::new("git")
+            .arg("init")
+            .arg("-q")
+            .arg(&home)
+            .status()
+            .unwrap();
         assert!(init.success());
         let session = home.join("sessions/one");
         std::fs::create_dir_all(&session).unwrap();
         let toplevel = |ceiling: Option<&Path>| {
             let mut command = Command::new("git");
-            command.args(["rev-parse", "--show-toplevel"]).current_dir(&session);
+            command
+                .args(["rev-parse", "--show-toplevel"])
+                .current_dir(&session);
             command.env_remove("GIT_CEILING_DIRECTORIES");
             if let Some(ceiling) = ceiling {
                 command.env("GIT_CEILING_DIRECTORIES", ceiling);
             }
             command.output().unwrap().status.success()
         };
-        assert!(toplevel(None), "without a ceiling git finds the outer repository");
+        assert!(
+            toplevel(None),
+            "without a ceiling git finds the outer repository"
+        );
         assert!(!toplevel(Some(&home)), "with the ceiling it does not");
     }
 }

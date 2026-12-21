@@ -351,7 +351,10 @@ mod tests {
     fn close_without_an_id_shuts_the_callers_tabs_only() {
         let owned = |owner: usize| if owner == 1 { vec![10, 11] } else { vec![] };
         let exists = |id: usize| [10, 11, 12].contains(&id);
-        assert_eq!(close_targets(None, Some(1), owned, exists), Ok(vec![10, 11]));
+        assert_eq!(
+            close_targets(None, Some(1), owned, exists),
+            Ok(vec![10, 11])
+        );
         assert_eq!(close_targets(None, Some(2), owned, exists), Ok(vec![]));
         assert_eq!(close_targets(None, None, owned, exists), Ok(vec![]));
     }
@@ -360,7 +363,10 @@ mod tests {
     fn close_with_an_id_shuts_that_tab_even_if_it_is_not_the_callers() {
         let owned = |_: usize| vec![10];
         let exists = |id: usize| [10, 12].contains(&id);
-        assert_eq!(close_targets(Some(12), Some(1), owned, exists), Ok(vec![12]));
+        assert_eq!(
+            close_targets(Some(12), Some(1), owned, exists),
+            Ok(vec![12])
+        );
         assert_eq!(
             close_targets(Some(99), Some(1), owned, exists),
             Err(CloseRefused::NoSuchBrowser(99))

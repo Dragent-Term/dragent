@@ -25,7 +25,11 @@ pub(crate) fn choices(agent: PromptAgent, app: &AppContext) -> Vec<(String, Stri
 /// when it has answered (see [`super::live_models`]), else the bundled
 /// catalog. Needs no window.
 pub(crate) fn cli_choices(agent: PromptAgent) -> Vec<(String, String)> {
-    let key = if agent == PromptAgent::Cursor { "cursor-agent" } else { agent.command_key() };
+    let key = if agent == PromptAgent::Cursor {
+        "cursor-agent"
+    } else {
+        agent.command_key()
+    };
     choices_for_key(key)
 }
 
@@ -267,7 +271,6 @@ fn visible_rows(
     rows
 }
 
-
 /// icon tabs, divided search, favorites first, 28px rows, shortcuts and stars.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
@@ -286,7 +289,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
     clear_search: A,
     panel: Option<ModelPanel<A>>,
 ) -> Box<dyn Element> {
-    use crate::icons::{AppIcon, render_icon};
+    use crate::icons::{render_icon, AppIcon};
     use warpui::elements::{
         ConstrainedBox, Container, DispatchEventResult, Empty, EventHandler, Expanded, Text,
     };

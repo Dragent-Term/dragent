@@ -161,7 +161,9 @@ impl TerminalView {
             .clone();
         let preferred_shell = match &backend {
             #[cfg(any(test, feature = "performance-harness"))]
-            TerminalBackend::Local { preferred_shell, .. } => Some(resolve_shell(
+            TerminalBackend::Local {
+                preferred_shell, ..
+            } => Some(resolve_shell(
                 preferred_shell
                     .clone()
                     .or(settings_shell)
@@ -261,28 +263,35 @@ impl TerminalView {
                 any(test, feature = "performance-harness")
             ))]
             TerminalBackend::Local { .. } => {
-                TerminalManager::spawn_with_env(shell.clone(), &cwd, local_env.clone(), feed, sync_buffer_len, on_wakeup)
-                    .unwrap_or_else(|e| {
-                        log::error!("Failed to spawn shell: {e:?}");
-                        model.update(ctx, |m, mctx| {
-                            m.set_link_status(ShellLinkStatus::Error, mctx);
-                        });
-                        let empty_feed: dragent_pty::FeedCallback =
-                            Box::new(|_| dragent_pty::PtyFeedStats { bytes_processed: 0 });
-                        let sync_len: dragent_pty::SyncBufferLenCallback = Box::new(|| None);
-                        let noop_wakeup: dragent_pty::WakeupCallback = Box::new(|| {});
-                        // Fall back only on the directory (the likely
-                        // cause): same shell, same creation env.
-                        TerminalManager::spawn_with_env(
-                            shell,
-                            std::env::temp_dir(),
-                            local_env,
-                            empty_feed,
-                            sync_len,
-                            noop_wakeup,
-                        )
-                        .expect("fallback PTY spawn")
-                    })
+                TerminalManager::spawn_with_env(
+                    shell.clone(),
+                    &cwd,
+                    local_env.clone(),
+                    feed,
+                    sync_buffer_len,
+                    on_wakeup,
+                )
+                .unwrap_or_else(|e| {
+                    log::error!("Failed to spawn shell: {e:?}");
+                    model.update(ctx, |m, mctx| {
+                        m.set_link_status(ShellLinkStatus::Error, mctx);
+                    });
+                    let empty_feed: dragent_pty::FeedCallback =
+                        Box::new(|_| dragent_pty::PtyFeedStats { bytes_processed: 0 });
+                    let sync_len: dragent_pty::SyncBufferLenCallback = Box::new(|| None);
+                    let noop_wakeup: dragent_pty::WakeupCallback = Box::new(|| {});
+                    // Fall back only on the directory (the likely
+                    // cause): same shell, same creation env.
+                    TerminalManager::spawn_with_env(
+                        shell,
+                        std::env::temp_dir(),
+                        local_env,
+                        empty_feed,
+                        sync_len,
+                        noop_wakeup,
+                    )
+                    .expect("fallback PTY spawn")
+                })
             }
         };
         // E2E automation (env-gated, first session only): drives this session
@@ -321,7 +330,8 @@ impl TerminalView {
                 theme,
                 InputMode::TerminalCommand,
                 editor_ctx.focus_handle(),
-            ).into_prompt();
+            )
+            .into_prompt();
             editor.set_suppress_command_highlight(true);
             // `@` (files) and `/` (commands, skills) open the chat's own
             // menus, only while the tab shows the chat.
@@ -344,7 +354,8 @@ impl TerminalView {
                     key: "agent-approval-feedback".to_string(),
                 },
                 editor_ctx.focus_handle(),
-            ).into_prompt()
+            )
+            .into_prompt()
         });
         let question_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
@@ -359,7 +370,8 @@ impl TerminalView {
                     key: "agent-question-answer".to_string(),
                 },
                 editor_ctx.focus_handle(),
-            ).into_prompt()
+            )
+            .into_prompt()
         });
         let block_filter_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
@@ -462,7 +474,9 @@ impl TerminalView {
         model.update(ctx, |m, mctx| {
             m.set_link_status(ShellLinkStatus::Running, mctx);
         });
-        manager.writer().set_terminal_colors(terminal_colors(&theme));
+        manager
+            .writer()
+            .set_terminal_colors(terminal_colors(&theme));
 
         ctx.subscribe_to_model(&model, move |view, _, event, ctx| {
             if let TerminalEvent::PtyWrite(bytes) = event {
@@ -1189,4 +1203,3 @@ impl TerminalView {
         view
     }
 }
-

@@ -36,11 +36,11 @@ use warpui::fonts::FamilyId;
 use warpui::geometry::rect::RectF;
 use warpui::geometry::vector::{vec2f, Vector2F};
 use warpui::platform::Cursor;
-use warpui_core::event::ModifiersState;
 use warpui::{
     AfterLayoutContext, AppContext, Element, EventContext, LayoutContext, PaintContext,
     SizeConstraint,
 };
+use warpui_core::event::ModifiersState;
 
 use super::block_output::{grid_link_at, GridLink};
 use super::cell_painter::{
@@ -240,10 +240,14 @@ impl Element for AltScreenElement {
         );
         self.fallback_size = Some(vec2f(
             2.0 * ALT_SCREEN_PADDING_X + self.cols as f32 * metrics.width,
-            ALT_GRID_PADDING_TOP + self.lines.len() as f32 * metrics.height + ALT_GRID_PADDING_BOTTOM,
+            ALT_GRID_PADDING_TOP
+                + self.lines.len() as f32 * metrics.height
+                + ALT_GRID_PADDING_BOTTOM,
         ));
 
-        self.pane_size.or(self.fallback_size).unwrap_or(Vector2F::zero())
+        self.pane_size
+            .or(self.fallback_size)
+            .unwrap_or(Vector2F::zero())
     }
 
     fn after_layout(&mut self, _ctx: &mut AfterLayoutContext, _app: &AppContext) {}
@@ -263,7 +267,9 @@ impl Element for AltScreenElement {
         let pane = self.pane_size.or(self.fallback_size).unwrap_or_else(|| {
             vec2f(
                 2.0 * ALT_SCREEN_PADDING_X + self.cols as f32 * metrics.width,
-                ALT_GRID_PADDING_TOP + self.lines.len() as f32 * metrics.height + ALT_GRID_PADDING_BOTTOM,
+                ALT_GRID_PADDING_TOP
+                    + self.lines.len() as f32 * metrics.height
+                    + ALT_GRID_PADDING_BOTTOM,
             )
         });
 

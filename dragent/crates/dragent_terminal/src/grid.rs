@@ -823,9 +823,8 @@ impl Grid {
             self.cursor_col = self.cursor_col.min(new_cols - 1);
         }
         if self.saved_cursor.is_some() {
-            self.saved_cursor = remap(saved_pos).map(|(r, c, _)| {
-                (r.min(self.rows - 1), c.min(new_cols - 1))
-            });
+            self.saved_cursor =
+                remap(saved_pos).map(|(r, c, _)| (r.min(self.rows - 1), c.min(new_cols - 1)));
         }
         self.tab_stops.resize(new_cols);
     }

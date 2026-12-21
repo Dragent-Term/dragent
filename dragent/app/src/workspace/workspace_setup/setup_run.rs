@@ -2,11 +2,15 @@
 //! 1500-line limit; private items raised to `pub(super)`, `super::`
 //! paths repointed one level up). No behaviour change.
 
+use super::super::WorkspaceView;
+use super::{
+    auto_init::*, card::*, detected::*, lifecycle::*, project_actions::*, recipes::*, trust::*,
+};
+use dragent_workspace_setup::config::{
+    cleanup_hash, config_hash, missing_env, setup_hash, WorkspaceConfig,
+};
 use std::path::{Path, PathBuf};
 use warpui::{TypedActionView as _, UpdateView as _};
-use dragent_workspace_setup::config::{cleanup_hash, config_hash, missing_env, setup_hash, WorkspaceConfig};
-use super::super::WorkspaceView;
-use super::{auto_init::*, card::*, detected::*, lifecycle::*, project_actions::*, recipes::*, trust::*};
 
 /// The review dialog's snapshot: an approved-content review of a
 /// configured script, or a detected setup offered for saving.
@@ -82,9 +86,7 @@ pub(crate) fn clear_setup_running_for_tab(
 /// config is the reviewed content, and approvals record under the
 /// anchor (see `folder_trust_key`). A free function so remote
 /// loaders can run it on a worker without a view.
-pub(super) fn setup_identity_for(
-    root: &Path,
-) -> Option<(PathBuf, String, WorkspaceConfig)> {
+pub(super) fn setup_identity_for(root: &Path) -> Option<(PathBuf, String, WorkspaceConfig)> {
     if let Some(manifest) = super::super::task_folder::manifest_for(root) {
         let anchor = PathBuf::from(&manifest.anchor_root);
         if let Some(config) = load_merged_at(&anchor) {
@@ -112,12 +114,14 @@ fn setup_candidate_if_needed(
     if configured {
         return None;
     }
-    Some(detect_setup_candidate(root).unwrap_or_else(|| SetupCandidate {
-        setup: String::new(),
-        archive: None,
-        source_label: "manual entry".to_string(),
-        editable: true,
-    }))
+    Some(
+        detect_setup_candidate(root).unwrap_or_else(|| SetupCandidate {
+            setup: String::new(),
+            archive: None,
+            source_label: "manual entry".to_string(),
+            editable: true,
+        }),
+    )
 }
 
 impl WorkspaceView {
@@ -159,15 +163,10 @@ impl WorkspaceView {
     /// The setup-card cache's config for `root`: outer `None` when
     /// the cache holds another root (or nothing); inner value is
     /// the remembered config (itself `None` when known absent).
-    pub(crate) fn cached_setup_config(
-        &self,
-        root: &Path,
-    ) -> Option<Option<WorkspaceConfig>> {
+    pub(crate) fn cached_setup_config(&self, root: &Path) -> Option<Option<WorkspaceConfig>> {
         let cache = self.setup_card_cache.borrow();
         match cache.as_ref() {
-            Some((cached_root, _, _, _, config)) if *cached_root == root => {
-                Some(config.clone())
-            }
+            Some((cached_root, _, _, _, config)) if *cached_root == root => Some(config.clone()),
             _ => None,
         }
     }
@@ -178,7 +177,11 @@ impl WorkspaceView {
     pub(crate) fn setup_card_cached(
         &self,
         ctx: &mut warpui::ViewContext<Self>,
-    ) -> (Option<SetupCardState>, Vec<LaunchProfileRow>, Vec<ProjectActionRow>) {
+    ) -> (
+        Option<SetupCardState>,
+        Vec<LaunchProfileRow>,
+        Vec<ProjectActionRow>,
+    ) {
         let Some(workspace) = self
             .workspaces
             .iter()
@@ -193,7 +196,11 @@ impl WorkspaceView {
             let setup_alive =
                 setup_running_alive(self.setup_running_tab, &self.setup_live_tab_ids());
             if setup_alive && self.setup_running_root.as_deref() == Some(root.as_path()) {
-                return (Some(SetupCardState::Running { root: root.clone() }), profiles, rows);
+                return (
+                    Some(SetupCardState::Running { root: root.clone() }),
+                    profiles,
+                    rows,
+                );
             }
             return (card, profiles, rows);
         }
@@ -215,7 +222,11 @@ impl WorkspaceView {
                 }
                 _ => (launch_profiles_for(root), self.project_action_rows(root)),
             };
-            return (Some(SetupCardState::Running { root: root.clone() }), profiles, rows);
+            return (
+                Some(SetupCardState::Running { root: root.clone() }),
+                profiles,
+                rows,
+            );
         }
         // A just-created workspace under an ask policy gets the
         // creation flow's inline decision first.
@@ -238,8 +249,8 @@ impl WorkspaceView {
             return (Some(card), profiles, rows);
         }
         // A task folder's card keys on its anchor's config files.
-        let config_root = super::super::task_folder::anchor_for_task_folder(root)
-            .unwrap_or_else(|| root.clone());
+        let config_root =
+            super::super::task_folder::anchor_for_task_folder(root).unwrap_or_else(|| root.clone());
         let mtimes = [
             mtime_ms(&config_root.join(dragent_workspace_setup::CONFIG_REL)),
             mtime_ms(&config_root.join(dragent_workspace_setup::LOCAL_REL)),
@@ -271,17 +282,17 @@ impl WorkspaceView {
             profiles.clone(),
             config.clone(),
         ));
-        (computed, profiles, self.project_action_rows_from(root, config))
+        (
+            computed,
+            profiles,
+            self.project_action_rows_from(root, config),
+        )
     }
 
     /// Open the review dialog for a worktree: its configured script
     /// when it has steps, otherwise a detected setup offered for
     /// saving (with the guess prefilled when it may be edited).
-    pub(crate) fn open_setup_review(
-        &mut self,
-        root: PathBuf,
-        ctx: &mut warpui::ViewContext<Self>,
-    ) {
+    pub(crate) fn open_setup_review(&mut self, root: PathBuf, ctx: &mut warpui::ViewContext<Self>) {
         // Reviewing from the card must work in every state, including a
         // stale Running left by a closed Setup tab.
         self.prune_stale_setup_running();
@@ -464,9 +475,8 @@ impl WorkspaceView {
         let id = tab.id;
         let terminal = match &tab.pane {
             super::super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            super::super::pane::WorkspacePane::Settings(_) | super::super::pane::WorkspacePane::Browser(_) => {
-                None
-            }
+            super::super::pane::WorkspacePane::Settings(_)
+            | super::super::pane::WorkspacePane::Browser(_) => None,
         };
         self.tabs.push(tab);
         self.active_tab_id = id;
@@ -688,11 +698,7 @@ impl WorkspaceView {
     /// Dismiss the card (and close the dialog): for configured content
     /// it reappears only when the scripts change; for a detected
     /// setup, until the project is removed and re-added.
-    pub(crate) fn dismiss_setup_card(
-        &mut self,
-        root: &Path,
-        ctx: &mut warpui::ViewContext<Self>,
-    ) {
+    pub(crate) fn dismiss_setup_card(&mut self, root: &Path, ctx: &mut warpui::ViewContext<Self>) {
         // A remote root's identity load crosses to its machine.
         if crate::remote_fs::is_remote(root) {
             let job_root = root.to_path_buf();
@@ -715,11 +721,7 @@ impl WorkspaceView {
     }
 
     /// Undo the dismissals for `root`, so its setup card shows again.
-    pub(crate) fn restore_setup_card(
-        &mut self,
-        root: &Path,
-        ctx: &mut warpui::ViewContext<Self>,
-    ) {
+    pub(crate) fn restore_setup_card(&mut self, root: &Path, ctx: &mut warpui::ViewContext<Self>) {
         let main = main_key(root);
         let mut trusted = TrustedConfigs::load();
         trusted.undismiss(&main_id(&main));
@@ -827,9 +829,7 @@ pub(super) fn ps_quote(text: &str) -> String {
 /// literal quote, and reopens it. `& | < > ^` need no escaping inside
 /// quotes — cmd treats them as literal there.
 pub(super) fn cmd_quoted_content(text: &str) -> String {
-    let escaped = text
-        .replace(['\r', '\n'], " ")
-        .replace('%', "%%");
+    let escaped = text.replace(['\r', '\n'], " ").replace('%', "%%");
     escaped.split('"').collect::<Vec<_>>().join("\"^\"")
 }
 
@@ -859,12 +859,16 @@ pub(super) fn setup_step_body(
 ) -> String {
     match (&step.run, &step.shell) {
         (Some(argv), _) => match kind {
-            dragent_shell_hooks::ShellKind::PowerShell | dragent_shell_hooks::ShellKind::Nu => {
-                argv.iter().map(|arg| ps_quote(arg)).collect::<Vec<_>>().join(" ")
-            }
-            dragent_shell_hooks::ShellKind::Cmd => {
-                argv.iter().map(|arg| cmd_quote(arg)).collect::<Vec<_>>().join(" ")
-            }
+            dragent_shell_hooks::ShellKind::PowerShell | dragent_shell_hooks::ShellKind::Nu => argv
+                .iter()
+                .map(|arg| ps_quote(arg))
+                .collect::<Vec<_>>()
+                .join(" "),
+            dragent_shell_hooks::ShellKind::Cmd => argv
+                .iter()
+                .map(|arg| cmd_quote(arg))
+                .collect::<Vec<_>>()
+                .join(" "),
             _ => argv
                 .iter()
                 .map(|arg| sh_quote(arg))
@@ -990,30 +994,23 @@ pub(super) fn visible_steps_script(
                 lines.push("setlocal".to_string());
                 if let Some(env) = &step.env {
                     for (key, value) in env {
-                        lines.push(format!(
-                            "set \"{key}={}\"",
-                            cmd_quoted_content(value)
-                        ));
+                        lines.push(format!("set \"{key}={}\"", cmd_quoted_content(value)));
                     }
                 }
                 if let Some(dir) = &step_dir {
                     lines.push(format!("pushd {}", cmd_quote(dir)));
                 }
-                let failed =
-                    format!("echo Setup step failed: {}", cmd_escape_echo(&label));
+                let failed = format!("echo Setup step failed: {}", cmd_escape_echo(&label));
                 let body = body.trim_end();
                 lines.push(match &step_dir {
-                    Some(_) => format!(
-                        "{body} && popd && endlocal || ({failed} & popd & endlocal)"
-                    ),
+                    Some(_) => {
+                        format!("{body} && popd && endlocal || ({failed} & popd & endlocal)")
+                    }
                     None => format!("{body} && endlocal || ({failed} & endlocal)"),
                 });
             }
             _ => {
-                lines.push(format!(
-                    "printf '\\n$ %s\\n' {}",
-                    sh_quote(&label)
-                ));
+                lines.push(format!("printf '\\n$ %s\\n' {}", sh_quote(&label)));
                 let prefix = setup_step_env_prefix(step.env.as_ref(), kind);
                 let command = format!("{prefix}{body}");
                 lines.push(match &step_dir {

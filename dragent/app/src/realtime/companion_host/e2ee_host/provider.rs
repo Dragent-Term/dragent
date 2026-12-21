@@ -62,7 +62,10 @@ fn run_capped(program: &str, args: &[String], timeout: Duration) -> Result<Strin
         let out = child.wait_with_output();
         let _ = tx.send(out);
     });
-    let output = rx.recv_timeout(timeout).map_err(|_| Failure::Unavailable)?.map_err(|_| Failure::Unavailable)?;
+    let output = rx
+        .recv_timeout(timeout)
+        .map_err(|_| Failure::Unavailable)?
+        .map_err(|_| Failure::Unavailable)?;
     if !output.status.success() {
         return Err(Failure::Unavailable);
     }
@@ -73,12 +76,24 @@ fn run_capped(program: &str, args: &[String], timeout: Duration) -> Result<Strin
     Ok(text)
 }
 
-fn sanitize_item(id: &str, number: u64, title: &str, url: &str, state: &str, repo: &str) -> Option<WorkItem> {
+fn sanitize_item(
+    id: &str,
+    number: u64,
+    title: &str,
+    url: &str,
+    state: &str,
+    repo: &str,
+) -> Option<WorkItem> {
     let id = id.trim();
     let url = url.trim();
     let state = state.trim();
     let repo = repo.trim();
-    if id.is_empty() || id.len() > 256 || url.is_empty() || !url.starts_with("http") || url.len() > 2048 {
+    if id.is_empty()
+        || id.len() > 256
+        || url.is_empty()
+        || !url.starts_with("http")
+        || url.len() > 2048
+    {
         return None;
     }
     if state.len() > 64 || repo.len() > 256 || title.len() > 2048 {
@@ -168,17 +183,18 @@ impl ProviderRunner for CliRunner {
             let v: Value = serde_json::from_str(&raw).map_err(|_| Failure::Unavailable)?;
             let arr = v.as_array().ok_or(Failure::Unavailable)?;
             for e in arr.iter().take(self.max_items) {
-                let id = e
-                    .get("id")
-                    .map(|x| x.to_string())
-                    .unwrap_or_default();
+                let id = e.get("id").map(|x| x.to_string()).unwrap_or_default();
                 let number = e
                     .get("iid")
                     .and_then(|x| x.as_u64())
                     .or_else(|| e.get("number").and_then(|x| x.as_u64()))
                     .unwrap_or(0);
                 let title = e.get("title").and_then(|x| x.as_str()).unwrap_or("");
-                let url = e.get("web_url").and_then(|x| x.as_str()).or_else(|| e.get("url").and_then(|x| x.as_str())).unwrap_or("");
+                let url = e
+                    .get("web_url")
+                    .and_then(|x| x.as_str())
+                    .or_else(|| e.get("url").and_then(|x| x.as_str()))
+                    .unwrap_or("");
                 let state = e.get("state").and_then(|x| x.as_str()).unwrap_or("");
                 if let Some(item) = sanitize_item(&id, number, title, url, state, project) {
                     out.push(item);
@@ -191,4 +207,3 @@ impl ProviderRunner for CliRunner {
         Ok(out)
     }
 }
-

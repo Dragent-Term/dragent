@@ -10,7 +10,9 @@ use std::sync::Arc;
 use warpui::elements::{ChildView, ConstrainedBox, Element};
 use warpui::geometry::vector::Vector2F;
 use warpui::platform::WindowStyle;
-use warpui::{App, AppContext, Entity, TypedActionView, UpdateView, View, ViewContext, ViewHandle, ReadView};
+use warpui::{
+    App, AppContext, Entity, ReadView, TypedActionView, UpdateView, View, ViewContext, ViewHandle,
+};
 use warpui_core::WindowInvalidation;
 
 struct AltRoot {
@@ -44,10 +46,7 @@ enum PaneKind {
     Mirror,
 }
 
-fn with_alt_pane(
-    kind: PaneKind,
-    test: impl FnOnce(&mut App, &ViewHandle<TerminalView>) + 'static,
-) {
+fn with_alt_pane(kind: PaneKind, test: impl FnOnce(&mut App, &ViewHandle<TerminalView>) + 'static) {
     App::test(dragent_assets::DragentAssets, |mut app| async move {
         let directory = tempfile::tempdir().unwrap();
         let root_path = directory.path().to_path_buf();
@@ -67,16 +66,17 @@ fn with_alt_pane(
             });
         });
         let (window, view) = app.add_window(WindowStyle::NotStealFocus, |ctx| {
-            let pane = ctx.add_typed_action_view(|ctx: &mut ViewContext<TerminalView>| match kind {
-                PaneKind::Host => TerminalView::new_host(
-                    root_path.clone(),
-                    Arc::new(HostPtyBinding::new()),
-                    ctx,
-                ),
-                PaneKind::Mirror => {
-                    TerminalView::new_remote(root_path.clone(), Arc::new(|_| {}), ctx)
-                }
-            });
+            let pane =
+                ctx.add_typed_action_view(|ctx: &mut ViewContext<TerminalView>| match kind {
+                    PaneKind::Host => TerminalView::new_host(
+                        root_path.clone(),
+                        Arc::new(HostPtyBinding::new()),
+                        ctx,
+                    ),
+                    PaneKind::Mirror => {
+                        TerminalView::new_remote(root_path.clone(), Arc::new(|_| {}), ctx)
+                    }
+                });
             AltRoot { pane }
         });
         let pane = view.read(&app, |root, _| root.pane.clone());
@@ -110,7 +110,9 @@ fn resume_chunk(
     }
 }
 
-fn alt_resume(daemon: &dragent_terminal::Emulator) -> dragent_host::screen_protocol::TerminalResume {
+fn alt_resume(
+    daemon: &dragent_terminal::Emulator,
+) -> dragent_host::screen_protocol::TerminalResume {
     dragent_host::screen_protocol::TerminalResume {
         display: daemon.display_checkpoint().unwrap(),
         cwd: "/repo".into(),
@@ -129,7 +131,10 @@ fn host_sink_resume_alt_then_live_exit_drives_view() {
 
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
         daemon.feed(b"\x1b]7979;preexec;claude\x07\x1b[?1049h\x1b[2J\x1b[HAgent TUI");
-        assert!(sink(&resume_chunk(alt_resume(&daemon))), "resume chunk must apply");
+        assert!(
+            sink(&resume_chunk(alt_resume(&daemon))),
+            "resume chunk must apply"
+        );
         pane.update(app, |view, ctx| view.handle_terminal_wakeup(ctx));
         assert!(
             pane.read(app, |view, ctx| view.is_alt_screen_active(ctx)),
@@ -186,7 +191,8 @@ fn host_sink_reconnect_resume_clears_notice_and_restores_idle() {
         pane.update(app, |view, ctx| view.handle_terminal_wakeup(ctx));
 
         assert!(
-            pane.read(app, |view, _| view.input_notice.is_none() && view.host_wait.is_none()),
+            pane.read(app, |view, _| view.input_notice.is_none()
+                && view.host_wait.is_none()),
             "reattach must clear the reconnecting state"
         );
         assert!(
@@ -196,7 +202,9 @@ fn host_sink_reconnect_resume_clears_notice_and_restores_idle() {
     });
 }
 
-fn idle_resume(daemon: &dragent_terminal::Emulator) -> dragent_host::screen_protocol::TerminalResume {
+fn idle_resume(
+    daemon: &dragent_terminal::Emulator,
+) -> dragent_host::screen_protocol::TerminalResume {
     dragent_host::screen_protocol::TerminalResume {
         display: daemon.display_checkpoint().unwrap(),
         cwd: "/repo".into(),
@@ -207,10 +215,7 @@ fn idle_resume(daemon: &dragent_terminal::Emulator) -> dragent_host::screen_prot
     }
 }
 
-fn ops_chunk(
-    daemon: &mut dragent_terminal::Emulator,
-    bytes: &[u8],
-) -> dragent_host::TerminalChunk {
+fn ops_chunk(daemon: &mut dragent_terminal::Emulator, bytes: &[u8]) -> dragent_host::TerminalChunk {
     let operations = daemon.feed_recorded(bytes);
     dragent_host::TerminalChunk {
         resume: None,
@@ -273,7 +278,10 @@ fn host_reconnect_idle_resume_after_submitted_command_shows_input() {
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
 
         // Live idle prompt, then a command submitted from the input bar.
-        assert!(sink(&ops_chunk(&mut daemon, b"\x1b]7979;precmd;0;/repo\x07$ ")));
+        assert!(sink(&ops_chunk(
+            &mut daemon,
+            b"\x1b]7979;precmd;0;/repo\x07$ "
+        )));
         pane.update(app, |view, ctx| view.handle_terminal_wakeup(ctx));
         pane.update(app, |view, ctx| view.submit_shell_command("echo hi", ctx));
         assert!(
@@ -291,7 +299,10 @@ fn host_reconnect_idle_resume_after_submitted_command_shows_input() {
         );
         let mut detached = dragent_terminal::Emulator::new(24, 80);
         detached.feed(b"$ ");
-        assert!(sink(&resume_chunk(idle_resume(&detached))), "idle resume must apply");
+        assert!(
+            sink(&resume_chunk(idle_resume(&detached))),
+            "idle resume must apply"
+        );
         pane.update(app, |view, ctx| view.handle_terminal_wakeup(ctx));
 
         assert_input_visible(app, pane);
@@ -305,7 +316,10 @@ fn host_reconnect_after_alt_program_exits_while_detached_shows_input() {
         let sink = pane.read(app, |view, _| view.host_output_sink(cancel.clone()));
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
 
-        assert!(sink(&ops_chunk(&mut daemon, b"\x1b]7979;precmd;0;/repo\x07$ ")));
+        assert!(sink(&ops_chunk(
+            &mut daemon,
+            b"\x1b]7979;precmd;0;/repo\x07$ "
+        )));
         pane.update(app, |view, ctx| view.handle_terminal_wakeup(ctx));
         pane.update(app, |view, ctx| view.submit_shell_command("vim", ctx));
         assert!(sink(&ops_chunk(
@@ -334,7 +348,10 @@ fn host_reconnect_blank_idle_resume_clears_stale_session_alt_screen() {
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
 
         // The alt screen landed on the session display (no block owns it).
-        assert!(sink(&ops_chunk(&mut daemon, b"\x1b[?1049h\x1b[2J\x1b[HSESSION ALT")));
+        assert!(sink(&ops_chunk(
+            &mut daemon,
+            b"\x1b[?1049h\x1b[2J\x1b[HSESSION ALT"
+        )));
         pane.update(app, |view, ctx| view.handle_terminal_wakeup(ctx));
         assert!(pane.read(app, |view, ctx| view.is_alt_screen_active(ctx)));
 
@@ -357,7 +374,10 @@ fn host_reconnect_still_alt_resume_renders_alt_grid() {
         let sink = pane.read(app, |view, _| view.host_output_sink(cancel.clone()));
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
 
-        assert!(sink(&ops_chunk(&mut daemon, b"\x1b]7979;precmd;0;/repo\x07$ ")));
+        assert!(sink(&ops_chunk(
+            &mut daemon,
+            b"\x1b]7979;precmd;0;/repo\x07$ "
+        )));
         pane.update(app, |view, ctx| view.handle_terminal_wakeup(ctx));
         pane.update(app, |view, ctx| view.submit_shell_command("htop", ctx));
         assert!(sink(&ops_chunk(
@@ -395,7 +415,10 @@ fn host_reconnect_still_alt_resume_renders_alt_grid() {
             })
         });
         assert!(text.contains("NEW GRID"), "alt grid after resume: {text}");
-        assert!(!text.contains("OLD GRID"), "stale grid survived resume: {text}");
+        assert!(
+            !text.contains("OLD GRID"),
+            "stale grid survived resume: {text}"
+        );
         let state = pane.read(app, |view, ctx| {
             (
                 view.host_session_lost(),
@@ -497,9 +520,7 @@ fn snapshot_screen(
     }
 }
 
-fn foreign_resume(
-    command: Option<&str>,
-) -> dragent_host::screen_protocol::TerminalResume {
+fn foreign_resume(command: Option<&str>) -> dragent_host::screen_protocol::TerminalResume {
     let mut daemon = dragent_terminal::Emulator::new(24, 80);
     daemon.feed(b"body from another build");
     let bytes = daemon.display_checkpoint().unwrap();
@@ -555,7 +576,10 @@ fn host_sink_foreign_idle_snapshot_shows_input() {
         let sink = pane.read(app, |view, _| view.host_output_sink(cancel.clone()));
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
 
-        assert!(sink(&ops_chunk(&mut daemon, b"\x1b]7979;precmd;0;/repo\x07$ ")));
+        assert!(sink(&ops_chunk(
+            &mut daemon,
+            b"\x1b]7979;precmd;0;/repo\x07$ "
+        )));
         pane.update(app, |view, ctx| view.handle_terminal_wakeup(ctx));
         pane.update(app, |view, ctx| view.submit_shell_command("echo hi", ctx));
         assert!(pane.read(app, |view, ctx| view.is_running(ctx)));

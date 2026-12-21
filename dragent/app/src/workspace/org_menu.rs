@@ -300,10 +300,10 @@ pub(crate) fn render_org_footer(
                     .with_height(super::ports_bar::BOTTOM_BAR_HEIGHT - 1.0)
                     .finish(),
             )
-                .with_border(Border::top(1.0).with_border_color(theme.border()))
-                .with_padding_left(8.0)
-                .with_padding_right(8.0)
-                .finish(),
+            .with_border(Border::top(1.0).with_border_color(theme.border()))
+            .with_padding_left(8.0)
+            .with_padding_right(8.0)
+            .finish(),
         )
         .finish()
 }
@@ -577,8 +577,17 @@ fn menu_card(theme: &Theme, rows: Vec<Box<dyn Element>>) -> Box<dyn Element> {
 }
 
 /// "You're in local mode" note with a full-width Sign in button.
-fn local_mode_card(theme: &Theme, ui: FamilyId, view_id: EntityId, states: &States) -> Box<dyn Element> {
-    let hover = states.borrow_mut().entry("local-mode-sign-in".to_string()).or_default().clone();
+fn local_mode_card(
+    theme: &Theme,
+    ui: FamilyId,
+    view_id: EntityId,
+    states: &States,
+) -> Box<dyn Element> {
+    let hover = states
+        .borrow_mut()
+        .entry("local-mode-sign-in".to_string())
+        .or_default()
+        .clone();
     let t = *theme;
     let button = Hoverable::new(hover, move |st| {
         Container::new(
@@ -609,9 +618,13 @@ fn local_mode_card(theme: &Theme, ui: FamilyId, view_id: EntityId, states: &Stat
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new("You\u{2019}re in local mode".to_string(), ui, crate::theme::type_scale::body())
-                .with_color(theme.main_text())
-                .finish(),
+            Text::new(
+                "You\u{2019}re in local mode".to_string(),
+                ui,
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.main_text())
+            .finish(),
         )
         .with_child(
             Container::new(
@@ -745,8 +758,16 @@ pub(crate) fn org_menu_overlays(
     if star.offers_star() {
         rows.push(row(Row::new(
             "star",
-            AppIcon::Asset(if star.starring { "icons/star-filled.svg" } else { "icons/star.svg" }),
-            if star.starring { "Starring…" } else { "Star on GitHub" },
+            AppIcon::Asset(if star.starring {
+                "icons/star-filled.svg"
+            } else {
+                "icons/star.svg"
+            }),
+            if star.starring {
+                "Starring…"
+            } else {
+                "Star on GitHub"
+            },
             WorkspaceAction::StarOnGitHub,
         )));
     }
@@ -771,7 +792,10 @@ pub(crate) fn org_menu_overlays(
         )));
     }
 
-    let mut overlays = vec![(menu_card(theme, rows), super::app_rail::beside_rail_button(ORG_MENU_TAG))];
+    let mut overlays = vec![(
+        menu_card(theme, rows),
+        super::app_rail::beside_rail_button(ORG_MENU_TAG),
+    )];
     match submenu {
         Some(OrgSubmenu::Switch) if summary.signed_in => {
             overlays.push((
@@ -891,7 +915,12 @@ pub(crate) fn help_menu_overlay(
             )),
             row(Row {
                 action: update_action,
-                ..Row::new("help-update", AppIcon::ArrowUp, &update_label, WorkspaceAction::UpdateAppFromHeader)
+                ..Row::new(
+                    "help-update",
+                    AppIcon::ArrowUp,
+                    &update_label,
+                    WorkspaceAction::UpdateAppFromHeader,
+                )
             }),
             row(Row::new(
                 "help-shortcuts",
@@ -909,7 +938,11 @@ pub(crate) fn help_menu_overlay(
             )),
         ],
     );
-    (catcher(view_id), menu, super::app_rail::beside_rail_button(HELP_MENU_TAG))
+    (
+        catcher(view_id),
+        menu,
+        super::app_rail::beside_rail_button(HELP_MENU_TAG),
+    )
 }
 
 /// The Help menu's update row: its words for the update state, and its
@@ -922,9 +955,15 @@ fn help_update_row(state: &crate::autoupdate::UpdateState) -> (String, Option<Wo
         UpdateState::Checking => ("Checking for updates…".to_string(), None),
         UpdateState::Downloading { version, percent } => {
             let progress = percent.map_or(String::new(), |p| format!(" {p}%"));
-            (format!("Downloading v{}{progress}", short_version(version)), None)
+            (
+                format!("Downloading v{}{progress}", short_version(version)),
+                None,
+            )
         }
-        UpdateState::Ready(version) => (format!("Restart to update (v{})", short_version(version)), click),
+        UpdateState::Ready(version) => (
+            format!("Restart to update (v{})", short_version(version)),
+            click,
+        ),
         UpdateState::Installing(_) => ("Installing update…".to_string(), None),
         UpdateState::Error(_) => ("Retry update".to_string(), click),
     }

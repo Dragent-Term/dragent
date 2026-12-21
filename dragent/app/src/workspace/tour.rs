@@ -9,8 +9,8 @@
 use warpui::color::ColorU;
 use warpui::elements::{
     Align, Border, ChildAnchor, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty,
-    Expanded, Flex, MainAxisAlignment, MainAxisSize, OffsetPositioning, ParentAnchor, ParentElement,
-    ParentOffsetBounds, Stack, Text,
+    Expanded, Flex, MainAxisAlignment, MainAxisSize, OffsetPositioning, ParentAnchor,
+    ParentElement, ParentOffsetBounds, Stack, Text,
 };
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::vector::vec2f;
@@ -123,7 +123,8 @@ impl WorkspaceView {
         // Skip steps whose control is not on screen.
         let mut chosen = None;
         for (index, step) in TOUR_STEPS.iter().enumerate().skip(start) {
-            if let Some(rect) = app.element_position_by_id_at_last_frame(self.window_id, step.anchor)
+            if let Some(rect) =
+                app.element_position_by_id_at_last_frame(self.window_id, step.anchor)
             {
                 if rect.width() > 0.0 && rect.height() > 0.0 {
                     chosen = Some((index, rect));
@@ -243,8 +244,7 @@ impl WorkspaceView {
             )
         } else {
             (
-                (spot.0 + spot.2 / 2.0 - card_width / 2.0)
-                    .clamp(8.0, width - card_width - 8.0),
+                (spot.0 + spot.2 / 2.0 - card_width / 2.0).clamp(8.0, width - card_width - 8.0),
                 (spot.1 + spot.3 + 12.0)
                     .min(height - card_height - 8.0)
                     .max(8.0),
@@ -300,7 +300,12 @@ impl WorkspaceView {
                         .with_background_color(if active {
                             theme.accent
                         } else {
-                            ColorU::new(theme.sub_text().r, theme.sub_text().g, theme.sub_text().b, 70)
+                            ColorU::new(
+                                theme.sub_text().r,
+                                theme.sub_text().g,
+                                theme.sub_text().b,
+                                70,
+                            )
                         })
                         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(2.0)))
                         .finish(),
@@ -310,14 +315,12 @@ impl WorkspaceView {
                 .finish(),
             );
         }
-        let hero = Container::new(
-            Align::new(render_icon(step.icon, theme.accent, 22.0)).finish(),
-        )
-        .with_background_color(theme.surface_1())
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
-        .with_padding_top(14.0)
-        .with_padding_bottom(14.0)
-        .finish();
+        let hero = Container::new(Align::new(render_icon(step.icon, theme.accent, 22.0)).finish())
+            .with_background_color(theme.surface_1())
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+            .with_padding_top(14.0)
+            .with_padding_bottom(14.0)
+            .finish();
 
         let skip = tour_button(
             theme,
@@ -363,10 +366,14 @@ impl WorkspaceView {
                 )
                 .with_child(hero)
                 .with_child(
-                    Text::new(step.title.to_string(), ui, crate::theme::type_scale::large())
-                        .with_color(theme.main_text())
-                        .with_style(Properties::default().weight(Weight::Semibold))
-                        .finish(),
+                    Text::new(
+                        step.title.to_string(),
+                        ui,
+                        crate::theme::type_scale::large(),
+                    )
+                    .with_color(theme.main_text())
+                    .with_style(Properties::default().weight(Weight::Semibold))
+                    .finish(),
                 )
                 .with_child(
                     Text::new(step.body.to_string(), ui, crate::theme::type_scale::body())
@@ -403,7 +410,11 @@ fn tour_button(
             let hovered = state.is_hovered();
             let (background, foreground) = if primary {
                 (
-                    if hovered { theme.accent_hover() } else { theme.accent },
+                    if hovered {
+                        theme.accent_hover()
+                    } else {
+                        theme.accent
+                    },
                     theme.accent_text(),
                 )
             } else if hovered {

@@ -36,15 +36,23 @@ fn permission_row(
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_main_axis_size(MainAxisSize::Min)
                         .with_child(
-                            Text::new(label.to_string(), ui_font, crate::theme::type_scale::large())
-                                .with_color(theme.main_text())
-                                .finish(),
+                            Text::new(
+                                label.to_string(),
+                                ui_font,
+                                crate::theme::type_scale::large(),
+                            )
+                            .with_color(theme.main_text())
+                            .finish(),
                         )
                         .with_child(
                             Container::new(
-                                Text::new(description.to_string(), ui_font, crate::theme::type_scale::body())
-                                    .with_color(theme.sub_text())
-                                    .finish(),
+                                Text::new(
+                                    description.to_string(),
+                                    ui_font,
+                                    crate::theme::type_scale::body(),
+                                )
+                                .with_color(theme.sub_text())
+                                .finish(),
                             )
                             .with_padding_top(3.0)
                             .finish(),

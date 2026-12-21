@@ -14,9 +14,9 @@
 //! - **`collapse_block` / `expand_block`** — `FilterPath`-powered block folding
 
 use super::emu_events::Screens;
-use super::emulator::{parse_osc52_write, HOOK_OSC_NUMBER};
 use super::emulator::KITTY_KEYBOARD_STACK_MAX;
 use super::emulator::MAX_SCROLLBACK;
+use super::emulator::{parse_osc52_write, HOOK_OSC_NUMBER};
 use super::scrollback::normalize_scrollback_lines;
 use crate::cell::{Style, UnderlineStyle};
 use crate::color::Color;
@@ -591,9 +591,8 @@ impl Interpreter {
                         .unwrap_or_default();
                     // Strip controls so the URI/id can never smuggle a
                     // terminator back into a reseeded stream.
-                    let clean = |s: &str| -> String {
-                        s.chars().filter(|c| !c.is_control()).collect()
-                    };
+                    let clean =
+                        |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
                     let (id_str, uri) = (clean(&id_str), clean(uri));
                     let link_id = self.register_hyperlink(id_str.clone(), uri.clone());
                     self.active_hyperlink_id = link_id;

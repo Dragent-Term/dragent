@@ -196,9 +196,7 @@ impl InputEditor {
         // scroll_start() would lag by up to one frame whenever after_layout reduces the
         // scroll (e.g. after a delete shrinks the content, or after scroll overshoots
         // the content width while typing).
-        let canvas = if self.remote_caret.is_some()
-            || self.focus_handle.is_focused(app)
-        {
+        let canvas = if self.remote_caret.is_some() || self.focus_handle.is_focused(app) {
             let raw_scroll = self.scroll_state.scroll_start().as_f32();
             let viewport_w = self.scroll_state.viewport_width().max(1.0);
             let text_w = caret_x_plain(
@@ -244,7 +242,11 @@ impl InputEditor {
     /// A diff line's gutter with the comment +. It shows while the pointer
     /// is anywhere on the line (`line` is `(number, deleted)`), and the
     /// gutter's own hover state is kept per line so it survives redraws.
-    fn render_diff_comment_gutter(&self, line: (usize, bool), gutter: Box<dyn Element>) -> Box<dyn Element> {
+    fn render_diff_comment_gutter(
+        &self,
+        line: (usize, bool),
+        gutter: Box<dyn Element>,
+    ) -> Box<dyn Element> {
         let theme = self.theme;
         let height = self.line_height();
         let line_hovered = self.diff_comment_hover_line == Some(line);
@@ -544,14 +546,17 @@ impl InputEditor {
                         .finish(),
                 );
                 if let Some(gutter_col) = fixed_gutter_col.take() {
-                    let gutter = self.render_diff_comment_gutter((*old_line, true), editor_render::git_diff_gutter(
-                        Some(*old_line),
-                        None,
-                        DiffLineKind::Removed,
-                        &self.theme,
-                        self.ui_font,
-                        self.font_size(),
-                    ));
+                    let gutter = self.render_diff_comment_gutter(
+                        (*old_line, true),
+                        editor_render::git_diff_gutter(
+                            Some(*old_line),
+                            None,
+                            DiffLineKind::Removed,
+                            &self.theme,
+                            self.ui_font,
+                            self.font_size(),
+                        ),
+                    );
                     fixed_gutter_col = Some(
                         gutter_col.with_child(
                             ConstrainedBox::new(gutter)
@@ -734,14 +739,17 @@ impl InputEditor {
                         DiffLineKind::Removed => Some(LineChangeKind::Deleted),
                     });
                     let fixed_gutter = if let Some((old_line, new_line, kind)) = projected_line {
-                        self.render_diff_comment_gutter((new_line, matches!(kind, DiffLineKind::Removed)), editor_render::git_diff_gutter(
-                            old_line,
-                            Some(new_line),
-                            kind,
-                            &self.theme,
-                            self.ui_font,
-                            self.font_size(),
-                        ))
+                        self.render_diff_comment_gutter(
+                            (new_line, matches!(kind, DiffLineKind::Removed)),
+                            editor_render::git_diff_gutter(
+                                old_line,
+                                Some(new_line),
+                                kind,
+                                &self.theme,
+                                self.ui_font,
+                                self.font_size(),
+                            ),
+                        )
                     } else {
                         editor_render::gutter(
                             crate::console::editor_settings::EditorSettings::global()

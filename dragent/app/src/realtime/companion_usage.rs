@@ -47,7 +47,8 @@ fn rows(refresh: bool) -> Arc<Vec<Row>> {
 
 /// "2026-11-16" for a day counted from 0001-01-01.
 fn date(day: i32) -> Option<String> {
-    chrono::NaiveDate::from_num_days_from_ce_opt(day).map(|date| date.format("%Y-%m-%d").to_string())
+    chrono::NaiveDate::from_num_days_from_ce_opt(day)
+        .map(|date| date.format("%Y-%m-%d").to_string())
 }
 
 fn totals_json(totals: &Totals) -> Value {
@@ -65,11 +66,20 @@ fn totals_json(totals: &Totals) -> Value {
 }
 
 fn round_cents(amount: f64) -> f64 {
-    if amount.is_finite() { (amount * 100.0).round() / 100.0 } else { 0.0 }
+    if amount.is_finite() {
+        (amount * 100.0).round() / 100.0
+    } else {
+        0.0
+    }
 }
 
 fn project_name(path: &str) -> String {
-    path.trim_end_matches('/').rsplit('/').next().filter(|name| !name.is_empty()).unwrap_or(path).to_string()
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(path)
+        .to_string()
 }
 
 pub(crate) fn accounts_json(accounts: &[AccountUsage]) -> Value {
@@ -129,7 +139,11 @@ pub(crate) fn summary_json(rows: &[Row], days: i32, accounts: &[AccountUsage]) -
 fn account_id(value: Option<&Value>) -> Result<String, Failure> {
     match value {
         Some(Value::String(id))
-            if !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+            if !id.is_empty()
+                && id.len() <= 64
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
         {
             Ok(id.clone())
         }
@@ -143,7 +157,10 @@ pub(crate) fn job(_expected: &AccountKey, method: &str, params: &Value) -> Resul
     match method {
         "usage.summary" => {
             let days = match object.get("days") {
-                Some(Value::Number(n)) => n.as_i64().filter(|days| (1..=MAX_DAYS).contains(days)).ok_or(Failure::Invalid)?,
+                Some(Value::Number(n)) => n
+                    .as_i64()
+                    .filter(|days| (1..=MAX_DAYS).contains(days))
+                    .ok_or(Failure::Invalid)?,
                 None => 7,
                 _ => return Err(Failure::Invalid),
             } as i32;
@@ -167,7 +184,8 @@ pub(crate) fn job(_expected: &AccountKey, method: &str, params: &Value) -> Resul
                 if !known {
                     return Err(Failure::Gone);
                 }
-                dragent_host::agent_usage::set_default(&provider, &account).map_err(|_| Failure::Unavailable)?;
+                dragent_host::agent_usage::set_default(&provider, &account)
+                    .map_err(|_| Failure::Unavailable)?;
                 Ok(json!({"accounts": accounts_json(&dragent_host::agent_usage::accounts())}))
             }))
         }
@@ -209,7 +227,11 @@ mod tests {
             usage: Some(Usage {
                 provider: "claude".into(),
                 account: "system".into(),
-                windows: vec![Window { label: "5-hour".into(), used_percent: 140.0, resets_at: Some(1) }],
+                windows: vec![Window {
+                    label: "5-hour".into(),
+                    used_percent: 140.0,
+                    resets_at: Some(1),
+                }],
                 plan: Some("max".into()),
                 updated_at: 2,
                 note: None,
@@ -219,10 +241,16 @@ mod tests {
         let value = summary_json(&rows, 7, &accounts);
         assert_eq!(value["range"]["days"], 7);
         assert_eq!(value["days"].as_array().unwrap().len(), 7);
-        assert_eq!(value["total"]["input"], 150, "the 30-day-old row is outside the range");
+        assert_eq!(
+            value["total"]["input"], 150,
+            "the 30-day-old row is outside the range"
+        );
         assert_eq!(value["agents"][0]["agent"], "claude");
         assert_eq!(value["projects"][0]["name"], "app");
-        assert_eq!(value["accounts"][0]["windows"][0]["used_percent"], 100.0, "clamped");
+        assert_eq!(
+            value["accounts"][0]["windows"][0]["used_percent"], 100.0,
+            "clamped"
+        );
         assert_eq!(value["accounts"][0]["plan"], "max");
     }
 
@@ -232,8 +260,23 @@ mod tests {
         assert!(job(&key, "usage.summary", &json!({"days": 0})).is_err());
         assert!(job(&key, "usage.summary", &json!({"days": 400})).is_err());
         assert!(job(&key, "usage.summary", &json!({"days": 30})).is_ok());
-        assert!(job(&key, "usage.use_account", &json!({"provider": "gemini", "account": "system"})).is_err());
-        assert!(job(&key, "usage.use_account", &json!({"provider": "codex", "account": "../x"})).is_err());
-        assert!(job(&key, "usage.use_account", &json!({"provider": "codex", "account": "system"})).is_ok());
+        assert!(job(
+            &key,
+            "usage.use_account",
+            &json!({"provider": "gemini", "account": "system"})
+        )
+        .is_err());
+        assert!(job(
+            &key,
+            "usage.use_account",
+            &json!({"provider": "codex", "account": "../x"})
+        )
+        .is_err());
+        assert!(job(
+            &key,
+            "usage.use_account",
+            &json!({"provider": "codex", "account": "system"})
+        )
+        .is_ok());
     }
 }

@@ -109,9 +109,14 @@ impl SettingsView {
                     ctx.notify();
                 }
             }
-            SettingsAction::CloseSkillMenu => { self.open_picker = None; ctx.notify(); }
+            SettingsAction::CloseSkillMenu => {
+                self.open_picker = None;
+                ctx.notify();
+            }
             SettingsAction::ToggleSkillGroup(group) => {
-                if !self.skill_groups_expanded.remove(group) { self.skill_groups_expanded.insert(group.clone()); }
+                if !self.skill_groups_expanded.remove(group) {
+                    self.skill_groups_expanded.insert(group.clone());
+                }
                 self.open_picker = None;
                 ctx.notify();
             }

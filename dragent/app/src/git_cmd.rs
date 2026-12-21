@@ -272,14 +272,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dragent-gitcmd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(
-            GitCommand::new()
-                .current_dir(&dir)
-                .args(["init", "-q"])
-                .status()
-                .unwrap()
-                .success()
-        );
+        assert!(GitCommand::new()
+            .current_dir(&dir)
+            .args(["init", "-q"])
+            .status()
+            .unwrap()
+            .success());
         // stdin: hash an object from piped input.
         let out = GitCommand::new()
             .current_dir(&dir)

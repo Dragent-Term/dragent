@@ -1,11 +1,11 @@
 //! Per-connection request handling for the host service (split from `server`).
-use std::sync::{atomic::Ordering, Arc};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::protocol::*;
 use super::server::{broadcast, now_ms, reply, Shared};
 use super::server_agents::*;
 use super::server_service::ActiveConnection;
 use super::transport::Stream;
+use std::sync::{atomic::Ordering, Arc};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub(crate) fn handle_connection(stream: Stream, shared: Arc<Shared>) {
     // Accepted sockets inherit the listener's non-blocking mode on
@@ -63,9 +63,15 @@ pub(crate) fn handle_connection(stream: Stream, shared: Arc<Shared>) {
     let _active = ActiveConnection::new(&shared);
     match envelope.request {
         #[cfg(not(target_family = "wasm"))]
-        Request::Development(request) => reply(&stream, super::development::execute(request).map(Response::Development)),
+        Request::Development(request) => reply(
+            &stream,
+            super::development::execute(request).map(Response::Development),
+        ),
         #[cfg(target_family = "wasm")]
-        Request::Development(_) => reply(&stream, Err("development host operations unavailable on wasm".into())),
+        Request::Development(_) => reply(
+            &stream,
+            Err("development host operations unavailable on wasm".into()),
+        ),
         #[cfg(not(target_family = "wasm"))]
         Request::Team(request) => {
             let changes = request.changes();
@@ -85,12 +91,21 @@ pub(crate) fn handle_connection(stream: Stream, shared: Arc<Shared>) {
         }
         #[cfg(target_family = "wasm")]
         Request::Team(_) => reply(&stream, Err("teams unavailable on wasm".into())),
-        Request::Coordination { tool, arguments, caller } => {
+        Request::Coordination {
+            tool,
+            arguments,
+            caller,
+        } => {
             #[cfg(not(target_family = "wasm"))]
             let result = serde_json::from_value::<super::team_commands::Caller>(caller)
-                .map_err(|e| e.to_string()).and_then(|caller| super::service_relay::dispatch(&tool, &arguments, &caller).unwrap_or_else(||super::team_runtime::call(&tool, &arguments, &caller)));
+                .map_err(|e| e.to_string())
+                .and_then(|caller| {
+                    super::service_relay::dispatch(&tool, &arguments, &caller)
+                        .unwrap_or_else(|| super::team_runtime::call(&tool, &arguments, &caller))
+                });
             #[cfg(target_family = "wasm")]
-            let result: Result<serde_json::Value, String> = Err("Coordination unavailable on wasm".into());
+            let result: Result<serde_json::Value, String> =
+                Err("Coordination unavailable on wasm".into());
             reply(&stream, result.map(Response::Coordination));
         }
         Request::Ping => reply(&stream, Ok(Response::Pong)),
@@ -951,7 +966,10 @@ pub(crate) fn handle_connection(stream: Stream, shared: Arc<Shared>) {
             workspace_id,
             session_id,
         } => super::server_terminal::handle_close_terminal(
-            &shared, &stream, workspace_id, session_id,
+            &shared,
+            &stream,
+            workspace_id,
+            session_id,
         ),
         #[cfg(not(target_family = "wasm"))]
         Request::ReadSessionHistory {
@@ -1166,9 +1184,10 @@ pub(crate) fn handle_connection(stream: Stream, shared: Arc<Shared>) {
             reply(&stream, Ok(Response::Ack))
         }
         #[cfg(not(target_family = "wasm"))]
-        Request::AgentResources => {
-            reply(&stream, Ok(Response::AgentResources(agent_resources(&shared))))
-        }
+        Request::AgentResources => reply(
+            &stream,
+            Ok(Response::AgentResources(agent_resources(&shared))),
+        ),
         #[cfg(not(target_family = "wasm"))]
         Request::ResumeAgent { id } => {
             let resumed = shared.paused_agents.resume(&id);

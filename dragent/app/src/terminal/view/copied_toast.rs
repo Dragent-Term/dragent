@@ -9,8 +9,7 @@ use std::time::Duration;
 
 use warpui::elements::{
     ChildAnchor, Container, Element, OffsetPositioning, ParentAnchor, ParentElement,
-    ParentOffsetBounds, Stack,
-    Text,
+    ParentOffsetBounds, Stack, Text,
 };
 use warpui::ViewContext;
 use warpui_core::scene::Border;
@@ -67,11 +66,14 @@ impl TerminalView {
 
     pub(crate) fn show_copied_toast(&mut self, ctx: &mut ViewContext<Self>) {
         let generation = self.copied_toast.show();
-        ctx.spawn(warpui::r#async::Timer::after(COPIED_TOAST_FOR), move |view, _, ctx| {
-            if view.copied_toast.expire(generation) {
-                ctx.notify();
-            }
-        });
+        ctx.spawn(
+            warpui::r#async::Timer::after(COPIED_TOAST_FOR),
+            move |view, _, ctx| {
+                if view.copied_toast.expire(generation) {
+                    ctx.notify();
+                }
+            },
+        );
         ctx.notify();
     }
 
@@ -106,7 +108,11 @@ impl TerminalView {
             ParentAnchor::TopRight,
             ChildAnchor::TopRight,
         );
-        Box::new(Stack::new().with_child(root).with_positioned_child(toast, offset))
+        Box::new(
+            Stack::new()
+                .with_child(root)
+                .with_positioned_child(toast, offset),
+        )
     }
 }
 
@@ -119,7 +125,10 @@ mod tests {
         let mut toast = CopiedToast::default();
         let first = toast.show();
         let second = toast.show();
-        assert!(!toast.expire(first), "the first timer must not hide the second copy");
+        assert!(
+            !toast.expire(first),
+            "the first timer must not hide the second copy"
+        );
         assert!(toast.visible());
         assert!(toast.expire(second));
         assert!(!toast.visible());

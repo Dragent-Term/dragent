@@ -14,7 +14,6 @@ use warpui::platform::Cursor;
 use warpui::{AppContext, ReadModel};
 
 impl TerminalView {
-
     /// The agent's effort as a slider under the model list: a plain name
     /// and what it means, over a rail with a knob to drag (or a stop to
     /// click). The level is set when the knob is let go.
@@ -132,9 +131,13 @@ impl TerminalView {
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(5.0)
                         .with_child(
-                            Text::new(lock_name.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                                .with_color(theme.sub_text())
-                                .finish(),
+                            Text::new(
+                                lock_name.clone(),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::type_scale::small(),
+                            )
+                            .with_color(theme.sub_text())
+                            .finish(),
                         )
                         .with_child(crate::icons::render_icon(
                             crate::icons::AppIcon::Info,
@@ -174,9 +177,13 @@ impl TerminalView {
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(5.0)
                         .with_child(
-                            Text::new(display_t.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                                .with_color(color)
-                                .finish(),
+                            Text::new(
+                                display_t.clone(),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::type_scale::small(),
+                            )
+                            .with_color(color)
+                            .finish(),
                         )
                         .with_child(crate::icons::render_icon(
                             if open {
@@ -314,13 +321,17 @@ impl TerminalView {
                             .with_spacing(8.0)
                             .with_child(check)
                             .with_child(
-                                Text::new(name_c.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                                    .with_color(if selected {
-                                        theme.accent
-                                    } else {
-                                        theme.main_text()
-                                    })
-                                    .finish(),
+                                Text::new(
+                                    name_c.clone(),
+                                    crate::fonts::ui_role(mono),
+                                    crate::theme::type_scale::body(),
+                                )
+                                .with_color(if selected {
+                                    theme.accent
+                                } else {
+                                    theme.main_text()
+                                })
+                                .finish(),
                             )
                             .finish(),
                     )
@@ -430,7 +441,6 @@ impl TerminalView {
             )
             .finish()
     }
-
 }
 
 /// The effort slider itself (see [`TerminalView::render_effort_slider`]).
@@ -564,9 +574,13 @@ pub(crate) fn effort_slider(
         .with_child(
             Expanded::new(
                 1.0,
-                Text::new("Thinking".to_string(), ui, crate::theme::type_scale::small())
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    "Thinking".to_string(),
+                    ui,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .finish(),
         )

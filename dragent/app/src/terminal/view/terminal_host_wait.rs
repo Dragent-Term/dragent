@@ -49,7 +49,11 @@ impl TerminalView {
                     .with_style(Properties::default().weight(Weight::Medium))
                     .finish(),
             );
-        if let Some(detail) = wait.detail.clone().filter(|detail| !detail.trim().is_empty()) {
+        if let Some(detail) = wait
+            .detail
+            .clone()
+            .filter(|detail| !detail.trim().is_empty())
+        {
             labels = labels.with_child(
                 Text::new(detail, ui, crate::theme::type_scale::small())
                     .with_color(theme.sub_text())

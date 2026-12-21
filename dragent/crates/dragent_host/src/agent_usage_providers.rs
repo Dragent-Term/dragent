@@ -26,12 +26,12 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use crate::agent_usage::{Usage, UsageLine, Window, now, window_label};
+use crate::agent_usage::{now, window_label, Usage, UsageLine, Window};
 use crate::agent_usage_live::{
-    NOTE_EDGE_BLOCKED, NOTE_RATE_LIMITED, NOTE_UNREACHABLE, Outcome, REQUEST_TIMEOUT, backoff_secs, iso_seconds,
-    percent, run_with_timeout, title_case,
+    backoff_secs, iso_seconds, percent, run_with_timeout, title_case, Outcome, NOTE_EDGE_BLOCKED,
+    NOTE_RATE_LIMITED, NOTE_UNREACHABLE, REQUEST_TIMEOUT,
 };
 
 /// Answers larger than this are not a usage reading.
@@ -42,7 +42,8 @@ const MAX_CREDENTIAL_FILE: u64 = 1024 * 1024;
 const EXPIRY_SKEW: i64 = 60;
 
 const OPENCODE_GO_USAGE_URL: &str = "https://opencode.ai/zen/go/v1/usage";
-const CURSOR_USAGE_URL: &str = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
+const CURSOR_USAGE_URL: &str =
+    "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
 const CURSOR_PLAN_URL: &str = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetPlanInfo";
 const KIMI_USAGE_URL: &str = "https://api.kimi.com/coding/v1/usages";
 const GROK_BILLING_URL: &str = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
@@ -61,11 +62,15 @@ const AGY_FAILURE_BACKOFF: i64 = 3600;
 pub const NOTE_OPENCODE_NO_GO: &str = "Signed in to OpenCode. Plan bars need an OpenCode Go login.";
 pub const NOTE_OPENCODE_NOT_SUBSCRIBED: &str = "No OpenCode Go subscription on this login";
 pub const NOTE_OPENCODE_SIGN_IN: &str = "Sign in to OpenCode Go again";
-pub const NOTE_COPILOT_SIGN_IN: &str = "Sign in to the GitHub CLI (gh auth login) to see Copilot limits";
-pub const NOTE_COPILOT_OTHER_ACCOUNT: &str = "The GitHub CLI is signed in to a different account than Copilot";
+pub const NOTE_COPILOT_SIGN_IN: &str =
+    "Sign in to the GitHub CLI (gh auth login) to see Copilot limits";
+pub const NOTE_COPILOT_OTHER_ACCOUNT: &str =
+    "The GitHub CLI is signed in to a different account than Copilot";
 pub const NOTE_CURSOR_SIGN_IN: &str = "Sign in to Cursor again";
-pub const NOTE_CURSOR_KEYCHAIN: &str = "Usage isn't available: Cursor keeps this sign-in in the Keychain";
-pub const NOTE_CURSOR_SIGNED_OUT: &str = "Sign in to Cursor (cursor-agent login) to see plan limits";
+pub const NOTE_CURSOR_KEYCHAIN: &str =
+    "Usage isn't available: Cursor keeps this sign-in in the Keychain";
+pub const NOTE_CURSOR_SIGNED_OUT: &str =
+    "Sign in to Cursor (cursor-agent login) to see plan limits";
 pub const NOTE_OPENCODE_SIGNED_OUT: &str = "Sign in to OpenCode Go to see plan limits";
 pub const NOTE_ANTIGRAVITY: &str = "Antigravity couldn't report usage. Sign in or update agy.";
 pub const NOTE_KIMI_SIGN_IN: &str = "Run kimi to refresh its sign-in";
@@ -78,7 +83,10 @@ pub const PROVIDERS: [&str; 6] = ["opencode", "copilot", "cursor-agent", "agy", 
 /// The providers this machine shows signs of using: a cheap file check,
 /// no process or network.
 pub(crate) fn present() -> Vec<&'static str> {
-    PROVIDERS.into_iter().filter(|provider| is_present(provider)).collect()
+    PROVIDERS
+        .into_iter()
+        .filter(|provider| is_present(provider))
+        .collect()
 }
 
 fn is_present(provider: &str) -> bool {
@@ -90,7 +98,10 @@ fn is_present(provider: &str) -> bool {
                 || env_set("OPENCODE_API_KEY")
                 || env_set("OPENCODE_AUTH_CONTENT")
         }
-        "copilot" => copilot_home().is_some_and(|dir| dir.is_dir()) || copilot_cache_file().is_some_and(|f| f.is_file()),
+        "copilot" => {
+            copilot_home().is_some_and(|dir| dir.is_dir())
+                || copilot_cache_file().is_some_and(|f| f.is_file())
+        }
         "cursor-agent" => under_home(".cursor/cli-config.json") || under_home(".cursor/auth.json"),
         "agy" => under_home(".gemini/antigravity-cli"),
         "kimi" => kimi_credentials_file().is_some(),
@@ -112,11 +123,20 @@ pub(crate) fn fetch(provider: &str, account: &str) -> Outcome {
         "agy" => agy_fetch(),
         "kimi" => kimi_fetch(),
         "grok" => grok_fetch(),
-        _ => Outcome::NoLimits { note: None, plan: None },
+        _ => Outcome::NoLimits {
+            note: None,
+            plan: None,
+        },
     }
 }
 
-fn reading(provider: &str, windows: Vec<Window>, plan: Option<String>, lines: Vec<UsageLine>, at: i64) -> Usage {
+fn reading(
+    provider: &str,
+    windows: Vec<Window>,
+    plan: Option<String>,
+    lines: Vec<UsageLine>,
+    at: i64,
+) -> Usage {
     Usage {
         provider: provider.into(),
         account: "system".into(),
@@ -129,7 +149,10 @@ fn reading(provider: &str, windows: Vec<Window>, plan: Option<String>, lines: Ve
 }
 
 fn no_limits(note: &str) -> Outcome {
-    Outcome::NoLimits { note: Some(note.to_string()), plan: None }
+    Outcome::NoLimits {
+        note: Some(note.to_string()),
+        plan: None,
+    }
 }
 
 /// A small JSON file the CLI owns, read without following it if it is huge.
@@ -139,7 +162,9 @@ fn read_json_file(path: &Path) -> Option<Value> {
         return None;
     }
     let mut text = String::new();
-    file.take(MAX_CREDENTIAL_FILE).read_to_string(&mut text).ok()?;
+    file.take(MAX_CREDENTIAL_FILE)
+        .read_to_string(&mut text)
+        .ok()?;
     serde_json::from_str(&text).ok()
 }
 
@@ -165,8 +190,16 @@ struct Answer {
 
 /// One request to a fixed provider endpoint: no redirects (a credential is
 /// never carried elsewhere), capped body, errors without the request in them.
-fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&Value>) -> Result<Answer, ()> {
-    let agent = ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).redirects(0).build();
+fn http(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&Value>,
+) -> Result<Answer, ()> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(REQUEST_TIMEOUT)
+        .redirects(0)
+        .build();
     let mut request = agent.request(method, url).set("Accept", "application/json");
     for (key, value) in headers {
         request = request.set(key, value);
@@ -182,13 +215,23 @@ fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&Value>)
     };
     let status = response.status();
     let retry_after = response.header("retry-after").map(str::to_string);
-    let html = response.header("content-type").is_some_and(|kind| kind.contains("text/html"));
+    let html = response
+        .header("content-type")
+        .is_some_and(|kind| kind.contains("text/html"));
     let mitigated = response.header("cf-mitigated").is_some();
     let mut text = String::new();
-    let _ = response.into_reader().take(MAX_BODY).read_to_string(&mut text);
+    let _ = response
+        .into_reader()
+        .take(MAX_BODY)
+        .read_to_string(&mut text);
     let body = serde_json::from_str(&text).ok();
     let edge_blocked = status == 403 && (mitigated || html);
-    Ok(Answer { status, body, retry_after, edge_blocked })
+    Ok(Answer {
+        status,
+        body,
+        retry_after,
+        edge_blocked,
+    })
 }
 
 /// The outcome every provider shares for refusals and failures; `None` for
@@ -196,15 +239,24 @@ fn http(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&Value>)
 fn refusal(answer: &Answer, provider: &str) -> Option<Outcome> {
     let now = now();
     if answer.edge_blocked {
-        return Some(Outcome::Stale { note: NOTE_EDGE_BLOCKED, backoff: backoff_secs(403, answer.retry_after.as_deref(), now) });
+        return Some(Outcome::Stale {
+            note: NOTE_EDGE_BLOCKED,
+            backoff: backoff_secs(403, answer.retry_after.as_deref(), now),
+        });
     }
     match answer.status {
         200..=299 => None,
-        429 => Some(Outcome::Stale { note: NOTE_RATE_LIMITED, backoff: backoff_secs(429, answer.retry_after.as_deref(), now) }),
+        429 => Some(Outcome::Stale {
+            note: NOTE_RATE_LIMITED,
+            backoff: backoff_secs(429, answer.retry_after.as_deref(), now),
+        }),
         401 | 403 => None,
         status => {
             log::warn!("{provider} usage check failed with HTTP {status}");
-            Some(Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 })
+            Some(Outcome::Stale {
+                note: NOTE_UNREACHABLE,
+                backoff: 0,
+            })
         }
     }
 }
@@ -214,7 +266,10 @@ fn refusal(answer: &Answer, provider: &str) -> Option<Outcome> {
 /// OpenCode's data folder: `$XDG_DATA_HOME/opencode`, else
 /// `~/.local/share/opencode`.
 fn opencode_data_dir() -> Option<PathBuf> {
-    match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute()) {
+    match std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+    {
         Some(dir) => Some(dir.join("opencode")),
         None => dirs::home_dir().map(|home| home.join(".local/share/opencode")),
     }
@@ -241,10 +296,16 @@ pub(crate) fn opencode_go_key(auth: Option<&Value>, env_key: Option<String>) -> 
     if let Some(key) = from_auth {
         return GoKey::Key(key.to_string());
     }
-    if let Some(key) = env_key.map(|key| key.trim().to_string()).filter(|key| !key.is_empty()) {
+    if let Some(key) = env_key
+        .map(|key| key.trim().to_string())
+        .filter(|key| !key.is_empty())
+    {
         return GoKey::Key(key);
     }
-    if auth.and_then(Value::as_object).is_some_and(|entries| !entries.is_empty()) {
+    if auth
+        .and_then(Value::as_object)
+        .is_some_and(|entries| !entries.is_empty())
+    {
         return GoKey::SignedInWithoutGo;
     }
     GoKey::None
@@ -252,18 +313,24 @@ pub(crate) fn opencode_go_key(auth: Option<&Value>, env_key: Option<String>) -> 
 
 /// The windows in OpenCode Go's usage answer.
 pub(crate) fn parse_opencode_go(root: &Value) -> Vec<Window> {
-    let Some(usage) = root.get("usage").filter(|u| u.is_object()) else { return Vec::new() };
-    [("rolling", "5-hour"), ("weekly", "Weekly"), ("monthly", "Monthly")]
-        .iter()
-        .filter_map(|(key, label)| {
-            let window = usage.get(*key).filter(|w| w.is_object())?;
-            Some(Window {
-                label: label.to_string(),
-                used_percent: percent(window.get("percent"))?,
-                resets_at: iso_seconds(window.get("resetsAt")),
-            })
+    let Some(usage) = root.get("usage").filter(|u| u.is_object()) else {
+        return Vec::new();
+    };
+    [
+        ("rolling", "5-hour"),
+        ("weekly", "Weekly"),
+        ("monthly", "Monthly"),
+    ]
+    .iter()
+    .filter_map(|(key, label)| {
+        let window = usage.get(*key).filter(|w| w.is_object())?;
+        Some(Window {
+            label: label.to_string(),
+            used_percent: percent(window.get("percent"))?,
+            resets_at: iso_seconds(window.get("resetsAt")),
         })
-        .collect()
+    })
+    .collect()
 }
 
 fn opencode_fetch() -> Outcome {
@@ -278,25 +345,50 @@ fn opencode_fetch() -> Outcome {
         GoKey::SignedInWithoutGo => return no_limits(NOTE_OPENCODE_NO_GO),
         GoKey::None => return no_limits(NOTE_OPENCODE_SIGNED_OUT),
     };
-    let Ok(answer) = http("GET", OPENCODE_GO_USAGE_URL, &[("Authorization", &format!("Bearer {key}"))], None) else {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+    let Ok(answer) = http(
+        "GET",
+        OPENCODE_GO_USAGE_URL,
+        &[("Authorization", &format!("Bearer {key}"))],
+        None,
+    ) else {
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     };
     drop(key);
     if let Some(outcome) = refusal(&answer, "opencode") {
         return outcome;
     }
-    let error_type = answer.body.as_ref().and_then(|b| b.pointer("/error/type")).and_then(Value::as_str);
+    let error_type = answer
+        .body
+        .as_ref()
+        .and_then(|b| b.pointer("/error/type"))
+        .and_then(Value::as_str);
     if answer.status == 403 || error_type == Some("EntitlementError") {
         return no_limits(NOTE_OPENCODE_NOT_SUBSCRIBED);
     }
     if answer.status == 401 || error_type == Some("AuthError") {
         return no_limits(NOTE_OPENCODE_SIGN_IN);
     }
-    let windows = answer.body.as_ref().map(parse_opencode_go).unwrap_or_default();
+    let windows = answer
+        .body
+        .as_ref()
+        .map(parse_opencode_go)
+        .unwrap_or_default();
     if windows.is_empty() {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     }
-    Outcome::Reading(reading("opencode", windows, Some("Go".into()), Vec::new(), now()))
+    Outcome::Reading(reading(
+        "opencode",
+        windows,
+        Some("Go".into()),
+        Vec::new(),
+        now(),
+    ))
 }
 
 // ── GitHub Copilot ───────────────────────────────────────────────────────────
@@ -326,7 +418,11 @@ pub(crate) fn copilot_identity(config: &Value) -> Option<(String, String)> {
     let host = user
         .get("host")
         .and_then(Value::as_str)
-        .map(|host| host.trim().trim_start_matches("https://").trim_end_matches('/'))
+        .map(|host| {
+            host.trim()
+                .trim_start_matches("https://")
+                .trim_end_matches('/')
+        })
         .filter(|host| !host.is_empty())
         .unwrap_or("github.com");
     Some((login.to_string(), host.to_string()))
@@ -337,12 +433,17 @@ fn valid_host(host: &str) -> bool {
     !host.is_empty()
         && host.len() <= 253
         && !host.starts_with(['-', '.'])
-        && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
 /// "individual" → plan names people know.
 fn copilot_plan(root: &Value) -> Option<String> {
-    let sku = root.get("access_type_sku").and_then(Value::as_str).unwrap_or_default();
+    let sku = root
+        .get("access_type_sku")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if sku.contains("free") {
         return Some("Free".into());
     }
@@ -365,25 +466,41 @@ pub(crate) fn parse_copilot(root: &Value) -> (Vec<Window>, Option<String>) {
             .map(|at| at.and_utc().timestamp())
     });
     let mut windows = Vec::new();
-    for (key, label) in [("premium_interactions", "Premium requests"), ("chat", "Chat"), ("completions", "Completions")] {
-        let Some(snapshot) = root.pointer(&format!("/quota_snapshots/{key}")).filter(|s| s.is_object()) else {
+    for (key, label) in [
+        ("premium_interactions", "Premium requests"),
+        ("chat", "Chat"),
+        ("completions", "Completions"),
+    ] {
+        let Some(snapshot) = root
+            .pointer(&format!("/quota_snapshots/{key}"))
+            .filter(|s| s.is_object())
+        else {
             continue;
         };
         if snapshot.get("unlimited").and_then(Value::as_bool) == Some(true) {
             continue;
         }
-        let entitlement = snapshot.get("entitlement").and_then(Value::as_f64).unwrap_or(0.0);
+        let entitlement = snapshot
+            .get("entitlement")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
         let remaining = snapshot.get("remaining").and_then(Value::as_f64);
         // No allowance at all on this plan: not a limit to watch.
         if entitlement <= 0.0 {
             continue;
         }
         let used = match (remaining, percent(snapshot.get("percent_remaining"))) {
-            (Some(remaining), _) => ((entitlement - remaining) / entitlement * 100.0).clamp(0.0, 100.0),
+            (Some(remaining), _) => {
+                ((entitlement - remaining) / entitlement * 100.0).clamp(0.0, 100.0)
+            }
             (None, Some(left)) => 100.0 - left,
             (None, None) => continue,
         };
-        windows.push(Window { label: label.into(), used_percent: used, resets_at: resets });
+        windows.push(Window {
+            label: label.into(),
+            used_percent: used,
+            resets_at: resets,
+        });
     }
     (windows, copilot_plan(root))
 }
@@ -401,7 +518,8 @@ pub(crate) fn copilot_cached(cache: &Value, login: Option<&str>, now: i64) -> Op
             let who = response.get("login").and_then(Value::as_str)?;
             let matches = login.is_none_or(|login| login.eq_ignore_ascii_case(who));
             let resets = iso_seconds(response.get("quota_reset_date_utc"));
-            let current = now - at <= COPILOT_CACHE_MAX_AGE && resets.is_none_or(|reset| reset > now);
+            let current =
+                now - at <= COPILOT_CACHE_MAX_AGE && resets.is_none_or(|reset| reset > now);
             (matches && current).then(|| (response.clone(), at))
         })
         .max_by_key(|(_, at)| *at)
@@ -426,7 +544,10 @@ fn copilot_fetch() -> Outcome {
         .and_then(|home| std::fs::read_to_string(home.join("config.json")).ok())
         .and_then(|text| parse_jsonc(&text))
         .and_then(|config| copilot_identity(&config));
-    let host = identity.as_ref().map_or("github.com", |(_, host)| host.as_str()).to_string();
+    let host = identity
+        .as_ref()
+        .map_or("github.com", |(_, host)| host.as_str())
+        .to_string();
     let login = identity.map(|(login, _)| login);
     let now = now();
     let mut mismatch = false;
@@ -434,11 +555,19 @@ fn copilot_fetch() -> Outcome {
         if let Some(answer) = gh_copilot_user(&host) {
             let who = answer.get("login").and_then(Value::as_str);
             match (login.as_deref(), who) {
-                (Some(expected), Some(who)) if !expected.eq_ignore_ascii_case(who) => mismatch = true,
+                (Some(expected), Some(who)) if !expected.eq_ignore_ascii_case(who) => {
+                    mismatch = true
+                }
                 _ => {
                     let (windows, plan) = parse_copilot(&answer);
                     if !windows.is_empty() || plan.is_some() {
-                        return Outcome::Reading(reading("copilot", windows, plan, Vec::new(), now));
+                        return Outcome::Reading(reading(
+                            "copilot",
+                            windows,
+                            plan,
+                            Vec::new(),
+                            now,
+                        ));
                     }
                 }
             }
@@ -454,7 +583,11 @@ fn copilot_fetch() -> Outcome {
             return Outcome::Reading(reading("copilot", windows, plan, Vec::new(), at));
         }
     }
-    no_limits(if mismatch { NOTE_COPILOT_OTHER_ACCOUNT } else { NOTE_COPILOT_SIGN_IN })
+    no_limits(if mismatch {
+        NOTE_COPILOT_OTHER_ACCOUNT
+    } else {
+        NOTE_COPILOT_SIGN_IN
+    })
 }
 
 // ── Cursor ───────────────────────────────────────────────────────────────────
@@ -463,9 +596,14 @@ fn copilot_fetch() -> Outcome {
 pub(crate) fn jwt_expiry(token: &str) -> Option<i64> {
     use base64::Engine as _;
     let payload = token.split('.').nth(1)?;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
     let claims: Value = serde_json::from_slice(&bytes).ok()?;
-    claims.get("exp").and_then(Value::as_f64).map(|exp| exp as i64)
+    claims
+        .get("exp")
+        .and_then(Value::as_f64)
+        .map(|exp| exp as i64)
 }
 
 fn usable_cursor_token(token: String) -> Option<String> {
@@ -500,12 +638,17 @@ fn cursor_home(account: &str) -> Option<PathBuf> {
 fn cursor_state_db(home: &Path) -> PathBuf {
     let rel = ["Cursor", "User", "globalStorage", "state.vscdb"];
     if cfg!(target_os = "macos") {
-        home.join("Library/Application Support").join(Path::new("").join(rel.iter().collect::<PathBuf>()))
+        home.join("Library/Application Support")
+            .join(Path::new("").join(rel.iter().collect::<PathBuf>()))
     } else if cfg!(target_os = "windows") {
-        let roaming = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData/Roaming"));
+        let roaming = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData/Roaming"));
         roaming.join(rel.iter().collect::<PathBuf>())
     } else {
-        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"));
         config.join(rel.iter().collect::<PathBuf>())
     }
 }
@@ -525,13 +668,12 @@ fn read_cursor_state(db: &Path) -> Option<(String, Option<String>)> {
     use diesel::sql_types::Nullable;
     let url = format!("file:{}?mode=ro", crate::agent_transcript::uri_path(db));
     let mut connection = diesel::SqliteConnection::establish(&url).ok()?;
-    let rows: Vec<ItemRow> = diesel::sql_query(
-        "SELECT key, value FROM ItemTable WHERE key IN (?1, ?2)",
-    )
-    .bind::<Text, _>("cursorAuth/accessToken")
-    .bind::<Text, _>("cursorAuth/stripeMembershipType")
-    .load(&mut connection)
-    .ok()?;
+    let rows: Vec<ItemRow> =
+        diesel::sql_query("SELECT key, value FROM ItemTable WHERE key IN (?1, ?2)")
+            .bind::<Text, _>("cursorAuth/accessToken")
+            .bind::<Text, _>("cursorAuth/stripeMembershipType")
+            .load(&mut connection)
+            .ok()?;
     let token = rows
         .iter()
         .find(|row| row.item_key == "cursorAuth/accessToken")
@@ -564,7 +706,9 @@ fn decrypt_cursor_sealed(sealed: &str, password: &str) -> Option<String> {
     if encoded.len() > ((8192 + 16 + 3) / 3) * 4 + 4 {
         return None;
     }
-    let blob = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+    let blob = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()?;
     if blob.len() < 3 + 16 || &blob[..3] != b"v10" {
         return None;
     }
@@ -606,37 +750,64 @@ fn security_cli(home: &Path, args: &[&str]) -> Option<String> {
 /// system login only — the generic Keychain entry. Isolated profiles
 /// never read the machine Keychain.
 fn cursor_token(home: &Path, isolated: bool) -> (CursorToken, Option<String>) {
-    let (stored, plan): (Option<String>, Option<String>) = read_cursor_state(&cursor_state_db(home))
-        .map(|(token, plan)| (Some(token), plan))
-        .unwrap_or_default();
+    let (stored, plan): (Option<String>, Option<String>) =
+        read_cursor_state(&cursor_state_db(home))
+            .map(|(token, plan)| (Some(token), plan))
+            .unwrap_or_default();
     if let Some(raw) = stored {
         if let Some(token) = usable_cursor_token(raw.clone()) {
             return (CursorToken::File(token), plan);
         }
         if !isolated && is_cursor_sealed(&raw) {
-            if let Some(password) = security_cli(home, &["find-generic-password", "-s", "Cursor Safe Storage", "-a", "Cursor", "-w"]) {
-                if let Some(token) = decrypt_cursor_sealed(&raw, &password).and_then(usable_cursor_token) {
+            if let Some(password) = security_cli(
+                home,
+                &[
+                    "find-generic-password",
+                    "-s",
+                    "Cursor Safe Storage",
+                    "-a",
+                    "Cursor",
+                    "-w",
+                ],
+            ) {
+                if let Some(token) =
+                    decrypt_cursor_sealed(&raw, &password).and_then(usable_cursor_token)
+                {
                     return (CursorToken::File(token), plan);
                 }
             }
         }
     }
     if let Some(token) = read_json_file(&home.join(".cursor/auth.json"))
-        .and_then(|auth| auth.get("accessToken").and_then(Value::as_str).map(str::to_string))
+        .and_then(|auth| {
+            auth.get("accessToken")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         .and_then(usable_cursor_token)
     {
         return (CursorToken::File(token), plan);
     }
     if !isolated {
-        if let Some(token) = security_cli(home, &["find-generic-password", "-s", "cursor-access-token", "-w"])
-            .and_then(usable_cursor_token)
+        if let Some(token) = security_cli(
+            home,
+            &["find-generic-password", "-s", "cursor-access-token", "-w"],
+        )
+        .and_then(usable_cursor_token)
         {
             return (CursorToken::File(token), plan);
         }
     }
-    let signed_in = read_json_file(&home.join(".cursor/cli-config.json"))
-        .is_some_and(|config| config.get("authInfo").is_some_and(|info| info.get("email").is_some()));
-    if signed_in { (CursorToken::KeychainOnly, plan) } else { (CursorToken::Nothing, plan) }
+    let signed_in = read_json_file(&home.join(".cursor/cli-config.json")).is_some_and(|config| {
+        config
+            .get("authInfo")
+            .is_some_and(|info| info.get("email").is_some())
+    });
+    if signed_in {
+        (CursorToken::KeychainOnly, plan)
+    } else {
+        (CursorToken::Nothing, plan)
+    }
 }
 
 /// Which kind of Cursor sign-in this machine has (tests).
@@ -658,13 +829,23 @@ fn millis(value: Option<&Value>) -> Option<i64> {
 /// The windows in Cursor's `GetCurrentPeriodUsage` answer.
 pub(crate) fn parse_cursor_usage(root: &Value) -> Vec<Window> {
     let resets = millis(root.get("billingCycleEnd"));
-    let Some(plan) = root.get("planUsage").filter(|p| p.is_object()) else { return Vec::new() };
-    [("totalPercentUsed", "Monthly"), ("autoPercentUsed", "Monthly · Auto"), ("apiPercentUsed", "Monthly · Other models")]
-        .iter()
-        .filter_map(|(key, label)| {
-            Some(Window { label: label.to_string(), used_percent: percent(plan.get(*key))?, resets_at: resets })
+    let Some(plan) = root.get("planUsage").filter(|p| p.is_object()) else {
+        return Vec::new();
+    };
+    [
+        ("totalPercentUsed", "Monthly"),
+        ("autoPercentUsed", "Monthly · Auto"),
+        ("apiPercentUsed", "Monthly · Other models"),
+    ]
+    .iter()
+    .filter_map(|(key, label)| {
+        Some(Window {
+            label: label.to_string(),
+            used_percent: percent(plan.get(*key))?,
+            resets_at: resets,
         })
-        .collect()
+    })
+    .collect()
 }
 
 fn cursor_fetch(account: &str) -> Outcome {
@@ -682,9 +863,15 @@ fn cursor_fetch(account: &str) -> Outcome {
     }
     let bearer = format!("Bearer {token}");
     drop(token);
-    let headers = [("Authorization", bearer.as_str()), ("Connect-Protocol-Version", "1")];
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Connect-Protocol-Version", "1"),
+    ];
     let Ok(answer) = http("POST", CURSOR_USAGE_URL, &headers, Some(&json!({}))) else {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     };
     if let Some(outcome) = refusal(&answer, "cursor") {
         return outcome;
@@ -692,16 +879,27 @@ fn cursor_fetch(account: &str) -> Outcome {
     if matches!(answer.status, 401 | 403) {
         return no_limits(NOTE_CURSOR_SIGN_IN);
     }
-    let windows = answer.body.as_ref().map(parse_cursor_usage).unwrap_or_default();
+    let windows = answer
+        .body
+        .as_ref()
+        .map(parse_cursor_usage)
+        .unwrap_or_default();
     if windows.is_empty() {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     }
     let plan = stored_plan.map(|plan| title_case(&plan)).or_else(|| {
         http("POST", CURSOR_PLAN_URL, &headers, Some(&json!({})))
             .ok()
             .filter(|answer| answer.status == 200)
             .and_then(|answer| answer.body)
-            .and_then(|body| body.pointer("/planInfo/planName").and_then(Value::as_str).map(str::to_string))
+            .and_then(|body| {
+                body.pointer("/planInfo/planName")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
             .filter(|plan| !plan.trim().is_empty())
     });
     Outcome::Reading(reading("cursor-agent", windows, plan, Vec::new(), now()))
@@ -736,16 +934,44 @@ pub(crate) fn parse_agy_usage(root: &Value) -> Option<Vec<Window>> {
         return None;
     }
     let mut windows = Vec::new();
-    let groups = root.pointer("/command/data/groups").and_then(Value::as_array)?;
+    let groups = root
+        .pointer("/command/data/groups")
+        .and_then(Value::as_array)?;
     for (index, group) in groups.iter().enumerate() {
-        let group_name = group.get("name").and_then(Value::as_str).unwrap_or_default().trim();
-        for bucket in group.get("buckets").and_then(Value::as_array).into_iter().flatten() {
-            let Some(left) = bucket.get("remaining_fraction").and_then(Value::as_f64).filter(|f| f.is_finite()) else {
+        let group_name = group
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        for bucket in group
+            .get("buckets")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(left) = bucket
+                .get("remaining_fraction")
+                .and_then(Value::as_f64)
+                .filter(|f| f.is_finite())
+            else {
                 continue;
             };
-            let name = bucket.get("name").and_then(Value::as_str).unwrap_or("Limit");
-            let base = agy_window_label(bucket.get("window").and_then(Value::as_str).unwrap_or_default(), name);
-            let label = if index == 0 || group_name.is_empty() { base } else { format!("{base} · {group_name}") };
+            let name = bucket
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("Limit");
+            let base = agy_window_label(
+                bucket
+                    .get("window")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                name,
+            );
+            let label = if index == 0 || group_name.is_empty() {
+                base
+            } else {
+                format!("{base} · {group_name}")
+            };
             windows.push(Window {
                 label,
                 used_percent: ((1.0 - left) * 100.0).clamp(0.0, 100.0),
@@ -761,18 +987,35 @@ fn agy_fetch() -> Outcome {
     let _ = std::fs::create_dir_all(&scratch);
     let mut command = crate::host_tools::command("agy");
     command
-        .args(["-p", "/usage", "--output-format", "json", "--print-timeout", "20s"])
+        .args([
+            "-p",
+            "/usage",
+            "--output-format",
+            "json",
+            "--print-timeout",
+            "20s",
+        ])
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .current_dir(&scratch);
     let Some((_, output)) = run_with_timeout(command, AGY_TIMEOUT) else {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     };
-    let parsed = serde_json::from_slice::<Value>(&output).ok().map(|root| parse_agy_usage(&root));
+    let parsed = serde_json::from_slice::<Value>(&output)
+        .ok()
+        .map(|root| parse_agy_usage(&root));
     match parsed {
-        Some(Some(windows)) if !windows.is_empty() => Outcome::Reading(reading("agy", windows, None, Vec::new(), now())),
+        Some(Some(windows)) if !windows.is_empty() => {
+            Outcome::Reading(reading("agy", windows, None, Vec::new(), now()))
+        }
         // Signed out, too old for `/usage`, or it answered something else:
         // say so and don't run it again soon.
-        _ => Outcome::Stale { note: NOTE_ANTIGRAVITY, backoff: AGY_FAILURE_BACKOFF },
+        _ => Outcome::Stale {
+            note: NOTE_ANTIGRAVITY,
+            backoff: AGY_FAILURE_BACKOFF,
+        },
     }
 }
 
@@ -780,7 +1023,9 @@ fn agy_fetch() -> Outcome {
 
 fn kimi_credentials_file() -> Option<PathBuf> {
     let homes = [
-        std::env::var_os("KIMI_CODE_HOME").map(PathBuf::from).filter(|dir| dir.is_absolute()),
+        std::env::var_os("KIMI_CODE_HOME")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute()),
         dirs::home_dir().map(|home| home.join(".kimi-code")),
         dirs::home_dir().map(|home| home.join(".kimi")),
     ];
@@ -800,7 +1045,11 @@ fn kimi_number(value: Option<&Value>) -> Option<f64> {
 fn kimi_minutes(window: Option<&Value>) -> Option<i64> {
     let window = window?;
     let duration = kimi_number(window.get("duration"))?;
-    let unit = window.get("timeUnit").and_then(Value::as_str).unwrap_or_default().to_uppercase();
+    let unit = window
+        .get("timeUnit")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_uppercase();
     let minutes = if unit.contains("MINUTE") {
         duration
     } else if unit.contains("HOUR") {
@@ -820,7 +1069,8 @@ fn kimi_detail(detail: Option<&Value>) -> Option<(f64, Option<i64>)> {
     let limit = kimi_number(detail.get("limit")).filter(|limit| *limit > 0.0)?;
     let used = kimi_number(detail.get("used"))
         .or_else(|| kimi_number(detail.get("remaining")).map(|remaining| limit - remaining))?;
-    let resets = iso_seconds(detail.get("resetTime")).or_else(|| iso_seconds(detail.get("resetAt")));
+    let resets =
+        iso_seconds(detail.get("resetTime")).or_else(|| iso_seconds(detail.get("resetAt")));
     Some(((used / limit * 100.0).clamp(0.0, 100.0), resets))
 }
 
@@ -829,18 +1079,33 @@ fn kimi_detail(detail: Option<&Value>) -> Option<(f64, Option<i64>)> {
 pub(crate) fn parse_kimi_usage(root: &Value) -> Vec<Window> {
     let mut windows = Vec::new();
     let mut session: Option<(i64, f64, Option<i64>)> = None;
-    for limit in root.get("limits").and_then(Value::as_array).into_iter().flatten() {
+    for limit in root
+        .get("limits")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let minutes = kimi_minutes(limit.get("window")).unwrap_or(300);
-        let Some((used, resets)) = kimi_detail(limit.get("detail")) else { continue };
+        let Some((used, resets)) = kimi_detail(limit.get("detail")) else {
+            continue;
+        };
         if session.is_none_or(|(best, ..)| (minutes - 300).abs() < (best - 300).abs()) {
             session = Some((minutes, used, resets));
         }
     }
     if let Some((minutes, used, resets)) = session {
-        windows.push(Window { label: window_label(minutes), used_percent: used, resets_at: resets });
+        windows.push(Window {
+            label: window_label(minutes),
+            used_percent: used,
+            resets_at: resets,
+        });
     }
     if let Some((used, resets)) = kimi_detail(root.get("usage")) {
-        windows.push(Window { label: "Weekly".into(), used_percent: used, resets_at: resets });
+        windows.push(Window {
+            label: "Weekly".into(),
+            used_percent: used,
+            resets_at: resets,
+        });
     }
     if let Some(month) = root.pointer("/usages/limit_month_total") {
         if let Some(ratio) = kimi_number(month.get("used_ratio")) {
@@ -858,14 +1123,29 @@ fn kimi_fetch() -> Outcome {
     let Some(creds) = kimi_credentials_file().and_then(|file| read_json_file(&file)) else {
         return no_limits(NOTE_KIMI_SIGN_IN);
     };
-    let token = creds.get("access_token").and_then(Value::as_str).unwrap_or_default().to_string();
-    let expires = creds.get("expires_at").and_then(Value::as_f64).map(|at| if at > 1e12 { at / 1000.0 } else { at } as i64);
+    let token = creds
+        .get("access_token")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let expires = creds
+        .get("expires_at")
+        .and_then(Value::as_f64)
+        .map(|at| if at > 1e12 { at / 1000.0 } else { at } as i64);
     drop(creds);
     if token.is_empty() || expires.is_some_and(|at| at <= now() + EXPIRY_SKEW) {
         return no_limits(NOTE_KIMI_SIGN_IN);
     }
-    let Ok(answer) = http("GET", KIMI_USAGE_URL, &[("Authorization", &format!("Bearer {token}"))], None) else {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+    let Ok(answer) = http(
+        "GET",
+        KIMI_USAGE_URL,
+        &[("Authorization", &format!("Bearer {token}"))],
+        None,
+    ) else {
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     };
     drop(token);
     if let Some(outcome) = refusal(&answer, "kimi") {
@@ -874,9 +1154,16 @@ fn kimi_fetch() -> Outcome {
     if matches!(answer.status, 401 | 403) {
         return no_limits(NOTE_KIMI_SIGN_IN);
     }
-    let windows = answer.body.as_ref().map(parse_kimi_usage).unwrap_or_default();
+    let windows = answer
+        .body
+        .as_ref()
+        .map(parse_kimi_usage)
+        .unwrap_or_default();
     if windows.is_empty() {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     }
     Outcome::Reading(reading("kimi", windows, None, Vec::new(), now()))
 }
@@ -894,7 +1181,11 @@ fn grok_auth_file() -> Option<PathBuf> {
 /// The Grok sign-in to use.
 #[derive(Debug, PartialEq)]
 pub(crate) enum GrokSession {
-    Token { key: String, user_id: Option<String>, expires_at: Option<i64> },
+    Token {
+        key: String,
+        user_id: Option<String>,
+        expires_at: Option<i64>,
+    },
     /// Only a Cursor-issued sign-in, which xAI's billing refuses.
     CursorOnly,
     None,
@@ -908,7 +1199,10 @@ impl GrokSession {
         }
         Some(GrokSession::Token {
             key: key.to_string(),
-            user_id: entry.get("user_id").and_then(Value::as_str).map(str::to_string),
+            user_id: entry
+                .get("user_id")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             expires_at: iso_seconds(entry.get("expires_at")),
         })
     }
@@ -921,15 +1215,20 @@ impl GrokSession {
 /// xAI's own sign-in first (a fresh one, else an expired one so the person
 /// is told to refresh it), other issuers only when xAI's is absent.
 pub(crate) fn grok_session(auth: &Value, now: i64) -> GrokSession {
-    let Some(entries) = auth.as_object() else { return GrokSession::None };
+    let Some(entries) = auth.as_object() else {
+        return GrokSession::None;
+    };
     let mut preferred_seen = false;
     let mut expired_preferred = None;
     let mut fallback = None;
     let mut cursor = false;
     for (name, entry) in entries {
-        let preferred = name == GROK_PREFERRED_ISSUER || name.starts_with(&format!("{GROK_PREFERRED_ISSUER}::"));
+        let preferred = name == GROK_PREFERRED_ISSUER
+            || name.starts_with(&format!("{GROK_PREFERRED_ISSUER}::"));
         preferred_seen |= preferred;
-        let Some(session) = GrokSession::from_entry(entry) else { continue };
+        let Some(session) = GrokSession::from_entry(entry) else {
+            continue;
+        };
         if name == GROK_CURSOR_SESSION {
             cursor = true;
         } else if preferred {
@@ -943,12 +1242,18 @@ pub(crate) fn grok_session(auth: &Value, now: i64) -> GrokSession {
     }
     expired_preferred
         .or(if preferred_seen { None } else { fallback })
-        .unwrap_or(if cursor { GrokSession::CursorOnly } else { GrokSession::None })
+        .unwrap_or(if cursor {
+            GrokSession::CursorOnly
+        } else {
+            GrokSession::None
+        })
 }
 
 fn grok_money(value: Option<&Value>) -> Option<f64> {
     let raw = value?.get("val")?;
-    raw.as_f64().or_else(|| raw.as_str()?.trim().parse().ok()).filter(|n: &f64| n.is_finite())
+    raw.as_f64()
+        .or_else(|| raw.as_str()?.trim().parse().ok())
+        .filter(|n: &f64| n.is_finite())
 }
 
 /// The windows and plan in Grok's billing answer.
@@ -960,11 +1265,22 @@ pub(crate) fn parse_grok_billing(root: &Value) -> (Vec<Window>, Option<String>) 
     let resets = iso_seconds(period_end);
     let mut windows = Vec::new();
     if let Some(used) = percent(config.get("creditUsagePercent")) {
-        windows.push(Window { label: "Weekly".into(), used_percent: used, resets_at: resets });
+        windows.push(Window {
+            label: "Weekly".into(),
+            used_percent: used,
+            resets_at: resets,
+        });
     }
-    if let (Some(limit), Some(used)) = (grok_money(config.get("monthlyLimit")), grok_money(config.get("used"))) {
+    if let (Some(limit), Some(used)) = (
+        grok_money(config.get("monthlyLimit")),
+        grok_money(config.get("used")),
+    ) {
         if limit > 0.0 {
-            windows.push(Window { label: "Monthly".into(), used_percent: (used / limit * 100.0).clamp(0.0, 100.0), resets_at: resets });
+            windows.push(Window {
+                label: "Monthly".into(),
+                used_percent: (used / limit * 100.0).clamp(0.0, 100.0),
+                resets_at: resets,
+            });
         }
     }
     let plan = config
@@ -991,12 +1307,18 @@ fn grok_fetch() -> Outcome {
     };
     let bearer = format!("Bearer {key}");
     drop(key);
-    let mut headers = vec![("Authorization", bearer.as_str()), ("X-XAI-Token-Auth", "xai-grok-cli")];
+    let mut headers = vec![
+        ("Authorization", bearer.as_str()),
+        ("X-XAI-Token-Auth", "xai-grok-cli"),
+    ];
     if let Some(user) = user_id.as_deref() {
         headers.push(("x-userid", user));
     }
     let Ok(answer) = http("GET", GROK_BILLING_URL, &headers, None) else {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     };
     if let Some(outcome) = refusal(&answer, "grok") {
         return outcome;
@@ -1004,9 +1326,16 @@ fn grok_fetch() -> Outcome {
     if matches!(answer.status, 401 | 403) {
         return no_limits(NOTE_GROK_SIGN_IN);
     }
-    let (windows, plan) = answer.body.as_ref().map(parse_grok_billing).unwrap_or_default();
+    let (windows, plan) = answer
+        .body
+        .as_ref()
+        .map(parse_grok_billing)
+        .unwrap_or_default();
     if windows.is_empty() {
-        return Outcome::NoLimits { note: Some(NOTE_GROK_CANT_REPORT.into()), plan };
+        return Outcome::NoLimits {
+            note: Some(NOTE_GROK_CANT_REPORT.into()),
+            plan,
+        };
     }
     Outcome::Reading(reading("grok", windows, plan, Vec::new(), now()))
 }
@@ -1025,10 +1354,19 @@ mod tests {
             "opencode-go": { "type": "api", "key": "go-key" },
             "openai": { "type": "oauth", "access": "x", "refresh": "y" }
         });
-        assert_eq!(opencode_go_key(Some(&auth), Some("env".into())), GoKey::Key("go-key".into()));
+        assert_eq!(
+            opencode_go_key(Some(&auth), Some("env".into())),
+            GoKey::Key("go-key".into())
+        );
         let without = json!({ "openai": { "type": "oauth", "access": "x" } });
-        assert_eq!(opencode_go_key(Some(&without), Some(" env ".into())), GoKey::Key("env".into()));
-        assert_eq!(opencode_go_key(Some(&without), None), GoKey::SignedInWithoutGo);
+        assert_eq!(
+            opencode_go_key(Some(&without), Some(" env ".into())),
+            GoKey::Key("env".into())
+        );
+        assert_eq!(
+            opencode_go_key(Some(&without), None),
+            GoKey::SignedInWithoutGo
+        );
         // An OAuth-shaped Go entry is not an API key.
         let odd = json!({ "opencode-go": { "type": "oauth", "key": "k" } });
         assert_eq!(opencode_go_key(Some(&odd), None), GoKey::SignedInWithoutGo);
@@ -1057,7 +1395,10 @@ mod tests {
             "// User settings belong in settings.json.\n// This file is managed automatically.\n{\n  \"lastLoggedInUser\": { \"login\": \"octo\", \"host\": \"https://github.com\" }\n}",
         )
         .unwrap();
-        assert_eq!(copilot_identity(&config), Some(("octo".into(), "github.com".into())));
+        assert_eq!(
+            copilot_identity(&config),
+            Some(("octo".into(), "github.com".into()))
+        );
         assert_eq!(copilot_identity(&json!({ "firstLaunchAt": "x" })), None);
         assert!(valid_host("github.com") && valid_host("ghe.example-co.com"));
         assert!(!valid_host("--hostname") && !valid_host("a b") && !valid_host(""));
@@ -1109,13 +1450,17 @@ mod tests {
         // Past its reset date, the cached quota no longer holds.
         let later = iso_seconds(Some(&json!("2027-01-02T00:00:00Z"))).unwrap();
         assert!(copilot_cached(&cache, Some("octo"), later).is_none());
-        assert_eq!(copilot_cached(&cache, None, now).unwrap().0["login"], "someone-else");
+        assert_eq!(
+            copilot_cached(&cache, None, now).unwrap().0["login"],
+            "someone-else"
+        );
     }
 
     #[test]
     fn reads_jwt_expiry_without_verifying() {
         use base64::Engine as _;
-        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"u","exp":1800000000}"#);
+        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(br#"{"sub":"u","exp":1800000000}"#);
         assert_eq!(jwt_expiry(&format!("h.{claims}.s")), Some(1_800_000_000));
         assert_eq!(jwt_expiry("not-a-jwt"), None);
     }
@@ -1142,7 +1487,10 @@ mod tests {
             "displayMessage": "You've used 0% of your included usage"
         });
         let windows = parse_cursor_usage(&body);
-        assert_eq!(labels(&windows), ["Monthly", "Monthly · Auto", "Monthly · Other models"]);
+        assert_eq!(
+            labels(&windows),
+            ["Monthly", "Monthly · Auto", "Monthly · Other models"]
+        );
         assert_eq!(windows[0].used_percent, 5.5);
         assert_eq!(windows[0].resets_at, Some(1_798_105_314));
         assert!(parse_cursor_usage(&json!({})).is_empty());
@@ -1163,7 +1511,10 @@ mod tests {
             ]}}
         });
         let windows = parse_agy_usage(&output).unwrap();
-        assert_eq!(labels(&windows), ["5-hour", "Weekly", "Weekly · Partner Models"]);
+        assert_eq!(
+            labels(&windows),
+            ["5-hour", "Weekly", "Weekly · Partner Models"]
+        );
         assert_eq!(windows[0].used_percent, 25.0);
         assert_eq!(windows[1].used_percent, 0.0);
         assert!((windows[2].used_percent - 60.0).abs() < 1e-9);
@@ -1201,7 +1552,11 @@ mod tests {
         });
         assert_eq!(
             grok_session(&auth, now),
-            GrokSession::Token { key: "xai".into(), user_id: Some("u1".into()), expires_at: iso_seconds(Some(&json!("2026-12-20T00:00:00Z"))) }
+            GrokSession::Token {
+                key: "xai".into(),
+                user_id: Some("u1".into()),
+                expires_at: iso_seconds(Some(&json!("2026-12-20T00:00:00Z")))
+            }
         );
         // An expired xAI sign-in is kept (to say "refresh it"), not swapped for another issuer.
         let expired = json!({
@@ -1209,9 +1564,17 @@ mod tests {
             "https://sso.example.test::client": { "key": "alt" }
         });
         let picked = grok_session(&expired, now);
-        assert!(matches!(&picked, GrokSession::Token { key, .. } if key == "xai") && !picked.fresh(now));
-        assert_eq!(grok_session(&json!({ "cursor::session": { "key": "c" } }), now), GrokSession::CursorOnly);
-        assert_eq!(grok_session(&json!({ "https://auth.x.ai": { "key": "" } }), now), GrokSession::None);
+        assert!(
+            matches!(&picked, GrokSession::Token { key, .. } if key == "xai") && !picked.fresh(now)
+        );
+        assert_eq!(
+            grok_session(&json!({ "cursor::session": { "key": "c" } }), now),
+            GrokSession::CursorOnly
+        );
+        assert_eq!(
+            grok_session(&json!({ "https://auth.x.ai": { "key": "" } }), now),
+            GrokSession::None
+        );
     }
 
     #[test]

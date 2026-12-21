@@ -105,10 +105,9 @@ impl VtActor for Interpreter {
         // onto a full stack evicts the oldest entry (protocol requirement);
         // the interpreter's own push is capacity-guarded, so evict here.
         if matches!(private, Some(b'>') | Some(b'=') | Some(b'<')) && action == b'u' {
-            let is_push = private == Some(b'>')
-                && (params.len() <= 1 || Self::param(params, 1, 1) == 4);
-            if is_push && self.keyboard_stack.len() >= super::emulator::KITTY_KEYBOARD_STACK_MAX
-            {
+            let is_push =
+                private == Some(b'>') && (params.len() <= 1 || Self::param(params, 1, 1) == 4);
+            if is_push && self.keyboard_stack.len() >= super::emulator::KITTY_KEYBOARD_STACK_MAX {
                 self.keyboard_stack.remove(0);
             }
             if private == Some(b'<') {

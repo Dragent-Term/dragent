@@ -5,8 +5,9 @@
 use super::terminal_helpers::*;
 use super::terminal_side_shell::*;
 use super::terminal_view::{
-    AltLeftGesture, AltPanAxis, TerminalView, BLOCK_LIST_BOTTOM_GAP_PX, BLOCK_MENU_EST_HEIGHT, CMD_HIST_CHROME_PX,
-    CMD_HIST_ROW_PX, RESIZE_PADDING_X, RESIZE_PADDING_Y, SCROLL_BOTTOM_EPSILON_PX,
+    AltLeftGesture, AltPanAxis, TerminalView, BLOCK_LIST_BOTTOM_GAP_PX, BLOCK_MENU_EST_HEIGHT,
+    CMD_HIST_CHROME_PX, CMD_HIST_ROW_PX, RESIZE_PADDING_X, RESIZE_PADDING_Y,
+    SCROLL_BOTTOM_EPSILON_PX,
 };
 use crate::agent::input_classifier::{
     heuristic::HeuristicInputClassifier, ClassifyContext, InputClassifier,
@@ -36,10 +37,9 @@ use crate::process_ext::NoWindow;
 use crate::setup::UiSettings;
 use crate::terminal::input::{
     alt_left_button_goes_to_app, encode_keystroke, encode_paste, map_pointer_to_cell,
-    modifiers_from_ui, mouse_event, mouse_reporting_allowed,
-    scroll_arrow_bytes, should_encode_wheel_as_mouse,
-    should_forward_key_to_pty_while_ai_panel_open, should_passthrough_mouse, wheel_button,
-    RichInputKeyContext,
+    modifiers_from_ui, mouse_event, mouse_reporting_allowed, scroll_arrow_bytes,
+    should_encode_wheel_as_mouse, should_forward_key_to_pty_while_ai_panel_open,
+    should_passthrough_mouse, wheel_button, RichInputKeyContext,
 };
 use crate::terminal::manager::TerminalManager;
 use crate::terminal::model::block_height_tree::BlockHeightIndex;
@@ -155,7 +155,10 @@ impl TerminalView {
         // you mean to copy, not an older selection in the output.
         for editor in [self.rich_input_editor.clone(), self.command_editor.clone()] {
             let selected = editor.read(ctx, |editor, app| {
-                editor.is_focused(app).then(|| editor.selected_text()).flatten()
+                editor
+                    .is_focused(app)
+                    .then(|| editor.selected_text())
+                    .flatten()
             });
             if let Some(text) = selected.filter(|t| !t.is_empty()) {
                 self.write_output_clipboard(text, ctx);
@@ -243,9 +246,9 @@ impl TerminalView {
         if text.is_empty() {
             return true;
         }
-        let term_mode = self
-            .model
-            .read(ctx, |m, _| m.with_core(|core| core.active_emulator().mode()));
+        let term_mode = self.model.read(ctx, |m, _| {
+            m.with_core(|core| core.active_emulator().mode())
+        });
         let bytes = crate::terminal::input::encode_paste(&text, term_mode);
         self.manager.writer().write(&bytes);
         true

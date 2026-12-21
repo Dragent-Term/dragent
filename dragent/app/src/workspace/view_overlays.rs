@@ -165,9 +165,13 @@ impl WorkspaceView {
                         .finish(),
                     )
                     .with_child(
-                        Text::new("Session ended".to_string(), ui, crate::theme::type_scale::display())
-                            .with_color(theme.main_text())
-                            .finish(),
+                        Text::new(
+                            "Session ended".to_string(),
+                            ui,
+                            crate::theme::type_scale::display(),
+                        )
+                        .with_color(theme.main_text())
+                        .finish(),
                     )
                     .with_child(
                         Text::new(message, ui, crate::theme::type_scale::large())
@@ -773,9 +777,13 @@ impl WorkspaceView {
                     .finish(),
             )
             .with_child(
-                Text::new(description.to_string(), ui, crate::theme::type_scale::body())
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    description.to_string(),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_child(input);
 
@@ -1266,9 +1274,13 @@ impl WorkspaceView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new("Still there?".to_string(), ui, crate::theme::type_scale::heading())
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        "Still there?".to_string(),
+                        ui,
+                        crate::theme::type_scale::heading(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 )
                 .with_child(
                     Text::new(

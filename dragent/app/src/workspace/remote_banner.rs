@@ -90,7 +90,10 @@ pub(crate) fn banner_state(snapshot: &MachineSnapshot) -> Option<BannerState> {
     // SSH is up but the workspace runtime stopped or died: the terminal
     // service, not the connection, is what needs attention.
     let runtime_down = snapshot.ssh == SshState::Connected
-        && matches!(snapshot.runtime, RuntimeState::Stopped | RuntimeState::Failed);
+        && matches!(
+            snapshot.runtime,
+            RuntimeState::Stopped | RuntimeState::Failed
+        );
     if snapshot.status == MachineStatus::Reconnecting {
         return Some(BannerState {
             kind: BannerKind::Reconnecting,
@@ -103,9 +106,10 @@ pub(crate) fn banner_state(snapshot: &MachineSnapshot) -> Option<BannerState> {
         return Some(BannerState {
             kind: BannerKind::RuntimeStopped,
             title: format!("Dragent stopped running on {name}"),
-            detail: snapshot.error.clone().or_else(|| {
-                Some("Restart it to use this project's terminals and agents.".into())
-            }),
+            detail: snapshot
+                .error
+                .clone()
+                .or_else(|| Some("Restart it to use this project's terminals and agents.".into())),
             busy: snapshot.pending.is_some(),
         });
     }
@@ -242,10 +246,7 @@ pub(crate) fn render(
     ))
 }
 
-fn hover(
-    mouse_states: &RefCell<HashMap<String, MouseStateHandle>>,
-    key: &str,
-) -> MouseStateHandle {
+fn hover(mouse_states: &RefCell<HashMap<String, MouseStateHandle>>, key: &str) -> MouseStateHandle {
     mouse_states
         .borrow_mut()
         .entry(key.to_string())
@@ -271,8 +272,17 @@ fn render_banner(
     let mut labels = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(1.0)
-        .with_child(mui::medium(ui, state.title.clone(), 13.0, theme.main_text()));
-    if let Some(detail) = state.detail.clone().filter(|detail| !detail.trim().is_empty()) {
+        .with_child(mui::medium(
+            ui,
+            state.title.clone(),
+            13.0,
+            theme.main_text(),
+        ));
+    if let Some(detail) = state
+        .detail
+        .clone()
+        .filter(|detail| !detail.trim().is_empty())
+    {
         labels = labels.with_child(mui::line(ui, detail, 12.0, theme.sub_text()));
     }
     Container::new(
@@ -431,7 +441,10 @@ mod tests {
         let reconnecting = state("Build box", MachineStatus::Reconnecting);
         assert_eq!(reconnecting.kind, BannerKind::Reconnecting);
         assert_eq!(reconnecting.title, "Reconnecting to Build box…");
-        assert_eq!(reconnecting.detail.as_deref(), Some("Dragent is retrying on its own."));
+        assert_eq!(
+            reconnecting.detail.as_deref(),
+            Some("Dragent is retrying on its own.")
+        );
 
         let mut unreachable = snapshot("Build box", MachineStatus::Error);
         unreachable.error = Some("Connection refused.".into());

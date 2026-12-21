@@ -5,9 +5,9 @@
 //! one, and Chat / Terminal choices that launch with everything picked.
 
 use warpui::elements::{
-    Align, ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment,
-    DispatchEventResult, Element, Empty, EventHandler, Expanded, Flex, MainAxisAlignment,
-    MainAxisSize, ParentElement, SavePosition, ScrollbarWidth, Shrinkable, Stack, Text,
+    Align, ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment, DispatchEventResult,
+    Element, Empty, EventHandler, Expanded, Flex, MainAxisAlignment, MainAxisSize, ParentElement,
+    SavePosition, ScrollbarWidth, Shrinkable, Stack, Text,
 };
 use warpui::fonts::FamilyId;
 use warpui::ViewHandle;
@@ -187,16 +187,20 @@ pub(crate) fn visible_picker_models(
         .filter(|(id, label)| {
             needle.is_empty()
                 || label.to_lowercase().contains(&needle)
-                || id.as_deref().is_some_and(|id| id.to_lowercase().contains(&needle))
+                || id
+                    .as_deref()
+                    .is_some_and(|id| id.to_lowercase().contains(&needle))
         })
         .collect();
     if rows.is_empty() && !needle.is_empty() {
         let custom = search.trim();
         let valid = match definition.builtin {
-            Some(super::action::PromptAgent::Dragent) | None => !custom.is_empty()
-                && custom
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "-._:/@[]".contains(c)),
+            Some(super::action::PromptAgent::Dragent) | None => {
+                !custom.is_empty()
+                    && custom
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "-._:/@[]".contains(c))
+            }
             Some(agent) => crate::cli::model::check(agent.command_key(), custom).is_ok(),
         };
         if valid {
@@ -216,10 +220,10 @@ fn picker_tooltip_top(
     hovered: bool,
     label: &str,
 ) -> Box<dyn Element> {
+    use warpui::elements::{ChildAnchor, OffsetPositioning, ParentAnchor, ParentOffsetBounds};
     use warpui::geometry::vector::vec2f;
     use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
     use warpui::ui_components::tool_tip::Tooltip;
-    use warpui::elements::{OffsetPositioning, ParentAnchor, ParentOffsetBounds, ChildAnchor};
     if !hovered {
         return child;
     }
@@ -227,7 +231,9 @@ fn picker_tooltip_top(
         font_family_id: Some(ui),
         font_size: Some(crate::theme::type_scale::small()),
         font_color: Some(theme.main_text()),
-        background: Some(warpui_core::elements::Fill::Solid(theme.sidebar_menu_background())),
+        background: Some(warpui_core::elements::Fill::Solid(
+            theme.sidebar_menu_background(),
+        )),
         border_color: Some(warpui_core::elements::Fill::Solid(theme.border())),
         border_width: Some(1.0),
         border_radius: Some(CornerRadius::with_all(Radius::Pixels(6.0))),
@@ -290,10 +296,9 @@ impl WorkspaceView {
                             label: format!("{provider} · {}", p.label),
                             short: p.label.clone(),
                             selection: dragent_host::agent_accounts::Selection::Profile(p.id),
-                            accent: p
-                                .accent
-                                .as_deref()
-                                .and_then(|a| crate::settings::agent_accounts::accent_color(theme, a)),
+                            accent: p.accent.as_deref().and_then(|a| {
+                                crate::settings::agent_accounts::accent_color(theme, a)
+                            }),
                         });
                     }
                     if cache.loading && cache.profiles.is_empty() {
@@ -374,11 +379,13 @@ impl WorkspaceView {
             let mut active_short = String::new();
             for account in &accounts {
                 let selected = account.selection == picker.account
-                    || (matches!(picker.account, dragent_host::agent_accounts::Selection::Inherit)
-                        && matches!(
-                            account.selection,
-                            dragent_host::agent_accounts::Selection::System
-                        ));
+                    || (matches!(
+                        picker.account,
+                        dragent_host::agent_accounts::Selection::Inherit
+                    ) && matches!(
+                        account.selection,
+                        dragent_host::agent_accounts::Selection::System
+                    ));
                 if selected {
                     active_short = account.short.clone();
                 }
@@ -391,10 +398,8 @@ impl WorkspaceView {
                 let selection = account.selection.clone();
                 let label = account.label.clone();
                 let accent = account.accent;
-                let is_system = matches!(
-                    selection,
-                    dragent_host::agent_accounts::Selection::System
-                );
+                let is_system =
+                    matches!(selection, dragent_host::agent_accounts::Selection::System);
                 let def_for_icon = definition.clone();
                 let label_for_tip = label.clone();
                 let underline_color = accent.unwrap_or(theme_owned.accent);
@@ -413,7 +418,9 @@ impl WorkspaceView {
                                 )
                                 .with_background_color(color)
                                 .with_border(Border::all(1.5).with_border_color(theme.background))
-                                .with_corner_radius(CornerRadius::with_all(Radius::Percentage(50.0)))
+                                .with_corner_radius(CornerRadius::with_all(Radius::Percentage(
+                                    50.0,
+                                )))
                                 .finish(),
                                 warpui::elements::OffsetPositioning::offset_from_parent(
                                     warpui::geometry::vector::vec2f(-1.0, -1.0),
@@ -464,7 +471,9 @@ impl WorkspaceView {
                 .on_click(move |ctx, _, _| {
                     ctx.dispatch_typed_action_for(
                         view_id,
-                        WorkspaceAction::AgentPickerSelectAccount { account: selection.clone() },
+                        WorkspaceAction::AgentPickerSelectAccount {
+                            account: selection.clone(),
+                        },
                     );
                 })
                 .finish();
@@ -515,7 +524,10 @@ impl WorkspaceView {
                 })
                 .with_cursor(Cursor::PointingHand)
                 .on_click(move |ctx, _, _| {
-                    ctx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseAgentAccountPicker);
+                    ctx.dispatch_typed_action_for(
+                        view_id,
+                        WorkspaceAction::CloseAgentAccountPicker,
+                    );
                 })
                 .finish(),
             );
@@ -611,13 +623,17 @@ impl WorkspaceView {
         let query_empty = picker.search.trim().is_empty();
         let any_favorite = rows.iter().any(|(id, _)| {
             id.as_ref().is_some_and(|id| {
-                favorites.iter().any(|f| f.agent == favorite_key && &f.model == id)
+                favorites
+                    .iter()
+                    .any(|f| f.agent == favorite_key && &f.model == id)
             })
         });
         let mut last_starred: Option<bool> = None;
         for (index, (id, label)) in rows.iter().enumerate() {
             let favorited = id.as_ref().is_some_and(|id| {
-                favorites.iter().any(|f| f.agent == favorite_key && &f.model == id)
+                favorites
+                    .iter()
+                    .any(|f| f.agent == favorite_key && &f.model == id)
             });
             if any_favorite && last_starred != Some(favorited) {
                 list = list.with_child(
@@ -675,15 +691,13 @@ impl WorkspaceView {
                             1.0,
                             Text::new(label.clone(), ui, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
-                                .with_style(
-                                    warpui::fonts::Properties::default().weight(
-                                        if selected {
-                                            warpui::fonts::Weight::Semibold
-                                        } else {
-                                            warpui::fonts::Weight::Normal
-                                        },
-                                    ),
-                                )
+                                .with_style(warpui::fonts::Properties::default().weight(
+                                    if selected {
+                                        warpui::fonts::Weight::Semibold
+                                    } else {
+                                        warpui::fonts::Weight::Normal
+                                    },
+                                ))
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
                                 .finish(),
@@ -696,7 +710,11 @@ impl WorkspaceView {
                             Text::new(
                                 format!(
                                     "{}{}",
-                                    if cfg!(target_os = "macos") { "⌘" } else { "Ctrl " },
+                                    if cfg!(target_os = "macos") {
+                                        "⌘"
+                                    } else {
+                                        "Ctrl "
+                                    },
                                     index + 1
                                 ),
                                 ui,
@@ -784,7 +802,9 @@ impl WorkspaceView {
             .on_click(move |ctx, _, _| {
                 ctx.dispatch_typed_action_for(
                     view_id,
-                    WorkspaceAction::AgentPickerSelectModel { model: model_id.clone() },
+                    WorkspaceAction::AgentPickerSelectModel {
+                        model: model_id.clone(),
+                    },
                 );
             })
             .finish();
@@ -854,7 +874,10 @@ impl WorkspaceView {
             let mouse = self
                 .new_tab_picker_mouse_states
                 .borrow_mut()
-                .entry(format!("alpicker-launch-{}", if chat { "chat" } else { "terminal" }))
+                .entry(format!(
+                    "alpicker-launch-{}",
+                    if chat { "chat" } else { "terminal" }
+                ))
                 .or_default()
                 .clone();
             Hoverable::new(mouse, move |state| {
@@ -862,12 +885,20 @@ impl WorkspaceView {
                 let hovered = state.is_hovered();
                 let (bg, fg) = if chat {
                     (
-                        if hovered { theme.surface_1() } else { warpui::color::ColorU::new(0, 0, 0, 0) },
+                        if hovered {
+                            theme.surface_1()
+                        } else {
+                            warpui::color::ColorU::new(0, 0, 0, 0)
+                        },
                         theme.main_text(),
                     )
                 } else {
                     (
-                        if hovered { theme.accent } else { theme.main_text() },
+                        if hovered {
+                            theme.accent
+                        } else {
+                            theme.main_text()
+                        },
                         theme.background,
                     )
                 };
@@ -1009,8 +1040,7 @@ impl WorkspaceView {
             )
             .with_background_color(theme.accent)
             .with_corner_radius({
-                let mut corners =
-                    CornerRadius::with_left(Radius::Pixels(TRACK_H / 2.0));
+                let mut corners = CornerRadius::with_left(Radius::Pixels(TRACK_H / 2.0));
                 corners.merge(CornerRadius::with_right(Radius::Pixels(
                     if at + 1 == count { TRACK_H / 2.0 } else { 0.0 },
                 )));
@@ -1028,11 +1058,12 @@ impl WorkspaceView {
             )
             .with_background_color(theme.surface_3())
             .with_corner_radius({
-                let mut corners =
-                    CornerRadius::with_right(Radius::Pixels(TRACK_H / 2.0));
-                corners.merge(CornerRadius::with_left(Radius::Pixels(
-                    if at == 0 { TRACK_H / 2.0 } else { 0.0 },
-                )));
+                let mut corners = CornerRadius::with_right(Radius::Pixels(TRACK_H / 2.0));
+                corners.merge(CornerRadius::with_left(Radius::Pixels(if at == 0 {
+                    TRACK_H / 2.0
+                } else {
+                    0.0
+                })));
                 corners
             })
             .finish(),
@@ -1182,5 +1213,4 @@ mod tests {
         assert_eq!(oc.first().map(String::as_str), Some(""));
         assert!(oc.iter().any(|s| s == "high"));
     }
-
 }

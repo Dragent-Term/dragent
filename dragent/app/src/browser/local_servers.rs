@@ -53,7 +53,8 @@ pub(crate) fn scan() -> Vec<LocalServer> {
         listening_ports::dev_servers()
             .into_iter()
             .filter_map(|server| {
-                let url = BrowserUrl::parse(&format!("http://localhost:{}", server.ports[0])).ok()?;
+                let url =
+                    BrowserUrl::parse(&format!("http://localhost:{}", server.ports[0])).ok()?;
                 Some(LocalServer {
                     url,
                     title: page_title(&server),
@@ -98,7 +99,11 @@ pub(crate) fn page_title(server: &crate::workspace::listening_ports::DevServer) 
     }
     let key = (server.pid, server.ports[0]);
     if let Some((at, title)) = titles().lock().ok()?.get(&key) {
-        let fresh = if title.is_some() { TITLE_FRESH } else { NO_TITLE_FRESH };
+        let fresh = if title.is_some() {
+            TITLE_FRESH
+        } else {
+            NO_TITLE_FRESH
+        };
         if at.elapsed() < fresh {
             return title.clone();
         }
@@ -124,8 +129,12 @@ fn fetch_title(port: u16) -> Option<String> {
     ]
     .iter()
     .find_map(|address| TcpStream::connect_timeout(address, Duration::from_millis(300)).ok())?;
-    stream.set_read_timeout(Some(Duration::from_millis(800))).ok()?;
-    stream.set_write_timeout(Some(Duration::from_millis(300))).ok()?;
+    stream
+        .set_read_timeout(Some(Duration::from_millis(800)))
+        .ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_millis(300)))
+        .ok()?;
     let request = format!(
         "GET / HTTP/1.0\r\nHost: localhost:{port}\r\nAccept: text/html\r\nUser-Agent: Dragent\r\nConnection: close\r\n\r\n"
     );

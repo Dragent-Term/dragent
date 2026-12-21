@@ -2,12 +2,14 @@
 //! 1500-line limit; private items raised to `pub(super)`, `super::`
 //! paths repointed one level up). No behaviour change.
 
-use std::path::{Path, PathBuf};
-use std::collections::BTreeMap;
-use serde::{Deserialize, Serialize};
+use super::{
+    auto_init::*, card::*, detected::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*,
+};
 use dragent_workspace_setup::config::{cleanup_hash, config_hash, setup_hash, WorkspaceConfig};
 use dragent_workspace_setup::paths::main_checkout_of;
-use super::{auto_init::*, card::*, detected::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 /// Where setup state lives for this organisation (init records,
 /// launches, and the config-trust file below).
@@ -60,7 +62,9 @@ pub(super) struct TrustedEntry {
 
 impl TrustedEntry {
     pub(super) fn setup_ok(&self, setup: &str, whole: &str) -> bool {
-        self.hash == setup || self.previous.iter().any(|old| old == setup) || self.legacy.iter().any(|old| old == whole)
+        self.hash == setup
+            || self.previous.iter().any(|old| old == setup)
+            || self.legacy.iter().any(|old| old == whole)
     }
 
     pub(super) fn cleanup_ok(&self, cleanup: &str, whole: &str) -> bool {
@@ -212,9 +216,7 @@ impl TrustedConfigs {
         let entry = self.repos.entry(main.to_string()).or_default();
         entry.split = true;
         if entry.cleanup_hash != hash && !entry.cleanup_hash.is_empty() {
-            entry
-                .cleanup_previous
-                .retain(|old| old != hash);
+            entry.cleanup_previous.retain(|old| old != hash);
             entry
                 .cleanup_previous
                 .insert(0, std::mem::take(&mut entry.cleanup_hash));
@@ -286,9 +288,7 @@ impl TrustedConfigs {
         let entry = self.folders.entry(key.to_string()).or_default();
         entry.split = true;
         if entry.cleanup_hash != hash && !entry.cleanup_hash.is_empty() {
-            entry
-                .cleanup_previous
-                .retain(|old| old != hash);
+            entry.cleanup_previous.retain(|old| old != hash);
             entry
                 .cleanup_previous
                 .insert(0, std::mem::take(&mut entry.cleanup_hash));
@@ -338,7 +338,9 @@ pub(super) fn project_trusted(worktree: &Path, main: &Path) -> bool {
 /// plus the anchor path. The same content at a different anchor, or
 /// changed content at the same anchor, is a different approval.
 pub(crate) fn folder_trust_key(anchor: &Path) -> String {
-    let canonical = anchor.canonicalize().unwrap_or_else(|_| anchor.to_path_buf());
+    let canonical = anchor
+        .canonicalize()
+        .unwrap_or_else(|_| anchor.to_path_buf());
     format!("local:{}", canonical.display())
 }
 
@@ -351,7 +353,9 @@ pub(crate) fn folder_trust_key(anchor: &Path) -> String {
 pub(crate) fn folder_config_trusted(anchor: &Path, config: &WorkspaceConfig) -> bool {
     let (setup, whole) = (setup_hash(config), config_hash(config));
     let trusted = TrustedConfigs::load();
-    let canonical = anchor.canonicalize().unwrap_or_else(|_| anchor.to_path_buf());
+    let canonical = anchor
+        .canonicalize()
+        .unwrap_or_else(|_| anchor.to_path_buf());
     trusted.is_folder_trusted(&folder_trust_key(anchor), &setup, &whole)
         || trusted.is_trusted(&main_id(&canonical), &setup, &whole)
 }
@@ -371,7 +375,11 @@ pub(super) fn resolve_setup_trust(
     project_trusted: bool,
     persist: &dyn Fn(&TrustedConfigs) -> bool,
 ) -> (bool, bool) {
-    let (setup, cleanup, whole) = (setup_hash(config), cleanup_hash(config), config_hash(config));
+    let (setup, cleanup, whole) = (
+        setup_hash(config),
+        cleanup_hash(config),
+        config_hash(config),
+    );
     let (setup_ok, cleanup_ok, seeded) =
         store.trust_or_seed(main, &setup, &cleanup, &whole, project_trusted);
     if seeded && !persist(store) {
@@ -390,7 +398,9 @@ pub(super) fn seeded_trust_for(
     store: &mut TrustedConfigs,
 ) -> (bool, bool) {
     let trusted = project_trusted(worktree, main);
-    resolve_setup_trust(store, &main_id(main), config, trusted, &|store| store.save())
+    resolve_setup_trust(store, &main_id(main), config, trusted, &|store| {
+        store.save()
+    })
 }
 
 /// Whether this exact setup content was approved: split setup-hash

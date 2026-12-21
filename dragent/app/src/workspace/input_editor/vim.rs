@@ -452,17 +452,16 @@ impl InputEditor {
                 InputMode::RenameGroup { root, group } => {
                     let root = root.clone();
                     let group = group.clone();
-                    ctx.dispatch_typed_action_deferred(WorkspaceAction::CommitWorkspaceGroupRename {
-                        root,
-                        group,
-                    });
+                    ctx.dispatch_typed_action_deferred(
+                        WorkspaceAction::CommitWorkspaceGroupRename { root, group },
+                    );
                     return;
                 }
                 InputMode::RenameWorkspaceTab(workspace_tab_id) => {
                     let workspace_tab_id = *workspace_tab_id;
-                    ctx.dispatch_typed_action_deferred(
-                        WorkspaceAction::CommitRenameWorkspaceTab { workspace_tab_id },
-                    );
+                    ctx.dispatch_typed_action_deferred(WorkspaceAction::CommitRenameWorkspaceTab {
+                        workspace_tab_id,
+                    });
                     return;
                 }
                 InputMode::LanguageRename { cursor } => {

@@ -37,7 +37,14 @@ impl RemoteConnection {
         }
         let mut command = self.host.command_with_secret(self.secret.as_ref())?;
         command
-            .args(["-C", "-T", "-o", "ControlMaster=no", "-o", "ControlPath=none"])
+            .args([
+                "-C",
+                "-T",
+                "-o",
+                "ControlMaster=no",
+                "-o",
+                "ControlPath=none",
+            ])
             .arg("--")
             .arg(&self.host.host)
             .arg(format!("sh -c {}", quote(script)))
@@ -46,6 +53,9 @@ impl RemoteConnection {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let child = command.spawn().map_err(|e| e.to_string())?;
-        Ok(Followed { child, _ssh: command })
+        Ok(Followed {
+            child,
+            _ssh: command,
+        })
     }
 }

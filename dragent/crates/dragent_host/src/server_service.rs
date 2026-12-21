@@ -4,8 +4,8 @@ use super::transport::{Listener, Stream};
 use std::collections::HashMap;
 
 use std::sync::{
-    Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    Arc, Mutex,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -13,7 +13,9 @@ use rand::RngCore;
 
 use super::discovery;
 use super::protocol::*;
-use super::server::{broadcast, generate_host_id, generate_token, now_ms, Shared, HOST_SOCKET_FILENAME};
+use super::server::{
+    broadcast, generate_host_id, generate_token, now_ms, Shared, HOST_SOCKET_FILENAME,
+};
 use super::server_agents::*;
 use super::server_connection::handle_connection;
 
@@ -119,12 +121,7 @@ pub(crate) fn watch_for_self_exit(shared: Arc<Shared>) {
         if let Some(state) = strikes.observe(state) {
             break SelfExit::Unreachable(state);
         }
-        if idle_long_enough(
-            connections,
-            idle,
-            idle_after,
-            || holds_work(&shared),
-        ) {
+        if idle_long_enough(connections, idle, idle_after, || holds_work(&shared)) {
             shared.idle_exit.store(true, Ordering::SeqCst);
             break SelfExit::Idle;
         }
@@ -331,7 +328,9 @@ pub(crate) fn run_service() -> anyhow::Result<()> {
     {
         let shared = shared.clone();
         std::thread::spawn(move || {
-            let sessions = TeamSessions { shared: shared.clone() };
+            let sessions = TeamSessions {
+                shared: shared.clone(),
+            };
             super::team_courier::run(&sessions, &|| shared.shutdown.load(Ordering::SeqCst));
         });
     }
@@ -341,7 +340,9 @@ pub(crate) fn run_service() -> anyhow::Result<()> {
     {
         let shared = shared.clone();
         std::thread::spawn(move || {
-            let terminals = TeamSessions { shared: shared.clone() };
+            let terminals = TeamSessions {
+                shared: shared.clone(),
+            };
             let mut watch = super::agent_quiet::Watch::default();
             while !shared.shutdown.load(Ordering::SeqCst) {
                 let agents = super::agent_sessions::unsettled();

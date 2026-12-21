@@ -3,7 +3,7 @@
 //! `client.rs`; behaviour unchanged.
 use super::{HostClient, TerminalChunk};
 use crate::protocol::{
-    PROTOCOL_VERSION, Request, RequestEnvelope, Response, TerminalSession, WorktreeHome,
+    Request, RequestEnvelope, Response, TerminalSession, WorktreeHome, PROTOCOL_VERSION,
 };
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -55,7 +55,16 @@ impl HostClient {
         rows: u16,
         shell: Option<&str>,
     ) -> Result<crate::protocol::TerminalSession, String> {
-        self.create_terminal_with_env(workspace_id, worktree_id, command, cwd, cols, rows, shell, None)
+        self.create_terminal_with_env(
+            workspace_id,
+            worktree_id,
+            command,
+            cwd,
+            cols,
+            rows,
+            shell,
+            None,
+        )
     }
 
     /// Like [`Self::create_terminal_with_shell`], plus extra variables in
@@ -435,11 +444,12 @@ mod combined_create_tests {
         seen: Arc<Mutex<Vec<String>>>,
     ) -> std::thread::JoinHandle<()> {
         std::thread::spawn(move || loop {
-            let Ok(stream) = listener.accept() else { return };
+            let Ok(stream) = listener.accept() else {
+                return;
+            };
             let seen = seen.clone();
             std::thread::spawn(move || {
-                let Ok(env) = crate::protocol::read_message::<RequestEnvelope>(&mut &stream)
-                else {
+                let Ok(env) = crate::protocol::read_message::<RequestEnvelope>(&mut &stream) else {
                     return;
                 };
                 let (label, reply) = match &env.request {
@@ -525,7 +535,14 @@ mod combined_create_tests {
         let _host = fake_host(listener, true, false, seen.clone());
         let root = std::env::temp_dir();
         let (workspace_id, home, session) = client
-            .create_tab_terminal(&root.to_string_lossy(), &root.to_string_lossy(), None, None, 80, 24)
+            .create_tab_terminal(
+                &root.to_string_lossy(),
+                &root.to_string_lossy(),
+                None,
+                None,
+                80,
+                24,
+            )
             .expect("combined create");
         assert_eq!(workspace_id, "ws-1");
         assert_eq!(home.id, "home-1");
@@ -541,14 +558,26 @@ mod combined_create_tests {
         let _host = fake_host(listener, false, false, seen.clone());
         let root = std::env::temp_dir();
         let (workspace_id, home, session) = client
-            .create_tab_terminal(&root.to_string_lossy(), &root.to_string_lossy(), None, None, 80, 24)
+            .create_tab_terminal(
+                &root.to_string_lossy(),
+                &root.to_string_lossy(),
+                None,
+                None,
+                80,
+                24,
+            )
             .expect("legacy create");
         assert_eq!(workspace_id, "ws-1");
         assert_eq!(home.id, "home-1");
         assert_eq!(session.id, "term-1");
         assert_eq!(
             labels(&seen),
-            vec!["get-host-info", "create-workspace", "ensure-home", "create-terminal"]
+            vec![
+                "get-host-info",
+                "create-workspace",
+                "ensure-home",
+                "create-terminal"
+            ]
         );
     }
 

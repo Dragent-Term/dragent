@@ -20,7 +20,12 @@ impl E2eeHost {
         let screen = match h.route.authority.screen() {
             Ok(s) => s,
             Err(_) => {
-                return self.send_reply_for(chan, reply_id, "terminal.subscribe", Err(Failure::Unavailable))
+                return self.send_reply_for(
+                    chan,
+                    reply_id,
+                    "terminal.subscribe",
+                    Err(Failure::Unavailable),
+                )
             }
         };
         let mut sends = self.send_reply(chan, reply_id, Ok(json!({"subscribed": true})));
@@ -81,7 +86,12 @@ impl E2eeHost {
             );
             spawn_term_reader(
                 sink,
-                TermEventKey { chan, phone, handle, gen },
+                TermEventKey {
+                    chan,
+                    phone,
+                    handle,
+                    gen,
+                },
                 route.authority.clone(),
                 screen.output_offset,
                 stop,
@@ -150,7 +160,14 @@ impl E2eeHost {
                 // the plaintext host did. Never append across a gap.
                 if reason == "gap" && restarts < MAX_TERM_RESTARTS {
                     if let Ok(screen) = h.route.authority.screen() {
-                        return self.seed_and_tail(ev.chan, ev.phone, ev.handle, &h.route, &screen, restarts + 1);
+                        return self.seed_and_tail(
+                            ev.chan,
+                            ev.phone,
+                            ev.handle,
+                            &h.route,
+                            &screen,
+                            restarts + 1,
+                        );
                     }
                 }
                 Vec::new()
@@ -190,7 +207,10 @@ impl E2eeHost {
             // Keep the most recent bytes that fit; count omitted newlines
             // as the declared line loss (never silent).
             let keep = &seed[seed.len() - MAX_RAW..];
-            let omitted_lines = seed[..seed.len() - MAX_RAW].iter().filter(|&&b| b == b'\n').count();
+            let omitted_lines = seed[..seed.len() - MAX_RAW]
+                .iter()
+                .filter(|&&b| b == b'\n')
+                .count();
             (keep.to_vec(), omitted_lines)
         } else {
             (seed.to_vec(), 0)

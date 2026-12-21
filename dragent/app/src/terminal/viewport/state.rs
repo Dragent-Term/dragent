@@ -215,7 +215,7 @@ impl ViewportState {
                     }
                     BlockListEntry::Bootstrap { .. } => VisibleEntryKind::Bootstrap,
                     BlockListEntry::ViewportClearGap { .. } => VisibleEntryKind::ViewportClearGap,
-                                BlockListEntry::LivePrompt { .. } => VisibleEntryKind::LivePrompt,
+                    BlockListEntry::LivePrompt { .. } => VisibleEntryKind::LivePrompt,
                 };
                 VisibleEntry {
                     tree_index: ie.tree_index,
@@ -227,7 +227,8 @@ impl ViewportState {
             })
             .collect();
 
-        let visible_content_height_px = (total - scroll_top).clamp(0.0, viewport_height_px.max(0.0));
+        let visible_content_height_px =
+            (total - scroll_top).clamp(0.0, viewport_height_px.max(0.0));
         Self {
             visible_entries,
             scroll_offset_px: scroll_top,
@@ -444,7 +445,16 @@ mod tests {
             })
             .collect();
         let mut idx = BlockHeightIndex::new();
-        idx.rebuild_from(&blocks, 0.0, 0.0, None, false, 0.0, 14.0, BLOCK_BOTTOM_PADDING_PX);
+        idx.rebuild_from(
+            &blocks,
+            0.0,
+            0.0,
+            None,
+            false,
+            0.0,
+            14.0,
+            BLOCK_BOTTOM_PADDING_PX,
+        );
         for &(id, h) in heights {
             idx.set_block_height(id, h);
         }

@@ -6,7 +6,9 @@ use std::process::Stdio;
 
 use serde_json::{json, Value};
 
-use crate::integrations::items::{branch_for, clip, updated_ms, with_comments, Draft, Item, ItemState, StateCategory};
+use crate::integrations::items::{
+    branch_for, clip, updated_ms, with_comments, Draft, Item, ItemState, StateCategory,
+};
 use crate::integrations::{Connection, Provider, Source, Status};
 use crate::process_ext::NoWindow;
 
@@ -19,9 +21,8 @@ fn direct(
 ) -> Option<Result<Value, String>> {
     let slug = dragent_host::github::repository_slug(root)?;
     let path = path.replace("{repo}", &slug);
-    dragent_host::github::api(root, method, &path, body).map(|result| {
-        result.map(|text| serde_json::from_str(&text).unwrap_or(Value::String(text)))
-    })
+    dragent_host::github::api(root, method, &path, body)
+        .map(|result| result.map(|text| serde_json::from_str(&text).unwrap_or(Value::String(text))))
 }
 
 #[cfg(target_family = "wasm")]
@@ -446,7 +447,9 @@ fn parse(rows: &[Value]) -> Vec<Item> {
 /// Open or closed from what the CLI reports: issues send `state`, pull
 /// requests also send whether they're a draft or already merged.
 fn state_of(row: &Value) -> Option<ItemState> {
-    if row["mergedAt"].as_str().is_some_and(|merged| !merged.is_empty())
+    if row["mergedAt"]
+        .as_str()
+        .is_some_and(|merged| !merged.is_empty())
         || row["merged"].as_bool() == Some(true)
     {
         return Some(ItemState::done("Merged"));
@@ -488,9 +491,13 @@ mod tests {
     fn states_cover_drafts_and_merges() {
         let open = parse(&[json!({"number": 1, "title": "T", "url": "u", "state": "OPEN"})]);
         assert_eq!(open[0].state, Some(ItemState::open("Open")));
-        let draft = parse(&[json!({"number": 2, "title": "T", "url": "u", "state": "OPEN", "isDraft": true})]);
+        let draft = parse(&[
+            json!({"number": 2, "title": "T", "url": "u", "state": "OPEN", "isDraft": true}),
+        ]);
         assert_eq!(draft[0].state, Some(ItemState::started("Draft")));
-        let merged = parse(&[json!({"number": 3, "title": "T", "url": "u", "state": "MERGED", "mergedAt": "2026-10-24T12:00:00Z"})]);
+        let merged = parse(&[
+            json!({"number": 3, "title": "T", "url": "u", "state": "MERGED", "mergedAt": "2026-10-24T12:00:00Z"}),
+        ]);
         assert_eq!(merged[0].state, Some(ItemState::done("Merged")));
         let closed = parse(&[json!({"number": 4, "title": "T", "url": "u", "state": "CLOSED"})]);
         assert_eq!(closed[0].state, Some(ItemState::done("Closed")));

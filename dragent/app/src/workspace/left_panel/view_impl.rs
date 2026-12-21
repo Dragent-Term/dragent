@@ -1,7 +1,7 @@
 //! `LeftPanelView` entity/view/action impls (moved from `left_panel`).
 
-use super::*;
 use super::panel::render_left_panel;
+use super::*;
 
 impl Entity for LeftPanelView {
     type Event = LeftPanelEvent;
@@ -477,8 +477,7 @@ impl View for LeftPanelView {
                 sort_active: self.sort_menu_open
                     || self.sidebar_sort != SidebarSortMode::Manual
                     || self.project_sort != ProjectSortMode::Manual
-                    || self.machine_filter
-                        != super::super::machine_sidebar::MachineFilter::All,
+                    || self.machine_filter != super::super::machine_sidebar::MachineFilter::All,
                 sidebar_times: &self.sidebar_times,
                 status_lanes: super::super::sidebar_order::LaneOptions::current(),
                 toggled_lanes: &self.toggled_lanes,

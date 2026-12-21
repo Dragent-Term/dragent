@@ -99,7 +99,9 @@ impl Follower {
 
 fn followers() -> MutexGuard<'static, HashMap<Uuid, Arc<Follower>>> {
     static ALL: OnceLock<Mutex<HashMap<Uuid, Arc<Follower>>>> = OnceLock::new();
-    ALL.get_or_init(Mutex::default).lock().unwrap_or_else(|p| p.into_inner())
+    ALL.get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
 }
 
 /// Pane `pane`'s conversation as last received, following it from now on.
@@ -149,11 +151,21 @@ pub fn view(pane: Uuid, connection: &Arc<RemoteConnection>, target: Target) -> V
     let database = matches!(target.provider.as_str(), "opencode" | "mimo");
     let follower = Arc::new(Follower {
         // Its own name each time: an ending stream never touches a new copy.
-        copy: copies().join(format!("{}.{}", Uuid::new_v4().simple(), if database { "db" } else { "jsonl" })),
+        copy: copies().join(format!(
+            "{}.{}",
+            Uuid::new_v4().simple(),
+            if database { "db" } else { "jsonl" }
+        )),
         target,
         connection: Mutex::new(connection.clone()),
         reached: Mutex::new(None),
-        state: Mutex::new(State { view: View::Loading, ended: None, used: Instant::now(), stream: None, closed: false }),
+        state: Mutex::new(State {
+            view: View::Loading,
+            ended: None,
+            used: Instant::now(),
+            stream: None,
+            closed: false,
+        }),
     });
     all.insert(pane, follower.clone());
     drop(all);
@@ -166,23 +178,25 @@ pub fn view(pane: Uuid, connection: &Arc<RemoteConnection>, target: Target) -> V
 }
 
 fn start(follower: Arc<Follower>) {
-    let spawned = std::thread::Builder::new().name("remote-transcript".into()).spawn({
-        let follower = follower.clone();
-        move || {
-            if let Err(error) = run(&follower) {
-                log::debug!("[remote-transcript] {}: {error}", follower.target.provider);
+    let spawned = std::thread::Builder::new()
+        .name("remote-transcript".into())
+        .spawn({
+            let follower = follower.clone();
+            move || {
+                if let Err(error) = run(&follower) {
+                    log::debug!("[remote-transcript] {}: {error}", follower.target.provider);
+                }
+                let stream = {
+                    let mut state = follower.state();
+                    state.ended = Some(Instant::now());
+                    state.stream.take()
+                };
+                drop(stream);
+                if follower.state().closed {
+                    remove_copy(&follower.copy);
+                }
             }
-            let stream = {
-                let mut state = follower.state();
-                state.ended = Some(Instant::now());
-                state.stream.take()
-            };
-            drop(stream);
-            if follower.state().closed {
-                remove_copy(&follower.copy);
-            }
-        }
-    });
+        });
     if spawned.is_err() {
         follower.state().ended = Some(Instant::now());
     }
@@ -190,7 +204,11 @@ fn start(follower: Arc<Follower>) {
 
 fn run(follower: &Follower) -> Result<(), String> {
     let connection = follower.connection().clone();
-    let reached = follower.reached.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let reached = follower
+        .reached
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
     let mut stream = connection.follow(&script(&follower.target, &reached))?;
     let output = stream.stdout().ok_or("no output")?;
     {
@@ -200,14 +218,19 @@ fn run(follower: &Follower) -> Result<(), String> {
         }
         state.stream = Some(stream);
     }
-    receive(BufReader::new(output), &follower.target, &follower.copy, |view, reached| {
-        if reached.is_some() {
-            *follower.reached.lock().unwrap_or_else(|p| p.into_inner()) = reached;
-        }
-        let mut state = follower.state();
-        state.view = view;
-        !state.closed
-    })
+    receive(
+        BufReader::new(output),
+        &follower.target,
+        &follower.copy,
+        |view, reached| {
+            if reached.is_some() {
+                *follower.reached.lock().unwrap_or_else(|p| p.into_inner()) = reached;
+            }
+            let mut state = follower.state();
+            state.view = view;
+            !state.closed
+        },
+    )
 }
 
 /// One thread for every stream: ends those nobody looks at.
@@ -223,9 +246,15 @@ fn let_go_of_unused() {
             std::thread::sleep(Duration::from_secs(10));
             let unused: Vec<_> = {
                 let mut all = followers();
-                let panes: Vec<Uuid> =
-                    all.iter().filter(|(_, f)| f.state().used.elapsed() > UNUSED).map(|(pane, _)| *pane).collect();
-                panes.into_iter().filter_map(|pane| all.remove(&pane)).collect()
+                let panes: Vec<Uuid> = all
+                    .iter()
+                    .filter(|(_, f)| f.state().used.elapsed() > UNUSED)
+                    .map(|(pane, _)| *pane)
+                    .collect();
+                panes
+                    .into_iter()
+                    .filter_map(|pane| all.remove(&pane))
+                    .collect()
             };
             for follower in unused {
                 follower.close();
@@ -245,10 +274,11 @@ fn copies() -> PathBuf {
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     }
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let old = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .is_ok_and(|at| SystemTime::now().duration_since(at).is_ok_and(|age| age > Duration::from_secs(86_400)));
+        let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| {
+            SystemTime::now()
+                .duration_since(at)
+                .is_ok_and(|age| age > Duration::from_secs(86_400))
+        });
         if old {
             let _ = std::fs::remove_file(entry.path());
         }
@@ -280,8 +310,14 @@ fn script(target: &Target, reached: &Reached) -> String {
             )
         },
     );
-    let reader = if matches!(target.provider.as_str(), "opencode" | "mimo") { DATABASE_READER } else { "" };
-    let (last, sent) = reached.as_ref().map_or(("", 0), |(file, size)| (file.as_str(), *size));
+    let reader = if matches!(target.provider.as_str(), "opencode" | "mimo") {
+        DATABASE_READER
+    } else {
+        ""
+    };
+    let (last, sent) = reached
+        .as_ref()
+        .map_or(("", 0), |(file, size)| (file.as_str(), *size));
     format!(
         "last={}\nsent={sent}\nfirst={FIRST}\nprovider={}\nid={}\ncwd={}\nfolder={}\nbase={base}\nmost={MOST}\nreader={}\n{SCRIPT}",
         quote(last),
@@ -320,12 +356,24 @@ fn receive(
                 return Err("broken frame".into());
             }
             let mut data = Vec::new();
-            if input.by_ref().take(count).read_to_end(&mut data).map_err(text)? as u64 != count {
+            if input
+                .by_ref()
+                .take(count)
+                .read_to_end(&mut data)
+                .map_err(text)? as u64
+                != count
+            {
                 return Err("the stream was cut".into());
             }
             Ok(data)
         };
-        let source = |session| View::Ready(Source { path: copy.to_path_buf(), provider: target.provider.clone(), session });
+        let source = |session| {
+            View::Ready(Source {
+                path: copy.to_path_buf(),
+                provider: target.provider.clone(),
+                session,
+            })
+        };
         let view = match words.as_slice() {
             ["N"] => View::Missing,
             ["E"] => View::Unreadable,
@@ -336,13 +384,18 @@ fn receive(
                 source(target.conversation.clone())
             }
             ["D", bytes] => {
-                let rows: Rows = serde_json::from_slice(&body(bytes)?).map_err(|e| e.to_string())?;
+                let rows: Rows =
+                    serde_json::from_slice(&body(bytes)?).map_err(|e| e.to_string())?;
                 store(copy, &rows).map_err(|e| e.to_string())?;
                 source(Some(rows.session))
             }
             ["J", bytes] => {
                 let data = body(bytes)?;
-                let rows: Vec<Joined> = if data.is_empty() { Vec::new() } else { serde_json::from_slice(&data).map_err(|e| e.to_string())? };
+                let rows: Vec<Joined> = if data.is_empty() {
+                    Vec::new()
+                } else {
+                    serde_json::from_slice(&data).map_err(|e| e.to_string())?
+                };
                 match Rows::from_joined(rows) {
                     Some(rows) => {
                         store(copy, &rows).map_err(|e| e.to_string())?;
@@ -371,10 +424,19 @@ fn private(options: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
 /// A new file appears whole, in place of the old one; additions go at the end.
 fn write_file(copy: &Path, data: &[u8], new: bool) -> std::io::Result<()> {
     if !new {
-        return private(std::fs::OpenOptions::new().append(true).create(true)).open(copy)?.write_all(data);
+        return private(std::fs::OpenOptions::new().append(true).create(true))
+            .open(copy)?
+            .write_all(data);
     }
     let part = copy.with_extension("part");
-    private(std::fs::OpenOptions::new().write(true).create(true).truncate(true)).open(&part)?.write_all(data)?;
+    private(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true),
+    )
+    .open(&part)?
+    .write_all(data)?;
     std::fs::rename(&part, copy)
 }
 
@@ -402,7 +464,11 @@ struct Joined {
 
 impl Rows {
     fn from_joined(joined: Vec<Joined>) -> Option<Self> {
-        let mut rows = Rows { reset: true, session: joined.first()?.session.clone(), ..Default::default() };
+        let mut rows = Rows {
+            reset: true,
+            session: joined.first()?.session.clone(),
+            ..Default::default()
+        };
         for row in joined {
             if let (Some(part), Some(body)) = (row.part, row.body) {
                 rows.parts.push((part, row.message.clone(), body));

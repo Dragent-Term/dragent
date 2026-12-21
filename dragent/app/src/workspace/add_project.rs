@@ -3,15 +3,17 @@
 //! the folder. Remote locations browse the machine's folders in a folder
 //! picker. Local projects reuse the existing open / create / clone flows.
 use super::project_naming::{clone_target_name, default_projects_dir, valid_project_name};
-use super::{InputEditor, InputEditorEvent, InputMode, ProjectFolderIntent, WorkspaceAction};
 use super::view::WorkspaceView;
+use super::{InputEditor, InputEditorEvent, InputMode, ProjectFolderIntent, WorkspaceAction};
 use crate::icons::{render_icon, AppIcon};
 use crate::machine_ui::{self as mui, Segment, Size, Tone, Variant};
 use crate::process_ext::NoWindow;
 use crate::settings::machines_store::{endpoint_label, MachineStatus, MachinesStore};
 use crate::shared_input::{shared_input, SharedInputIcon, SharedInputOpts};
 use crate::theme::Theme;
-use dragent_host::development::{DevelopmentRequest as Request, DevelopmentResponse as Response, FileEntry};
+use dragent_host::development::{
+    DevelopmentRequest as Request, DevelopmentResponse as Response, FileEntry,
+};
 use std::path::PathBuf;
 mod add_project_render;
 use add_project_render::*;
@@ -51,7 +53,9 @@ pub enum BrowserAction {
 
 #[derive(Clone, Debug)]
 pub enum AddProjectAction {
-    Open { machine: Option<String> },
+    Open {
+        machine: Option<String>,
+    },
     Close,
     ToggleLocationMenu,
     CloseMenus,
@@ -171,7 +175,13 @@ impl WorkspaceView {
             .clone()
     }
 
-    fn add_project_editor(&self, placeholder: &str, key: &str, size: f32, ctx: &mut ViewContext<Self>) -> ViewHandle<InputEditor> {
+    fn add_project_editor(
+        &self,
+        placeholder: &str,
+        key: &str,
+        size: f32,
+        ctx: &mut ViewContext<Self>,
+    ) -> ViewHandle<InputEditor> {
         let (ui, theme) = (self.ui_font, self.theme);
         let placeholder = placeholder.to_string();
         let key = format!("add_project_{key}");
@@ -190,7 +200,11 @@ impl WorkspaceView {
         })
     }
 
-    pub(crate) fn handle_add_project_action(&mut self, action: &AddProjectAction, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn handle_add_project_action(
+        &mut self,
+        action: &AddProjectAction,
+        ctx: &mut ViewContext<Self>,
+    ) {
         use AddProjectAction::*;
         if let Open { machine } = action {
             self.open_add_project(machine.clone(), ctx);
@@ -308,13 +322,15 @@ impl WorkspaceView {
             match &destination {
                 Some(destination) => machines
                     .into_iter()
-                    .find(|m| m.connection.label() == destination.display() || m.connection.host == destination.host)
+                    .find(|m| {
+                        m.connection.label() == destination.display()
+                            || m.connection.host == destination.host
+                    })
                     .map(|m| m.id.clone()),
                 None => {
                     // The default host for new projects wins
                     // when it still exists; otherwise the healthiest machine.
-                    let ids: Vec<String> =
-                        machines.iter().map(|m| m.id.clone()).collect();
+                    let ids: Vec<String> = machines.iter().map(|m| m.id.clone()).collect();
                     if let Some(preferred) =
                         crate::settings::settings_tasks_hosts::default_machine_id(&ids)
                     {
@@ -329,11 +345,18 @@ impl WorkspaceView {
             }
         });
         match machine {
-            Some(machine) => self.handle_add_project_action(&AddProjectAction::Open { machine: Some(machine) }, ctx),
+            Some(machine) => self.handle_add_project_action(
+                &AddProjectAction::Open {
+                    machine: Some(machine),
+                },
+                ctx,
+            ),
             None => {
                 self.show_machines(None, ctx);
                 let settings = self.settings_view.clone();
-                ctx.update_view(&settings, |view, ctx| view.prefill_machine(destination.as_ref(), ctx));
+                ctx.update_view(&settings, |view, ctx| {
+                    view.prefill_machine(destination.as_ref(), ctx)
+                });
             }
         }
     }
@@ -346,7 +369,12 @@ impl WorkspaceView {
             url: self.add_project_editor("Enter a repository URL", "url", 13.0, ctx),
             folder: self.add_project_editor("Enter a repository name", "folder", 13.0, ctx),
             search: self.add_project_editor("Search", "search", 12.5, ctx),
-            location: self.add_project_editor("Absolute path, or ~/projects", "location", 12.5, ctx),
+            location: self.add_project_editor(
+                "Absolute path, or ~/projects",
+                "location",
+                12.5,
+                ctx,
+            ),
             new_folder: self.add_project_editor("Untitled folder", "new_folder", 12.5, ctx),
         };
         ctx.subscribe_to_view(&editors.search, |view, _, event, ctx| {
@@ -363,7 +391,14 @@ impl WorkspaceView {
                     let generated = clone_target_name(text).unwrap_or_default();
                     let name = dialog.editors.name.clone();
                     ctx.update_view(&name, |e, c| {
-                        e.set_placeholder(if generated.is_empty() { "Project name" } else { &generated }, c)
+                        e.set_placeholder(
+                            if generated.is_empty() {
+                                "Project name"
+                            } else {
+                                &generated
+                            },
+                            c,
+                        )
                     });
                 }
                 ctx.notify();
@@ -375,7 +410,14 @@ impl WorkspaceView {
                     let name = dialog.editors.name.clone();
                     let text = text.trim().to_string();
                     ctx.update_view(&name, |e, c| {
-                        e.set_placeholder(if text.is_empty() { "Project name" } else { &text }, c)
+                        e.set_placeholder(
+                            if text.is_empty() {
+                                "Project name"
+                            } else {
+                                &text
+                            },
+                            c,
+                        )
                     });
                 }
                 ctx.notify();
@@ -434,10 +476,8 @@ impl WorkspaceView {
                 .map(|e| e.home.clone())
         });
         // Per-host worktree location wins; else the machine home.
-        dialog.path = crate::settings::settings_tasks_hosts::worktree_base_for(
-            &id,
-            home.as_deref(),
-        );
+        dialog.path =
+            crate::settings::settings_tasks_hosts::worktree_base_for(&id, home.as_deref());
     }
 
     /// Called on every machine store change while the dialog is open.
@@ -465,17 +505,16 @@ impl WorkspaceView {
             // A pending browse/submit gives up when the connection fails.
             if status == MachineStatus::Error && dialog.after_connect.take().is_some() {
                 dialog.busy = None;
-                dialog.error = Some(error.unwrap_or_else(|| "Could not connect to the machine.".into()))
-                    .filter(|_| !host_key_pending);
+                dialog.error =
+                    Some(error.unwrap_or_else(|| "Could not connect to the machine.".into()))
+                        .filter(|_| !host_key_pending);
                 ctx.notify();
             }
             return;
         }
         if dialog.path.is_empty() && dialog.mode != AddProjectMode::Pick {
-            dialog.path = crate::settings::settings_tasks_hosts::worktree_base_for(
-                &id,
-                home.as_deref(),
-            );
+            dialog.path =
+                crate::settings::settings_tasks_hosts::worktree_base_for(&id, home.as_deref());
         }
         if let Some(next) = dialog.after_connect.take() {
             dialog.busy = None;
@@ -493,9 +532,9 @@ impl WorkspaceView {
                 move |result, ctx| {
                     if let Ok(paths) = result {
                         if let Some(path) = paths.into_iter().next() {
-                            ctx.dispatch_typed_action_deferred(act(AddProjectAction::LocalDirectory(
-                                PathBuf::from(path),
-                            )));
+                            ctx.dispatch_typed_action_deferred(act(
+                                AddProjectAction::LocalDirectory(PathBuf::from(path)),
+                            ));
                         }
                     }
                 },
@@ -573,7 +612,9 @@ impl WorkspaceView {
         ctx.spawn(
             async move {
                 // OpenProject resolves "~" and symlinks to the canonical folder.
-                let Response::Project { root, .. } = client.development(Request::OpenProject { path })? else {
+                let Response::Project { root, .. } =
+                    client.development(Request::OpenProject { path })?
+                else {
                     return Err("Could not resolve this folder".to_string());
                 };
                 let Response::Entries(entries) = client.development(Request::List {
@@ -601,7 +642,11 @@ impl WorkspaceView {
                         }
                         browser.path = root.clone();
                         browser.listing = Listing::Ready(entries);
-                        if let Some(location) = view.add_project.as_ref().map(|d| d.editors.location.clone()) {
+                        if let Some(location) = view
+                            .add_project
+                            .as_ref()
+                            .map(|d| d.editors.location.clone())
+                        {
                             ctx.update_view(&location, |e, c| e.set_text(&root, c));
                         }
                     }
@@ -646,9 +691,14 @@ impl WorkspaceView {
                 }
             }
             BrowserAction::Go => {
-                let path = dialog.editors.location.read(ctx, |e, _| e.get_text().trim().to_string());
+                let path = dialog
+                    .editors
+                    .location
+                    .read(ctx, |e, _| e.get_text().trim().to_string());
                 if path.is_empty() || !(path.starts_with('/') || path.starts_with('~')) {
-                    browser.listing = Listing::Failed("Enter an absolute path, such as /home/you/projects or ~/projects.".into());
+                    browser.listing = Listing::Failed(
+                        "Enter an absolute path, such as /home/you/projects or ~/projects.".into(),
+                    );
                 } else {
                     browser.selected = None;
                     self.load_browser(path, true, ctx);
@@ -665,9 +715,15 @@ impl WorkspaceView {
             BrowserAction::Cancel => dialog.browser = None,
             BrowserAction::Confirm => {
                 let chosen = if dialog.mode == AddProjectMode::Pick {
-                    browser.selected.clone().unwrap_or_else(|| browser.path.clone())
+                    browser
+                        .selected
+                        .clone()
+                        .unwrap_or_else(|| browser.path.clone())
                 } else {
-                    browser.selected.clone().unwrap_or_else(|| browser.path.clone())
+                    browser
+                        .selected
+                        .clone()
+                        .unwrap_or_else(|| browser.path.clone())
                 };
                 dialog.browser = None;
                 dialog.path = chosen.clone();
@@ -687,13 +743,17 @@ impl WorkspaceView {
         let Some(dialog) = self.add_project.as_mut() else {
             return;
         };
-        let name = dialog.editors.new_folder.read(ctx, |e, _| e.get_text().trim().to_string());
+        let name = dialog
+            .editors
+            .new_folder
+            .read(ctx, |e, _| e.get_text().trim().to_string());
         let Some(browser) = dialog.browser.as_mut() else {
             return;
         };
         browser.creating_folder = false;
         if !valid_project_name(&name) {
-            browser.listing = Listing::Failed("Folder names cannot contain path separators.".into());
+            browser.listing =
+                Listing::Failed("Folder names cannot contain path separators.".into());
             return;
         }
         let Some(client) = dialog
@@ -716,17 +776,24 @@ impl WorkspaceView {
                 match result {
                     Ok(created) => {
                         let parent = parent_of(&created);
-                        if let Some(browser) = view.add_project.as_mut().and_then(|d| d.browser.as_mut()) {
+                        if let Some(browser) =
+                            view.add_project.as_mut().and_then(|d| d.browser.as_mut())
+                        {
                             browser.selected = Some(created);
                         }
                         view.load_browser(parent, false, ctx);
-                        if let Some(browser) = view.add_project.as_mut().and_then(|d| d.browser.as_mut()) {
+                        if let Some(browser) =
+                            view.add_project.as_mut().and_then(|d| d.browser.as_mut())
+                        {
                             browser.creating_folder = false;
                         }
                     }
                     Err(e) => {
-                        if let Some(browser) = view.add_project.as_mut().and_then(|d| d.browser.as_mut()) {
-                            browser.listing = Listing::Failed(format!("Could not create folder: {e}"));
+                        if let Some(browser) =
+                            view.add_project.as_mut().and_then(|d| d.browser.as_mut())
+                        {
+                            browser.listing =
+                                Listing::Failed(format!("Could not create folder: {e}"));
                         }
                     }
                 }
@@ -759,7 +826,11 @@ impl WorkspaceView {
                 }
             },
             move |view, result, ctx| {
-                let Some(dialog) = view.add_project.as_mut().filter(|d| d.generation == generation) else {
+                let Some(dialog) = view
+                    .add_project
+                    .as_mut()
+                    .filter(|d| d.generation == generation)
+                else {
                     return;
                 };
                 dialog.inspection = match result {
@@ -778,9 +849,18 @@ impl WorkspaceView {
         if dialog.busy.is_some() || self.clone_busy {
             return;
         }
-        let name = dialog.editors.name.read(ctx, |e, _| e.get_text().trim().to_string());
-        let url = dialog.editors.url.read(ctx, |e, _| e.get_text().trim().to_string());
-        let folder = dialog.editors.folder.read(ctx, |e, _| e.get_text().trim().to_string());
+        let name = dialog
+            .editors
+            .name
+            .read(ctx, |e, _| e.get_text().trim().to_string());
+        let url = dialog
+            .editors
+            .url
+            .read(ctx, |e, _| e.get_text().trim().to_string());
+        let folder = dialog
+            .editors
+            .folder
+            .read(ctx, |e, _| e.get_text().trim().to_string());
         let mode = dialog.mode;
         let path = dialog.path.clone();
         dialog.error = None;
@@ -840,8 +920,9 @@ impl WorkspaceView {
                             root: path.clone(),
                             path: folder.clone(),
                         })?;
-                        let Response::Project { root, .. } =
-                            client.development(Request::Init { path: join(&path, &folder) })?
+                        let Response::Project { root, .. } = client.development(Request::Init {
+                            path: join(&path, &folder),
+                        })?
                         else {
                             return Err("Could not initialize the repository.".into());
                         };
@@ -849,11 +930,12 @@ impl WorkspaceView {
                     }
                     AddProjectMode::Clone => {
                         let name = clone_target_name(&url).unwrap_or_default();
-                        let Response::Project { root, .. } = client.development(Request::Clone {
-                            url,
-                            parent: path,
-                            name,
-                        })?
+                        let Response::Project { root, .. } =
+                            client.development(Request::Clone {
+                                url,
+                                parent: path,
+                                name,
+                            })?
                         else {
                             return Err("Could not clone the repository.".into());
                         };
@@ -903,7 +985,8 @@ impl WorkspaceView {
                 let result = if dir.exists() {
                     Err(format!("{} already exists.", dir.display()))
                 } else {
-                    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))
+                    std::fs::create_dir_all(&dir)
+                        .map_err(|e| format!("Could not create {}: {e}", dir.display()))
                 };
                 if let Err(e) = result {
                     if let Some(dialog) = self.add_project.as_mut() {
@@ -931,11 +1014,13 @@ impl WorkspaceView {
                 // `clone_busy` / `clone_url_error`, which this dialog shows.
                 self.clone_url_error = None;
                 self.pending_clone_repository = Some(url);
-                self.handle_projects_action(&WorkspaceAction::CloneDestinationSelected { parent: path }, ctx);
+                self.handle_projects_action(
+                    &WorkspaceAction::CloneDestinationSelected { parent: path },
+                    ctx,
+                );
             }
         }
     }
-
 }
 
 #[cfg(test)]

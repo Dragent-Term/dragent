@@ -39,14 +39,24 @@ impl SettingsView {
             let name = pa::provider_name(&provider);
             let icon_provider = provider.clone();
             Hoverable::new(self.hover("accounts-add-provider"), move |state| {
-                let border = if state.is_hovered() { theme_c.border() } else { theme_c.outline() };
+                let border = if state.is_hovered() {
+                    theme_c.border()
+                } else {
+                    theme_c.outline()
+                };
                 ConstrainedBox::new(
                     Container::new(
                         Flex::row()
                             .with_cross_axis_alignment(CrossAxisAlignment::Center)
                             .with_spacing(8.0)
                             .with_child(provider_icon(&theme_c, &icon_provider, 14.0))
-                            .with_child(Expanded::new(1.0, mui::line(ui, name.clone(), 13.0, theme_c.main_text())).finish())
+                            .with_child(
+                                Expanded::new(
+                                    1.0,
+                                    mui::line(ui, name.clone(), 13.0, theme_c.main_text()),
+                                )
+                                .finish(),
+                            )
                             .with_child(render_icon(AppIcon::ChevronDown, theme_c.sub_text(), 12.0))
                             .finish(),
                     )
@@ -61,7 +71,9 @@ impl SettingsView {
                 .finish()
             })
             .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, act(AccountAction::ToggleAddProvider)))
+            .on_click(move |ctx, _, _| {
+                ctx.dispatch_typed_action_for(id, act(AccountAction::ToggleAddProvider))
+            })
             .finish()
         };
         let menu = add.provider_open.then(|| {
@@ -100,15 +112,34 @@ impl SettingsView {
                 ui,
                 "Name",
                 input(theme, &editors.add_name),
-                Some(("Name shown in the accounts list and model picker. You can skip it.".to_string(), false)),
+                Some((
+                    "Name shown in the accounts list and model picker. You can skip it."
+                        .to_string(),
+                    false,
+                )),
             ))
-            .with_child(labelled(theme, ui, "Account ID", input(theme, &editors.add_id), id_help))
+            .with_child(labelled(
+                theme,
+                ui,
+                "Account ID",
+                input(theme, &editors.add_id),
+                id_help,
+            ))
             .with_child(labelled(
                 theme,
                 ui,
                 "Accent color",
-                accent_control(self, theme, "add", add.accent.as_deref(), AccountAction::AddAccent),
-                Some(("Optional tint that marks this account's icon in the model picker.".to_string(), false)),
+                accent_control(
+                    self,
+                    theme,
+                    "add",
+                    add.accent.as_deref(),
+                    AccountAction::AddAccent,
+                ),
+                Some((
+                    "Optional tint that marks this account's icon in the model picker.".to_string(),
+                    false,
+                )),
             ));
         if let Some((label, _, help)) = dir_field(&provider) {
             if self.agent_accounts.selected.is_none() {
@@ -145,7 +176,11 @@ impl SettingsView {
                     self.view_id,
                     self.hover("accounts-add-confirm"),
                     None,
-                    if add.saving { "Adding…" } else { "Add account" },
+                    if add.saving {
+                        "Adding…"
+                    } else {
+                        "Add account"
+                    },
                     Variant::Primary,
                     Size::Md,
                     !add.saving,

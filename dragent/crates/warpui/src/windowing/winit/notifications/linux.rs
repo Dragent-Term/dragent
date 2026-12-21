@@ -40,9 +40,10 @@ pub(super) async fn send_notification(
                     blocking::unblock(move || {
                         handle.wait_for_action(|action| {
                             if action == "default" {
-                                let _ = proxy_clone.send_event(
-                                    CustomEvent::NotificationClicked { window_id, data },
-                                );
+                                let _ = proxy_clone.send_event(CustomEvent::NotificationClicked {
+                                    window_id,
+                                    data,
+                                });
                             }
                         });
                     })

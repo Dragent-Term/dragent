@@ -325,11 +325,11 @@ fn terminal_seed_inner(screen: &TerminalScreen, strict_parser: bool) -> Result<V
             append_sgr(&mut out, span);
             let linked = span.hyperlink_uri.as_deref().filter(|u| !u.is_empty());
             if let Some(uri) = linked {
-                let clean = |s: &str| -> String {
-                    s.chars().filter(|c| !c.is_control()).collect()
-                };
+                let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).collect() };
                 out.extend_from_slice(b"\x1b]8;id=");
-                out.extend_from_slice(clean(span.hyperlink_id.as_deref().unwrap_or_default()).as_bytes());
+                out.extend_from_slice(
+                    clean(span.hyperlink_id.as_deref().unwrap_or_default()).as_bytes(),
+                );
                 out.extend_from_slice(b";");
                 out.extend_from_slice(clean(uri).as_bytes());
                 out.extend_from_slice(b"\x07");

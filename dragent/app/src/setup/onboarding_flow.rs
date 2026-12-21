@@ -282,7 +282,9 @@ impl OnboardingFlow {
                     stdin
                         .write_all(token.as_bytes())
                         .and_then(|_| stdin.flush())
-                        .map_err(|error| format!("Couldn't hand the token to the GitHub CLI: {error}"))?;
+                        .map_err(|error| {
+                            format!("Couldn't hand the token to the GitHub CLI: {error}")
+                        })?;
                 }
                 let output = child
                     .wait_with_output()

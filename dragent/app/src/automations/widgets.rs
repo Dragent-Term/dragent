@@ -4,10 +4,10 @@
 use dragent_automations::{AgentState, Run, RunStatus};
 use warpui::color::ColorU;
 use warpui::elements::{
-    Align, ChildAnchor, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
-    CrossAxisAlignment, DispatchEventResult, Element, Empty, EventHandler, Flex, MainAxisAlignment,
-    MainAxisSize, OffsetPositioning,
-    ParentAnchor, ParentElement, ParentOffsetBounds, ScrollbarWidth, Shrinkable, Stack, Text,
+    Align, ChildAnchor, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
+    Container, CrossAxisAlignment, DispatchEventResult, Element, Empty, EventHandler, Flex,
+    MainAxisAlignment, MainAxisSize, OffsetPositioning, ParentAnchor, ParentElement,
+    ParentOffsetBounds, ScrollbarWidth, Shrinkable, Stack, Text,
 };
 use warpui::fonts::FamilyId;
 use warpui::geometry::vector::vec2f;
@@ -82,13 +82,29 @@ pub(crate) fn button<A: warpui::Action + Clone + 'static>(
                 None,
             ),
             ButtonKind::Secondary => (
-                if hovered { theme.surface_2() } else { ColorU::transparent_black() },
-                if hovered { theme.main_text() } else { theme.sub_text() },
+                if hovered {
+                    theme.surface_2()
+                } else {
+                    ColorU::transparent_black()
+                },
+                if hovered {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                },
                 Some(theme.outline()),
             ),
             ButtonKind::Ghost => (
-                if hovered { theme.surface_2() } else { ColorU::transparent_black() },
-                if hovered { theme.main_text() } else { theme.sub_text() },
+                if hovered {
+                    theme.surface_2()
+                } else {
+                    ColorU::transparent_black()
+                },
+                if hovered {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                },
                 None,
             ),
             ButtonKind::Danger => (
@@ -98,7 +114,11 @@ pub(crate) fn button<A: warpui::Action + Clone + 'static>(
                     ColorU::transparent_black()
                 },
                 theme.ui_red(),
-                Some(if hovered { theme.ui_red() } else { theme.outline() }),
+                Some(if hovered {
+                    theme.ui_red()
+                } else {
+                    theme.outline()
+                }),
             ),
         };
         let fg = if enabled { fg } else { theme.disabled_text() };
@@ -159,9 +179,11 @@ pub(crate) fn switch(
     )
     .check(on)
     .build()
-    .on_click(move |ectx: &mut warpui_core::elements::EventContext, _, _| {
-        ectx.dispatch_typed_action_for(view_id, action.clone());
-    })
+    .on_click(
+        move |ectx: &mut warpui_core::elements::EventContext, _, _| {
+            ectx.dispatch_typed_action_for(view_id, action.clone());
+        },
+    )
     .finish()
 }
 
@@ -202,7 +224,10 @@ pub(crate) fn status_style(theme: &Theme, status: RunStatus) -> (AppIcon, ColorU
 }
 
 /// Icon and colour for what a started run's agent is doing.
-pub(crate) fn agent_state_style(theme: &Theme, state: AgentState) -> (AppIcon, ColorU, &'static str) {
+pub(crate) fn agent_state_style(
+    theme: &Theme,
+    state: AgentState,
+) -> (AppIcon, ColorU, &'static str) {
     match state {
         AgentState::Working => (AppIcon::Activity, theme.accent, "Working"),
         AgentState::NeedsInput => (AppIcon::TriangleAlert, theme.ui_yellow(), "Needs input"),
@@ -241,7 +266,11 @@ pub(crate) fn status_badge(theme: &Theme, ui: FamilyId, run: &Run) -> Box<dyn El
 }
 
 /// An editor in the app's input box style.
-pub(crate) fn field(theme: &Theme, editor: &ViewHandle<InputEditor>, min_height: f32) -> Box<dyn Element> {
+pub(crate) fn field(
+    theme: &Theme,
+    editor: &ViewHandle<InputEditor>,
+    min_height: f32,
+) -> Box<dyn Element> {
     let editor_id = editor.id();
     let field = Container::new(
         ConstrainedBox::new(
@@ -397,7 +426,11 @@ pub(crate) fn select(
                                     ui,
                                     &text,
                                     12.5,
-                                    if selected { theme_item.accent } else { theme_item.main_text() },
+                                    if selected {
+                                        theme_item.accent
+                                    } else {
+                                        theme_item.main_text()
+                                    },
                                 ),
                             )
                             .finish(),
@@ -453,10 +486,14 @@ pub(crate) fn select(
         ChildAnchor::TopLeft,
     );
     Box::new(
-        Stack::new().with_child(trigger).with_positioned_overlay_child(
-            ConstrainedBox::new(menu).with_width(width.max(160.0)).finish(),
-            offset,
-        ),
+        Stack::new()
+            .with_child(trigger)
+            .with_positioned_overlay_child(
+                ConstrainedBox::new(menu)
+                    .with_width(width.max(160.0))
+                    .finish(),
+                offset,
+            ),
     )
 }
 
@@ -480,7 +517,12 @@ pub(crate) struct Segment {
 }
 
 /// Options side by side in one rounded track; the selected one is raised.
-pub(crate) fn segmented(theme: &Theme, ui: FamilyId, view_id: EntityId, segments: Vec<Segment>) -> Box<dyn Element> {
+pub(crate) fn segmented(
+    theme: &Theme,
+    ui: FamilyId,
+    view_id: EntityId,
+    segments: Vec<Segment>,
+) -> Box<dyn Element> {
     let mut row = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_spacing(3.0);
@@ -551,7 +593,11 @@ pub(crate) fn menu_item(
     let theme = *theme;
     let text = text.to_string();
     Hoverable::new(mouse, move |state| {
-        let color = if danger { theme.ui_red() } else { theme.main_text() };
+        let color = if danger {
+            theme.ui_red()
+        } else {
+            theme.main_text()
+        };
         Container::new(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -578,7 +624,11 @@ pub(crate) fn menu_item(
 }
 
 /// The card a popover menu's rows sit in.
-pub(crate) fn menu_card(theme: &Theme, rows: Vec<Box<dyn Element>>, width: f32) -> Box<dyn Element> {
+pub(crate) fn menu_card(
+    theme: &Theme,
+    rows: Vec<Box<dyn Element>>,
+    width: f32,
+) -> Box<dyn Element> {
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min);
@@ -598,7 +648,11 @@ pub(crate) fn menu_card(theme: &Theme, rows: Vec<Box<dyn Element>>, width: f32) 
 }
 
 /// `anchor` with `menu` floating below it, aligned to its right edge.
-pub(crate) fn with_menu(anchor: Box<dyn Element>, menu: Option<Box<dyn Element>>, align_right: bool) -> Box<dyn Element> {
+pub(crate) fn with_menu(
+    anchor: Box<dyn Element>,
+    menu: Option<Box<dyn Element>>,
+    align_right: bool,
+) -> Box<dyn Element> {
     let Some(menu) = menu else {
         return anchor;
     };
@@ -607,10 +661,19 @@ pub(crate) fn with_menu(anchor: Box<dyn Element>, menu: Option<Box<dyn Element>>
     } else {
         (ParentAnchor::BottomLeft, ChildAnchor::TopLeft)
     };
-    Box::new(Stack::new().with_child(anchor).with_positioned_overlay_child(
-        menu,
-        OffsetPositioning::offset_from_parent(vec2f(0.0, 4.0), ParentOffsetBounds::WindowByPosition, parent, child),
-    ))
+    Box::new(
+        Stack::new()
+            .with_child(anchor)
+            .with_positioned_overlay_child(
+                menu,
+                OffsetPositioning::offset_from_parent(
+                    vec2f(0.0, 4.0),
+                    ParentOffsetBounds::WindowByPosition,
+                    parent,
+                    child,
+                ),
+            ),
+    )
 }
 
 /// A small filled circle.
@@ -647,7 +710,11 @@ pub(crate) fn tag_chip(
         if removable {
             row = row.with_child(render_icon(
                 AppIcon::XClose,
-                if state.is_hovered() { theme.main_text() } else { theme.disabled_text() },
+                if state.is_hovered() {
+                    theme.main_text()
+                } else {
+                    theme.disabled_text()
+                },
                 10.0,
             ));
         }

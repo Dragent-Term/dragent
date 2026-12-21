@@ -384,9 +384,10 @@ fn decode_path_segment(text: &str) -> String {
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let Ok(byte) =
-                u8::from_str_radix(std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or(""), 16)
-            {
+            if let Ok(byte) = u8::from_str_radix(
+                std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or(""),
+                16,
+            ) {
                 out.push(byte);
                 index += 3;
                 continue;
@@ -536,9 +537,8 @@ fn spawn(
         .map(|state| state.port)
         .filter(|port| *port != 0);
     let listener = match previous_port {
-        Some(port) => {
-            TcpListener::bind(("127.0.0.1", port)).or_else(|_| TcpListener::bind(("127.0.0.1", 0)))?
-        }
+        Some(port) => TcpListener::bind(("127.0.0.1", port))
+            .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))?,
         None => TcpListener::bind(("127.0.0.1", 0))?,
     };
     listener.set_nonblocking(true)?;
@@ -761,10 +761,7 @@ fn handle(mut stream: std::net::TcpStream, state: &GatewayState) -> std::io::Res
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn authorize(
-    state: &GatewayState,
-    request: &http::Request,
-) -> Result<(), (u16, &'static str)> {
+fn authorize(state: &GatewayState, request: &http::Request) -> Result<(), (u16, &'static str)> {
     let Some(host) = request.header("host") else {
         return Err((403, "Missing Host header"));
     };

@@ -697,7 +697,6 @@ impl WorkspaceView {
         })
         .finish();
 
-
         // Tab bar: the scrollable strip takes the remaining width and clips
         // underneath the pinned docked-terminal button on the right. Shared
         // `nav_header_bar` style with min-height 0: the bar shrink-fits the

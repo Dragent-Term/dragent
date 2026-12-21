@@ -215,8 +215,7 @@ impl WorkspaceView {
             // A remote worktree's stand-in holds no `.git` here; the
             // machine decides, so any remote stand-in stays selected.
             .filter(|root| {
-                crate::remote_fs::is_remote(root)
-                    || (root.is_dir() && root.join(".git").exists())
+                crate::remote_fs::is_remote(root) || (root.is_dir() && root.join(".git").exists())
             });
         let restored_prompt_branch = restored_document.prompt_branch.clone().or_else(|| {
             restored_selected_worktree
@@ -266,7 +265,33 @@ impl WorkspaceView {
             }
         }
 
-        let locals = build_restored::build_restored(ctx, restore, organisation_id, ui_font, mono_font, persistence_writer, loaded, project_start_visible, restored_document, restored_open_project_roots, workspace_trust, restored_prompt_agent, restored_selected_worktree, restored_prompt_branch, restored_tab_work_items, restored_working_copies, restored_blocks, restored_agent_blocks, restored_layouts, restored_workspace_work_items, restored_workspace_events, restored_canonical_workspace_events, layout_migration_pending, restored_active_document, restored_open_documents);
+        let locals = build_restored::build_restored(
+            ctx,
+            restore,
+            organisation_id,
+            ui_font,
+            mono_font,
+            persistence_writer,
+            loaded,
+            project_start_visible,
+            restored_document,
+            restored_open_project_roots,
+            workspace_trust,
+            restored_prompt_agent,
+            restored_selected_worktree,
+            restored_prompt_branch,
+            restored_tab_work_items,
+            restored_working_copies,
+            restored_blocks,
+            restored_agent_blocks,
+            restored_layouts,
+            restored_workspace_work_items,
+            restored_workspace_events,
+            restored_canonical_workspace_events,
+            layout_migration_pending,
+            restored_active_document,
+            restored_open_documents,
+        );
         assemble::assemble(ctx, restore, locals)
     }
 }

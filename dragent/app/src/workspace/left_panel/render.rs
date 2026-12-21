@@ -44,13 +44,16 @@ pub(super) fn render_status_lane_header(
                     9.0,
                 ))
                 .with_child(
-                    Text::new(lane.label().to_string(), ui, crate::theme::type_scale::small())
-                        .with_color(label_color)
-                        .with_style(
-                            warpui::fonts::Properties::default()
-                                .weight(warpui::fonts::Weight::Medium),
-                        )
-                        .finish(),
+                    Text::new(
+                        lane.label().to_string(),
+                        ui,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(label_color)
+                    .with_style(
+                        warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Medium),
+                    )
+                    .finish(),
                 )
                 .with_child(
                     Text::new(count.to_string(), ui, crate::theme::type_scale::small())
@@ -130,9 +133,13 @@ pub(super) fn render_setup_card(
                     )
                     .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
                     .with_child(
-                        Text::new("Not set up".to_string(), ui, crate::theme::type_scale::small())
-                            .with_color(theme.sub_text())
-                            .finish(),
+                        Text::new(
+                            "Not set up".to_string(),
+                            ui,
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.sub_text())
+                        .finish(),
                     )
                     .with_child(render_icon(AppIcon::ChevronRight, theme.sub_text(), 12.0))
                     .finish(),
@@ -339,13 +346,17 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                     11.0,
                 ))
                 .with_child(
-                    Text::new("SCRIPTS".to_string(), ui, crate::theme::type_scale::caption())
-                        .with_color(ink)
-                        .with_style(
-                            warpui::fonts::Properties::default()
-                                .weight(warpui::fonts::Weight::Semibold),
-                        )
-                        .finish(),
+                    Text::new(
+                        "SCRIPTS".to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(ink)
+                    .with_style(
+                        warpui::fonts::Properties::default()
+                            .weight(warpui::fonts::Weight::Semibold),
+                    )
+                    .finish(),
                 )
                 .finish()
         },
@@ -473,19 +484,17 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                         12.0,
                     ))
                     .with_child(
-                        Text::new(
-                            "Running".to_string(),
-                            ui,
-                            crate::theme::type_scale::small(),
-                        )
-                        .with_color(theme.sub_text())
-                        .finish(),
+                        Text::new("Running".to_string(), ui, crate::theme::type_scale::small())
+                            .with_color(theme.sub_text())
+                            .finish(),
                     );
             }
             ActionState::Finished { exit_code: Some(0) } => {
                 row = row.with_child(render_icon(AppIcon::CircleCheck, theme.ui_green(), 12.0));
             }
-            ActionState::Finished { exit_code: Some(code) } => {
+            ActionState::Finished {
+                exit_code: Some(code),
+            } => {
                 row = row
                     .with_child(render_icon(AppIcon::CircleX, theme.ui_red(), 12.0))
                     .with_child(
@@ -502,13 +511,9 @@ pub(super) fn render_launch_profiles(props: &LeftPanelProps<'_>) -> Box<dyn Elem
                 row = row
                     .with_child(render_icon(AppIcon::CircleX, theme.ui_red(), 12.0))
                     .with_child(
-                        Text::new(
-                            "Failed".to_string(),
-                            ui,
-                            crate::theme::type_scale::small(),
-                        )
-                        .with_color(theme.ui_red())
-                        .finish(),
+                        Text::new("Failed".to_string(), ui, crate::theme::type_scale::small())
+                            .with_color(theme.ui_red())
+                            .finish(),
                     );
             }
             ActionState::Idle => {}

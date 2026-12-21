@@ -145,7 +145,12 @@ fn framed_wireframe(themes: &[Theme], height: f32, frame: ColorU) -> Box<dyn Ele
 
 /// A theme as a round swatch: its surface running into its accent.
 fn theme_circle(theme: &Theme, size: f32) -> Box<dyn Element> {
-    let surface = ColorU::new(theme.background.r, theme.background.g, theme.background.b, 255);
+    let surface = ColorU::new(
+        theme.background.r,
+        theme.background.g,
+        theme.background.b,
+        255,
+    );
     let edge = theme.outline();
     ConstrainedBox::new(
         Container::new(Empty::new().finish())
@@ -186,7 +191,11 @@ fn picked_circle(chrome: &Theme, theme: &Theme, picked: bool, hovered: bool) -> 
     let badge = ConstrainedBox::new(
         Container::new(
             Align::new(render_icon(
-                if theme.is_dark { AppIcon::SleepMoon } else { AppIcon::AwakeSun },
+                if theme.is_dark {
+                    AppIcon::SleepMoon
+                } else {
+                    AppIcon::AwakeSun
+                },
                 chrome.main_text(),
                 10.0,
             ))
@@ -348,7 +357,10 @@ pub(crate) fn render_theme_library(view: &SettingsView, theme: &Theme) -> Box<dy
             Variant::Secondary,
             Size::Xs,
             true,
-            SettingsAction::OpenThemeEditor { family: None, duplicate: false },
+            SettingsAction::OpenThemeEditor {
+                family: None,
+                duplicate: false,
+            },
         ))
         .with_child(mui::button(
             theme,
@@ -405,19 +417,27 @@ fn theme_card(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(10.0);
     for info in family.members() {
-        let picked = if info.theme.is_dark { info.id == dark_id } else { info.id == light_id };
+        let picked = if info.theme.is_dark {
+            info.id == dark_id
+        } else {
+            info.id == light_id
+        };
         let member = info.theme;
         let theme_id = info.id.to_string();
         let dark = info.theme.is_dark;
         circles = circles.with_child(
-            Hoverable::new(view.hover(&format!("theme_circle_{}", info.id)), move |state| {
-                picked_circle(&chrome, &member, picked, state.is_hovered())
-            })
+            Hoverable::new(
+                view.hover(&format!("theme_circle_{}", info.id)),
+                move |state| picked_circle(&chrome, &member, picked, state.is_hovered()),
+            )
             .with_cursor(Cursor::PointingHand)
             .on_click(move |ctx, _, _| {
                 ctx.dispatch_typed_action_for(
                     id,
-                    SettingsAction::UseThemeFor { id: theme_id.clone(), dark },
+                    SettingsAction::UseThemeFor {
+                        id: theme_id.clone(),
+                        dark,
+                    },
                 );
             })
             .finish(),
@@ -459,7 +479,10 @@ fn theme_card(
     actions = actions.with_child(icon_button(
         format!("theme_copy_{}", family.key),
         AppIcon::Copy,
-        SettingsAction::OpenThemeEditor { family: Some(family.key.clone()), duplicate: true },
+        SettingsAction::OpenThemeEditor {
+            family: Some(family.key.clone()),
+            duplicate: true,
+        },
     ));
     if family.custom {
         actions = actions
@@ -475,7 +498,11 @@ fn theme_card(
                 format!("theme_export_{}", family.key),
                 AppIcon::Share,
                 SettingsAction::ExportTheme(
-                    family.members().next().map(|info| info.id.to_string()).unwrap_or_default(),
+                    family
+                        .members()
+                        .next()
+                        .map(|info| info.id.to_string())
+                        .unwrap_or_default(),
                 ),
             ))
             .with_child(icon_button(
@@ -494,7 +521,12 @@ fn theme_card(
                     Flex::column()
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(2.0)
-                        .with_child(mui::line(ui, family.label.clone(), 13.0, chrome.main_text()))
+                        .with_child(mui::line(
+                            ui,
+                            family.label.clone(),
+                            13.0,
+                            chrome.main_text(),
+                        ))
                         .with_child(mui::text(ui, caption, 11.5, chrome.sub_text()))
                         .finish(),
                 )
@@ -515,17 +547,20 @@ fn theme_card(
         .with_child(footer)
         .finish();
     let key = family.key.clone();
-    let card = Hoverable::new(view.hover(&format!("theme_card_{}", family.key)), move |state| {
-        Container::new(content)
-            .with_background_color(if state.is_hovered() {
-                chrome.surface_1()
-            } else {
-                ColorU::transparent_black()
-            })
-            .with_border(Border::all(1.0).with_border_color(chrome.outline()))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
-            .finish()
-    })
+    let card = Hoverable::new(
+        view.hover(&format!("theme_card_{}", family.key)),
+        move |state| {
+            Container::new(content)
+                .with_background_color(if state.is_hovered() {
+                    chrome.surface_1()
+                } else {
+                    ColorU::transparent_black()
+                })
+                .with_border(Border::all(1.0).with_border_color(chrome.outline()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+                .finish()
+        },
+    )
     .with_defer_events_to_children()
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _, _| {
@@ -565,7 +600,11 @@ fn color_field(
                 height: Some(mui::CONTROL_HEIGHT_SM),
                 radius: 6.0,
                 background: Some(theme.surface_1()),
-                border: Some(if invalid { theme.ui_red() } else { theme.outline() }),
+                border: Some(if invalid {
+                    theme.ui_red()
+                } else {
+                    theme.outline()
+                }),
                 pad_left: 7.0,
                 pad_right: 7.0,
                 ..Default::default()
@@ -609,7 +648,10 @@ fn presets(view: &SettingsView, theme: &Theme, key: &str, colors: [ColorU; 8]) -
             .on_click(move |ctx, _, _| {
                 ctx.dispatch_typed_action_for(
                     id,
-                    SettingsAction::ThemeEditorSwatch { key: key.clone(), color },
+                    SettingsAction::ThemeEditorSwatch {
+                        key: key.clone(),
+                        color,
+                    },
                 );
             })
             .finish(),
@@ -618,7 +660,12 @@ fn presets(view: &SettingsView, theme: &Theme, key: &str, colors: [ColorU; 8]) -
     row.finish()
 }
 
-fn labelled(view: &SettingsView, theme: &Theme, label: &str, control: Box<dyn Element>) -> Box<dyn Element> {
+fn labelled(
+    view: &SettingsView,
+    theme: &Theme,
+    label: &str,
+    control: Box<dyn Element>,
+) -> Box<dyn Element> {
     Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(10.0)
@@ -629,7 +676,11 @@ fn labelled(view: &SettingsView, theme: &Theme, label: &str, control: Box<dyn El
         .finish()
 }
 
-pub(crate) fn render_theme_editor(view: &SettingsView, editor: &ThemeEditor, theme: &Theme) -> Box<dyn Element> {
+pub(crate) fn render_theme_editor(
+    view: &SettingsView,
+    editor: &ThemeEditor,
+    theme: &Theme,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let id = view.view_id;
     let draft = editor.draft();
@@ -643,7 +694,11 @@ pub(crate) fn render_theme_editor(view: &SettingsView, editor: &ThemeEditor, the
                     1.0,
                     mui::semibold(
                         ui,
-                        if editor.editing { "Edit theme" } else { "Create theme" },
+                        if editor.editing {
+                            "Edit theme"
+                        } else {
+                            "Create theme"
+                        },
                         15.0,
                         theme.main_text(),
                     ),
@@ -689,13 +744,21 @@ pub(crate) fn render_theme_editor(view: &SettingsView, editor: &ThemeEditor, the
         .into_iter()
         .map(|half| mui::Segment {
             hover: view.hover(&format!("theme_editor_half_{}", half.label())),
-            icon: Some(if half.is_dark() { AppIcon::SleepMoon } else { AppIcon::AwakeSun }),
+            icon: Some(if half.is_dark() {
+                AppIcon::SleepMoon
+            } else {
+                AppIcon::AwakeSun
+            }),
             label: half.label().to_string(),
             selected: editor.appearance == half,
             action: SettingsAction::ThemeEditorAppearance(half.is_dark()),
         })
         .collect();
-    let other = if editor.appearance.is_dark() { "light" } else { "dark" };
+    let other = if editor.appearance.is_dark() {
+        "light"
+    } else {
+        "dark"
+    };
     let pair_note = if editor.is_pair() {
         "Saved as a light and dark pair.".to_string()
     } else {
@@ -745,7 +808,12 @@ pub(crate) fn render_theme_editor(view: &SettingsView, editor: &ThemeEditor, the
             "Background",
             color_field(view, theme, editor, BACKGROUND_KEY, draft.background, 96.0),
         ))
-        .with_child(presets(view, theme, BACKGROUND_KEY, library::background_presets(editor.appearance)))
+        .with_child(presets(
+            view,
+            theme,
+            BACKGROUND_KEY,
+            library::background_presets(editor.appearance),
+        ))
         .with_child(labelled(
             view,
             theme,
@@ -785,13 +853,24 @@ pub(crate) fn render_theme_editor(view: &SettingsView, editor: &ThemeEditor, the
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(
-                        Expanded::new(1.0, mui::medium(ui, "Terminal colours", 12.5, theme.main_text()))
-                            .finish(),
+                        Expanded::new(
+                            1.0,
+                            mui::medium(ui, "Terminal colours", 12.5, theme.main_text()),
+                        )
+                        .finish(),
                     )
                     .with_child(mui::text(ui, "Normal", 11.0, theme.sub_text()))
-                    .with_child(ConstrainedBox::new(Empty::new().finish()).with_width(46.0).finish())
+                    .with_child(
+                        ConstrainedBox::new(Empty::new().finish())
+                            .with_width(46.0)
+                            .finish(),
+                    )
                     .with_child(mui::text(ui, "Bright", 11.0, theme.sub_text()))
-                    .with_child(ConstrainedBox::new(Empty::new().finish()).with_width(40.0).finish())
+                    .with_child(
+                        ConstrainedBox::new(Empty::new().finish())
+                            .with_width(40.0)
+                            .finish(),
+                    )
                     .finish(),
             );
         for (slot, name) in ANSI_NAMES.iter().enumerate() {
@@ -840,7 +919,9 @@ pub(crate) fn render_theme_editor(view: &SettingsView, editor: &ThemeEditor, the
                     .finish(),
             );
         }
-        colors = colors.with_child(mui::divider(theme)).with_child(terminal.finish());
+        colors = colors
+            .with_child(mui::divider(theme))
+            .with_child(terminal.finish());
     }
 
     let mut body = Flex::column()
@@ -904,7 +985,11 @@ pub(crate) fn render_theme_editor(view: &SettingsView, editor: &ThemeEditor, the
                 id,
                 view.hover("theme_editor_save"),
                 None,
-                if editor.editing { "Save changes" } else { "Create theme" },
+                if editor.editing {
+                    "Save changes"
+                } else {
+                    "Create theme"
+                },
                 Variant::Primary,
                 Size::Md,
                 true,
@@ -955,10 +1040,30 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
         let footer = mui::dialog_footer(
             None,
             vec![
-                mui::button(theme, ui, id, view.hover("theme_remove_cancel"), None, "Cancel",
-                    Variant::Secondary, Size::Md, true, SettingsAction::CancelRemoveTheme),
-                mui::button(theme, ui, id, view.hover("theme_remove_confirm"), Some(AppIcon::Trash),
-                    "Remove theme", Variant::Destructive, Size::Md, true, SettingsAction::ConfirmRemoveTheme),
+                mui::button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("theme_remove_cancel"),
+                    None,
+                    "Cancel",
+                    Variant::Secondary,
+                    Size::Md,
+                    true,
+                    SettingsAction::CancelRemoveTheme,
+                ),
+                mui::button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("theme_remove_confirm"),
+                    Some(AppIcon::Trash),
+                    "Remove theme",
+                    Variant::Destructive,
+                    Size::Md,
+                    true,
+                    SettingsAction::ConfirmRemoveTheme,
+                ),
             ],
         );
         return Some(mui::dialog(
@@ -967,7 +1072,13 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
             id,
             view.hover("theme_dialog_close"),
             &view.theme_dialog_scroll,
-            mui::dialog_title(theme, ui, AppIcon::Trash, &format!("Remove “{}”?", removal.label), None),
+            mui::dialog_title(
+                theme,
+                ui,
+                AppIcon::Trash,
+                &format!("Remove “{}”?", removal.label),
+                None,
+            ),
             body,
             Some(footer),
             440.0,
@@ -988,10 +1099,9 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                         .with_child(mui::medium(ui, "Theme file", 13.0, theme.main_text()))
                         .with_child(mui::line(
                             ui,
-                            import
-                                .source
-                                .clone()
-                                .unwrap_or_else(|| "Dragent or Warp .yaml, or a VS Code colour theme .json".to_string()),
+                            import.source.clone().unwrap_or_else(|| {
+                                "Dragent or Warp .yaml, or a VS Code colour theme .json".to_string()
+                            }),
                             12.0,
                             theme.sub_text(),
                         ))
@@ -999,8 +1109,18 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                 )
                 .finish(),
             )
-            .with_child(mui::button(theme, ui, id, view.hover("theme_import_choose"), Some(AppIcon::FolderOpen),
-                "Choose file", Variant::Secondary, Size::Xs, true, SettingsAction::ThemeImportChooseFile))
+            .with_child(mui::button(
+                theme,
+                ui,
+                id,
+                view.hover("theme_import_choose"),
+                Some(AppIcon::FolderOpen),
+                "Choose file",
+                Variant::Secondary,
+                Size::Xs,
+                true,
+                SettingsAction::ThemeImportChooseFile,
+            ))
             .finish(),
     )
     .with_background_color(theme.surface_1())
@@ -1020,11 +1140,29 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(12.0)
         .with_child(
-            Expanded::new(1.0, mui::text(ui, "Copied a theme’s text? Add it straight from the clipboard.", 12.5, theme.sub_text()))
-                .finish(),
+            Expanded::new(
+                1.0,
+                mui::text(
+                    ui,
+                    "Copied a theme’s text? Add it straight from the clipboard.",
+                    12.5,
+                    theme.sub_text(),
+                ),
+            )
+            .finish(),
         )
-        .with_child(mui::button(theme, ui, id, view.hover("theme_import_paste"), Some(AppIcon::Copy),
-            "Paste", Variant::Secondary, Size::Xs, true, SettingsAction::ThemeImportPaste))
+        .with_child(mui::button(
+            theme,
+            ui,
+            id,
+            view.hover("theme_import_paste"),
+            Some(AppIcon::Copy),
+            "Paste",
+            Variant::Secondary,
+            Size::Xs,
+            true,
+            SettingsAction::ThemeImportPaste,
+        ))
         .finish();
     let mut body = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -1044,10 +1182,19 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
                             1.0,
                             Flex::column()
                                 .with_spacing(2.0)
-                                .with_child(mui::line(ui, parsed.name.clone(), 13.5, theme.main_text()))
+                                .with_child(mui::line(
+                                    ui,
+                                    parsed.name.clone(),
+                                    13.5,
+                                    theme.main_text(),
+                                ))
                                 .with_child(mui::text(
                                     ui,
-                                    if parsed.theme.is_dark { "Dark theme" } else { "Light theme" },
+                                    if parsed.theme.is_dark {
+                                        "Dark theme"
+                                    } else {
+                                        "Light theme"
+                                    },
                                     12.0,
                                     theme.sub_text(),
                                 ))
@@ -1065,7 +1212,10 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
         if import.conflict.is_some() {
             body = body.with_child(mui::text(
                 ui,
-                format!("You already have a theme called “{}”. Update it, or keep both.", parsed.name),
+                format!(
+                    "You already have a theme called “{}”. Update it, or keep both.",
+                    parsed.name
+                ),
                 12.5,
                 theme.ui_yellow(),
             ));
@@ -1074,16 +1224,56 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
     if let Some(error) = &import.error {
         body = body.with_child(mui::text(ui, error.clone(), 12.5, theme.ui_red()));
     }
-    let mut actions = vec![mui::button(theme, ui, id, view.hover("theme_import_cancel"), None, "Cancel",
-        Variant::Secondary, Size::Md, true, SettingsAction::CloseThemeImport)];
+    let mut actions = vec![mui::button(
+        theme,
+        ui,
+        id,
+        view.hover("theme_import_cancel"),
+        None,
+        "Cancel",
+        Variant::Secondary,
+        Size::Md,
+        true,
+        SettingsAction::CloseThemeImport,
+    )];
     if import.conflict.is_some() && import.parsed.is_some() {
-        actions.push(mui::button(theme, ui, id, view.hover("theme_import_keep"), None, "Keep both",
-            Variant::Secondary, Size::Md, true, SettingsAction::ThemeImportSubmit { update: false }));
-        actions.push(mui::button(theme, ui, id, view.hover("theme_import_update"), None, "Update existing",
-            Variant::Primary, Size::Md, true, SettingsAction::ThemeImportSubmit { update: true }));
+        actions.push(mui::button(
+            theme,
+            ui,
+            id,
+            view.hover("theme_import_keep"),
+            None,
+            "Keep both",
+            Variant::Secondary,
+            Size::Md,
+            true,
+            SettingsAction::ThemeImportSubmit { update: false },
+        ));
+        actions.push(mui::button(
+            theme,
+            ui,
+            id,
+            view.hover("theme_import_update"),
+            None,
+            "Update existing",
+            Variant::Primary,
+            Size::Md,
+            true,
+            SettingsAction::ThemeImportSubmit { update: true },
+        ));
     } else {
-        actions.push(mui::button(theme, ui, id, view.hover("theme_import_add"), Some(AppIcon::Plus), "Add theme",
-            Variant::Primary, Size::Md, import.parsed.is_some(), SettingsAction::ThemeImportSubmit { update: false }));
+        actions.push(mui::button(
+            theme,
+            ui,
+            id,
+            view.hover("theme_import_add"),
+            Some(AppIcon::Plus),
+            "Add theme",
+            Variant::Primary,
+            Size::Md,
+            import.parsed.is_some(),
+            SettingsAction::ThemeImportSubmit { update: false },
+        ));
     }
     Some(mui::dialog(
         theme,
@@ -1091,7 +1281,13 @@ pub(crate) fn render_theme_dialog(view: &SettingsView, theme: &Theme) -> Option<
         id,
         view.hover("theme_dialog_close"),
         &view.theme_dialog_scroll,
-        mui::dialog_title(theme, ui, AppIcon::Palette, "Add a theme", Some("Bring in a theme from a file or the clipboard.")),
+        mui::dialog_title(
+            theme,
+            ui,
+            AppIcon::Palette,
+            "Add a theme",
+            Some("Bring in a theme from a file or the clipboard."),
+        ),
         body.finish(),
         Some(mui::dialog_footer(None, actions)),
         500.0,

@@ -20,7 +20,10 @@ fn size(rows: u16, cols: u16) -> SizeInfo {
 
 /// A 2x20 snapshot as an older daemon would send it: no parser boundary
 /// fields (both default off/empty on the wire).
-fn snapshot_screen(alternate: bool, first_line: &str) -> dragent_host::screen_protocol::TerminalScreen {
+fn snapshot_screen(
+    alternate: bool,
+    first_line: &str,
+) -> dragent_host::screen_protocol::TerminalScreen {
     use dragent_host::screen_protocol::{
         ScreenColor, ScreenCursorShape, ScreenRow, ScreenSpan, TerminalScreen,
     };
@@ -65,9 +68,7 @@ fn snapshot_screen(alternate: bool, first_line: &str) -> dragent_host::screen_pr
     }
 }
 
-fn foreign_resume(
-    command: Option<&str>,
-) -> dragent_host::screen_protocol::TerminalResume {
+fn foreign_resume(command: Option<&str>) -> dragent_host::screen_protocol::TerminalResume {
     let mut daemon = dragent_terminal::Emulator::new(2, 20);
     daemon.feed(b"checkpoint body the snapshot replaces");
     let bytes = daemon.display_checkpoint().unwrap();
@@ -89,13 +90,9 @@ fn foreign_checkpoint_with_alt_snapshot_leaves_core_alt_active() {
     let resume = foreign_resume(Some("claude"));
     let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size(2, 20), true);
 
-    let decoded = TerminalSessionCore::decode_host_resume_with_snapshot(
-        &resume,
-        2,
-        20,
-        Some(&snapshot),
-    )
-    .expect("snapshot seed must decode");
+    let decoded =
+        TerminalSessionCore::decode_host_resume_with_snapshot(&resume, 2, 20, Some(&snapshot))
+            .expect("snapshot seed must decode");
     assert!(!decoded.blank && decoded.from_snapshot);
     core.apply_host_resume(&resume, decoded, &theme)
         .expect("snapshot-seeded resume must apply");
@@ -115,14 +112,16 @@ fn foreign_checkpoint_with_alt_snapshot_leaves_core_alt_active() {
     // The one-time repaint nudge fires on the next live size, even unchanged.
     core.acknowledge_host_restore();
     let mut sent = Vec::new();
-    core.apply_size_update(SizeUpdate::new(size(2, 20), SizeReason::WindowResize), |r, c| {
-        sent.push((r, c))
-    });
+    core.apply_size_update(
+        SizeUpdate::new(size(2, 20), SizeReason::WindowResize),
+        |r, c| sent.push((r, c)),
+    );
     assert_eq!(sent, vec![(1, 20), (2, 20)]);
     sent.clear();
-    core.apply_size_update(SizeUpdate::new(size(2, 20), SizeReason::WindowResize), |r, c| {
-        sent.push((r, c))
-    });
+    core.apply_size_update(
+        SizeUpdate::new(size(2, 20), SizeReason::WindowResize),
+        |r, c| sent.push((r, c)),
+    );
     assert!(sent.is_empty(), "repaint nudge happens once: {sent:?}");
 }
 
@@ -133,20 +132,19 @@ fn foreign_checkpoint_with_idle_snapshot_leaves_normal_prompt() {
     let resume = foreign_resume(None);
     let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size(2, 20), true);
 
-    let decoded = TerminalSessionCore::decode_host_resume_with_snapshot(
-        &resume,
-        2,
-        20,
-        Some(&snapshot),
-    )
-    .expect("snapshot seed must decode");
+    let decoded =
+        TerminalSessionCore::decode_host_resume_with_snapshot(&resume, 2, 20, Some(&snapshot))
+            .expect("snapshot seed must decode");
     assert!(!decoded.blank && decoded.from_snapshot);
     core.apply_host_resume(&resume, decoded, &theme)
         .expect("snapshot-seeded resume must apply");
 
     assert!(!core.alt_screen_active());
     assert!(!core.is_command_running());
-    assert!(matches!(core.input_mode, InputMode::Idle), "prompt input mode");
+    assert!(
+        matches!(core.input_mode, InputMode::Idle),
+        "prompt input mode"
+    );
     let text = core
         .emulator()
         .grid()

@@ -23,10 +23,7 @@ impl Request {
     }
 
     pub fn path(&self) -> &str {
-        self.target
-            .split(['?', '#'])
-            .next()
-            .unwrap_or_default()
+        self.target.split(['?', '#']).next().unwrap_or_default()
     }
 
     pub fn query(&self) -> Option<&str> {
@@ -111,8 +108,7 @@ fn read_chunked(reader: &mut impl BufRead) -> std::io::Result<Vec<u8>> {
             return Err(invalid("truncated chunked body"));
         }
         let size_text = line.trim().split(';').next().unwrap_or_default();
-        let size =
-            usize::from_str_radix(size_text, 16).map_err(|_| invalid("bad chunk size"))?;
+        let size = usize::from_str_radix(size_text, 16).map_err(|_| invalid("bad chunk size"))?;
         if size == 0 {
             // Trailers, up to the closing blank line.
             loop {
@@ -217,7 +213,9 @@ mod tests {
     #[test]
     fn reads_a_request_with_its_body() {
         let raw = "POST /mcp/fs HTTP/1.1\r\nHost: 127.0.0.1:1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
-        let request = read_request(&mut std::io::Cursor::new(raw)).unwrap().unwrap();
+        let request = read_request(&mut std::io::Cursor::new(raw))
+            .unwrap()
+            .unwrap();
         assert_eq!(request.method, "POST");
         assert_eq!(request.path(), "/mcp/fs");
         assert_eq!(request.header("content-type"), Some("application/json"));
@@ -226,8 +224,11 @@ mod tests {
 
     #[test]
     fn reads_a_chunked_body() {
-        let raw = "POST /mcp/fs HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n";
-        let request = read_request(&mut std::io::Cursor::new(raw)).unwrap().unwrap();
+        let raw =
+            "POST /mcp/fs HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n";
+        let request = read_request(&mut std::io::Cursor::new(raw))
+            .unwrap()
+            .unwrap();
         assert_eq!(request.body, b"abc");
     }
 

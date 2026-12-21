@@ -1427,7 +1427,11 @@ fn build_project_info(cwd: &PathBuf, git_root: &PathBuf) -> ProjectInfo {
         // no branch). This pass runs in the background, so it may wait for
         // the machine's manifests and HEAD; applying it notifies the UI.
         info.name = super::super::project_naming::worktree_main_checkout_blocking(git_root)
-            .and_then(|path| path.file_name().and_then(|name| name.to_str()).map(str::to_string))
+            .and_then(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_string)
+            })
             .unwrap_or_else(|| detect::project_name_blocking(cwd, git_root));
         if info.branch.is_none() {
             info.branch = super::super::project_naming::linked_worktree_branch_blocking(git_root)

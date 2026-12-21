@@ -57,19 +57,19 @@ impl Client {
         let repo = &self.repo;
         let repo_path = format!("{}/{}", repo.owner, repo.name);
         let output = match operation {
-            Operation::Files { number } => {
-                self.slurp(&format!("/repos/{repo_path}/pulls/{number}/files?per_page=100"))
-            }
+            Operation::Files { number } => self.slurp(&format!(
+                "/repos/{repo_path}/pulls/{number}/files?per_page=100"
+            )),
             Operation::Commit { sha } => self.slurp(&format!("/repos/{repo_path}/commits/{sha}")),
-            Operation::Commits { number } => {
-                self.slurp(&format!("/repos/{repo_path}/pulls/{number}/commits?per_page=100"))
-            }
-            Operation::Conversation { number } => {
-                self.slurp(&format!("/repos/{repo_path}/issues/{number}/comments?per_page=100"))
-            }
-            Operation::Reviews { number } => {
-                self.slurp(&format!("/repos/{repo_path}/pulls/{number}/reviews?per_page=100"))
-            }
+            Operation::Commits { number } => self.slurp(&format!(
+                "/repos/{repo_path}/pulls/{number}/commits?per_page=100"
+            )),
+            Operation::Conversation { number } => self.slurp(&format!(
+                "/repos/{repo_path}/issues/{number}/comments?per_page=100"
+            )),
+            Operation::Reviews { number } => self.slurp(&format!(
+                "/repos/{repo_path}/pulls/{number}/reviews?per_page=100"
+            )),
             Operation::Branches => self.slurp(&format!("/repos/{repo_path}/branches?per_page=100")),
             Operation::Blob { sha } => {
                 self.get_json(&format!("/repos/{repo_path}/git/blobs/{sha}"))
@@ -198,7 +198,11 @@ impl Client {
                 remove,
             } => self.metadata(repo_path.as_str(), *number, *field, value, *remove),
             Operation::Rerun { run, failed_only } => {
-                let suffix = if *failed_only { "rerun-failed-jobs" } else { "rerun" };
+                let suffix = if *failed_only {
+                    "rerun-failed-jobs"
+                } else {
+                    "rerun"
+                };
                 self.call(
                     "POST",
                     &format!("/repos/{repo_path}/actions/runs/{run}/{suffix}"),
@@ -291,8 +295,8 @@ impl Client {
     fn graphql(&self, query: &str, variables: Value) -> Result<Value, String> {
         let payload = json!({ "query": query, "variables": variables });
         let text = self.call_url("POST", &self.graphql_url(), Some(&payload))?;
-        let value: Value =
-            serde_json::from_str(&text).map_err(|error| format!("GitHub returned invalid JSON: {error}"))?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|error| format!("GitHub returned invalid JSON: {error}"))?;
         if let Some(errors) = value.get("errors").filter(|errors| !errors.is_null()) {
             return Err(format!("GitHub GraphQL: {errors}"));
         }
@@ -324,8 +328,7 @@ impl Client {
     fn repository(&self) -> Result<String, String> {
         let repo_path = format!("{}/{}", self.repo.owner, self.repo.name);
         let text = self.get_json(&format!("/repos/{repo_path}"))?;
-        let repository: Value =
-            serde_json::from_str(&text).map_err(|error| error.to_string())?;
+        let repository: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
         let permissions = &repository["permissions"];
         let viewer_permission = if permissions["admin"] == true {
             "ADMIN"
@@ -395,7 +398,10 @@ impl Client {
                     qualifier,
                     search.trim()
                 );
-                self.graphql(SEARCH_QUERY, json!({ "q": query, "first": first, "after": cursor }))?
+                self.graphql(
+                    SEARCH_QUERY,
+                    json!({ "q": query, "first": first, "after": cursor }),
+                )?
             } else {
                 let states = match state {
                     "open" => json!(["OPEN"]),
@@ -418,15 +424,23 @@ impl Client {
                 let connection = &page["data"]["search"];
                 (
                     connection["nodes"].as_array().cloned().unwrap_or_default(),
-                    connection["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false),
-                    connection["pageInfo"]["endCursor"].as_str().map(str::to_string),
+                    connection["pageInfo"]["hasNextPage"]
+                        .as_bool()
+                        .unwrap_or(false),
+                    connection["pageInfo"]["endCursor"]
+                        .as_str()
+                        .map(str::to_string),
                 )
             } else {
                 let connection = &page["data"]["repository"]["pullRequests"];
                 (
                     connection["nodes"].as_array().cloned().unwrap_or_default(),
-                    connection["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false),
-                    connection["pageInfo"]["endCursor"].as_str().map(str::to_string),
+                    connection["pageInfo"]["hasNextPage"]
+                        .as_bool()
+                        .unwrap_or(false),
+                    connection["pageInfo"]["endCursor"]
+                        .as_str()
+                        .map(str::to_string),
                 )
             };
             for node in nodes {
@@ -435,10 +449,7 @@ impl Client {
                 }
                 let mut node = node;
                 apply_rollup(&mut node);
-                flatten_connections(
-                    &mut node,
-                    &["labels", "assignees", "reviewRequests"],
-                );
+                flatten_connections(&mut node, &["labels", "assignees", "reviewRequests"]);
                 items.push(node);
                 if items.len() >= limit {
                     break;
@@ -468,8 +479,12 @@ impl Client {
             )?;
             let page = self.expand_threads(page)?;
             let connection = &page["data"]["repository"]["pullRequest"]["reviewThreads"];
-            let has_next = connection["pageInfo"]["hasNextPage"].as_bool().unwrap_or(false);
-            let end = connection["pageInfo"]["endCursor"].as_str().map(str::to_string);
+            let has_next = connection["pageInfo"]["hasNextPage"]
+                .as_bool()
+                .unwrap_or(false);
+            let end = connection["pageInfo"]["endCursor"]
+                .as_str()
+                .map(str::to_string);
             pages.push(page);
             if !has_next {
                 break;
@@ -483,8 +498,8 @@ impl Client {
     /// post-processing did.
     fn expand_threads(&self, mut page: Value) -> Result<Value, String> {
         let pending: Vec<(usize, String, String)> = {
-            let Some(nodes) = page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
-                .as_array()
+            let Some(nodes) =
+                page["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"].as_array()
             else {
                 return Ok(page);
             };
@@ -498,7 +513,9 @@ impl Client {
                     Some((
                         index,
                         thread["id"].as_str()?.to_string(),
-                        thread["comments"]["pageInfo"]["endCursor"].as_str()?.to_string(),
+                        thread["comments"]["pageInfo"]["endCursor"]
+                            .as_str()?
+                            .to_string(),
                     ))
                 })
                 .collect()
@@ -584,12 +601,7 @@ impl Client {
         self.call_url(method, &format!("{}{}", self.api_base(), path), body)
     }
 
-    fn call_url(
-        &self,
-        method: &str,
-        url: &str,
-        body: Option<&Value>,
-    ) -> Result<String, String> {
+    fn call_url(&self, method: &str, url: &str, body: Option<&Value>) -> Result<String, String> {
         let request = self
             .agent
             .request(method, url)
@@ -607,9 +619,7 @@ impl Client {
                 let body = read_body(response);
                 Err(format!("GitHub answered {code}: {}", body.trim()))
             }
-            Err(ureq::Error::Transport(error)) => {
-                Err(format!("Couldn't reach GitHub: {error}"))
-            }
+            Err(ureq::Error::Transport(error)) => Err(format!("Couldn't reach GitHub: {error}")),
         }
     }
 
@@ -635,9 +645,7 @@ impl Client {
                 let body = read_body(response);
                 Err(format!("GitHub answered {code}: {}", body.trim()))
             }
-            Err(ureq::Error::Transport(error)) => {
-                Err(format!("Couldn't reach GitHub: {error}"))
-            }
+            Err(ureq::Error::Transport(error)) => Err(format!("Couldn't reach GitHub: {error}")),
         }
     }
 
@@ -710,12 +718,13 @@ pub fn verify_token(host: &str, token: &str) -> Result<String, String> {
                 .map(str::to_string)
                 .ok_or_else(|| "GitHub did not say which account the token belongs to".to_string())
         }
-        Err(ureq::Error::Status(401, _)) => {
-            Err("GitHub rejected the token. Check that it is valid and has repo access.".to_string())
-        }
-        Err(ureq::Error::Status(code, response)) => {
-            Err(format!("GitHub answered {code}: {}", read_body(response).trim()))
-        }
+        Err(ureq::Error::Status(401, _)) => Err(
+            "GitHub rejected the token. Check that it is valid and has repo access.".to_string(),
+        ),
+        Err(ureq::Error::Status(code, response)) => Err(format!(
+            "GitHub answered {code}: {}",
+            read_body(response).trim()
+        )),
         Err(ureq::Error::Transport(error)) => Err(format!("Couldn't reach GitHub: {error}")),
     }
 }
@@ -743,20 +752,17 @@ pub fn user_login() -> Option<Result<String, String>> {
                 Err(error) => Err(format!("GitHub returned invalid JSON: {error}")),
             }
         }
-        Err(ureq::Error::Status(code, response)) => {
-            Err(format!("GitHub answered {code}: {}", read_body(response).trim()))
-        }
-        Err(ureq::Error::Transport(error)) => {
-            Err(format!("Couldn't reach GitHub: {error}"))
-        }
+        Err(ureq::Error::Status(code, response)) => Err(format!(
+            "GitHub answered {code}: {}",
+            read_body(response).trim()
+        )),
+        Err(ureq::Error::Transport(error)) => Err(format!("Couldn't reach GitHub: {error}")),
     })
 }
 
 /// The open pull request for the current branch, if any, straight from the
 /// API: number and web URL.
-pub fn current_pull_request(
-    root: &Path,
-) -> Option<Result<Option<(u64, String)>, String>> {
+pub fn current_pull_request(root: &Path) -> Option<Result<Option<(u64, String)>, String>> {
     let client = Client::new(root)?;
     Some((|| {
         let branch = client
@@ -771,8 +777,8 @@ pub fn current_pull_request(
             "/repos/{repo_path}/pulls?head={}:{branch}&state=open&per_page=1",
             client.repo.owner
         ))?;
-        let value: Value =
-            serde_json::from_str(&text).map_err(|error| format!("GitHub returned invalid JSON: {error}"))?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|error| format!("GitHub returned invalid JSON: {error}"))?;
         let Some(pull) = value.as_array().and_then(|pulls| pulls.first()) else {
             return Ok(None);
         };
@@ -796,20 +802,29 @@ pub fn create_pull_request_from_head(root: &Path) -> Option<Result<String, Strin
             return Err("Check out a branch before creating the pull request.".to_string());
         }
         let repo_path = format!("{}/{}", client.repo.owner, client.repo.name);
-        let repository: Value = serde_json::from_str(&client.get_json(&format!("/repos/{repo_path}"))?)
-            .map_err(|error| error.to_string())?;
-        let base = repository["default_branch"].as_str().unwrap_or("main").to_string();
+        let repository: Value =
+            serde_json::from_str(&client.get_json(&format!("/repos/{repo_path}"))?)
+                .map_err(|error| error.to_string())?;
+        let base = repository["default_branch"]
+            .as_str()
+            .unwrap_or("main")
+            .to_string();
         if base == branch {
             return Err(
                 "The current branch is the default branch; check out a feature branch first."
                     .to_string(),
             );
         }
-        let title = client.git(&["log", "-1", "--format=%s"])?.trim().to_string();
+        let title = client
+            .git(&["log", "-1", "--format=%s"])?
+            .trim()
+            .to_string();
         if title.is_empty() {
             return Err("There is no commit to describe the pull request.".to_string());
         }
-        let body = client.git(&["log", "-1", "--format=%b"]).unwrap_or_default();
+        let body = client
+            .git(&["log", "-1", "--format=%b"])
+            .unwrap_or_default();
         let payload = json!({
             "title": title,
             "body": body.trim(),
@@ -818,18 +833,13 @@ pub fn create_pull_request_from_head(root: &Path) -> Option<Result<String, Strin
             "draft": false,
         });
         let text = client.call("POST", &format!("/repos/{repo_path}/pulls"), Some(&payload))?;
-        let value: Value =
-            serde_json::from_str(&text).map_err(|error| error.to_string())?;
+        let value: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
         Ok(value["html_url"].as_str().unwrap_or_default().to_string())
     })())
 }
 
 /// Run a GitHub GraphQL query for callers outside the pull-request surface.
-pub fn graphql(
-    root: &Path,
-    query: &str,
-    variables: Value,
-) -> Option<Result<Value, String>> {
+pub fn graphql(root: &Path, query: &str, variables: Value) -> Option<Result<Value, String>> {
     let client = Client::new(root)?;
     Some(client.graphql(query, variables))
 }
@@ -837,7 +847,10 @@ pub fn graphql(
 /// The workspace repository's web URL, without asking `gh`.
 pub fn repository_url(root: &Path) -> Option<String> {
     let repo = detect_repo(root)?;
-    Some(format!("https://{}/{}/{}", repo.host, repo.owner, repo.name))
+    Some(format!(
+        "https://{}/{}/{}",
+        repo.host, repo.owner, repo.name
+    ))
 }
 
 fn detect_repo(root: &Path) -> Option<Repo> {

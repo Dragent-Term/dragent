@@ -337,9 +337,11 @@ pub(crate) fn render_prompt_menu(
                         AppIcon::Monitor,
                         name,
                         remote.as_ref().is_some_and(|r| &r.machine_id == id),
-                        WorkspaceAction::AddProject(crate::workspace::add_project::AddProjectAction::Open {
-                            machine: Some(id.clone()),
-                        }),
+                        WorkspaceAction::AddProject(
+                            crate::workspace::add_project::AddProjectAction::Open {
+                                machine: Some(id.clone()),
+                            },
+                        ),
                     ));
                 }
                 col = col.with_child(menu_row(
@@ -421,8 +423,9 @@ pub(crate) fn render_prompt_menu(
             // Git branches a worktree from a commit; a new repository has
             // none. A multi-repo anchor counts as available: its task
             // folder creates a worktree per member.
-            let worktree_available = active_root
-                .is_some_and(|root| crate::workspace::task_folder::worktree_creation_available(root));
+            let worktree_available = active_root.is_some_and(|root| {
+                crate::workspace::task_folder::worktree_creation_available(root)
+            });
             if active_root.is_some() {
                 let label = format!("Local · {}", current_branch.unwrap_or("current checkout"));
                 col = col.with_child(menu_row(
@@ -650,9 +653,9 @@ pub(crate) fn render_prompt_menu(
                     AppIcon::ArrowUp,
                     "Publish repository…",
                     false,
-                    WorkspaceAction::PublishRepository(crate::workspace::action::PublishAction::Open {
-                        root: root.clone(),
-                    }),
+                    WorkspaceAction::PublishRepository(
+                        crate::workspace::action::PublishAction::Open { root: root.clone() },
+                    ),
                 ));
             }
             if status.is_repo && status.branch.is_none() {
@@ -680,10 +683,12 @@ pub(crate) fn render_prompt_menu(
                 AppIcon::GitBranch,
                 "Project default",
                 chosen.is_none(),
-                WorkspaceAction::CreationRepository(crate::workspace::action::CreationRepoAction::SetBase {
-                    key: key.to_string(),
-                    base: None,
-                }),
+                WorkspaceAction::CreationRepository(
+                    crate::workspace::action::CreationRepoAction::SetBase {
+                        key: key.to_string(),
+                        base: None,
+                    },
+                ),
             ));
             match repos
                 .member_branches
@@ -1158,4 +1163,3 @@ pub(crate) struct AgentMenuProps<'a> {
     pub pick: AgentPick,
     pub clear_search: Rc<dyn Fn(&mut EventContext)>,
 }
-

@@ -10,8 +10,8 @@ use std::collections::HashMap;
 /// Host socket file, next to the endpoint file.
 pub const HOST_SOCKET_FILENAME: &str = "host.sock";
 use std::sync::{
-    Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    Arc, Mutex,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

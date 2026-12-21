@@ -82,19 +82,25 @@ fn call(
             );
         }
     }
-    if !signed_in() { return Err(crate::cli::signed_out()); }
+    if !signed_in() {
+        return Err(crate::cli::signed_out());
+    }
     if crate::cli::team::tool_info(name).is_some() {
         crate::cli::team::call_tool(name, arguments)
     } else if crate::cli::app_tools::has(name) {
         crate::cli::app_tools::call(name, arguments)
     } else if crate::tasks::mcp::has(name) {
         crate::tasks::mcp::call(name, arguments)
-    } else { tools::call(name, arguments, root) }
+    } else {
+        tools::call(name, arguments, root)
+    }
 }
 
 #[cfg(test)]
 fn answer(message: &Value, root: &Path, signed_in: fn() -> bool) -> Option<Value> {
-    dragent_host::mcp::answer(message, INSTRUCTIONS, &catalog(), |name, arguments| call(name, arguments, root, signed_in))
+    dragent_host::mcp::answer(message, INSTRUCTIONS, &catalog(), |name, arguments| {
+        call(name, arguments, root, signed_in)
+    })
 }
 
 pub(crate) fn catalog() -> Vec<Value> {
@@ -132,10 +138,15 @@ mod tests {
         let tools = signed_out(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
         assert!(!tools["result"]["tools"].as_array().unwrap().is_empty());
         for name in ["services", "search", "comment", "team_status", "task_done"] {
-            let reply = signed_out(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": {"service": "linear", "id": "ENG-1", "text": "hi"}}}));
+            let reply = signed_out(
+                json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": {"service": "linear", "id": "ENG-1", "text": "hi"}}}),
+            );
             assert_eq!(reply["result"]["isError"], true, "{name}");
             assert_eq!(reply["result"]["structuredContent"]["status"], "needs_auth");
-            assert_eq!(reply["result"]["structuredContent"]["message"], crate::cli::SIGN_IN_FIRST);
+            assert_eq!(
+                reply["result"]["structuredContent"]["message"],
+                crate::cli::SIGN_IN_FIRST
+            );
         }
     }
 
@@ -172,7 +183,9 @@ mod tests {
                 "api"
             ]
         );
-        assert!(names[8..].iter().all(|name| ["team_", "task_", "msg_"].iter().any(|prefix| name.starts_with(prefix))
+        assert!(names[8..].iter().all(|name| ["team_", "task_", "msg_"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
             || crate::tasks::mcp::has(name)
             || crate::cli::app_tools::has(name)));
         assert!(names.contains(&"browser_snapshot") && names.contains(&"pane_open"));

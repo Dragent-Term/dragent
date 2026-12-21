@@ -6,16 +6,16 @@
 use warpui::elements::{Element, Flex, MainAxisSize, ParentElement};
 
 use crate::console::editor_settings::{
-    BlockSpacing, MacOptionAsAlt, Osc52ClipboardAccess, RightClickBehavior,
-    TerminalInputPosition, SCROLL_MULTIPLIER_MAX, SCROLL_MULTIPLIER_MIN,
+    BlockSpacing, MacOptionAsAlt, Osc52ClipboardAccess, RightClickBehavior, TerminalInputPosition,
+    SCROLL_MULTIPLIER_MAX, SCROLL_MULTIPLIER_MIN,
 };
 use crate::theme::Theme;
 
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, group_label, page_header, secondary_button, select_control, setting_row,
-    toggle_row, SelectItem,
+    card_rows, group_label, page_header, secondary_button, select_control, setting_row, toggle_row,
+    SelectItem,
 };
 
 pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
@@ -83,9 +83,9 @@ pub fn render_terminal_input(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
             .with_cross_axis_alignment(warpui::elements::CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
             .with_child(group_label(theme, ui_font, "Local runtime"))
-            .with_child(crate::settings::settings_tasks_hosts::render_local_runtime_card(
-                view, theme,
-            ))
+            .with_child(
+                crate::settings::settings_tasks_hosts::render_local_runtime_card(view, theme),
+            )
             .finish()
     } else {
         warpui::elements::Empty::new().finish()
@@ -598,7 +598,11 @@ fn command_line_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             ),
         }
     };
-    let label = if cfg!(windows) { "Add to PATH" } else { "Add to shell" };
+    let label = if cfg!(windows) {
+        "Add to PATH"
+    } else {
+        "Add to shell"
+    };
     let control: Box<dyn Element> = match &setup {
         Some(_) if !installed && !dev => secondary_button(
             theme,
@@ -608,17 +612,23 @@ fn command_line_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             label,
             SettingsAction::InstallCliInShell,
         ),
-        Some(_) if installed => {
-            Text::new("Added".to_string(), ui_font, crate::theme::type_scale::body())
-                .with_color(theme.sub_text())
-                .finish()
-        }
+        Some(_) if installed => Text::new(
+            "Added".to_string(),
+            ui_font,
+            crate::theme::type_scale::body(),
+        )
+        .with_color(theme.sub_text())
+        .finish(),
         _ => warpui::elements::Empty::new().finish(),
     };
     card_rows(
         theme,
-        vec![
-            setting_row(theme, ui_font, "dragent command", Some(&description), control),
-        ],
+        vec![setting_row(
+            theme,
+            ui_font,
+            "dragent command",
+            Some(&description),
+            control,
+        )],
     )
 }

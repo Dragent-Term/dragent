@@ -561,7 +561,10 @@ impl WorkspaceView {
         // What this caller's commands use when they name no browser: its own
         // tab, else the nearest one.
         let nearest = caller_tab
-            .and_then(|tab| self.agent_browsers.reusable(tab, |id| self.is_dock_browser(id)))
+            .and_then(|tab| {
+                self.agent_browsers
+                    .reusable(tab, |id| self.is_dock_browser(id))
+            })
             .or_else(|| self.browser_near(caller, ctx).map(|(_, id, _)| id));
         let dock_shown = self.right_panel_visible
             && self.environment_page == super::environment_panel::EnvironmentPage::Browser;
@@ -582,28 +585,32 @@ impl WorkspaceView {
                 self.surfaces()
                     .flat_map(|(surface, panes)| panes.iter().map(move |tab| (surface, tab))),
             )
-                .filter_map(|(surface, tab)| match &tab.pane {
-                    WorkspacePane::Browser(browser) => {
-                        let (url, title, loading) = browser.read(ctx, |browser, _| {
-                            (browser.address().to_string(), browser.title(), browser.is_loading())
-                        });
-                        Some(serde_json::json!({
-                            "id": tab.id,
-                            "url": url,
-                            "title": title,
-                            "loading": loading,
-                            "shown": shown(surface, tab.id),
-                            "workspace_tab": surface,
-                            "beside_you": surface == super::dock_browsers::DOCK_SURFACE_ID
-                                || caller.is_some_and(|(caller_surface, _)| caller_surface == surface),
-                            "default": nearest == Some(tab.id),
-                            "yours": caller_tab.is_some()
-                                && self.agent_browsers.owner_of(tab.id) == caller_tab,
-                        }))
-                    }
-                    _ => None,
-                })
-                .collect(),
+            .filter_map(|(surface, tab)| match &tab.pane {
+                WorkspacePane::Browser(browser) => {
+                    let (url, title, loading) = browser.read(ctx, |browser, _| {
+                        (
+                            browser.address().to_string(),
+                            browser.title(),
+                            browser.is_loading(),
+                        )
+                    });
+                    Some(serde_json::json!({
+                        "id": tab.id,
+                        "url": url,
+                        "title": title,
+                        "loading": loading,
+                        "shown": shown(surface, tab.id),
+                        "workspace_tab": surface,
+                        "beside_you": surface == super::dock_browsers::DOCK_SURFACE_ID
+                            || caller.is_some_and(|(caller_surface, _)| caller_surface == surface),
+                        "default": nearest == Some(tab.id),
+                        "yours": caller_tab.is_some()
+                            && self.agent_browsers.owner_of(tab.id) == caller_tab,
+                    }))
+                }
+                _ => None,
+            })
+            .collect(),
         )
     }
 
@@ -647,9 +654,8 @@ impl WorkspaceView {
                 .find_map(|(_, panes)| panes.iter().find(|tab| tab.id == tab_id))
                 .and_then(|tab| tab.project_root.clone())
         });
-        let in_project = |tab: &PaneTab| {
-            caller_project.is_none() || tab.project_root == caller_project
-        };
+        let in_project =
+            |tab: &PaneTab| caller_project.is_none() || tab.project_root == caller_project;
         let dock = self
             .active_dock_browser()
             .filter(|(id, _)| {
@@ -658,9 +664,11 @@ impl WorkspaceView {
                     .any(|tab| tab.id == *id && in_project(tab))
             })
             .or_else(|| {
-                self.dock_browsers.iter().rev().find(|tab| in_project(tab)).and_then(|tab| {
-                    self.dock_browser(tab.id).map(|browser| (tab.id, browser))
-                })
+                self.dock_browsers
+                    .iter()
+                    .rev()
+                    .find(|tab| in_project(tab))
+                    .and_then(|tab| self.dock_browser(tab.id).map(|browser| (tab.id, browser)))
             });
         if let Some((id, browser)) = dock {
             return Some((super::dock_browsers::DOCK_SURFACE_ID, id, browser));

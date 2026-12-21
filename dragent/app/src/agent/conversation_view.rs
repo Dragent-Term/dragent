@@ -165,7 +165,8 @@ impl AgentConversationView {
                     key: "conversation-question-answer".to_string(),
                 },
                 editor_ctx.focus_handle(),
-            ).into_prompt()
+            )
+            .into_prompt()
         });
         let feedback_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
@@ -180,7 +181,8 @@ impl AgentConversationView {
                     key: "conversation-approval-feedback".to_string(),
                 },
                 editor_ctx.focus_handle(),
-            ).into_prompt()
+            )
+            .into_prompt()
         });
 
         ctx.subscribe_to_model(&controller, |view, _handle, event, ctx| {

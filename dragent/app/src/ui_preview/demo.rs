@@ -147,10 +147,18 @@ fn settings_state(state: &str) -> Vec<crate::settings::SettingsAction> {
     use crate::settings::integrations::{IntegrationAction, IntegrationsTab};
     use crate::settings::SettingsAction as A;
     match state.trim_end_matches("_light") {
-        "theme_editor" => return vec![A::OpenThemeEditor { family: None, duplicate: false }],
+        "theme_editor" => {
+            return vec![A::OpenThemeEditor {
+                family: None,
+                duplicate: false,
+            }]
+        }
         "theme_editor_advanced" => {
             return vec![
-                A::OpenThemeEditor { family: None, duplicate: false },
+                A::OpenThemeEditor {
+                    family: None,
+                    duplicate: false,
+                },
                 A::ThemeEditorToggleAdvanced,
             ]
         }
@@ -632,14 +640,12 @@ impl DemoViews {
                 let themed = view.theme();
                 let ui_font = view.ui_font;
                 view.task_hosts.sync_inputs(themed, ui_font, c);
-                view.machines.page = if matches!(
-                    scene,
-                    DemoScene::Machines | DemoScene::MachinesLight
-                ) {
-                    crate::settings::machines::MachinePage::List
-                } else {
-                    crate::settings::machines::MachinePage::Detail("demo-server".into())
-                };
+                view.machines.page =
+                    if matches!(scene, DemoScene::Machines | DemoScene::MachinesLight) {
+                        crate::settings::machines::MachinePage::List
+                    } else {
+                        crate::settings::machines::MachinePage::Detail("demo-server".into())
+                    };
                 view.machines.tab = if scene == DemoScene::MachineAgents {
                     crate::settings::machines::MachineTab::Agents
                 } else {
@@ -1195,7 +1201,7 @@ fn terminal_grid(mono: FamilyId, theme: &Theme) -> Box<dyn Element> {
     let span = |text: &str,
                 color: Option<warpui::color::ColorU>,
                 bg: Option<warpui::color::ColorU>| TextSpan {
-                hyperlink: None,
+        hyperlink: None,
         text: text.into(),
         color,
         bg,

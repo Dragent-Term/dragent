@@ -34,7 +34,10 @@ pub(super) fn is_claimed(path: &Path) -> bool {
 /// that were not claimed already.
 fn claim(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut set = claimed();
-    paths.into_iter().filter(|path| set.insert(path.clone())).collect()
+    paths
+        .into_iter()
+        .filter(|path| set.insert(path.clone()))
+        .collect()
 }
 
 fn release(path: &Path) {
@@ -107,7 +110,10 @@ impl WorkspaceView {
                         return;
                     };
                     if let Err(error) = result {
-                        log::warn!("[team] couldn't remove the worktree {}: {error}", path.display());
+                        log::warn!(
+                            "[team] couldn't remove the worktree {}: {error}",
+                            path.display()
+                        );
                         return;
                     }
                     view.forget_removed_project(&path, data, ctx);
@@ -155,7 +161,10 @@ mod tests {
         let path = PathBuf::from("/tmp/team-cleanup-claim-test");
         assert_eq!(claim(vec![path.clone(), path.clone()]), [path.clone()]);
         assert!(is_claimed(&path));
-        assert!(claim(vec![path.clone()]).is_empty(), "a second cleanup leaves it");
+        assert!(
+            claim(vec![path.clone()]).is_empty(),
+            "a second cleanup leaves it"
+        );
         release(&path);
         assert!(!is_claimed(&path));
     }

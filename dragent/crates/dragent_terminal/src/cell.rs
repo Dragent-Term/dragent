@@ -23,8 +23,9 @@ use crate::shell_integration::SemanticMarker;
 /// `24`). Carried on the cell by [`CellExtra::underline_style`] and encoded
 /// in the [`Flags`] bit pattern (see [`Flags::underline_style`]) so it
 /// travels through every flags-based span/protocol path unchanged.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum UnderlineStyle {
     #[default]
     None,
@@ -111,8 +112,7 @@ impl Flags {
 ///
 /// Allocated only when any of the fields is non-empty/non-None, so the common
 /// case (plain ASCII) pays no allocation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CellExtra {
     /// Zero-width combining characters that visually modify `Cell::ch`.
     /// e.g. a combining tilde turns 'n' into 'ñ' without increasing width.
@@ -157,8 +157,7 @@ impl CellExtra {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// One character cell in the terminal grid.
-#[derive(Debug, Clone)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Cell {
     /// The Unicode codepoint displayed in this cell (space for blank / spacer
     /// cells).
@@ -367,8 +366,7 @@ impl Cell {
 ///
 /// `Style` is the *pen* the emulator cursor writes with. It is `Copy` so the
 /// interpreter can snapshot it cheaply per-character.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Style {
     /// Foreground color.
     pub fg: Color,

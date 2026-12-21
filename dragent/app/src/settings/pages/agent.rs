@@ -266,10 +266,19 @@ fn render_agent_picker_card(
         .as_deref()
         .and_then(agent_for_key);
     let toggle = move |ectx: &mut warpui::EventContext| {
-        ectx.dispatch_typed_action_for(id, SettingsAction::TogglePicker("default_agent".to_string()))
+        ectx.dispatch_typed_action_for(
+            id,
+            SettingsAction::TogglePicker("default_agent".to_string()),
+        )
     };
     let chip = match current {
-        Some(agent) => crate::workspace::agent_chip(theme, view.ui_font, Some(agent), view.hover("default_agent_btn"), toggle),
+        Some(agent) => crate::workspace::agent_chip(
+            theme,
+            view.ui_font,
+            Some(agent),
+            view.hover("default_agent_btn"),
+            toggle,
+        ),
         None => crate::workspace::labelled_agent_chip(
             theme,
             view.ui_font,
@@ -284,7 +293,13 @@ fn render_agent_picker_card(
     let mut control = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(10.0)
-        .with_child(warpui::elements::SavePosition::new(chip, super::super::settings_view::DEFAULT_AGENT_CHIP_TAG).finish());
+        .with_child(
+            warpui::elements::SavePosition::new(
+                chip,
+                super::super::settings_view::DEFAULT_AGENT_CHIP_TAG,
+            )
+            .finish(),
+        );
     if current.is_some() {
         control = control.with_child(super::super::widgets::link_button(
             theme,
@@ -314,7 +329,8 @@ fn render_agent_picker_card(
 /// menu, listing the installed agents only.
 pub fn render_default_agent_menu(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     let id = view.view_id;
-    let installed: std::collections::HashSet<PromptAgent> = installed_agents().into_iter().collect();
+    let installed: std::collections::HashSet<PromptAgent> =
+        installed_agents().into_iter().collect();
     let selected = view
         .app_settings
         .agent
@@ -357,7 +373,10 @@ pub fn render_default_agent_menu(view: &SettingsView, theme: &Theme) -> Box<dyn 
     });
     warpui_core::elements::Dismiss::new(menu)
         .on_dismiss(move |ectx, _| {
-            ectx.dispatch_typed_action_for(id, SettingsAction::TogglePicker("default_agent".to_string()))
+            ectx.dispatch_typed_action_for(
+                id,
+                SettingsAction::TogglePicker("default_agent".to_string()),
+            )
         })
         .prevent_interaction_with_other_elements()
         .finish()
@@ -688,5 +707,6 @@ pub fn render_agent_mcp(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
         col = col.with_child(alert_banner(theme, ui, msg));
     }
 
-    col.with_child(super::skills::render_mcp_access(view, theme)).finish()
+    col.with_child(super::skills::render_mcp_access(view, theme))
+        .finish()
 }

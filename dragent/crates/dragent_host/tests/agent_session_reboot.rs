@@ -4,8 +4,8 @@
 
 mod support;
 
-use dragent_host::{HostClient, agent_sessions};
-use support::{Harness, helper, wait};
+use dragent_host::{agent_sessions, HostClient};
+use support::{helper, wait, Harness};
 use uuid::Uuid;
 
 #[cfg(unix)]
@@ -268,16 +268,25 @@ fn every_resumable_agent_returns_to_its_pane_after_total_process_loss() {
             helper: Some(&helper()),
             env: None,
         },
-    ).unwrap();
+    )
+    .unwrap();
     assert!(!shell.resumed && !shell.terminal_id.is_empty());
     assert!(!agent_sessions::load(quit).unwrap().active);
-    h.client.close_terminal(&h.workspace, &shell.terminal_id).unwrap();
+    h.client
+        .close_terminal(&h.workspace, &shell.terminal_id)
+        .unwrap();
 
     // Reopening its agent pane deliberately resumes the exact conversation.
     let reopened = h.restore_outcome(&h.client, quit, &quit_terminal).unwrap();
     assert!(reopened.resumed);
     h.input(&reopened.terminal_id, &quit_id, "after-reopen");
-    assert_eq!(agent_sessions::load(quit).unwrap().conversation_id.as_deref(), Some(quit_id.as_str()));
+    assert_eq!(
+        agent_sessions::load(quit)
+            .unwrap()
+            .conversation_id
+            .as_deref(),
+        Some(quit_id.as_str())
+    );
 
     // The idle pane's resume fails (the agent never stored it). Nothing was
     // said, so it starts over under the same id instead of reporting failure.
@@ -301,11 +310,10 @@ fn every_resumable_agent_returns_to_its_pane_after_total_process_loss() {
 
     // A pane with no recorded agent is not given a guessed conversation.
     let count = h.client.list_terminals(&h.workspace).unwrap().len();
-    assert!(
-        h.restore(&h.client, untracked, "lost-pty")
-            .unwrap()
-            .1
-            .is_empty()
-    );
+    assert!(h
+        .restore(&h.client, untracked, "lost-pty")
+        .unwrap()
+        .1
+        .is_empty());
     assert_eq!(count, h.client.list_terminals(&h.workspace).unwrap().len());
 }

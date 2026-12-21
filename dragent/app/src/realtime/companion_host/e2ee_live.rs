@@ -94,7 +94,10 @@ impl fmt::Display for PhoneAccessError {
             }
             PhoneAccessError::InvalidPhone => f.write_str("That phone's id isn't valid."),
             PhoneAccessError::Store(e) => {
-                write!(f, "Couldn't save this computer's phone security records: {e}")
+                write!(
+                    f,
+                    "Couldn't save this computer's phone security records: {e}"
+                )
             }
         }
     }
@@ -245,7 +248,10 @@ impl Live {
     }
 
     pub(crate) fn status(&self) -> Status {
-        self.status.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn set_status(&self, status: Status) {
@@ -276,8 +282,7 @@ impl Live {
         owner: &Owner,
     ) -> Result<&'a mut E2eeHost, PhoneAccessError> {
         let desktop = self.desktop()?;
-        let account =
-            Id::parse(&owner.account.user_id).map_err(|_| PhoneAccessError::SignedOut)?;
+        let account = Id::parse(&owner.account.user_id).map_err(|_| PhoneAccessError::SignedOut)?;
         if slot.as_ref().is_some_and(|s| s.account != owner.account) {
             if let Some(mut old) = slot.take() {
                 old.host.stop_all_streams();
@@ -403,8 +408,12 @@ impl Live {
     /// owner and returns it with the `relay-host-auth` frame to send
     /// first; `signed_in` says whether credentials are still held.
     /// Returns only when `stop` is set.
-    pub(crate) fn run_loop<S, D>(&self, stop: &AtomicBool, mut dial: D, signed_in: &dyn Fn() -> bool)
-    where
+    pub(crate) fn run_loop<S, D>(
+        &self,
+        stop: &AtomicBool,
+        mut dial: D,
+        signed_in: &dyn Fn() -> bool,
+    ) where
         S: Read + Write + ReadTimeout,
         D: FnMut(&Owner) -> Option<(WebSocket<S>, String)>,
     {
@@ -434,7 +443,10 @@ impl Live {
                 continue;
             }
             let Some((mut socket, auth)) = dial(&owner) else {
-                log::warn!("[e2ee-host] could not reach the relay; retrying in {:?}", backoff);
+                log::warn!(
+                    "[e2ee-host] could not reach the relay; retrying in {:?}",
+                    backoff
+                );
                 self.core.pause(backoff);
                 backoff = (backoff * 2).min(Duration::from_secs(30));
                 continue;
@@ -443,18 +455,15 @@ impl Live {
                 continue;
             }
             let core = self.core.clone();
-            let still = || {
-                !stop.load(Ordering::Acquire) && core.is_current(&owner) && signed_in()
-            };
+            let still = || !stop.load(Ordering::Acquire) && core.is_current(&owner) && signed_in();
             // A napping desktop answers a returning phone late or not
             // at all: stay responsive while a paired phone may call.
             let phones = self
                 .desktop()
                 .map(|d| !d.store().paired_phones().is_empty())
                 .unwrap_or(false);
-            let _responsive = phones.then(|| {
-                crate::realtime::keep_responsive::hold("Dragent is serving your phone")
-            });
+            let _responsive = phones
+                .then(|| crate::realtime::keep_responsive::hold("Dragent is serving your phone"));
             if self.serve(&mut socket, &owner, &auth, &still) {
                 backoff = Duration::from_millis(500);
             }
@@ -478,7 +487,10 @@ impl Live {
     ) -> bool {
         socket.get_mut().set_poll_timeout(POLL);
         // Frames queued for channels of an earlier socket are moot.
-        self.outbox.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.outbox
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         if socket.send(Message::Text(auth.to_string())).is_err() {
             return false;
         }
@@ -490,7 +502,12 @@ impl Live {
         'serve: while still() {
             let mut out: Vec<Vec<u8>> = Vec::new();
             if admitted {
-                out.extend(self.outbox.lock().unwrap_or_else(|e| e.into_inner()).drain(..));
+                out.extend(
+                    self.outbox
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .drain(..),
+                );
                 let mut slot = self.lock_slot();
                 let Ok(host) = self.host_for(&mut slot, owner) else {
                     // Phone access went off: stop serving at once.
@@ -528,11 +545,9 @@ impl Live {
                 }
                 last_ping = Instant::now();
             }
-            socket.get_mut().set_poll_timeout(if fast {
-                Duration::from_millis(2)
-            } else {
-                POLL
-            });
+            socket
+                .get_mut()
+                .set_poll_timeout(if fast { Duration::from_millis(2) } else { POLL });
             match socket.read() {
                 Ok(Message::Text(text)) => {
                     last_message = Instant::now();
@@ -604,7 +619,9 @@ impl Live {
                 Ok(Message::Close(close)) => {
                     log::warn!(
                         "[e2ee-host] the relay closed the connection: {}",
-                        close.map(|c| format!("{} {}", u16::from(c.code), c.reason)).unwrap_or_default()
+                        close
+                            .map(|c| format!("{} {}", u16::from(c.code), c.reason))
+                            .unwrap_or_default()
                     );
                     break;
                 }
@@ -627,7 +644,10 @@ impl Live {
             s.host.stop_all_streams();
             let _ = s.host.on_socket_lost();
         }
-        self.outbox.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.outbox
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         while self.term_rx.try_recv().is_ok() {}
         let _ = socket.close(None);
         let _ = socket.flush();

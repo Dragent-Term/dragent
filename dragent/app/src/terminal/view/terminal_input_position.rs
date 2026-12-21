@@ -89,8 +89,7 @@ pub fn block_anchored_y_px(
     match position {
         TerminalInputPosition::PinToTop => {
             let visual_top = visual_top_of_block_px(total_px, block_top_px, block_height_px);
-            let visual_window_top =
-                (total_px - viewport_height_px - chron_scroll_top_px).max(0.0);
+            let visual_window_top = (total_px - viewport_height_px - chron_scroll_top_px).max(0.0);
             visual_top - visual_window_top
         }
         TerminalInputPosition::PinToBottom | TerminalInputPosition::StartAtTop => {
@@ -145,8 +144,7 @@ impl TerminalView {
     }
 
     pub(crate) fn input_position_is_pinned_to_top(&self) -> bool {
-        self.effective_input_position()
-            .is_pinned_to_top()
+        self.effective_input_position().is_pinned_to_top()
     }
 
     pub(crate) fn input_position_is_start_at_top(&self) -> bool {
@@ -169,10 +167,7 @@ impl TerminalView {
             return available;
         }
         if self.pane_height_px > 1.0 {
-            return available_output_height_px(
-                self.pane_height_px,
-                self.input_group_height_px,
-            );
+            return available_output_height_px(self.pane_height_px, self.input_group_height_px);
         }
         self.output_viewport_height_px.max(1.0)
     }
@@ -194,19 +189,13 @@ impl TerminalView {
         if pane.height() <= 1.0 {
             return None;
         }
-        Some(available_output_height_px(
-            pane.height(),
-            group.height(),
-        ))
+        Some(available_output_height_px(pane.height(), group.height()))
     }
 
     /// Refresh the measured pane/input-group heights from saved-position
     /// rects. Returns the resulting available output height when both
     /// rects were present.
-    pub(crate) fn measure_pane_and_input_group(
-        &mut self,
-        ctx: &ViewContext<Self>,
-    ) -> Option<f32> {
+    pub(crate) fn measure_pane_and_input_group(&mut self, ctx: &ViewContext<Self>) -> Option<f32> {
         let pane = ctx.element_position_by_id(&self.pane_save_position_id())?;
         let group = ctx.element_position_by_id(&self.input_group_save_position_id())?;
         if pane.height() > 1.0 {
@@ -225,11 +214,7 @@ impl TerminalView {
     /// paints it: the stored scroll position normally, but in
     /// start-at-top with an active clear gap, anchored at the gap top
     /// when following (see `waterfall_window_start_px`).
-    pub(crate) fn effective_chron_scroll_top(
-        &self,
-        total_px: f32,
-        viewport_height_px: f32,
-    ) -> f32 {
+    pub(crate) fn effective_chron_scroll_top(&self, total_px: f32, viewport_height_px: f32) -> f32 {
         let scroll = *self.block_scroll_pos.lock().unwrap();
         if self.input_position_is_start_at_top() {
             waterfall_window_start_px(
@@ -336,8 +321,14 @@ mod tests {
 
         // Content fills (and then overflows) the pane: pinned at the
         // normal bottom position from then on.
-        assert_eq!(input_top_offset_px(TOP_START, available, available), available);
-        assert_eq!(input_top_offset_px(TOP_START, 5_000.0, available), available);
+        assert_eq!(
+            input_top_offset_px(TOP_START, available, available),
+            available
+        );
+        assert_eq!(
+            input_top_offset_px(TOP_START, 5_000.0, available),
+            available
+        );
 
         // `clear` empties the document again → back to the top.
         assert_eq!(input_top_offset_px(TOP_START, 0.0, available), 0.0);
@@ -349,7 +340,10 @@ mod tests {
 
         // A restored session with more history than fits is bottom-pinned
         // (newest output visible); a short one sits under its content.
-        assert_eq!(input_top_offset_px(TOP_START, 2_000.0, available), available);
+        assert_eq!(
+            input_top_offset_px(TOP_START, 2_000.0, available),
+            available
+        );
         assert_eq!(input_top_offset_px(TOP_START, 300.0, available), 300.0);
 
         // Resizing taller: content that now fits moves the input back up
@@ -450,7 +444,10 @@ mod tests {
     #[test]
     fn history_popover_never_covers_the_input() {
         use super::history_popover_opens_below as below;
-        let (top, bottom) = (TerminalInputPosition::PinToTop, TerminalInputPosition::PinToBottom);
+        let (top, bottom) = (
+            TerminalInputPosition::PinToTop,
+            TerminalInputPosition::PinToBottom,
+        );
         let start = TerminalInputPosition::StartAtTop;
         assert!(!below(bottom, 0.0, 500.0, 200.0));
         assert!(below(top, 500.0, 0.0, 200.0));

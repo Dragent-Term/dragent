@@ -56,7 +56,13 @@ impl SettingsView {
                 self.machine_input(theme, "name"),
                 Some("Shown in the sidebar and the project location menu."),
             ))
-            .with_child(mui::field(ui, theme, "Connect using", self.source_toggle(theme, form.config_mode), None));
+            .with_child(mui::field(
+                ui,
+                theme,
+                "Connect using",
+                self.source_toggle(theme, form.config_mode),
+                None,
+            ));
 
         if form.config_mode {
             body = body.with_child(self.host_picker(theme, form, app));
@@ -93,17 +99,32 @@ impl SettingsView {
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(12.0)
                     .with_child(
-                        Expanded::new(1.0, mui::field(ui, theme, "Host", self.machine_input(theme, "host"), None))
-                            .finish(),
+                        Expanded::new(
+                            1.0,
+                            mui::field(ui, theme, "Host", self.machine_input(theme, "host"), None),
+                        )
+                        .finish(),
                     )
                     .with_child(
-                        ConstrainedBox::new(mui::field(ui, theme, "Port", self.machine_input(theme, "port"), None))
-                            .with_width(96.0)
-                            .finish(),
+                        ConstrainedBox::new(mui::field(
+                            ui,
+                            theme,
+                            "Port",
+                            self.machine_input(theme, "port"),
+                            None,
+                        ))
+                        .with_width(96.0)
+                        .finish(),
                     )
                     .finish(),
             );
-            body = body.with_child(mui::field(ui, theme, "Username", self.machine_input(theme, "user"), None));
+            body = body.with_child(mui::field(
+                ui,
+                theme,
+                "Username",
+                self.machine_input(theme, "user"),
+                None,
+            ));
         }
 
         if !form.config_mode || matches!(form.resolution, Resolution::Resolved { .. }) {
@@ -144,7 +165,11 @@ impl SettingsView {
                 self.view_id,
                 self.hover("machines:test"),
                 Some(AppIcon::Plug),
-                if matches!(form.test, TestState::Testing) { "Testing…" } else { "Test connection" },
+                if matches!(form.test, TestState::Testing) {
+                    "Testing…"
+                } else {
+                    "Test connection"
+                },
                 Variant::Secondary,
                 Size::Md,
                 !matches!(form.test, TestState::Testing) && !form.saving,
@@ -210,7 +235,11 @@ impl SettingsView {
                 theme,
                 ui,
                 AppIcon::Monitor,
-                if editing { "Edit machine" } else { "Add machine" },
+                if editing {
+                    "Edit machine"
+                } else {
+                    "Add machine"
+                },
                 Some("Connect a server over SSH to run projects and agents on it."),
             ),
             body,
@@ -246,7 +275,12 @@ impl SettingsView {
     }
 
     /// A combobox over the hosts in the user's SSH config.
-    fn host_picker(&self, theme: &Theme, form: &MachineForm, app: &warpui::AppContext) -> Box<dyn Element> {
+    fn host_picker(
+        &self,
+        theme: &Theme,
+        form: &MachineForm,
+        app: &warpui::AppContext,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let input = shared_input(
             theme,
@@ -265,7 +299,11 @@ impl SettingsView {
                     ui,
                     self.view_id,
                     self.hover("machines:host-menu"),
-                    Some(if form.host_menu_open { AppIcon::ChevronUp } else { AppIcon::ChevronDown }),
+                    Some(if form.host_menu_open {
+                        AppIcon::ChevronUp
+                    } else {
+                        AppIcon::ChevronDown
+                    }),
                     "",
                     Variant::Ghost,
                     Size::Xs,
@@ -328,20 +366,33 @@ impl SettingsView {
     /// Username override in SSH-config mode. A bare hostname with no `User`
     /// in the config makes OpenSSH log in as the local account name, which
     /// almost never exists on a fresh server, so say so before the test fails.
-    fn config_user_field(&self, theme: &Theme, host: &ResolvedSsh, app: &warpui::AppContext) -> Box<dyn Element> {
+    fn config_user_field(
+        &self,
+        theme: &Theme,
+        host: &ResolvedSsh,
+        app: &warpui::AppContext,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let typed = self.machines.value("user", app);
         let local = std::env::var("USER").ok().filter(|u| !u.is_empty());
         let fell_back = typed.is_empty() && host.user.is_some() && host.user == local;
         let hint = match &host.user {
-            _ if !typed.is_empty() => format!("Logs in as {typed} instead of what your SSH config says."),
+            _ if !typed.is_empty() => {
+                format!("Logs in as {typed} instead of what your SSH config says.")
+            }
             Some(user) => format!("Leave blank to log in as {user}."),
             None => "Leave blank to use the username from your SSH config.".to_string(),
         };
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(12.0)
-            .with_child(mui::field(ui, theme, "Username", self.machine_input(theme, "user"), Some(&hint)));
+            .with_child(mui::field(
+                ui,
+                theme,
+                "Username",
+                self.machine_input(theme, "user"),
+                Some(&hint),
+            ));
         if fell_back {
             let user = host.user.clone().unwrap_or_default();
             column = column.with_child(mui::notice(
@@ -369,7 +420,12 @@ impl SettingsView {
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(8.0)
                     .with_child(render_icon(AppIcon::CircleCheck, theme.ui_green(), 14.0))
-                    .with_child(mui::medium(ui, "Resolved by OpenSSH", 12.5, theme.main_text()))
+                    .with_child(mui::medium(
+                        ui,
+                        "Resolved by OpenSSH",
+                        12.5,
+                        theme.main_text(),
+                    ))
                     .finish(),
             )
             .with_child(mui::detail_row(ui, theme, "Host", host.hostname.clone()))
@@ -432,7 +488,8 @@ impl SettingsView {
                     theme,
                     "Private key",
                     self.machine_input(theme, "key"),
-                    form.config_mode.then_some("Leave blank to use the key from your SSH config."),
+                    form.config_mode
+                        .then_some("Leave blank to use the key from your SSH config."),
                 ))
                 .with_child(mui::field(
                     ui,
@@ -474,7 +531,11 @@ impl SettingsView {
             ui,
             self.view_id,
             self.hover("machines:advanced"),
-            Some(if form.advanced { AppIcon::ChevronDown } else { AppIcon::ChevronRight }),
+            Some(if form.advanced {
+                AppIcon::ChevronDown
+            } else {
+                AppIcon::ChevronRight
+            }),
             "Advanced",
             Variant::Ghost,
             Size::Xs,
@@ -549,7 +610,9 @@ impl SettingsView {
         let ui = self.ui_font;
         let banner = match &form.test {
             TestState::Idle => return None,
-            TestState::Testing => mui::notice(theme, ui, Tone::Info, "Testing the connection…", None, None),
+            TestState::Testing => {
+                mui::notice(theme, ui, Tone::Info, "Testing the connection…", None, None)
+            }
             TestState::Passed { latency_ms } => mui::notice(
                 theme,
                 ui,
@@ -565,15 +628,30 @@ impl SettingsView {
                         ui,
                         self.view_id,
                         self.hover("machines:logs"),
-                        Some(if form.show_logs { AppIcon::ChevronUp } else { AppIcon::ChevronDown }),
-                        if form.show_logs { "Hide log" } else { "Show log" },
+                        Some(if form.show_logs {
+                            AppIcon::ChevronUp
+                        } else {
+                            AppIcon::ChevronDown
+                        }),
+                        if form.show_logs {
+                            "Hide log"
+                        } else {
+                            "Show log"
+                        },
                         Variant::Ghost,
                         Size::Xs,
                         true,
                         act(MachineAction::ToggleTestLogs),
                     )
                 });
-                mui::notice(theme, ui, Tone::Error, "Couldn't connect", Some(message.clone()), toggle)
+                mui::notice(
+                    theme,
+                    ui,
+                    Tone::Error,
+                    "Couldn't connect",
+                    Some(message.clone()),
+                    toggle,
+                )
             }
             TestState::NewHostKey(key) => mui::host_key_notice(
                 theme,
@@ -595,7 +673,9 @@ impl SettingsView {
             ),
         };
         let logs = match &form.test {
-            TestState::Failed { logs, .. } if form.show_logs && !logs.is_empty() => Some(logs.join("\n")),
+            TestState::Failed { logs, .. } if form.show_logs && !logs.is_empty() => {
+                Some(logs.join("\n"))
+            }
             _ => None,
         };
         let Some(logs) = logs else {

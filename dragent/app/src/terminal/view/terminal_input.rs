@@ -144,14 +144,18 @@ impl TerminalView {
     }
 
     pub(crate) fn local_input_active(&self, ctx: &ViewContext<Self>) -> bool {
-        if self.uses_agent_transcript() { return true; }
+        if self.uses_agent_transcript() {
+            return true;
+        }
         self.model.read(ctx, |m, _| {
             !m.alt_screen_active() && !m.is_command_running()
         })
     }
 
     pub(crate) fn submit_command_editor(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.host_notice_active { return; }
+        if self.host_notice_active {
+            return;
+        }
         // Enter on the history popover runs the previewed command: close the
         // popover (keeping the command in the editor) and fall through to submit.
         let history_shell_config = self.cmd_hist_previous_input_config.take();
@@ -279,9 +283,13 @@ impl TerminalView {
         });
         for path in chip_paths {
             if self.pending_attachments.len() >= MAX_ATTACHMENTS {
-                self.show_error_notice(("Attachment failed".to_string(), format!(
-                    "Maximum {MAX_ATTACHMENTS} attachments per message."
-                )), ctx);
+                self.show_error_notice(
+                    (
+                        "Attachment failed".to_string(),
+                        format!("Maximum {MAX_ATTACHMENTS} attachments per message."),
+                    ),
+                    ctx,
+                );
                 break;
             }
             match crate::agent::attachments::load(&path) {
@@ -349,9 +357,13 @@ impl TerminalView {
 
                 // × badge overlaid on the top-right corner of the thumbnail.
                 let badge_inner = Container::new(
-                    Text::new("×".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        "×".to_string(),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 )
                 .with_padding_left(4.0)
                 .with_padding_right(4.0)
@@ -387,9 +399,13 @@ impl TerminalView {
             } else {
                 let label = format!("≡ {} ×", att.name());
                 let chip_inner = Container::new(
-                    Text::new(label, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        label,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 )
                 .with_padding_left(8.0)
                 .with_padding_right(8.0)
@@ -469,9 +485,13 @@ impl TerminalView {
 
         let nav_btn = |label: &str, action: TerminalAction| -> Box<dyn Element> {
             let inner = Container::new(
-                Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::title())
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    label.to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::title(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .with_padding_left(12.0)
             .with_padding_right(12.0)
@@ -678,9 +698,13 @@ impl TerminalView {
 
         let close_btn = {
             let inner = Container::new(
-                Text::new("\u{00d7}".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::title())
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    "\u{00d7}".to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::title(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .with_padding_left(12.0)
             .with_padding_right(12.0)
@@ -703,9 +727,13 @@ impl TerminalView {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(14.0)
             .with_child(
-                Text::new("diagram".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    "diagram".to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_child(self.diagram_viewer_zoom_button(
                 "−",
@@ -812,9 +840,13 @@ impl TerminalView {
         const MAX_ATTACHMENTS: usize = 5;
         for path in paths {
             if self.pending_attachments.len() >= MAX_ATTACHMENTS {
-                self.show_error_notice(("Attachment failed".to_string(), format!(
-                    "Maximum {MAX_ATTACHMENTS} attachments per message."
-                )), ctx);
+                self.show_error_notice(
+                    (
+                        "Attachment failed".to_string(),
+                        format!("Maximum {MAX_ATTACHMENTS} attachments per message."),
+                    ),
+                    ctx,
+                );
                 break;
             }
             match crate::agent::attachments::load(&path) {
@@ -888,9 +920,13 @@ impl TerminalView {
             match crate::agent::attachments::load(path) {
                 Ok(att) => {
                     if self.pending_attachments.len() >= MAX_ATTACHMENTS {
-                        self.show_error_notice(("Attachment failed".to_string(), format!(
-                            "Maximum {MAX_ATTACHMENTS} attachments per message."
-                        )), ctx);
+                        self.show_error_notice(
+                            (
+                                "Attachment failed".to_string(),
+                                format!("Maximum {MAX_ATTACHMENTS} attachments per message."),
+                            ),
+                            ctx,
+                        );
                     } else {
                         self.pending_attachments.push(att);
                     }

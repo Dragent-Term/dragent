@@ -72,8 +72,11 @@ impl super::session_core_types::TerminalSessionCore {
 
     pub fn set_host_resume_pending(&mut self, pending: bool) {
         use super::session_core_types::HostResizeGate;
-        self.host_resize_gate =
-            if pending { HostResizeGate::AwaitingCheckpoint } else { HostResizeGate::Live };
+        self.host_resize_gate = if pending {
+            HostResizeGate::AwaitingCheckpoint
+        } else {
+            HostResizeGate::Live
+        };
     }
 
     /// The view has seen the restored state; its next measurement is real.
@@ -222,8 +225,12 @@ impl super::session_core_types::TerminalSessionCore {
                     block.dir_entries.clone()
                 } else {
                     crate::console::dir_listing::try_parse_listing(
-                        &block.command, &lines, &block.cwd, theme,
-                    ).map(|l| l.entries)
+                        &block.command,
+                        &lines,
+                        &block.cwd,
+                        theme,
+                    )
+                    .map(|l| l.entries)
                 };
                 super::block_share::HostBlockSnapshot {
                     id: block.id,

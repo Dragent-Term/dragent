@@ -25,20 +25,16 @@ use dragent_e2ee::channel::resume::{
     GateAction, HelloResume, OldChannel, RecordClass, ResumeGate, ResumeLedger,
 };
 use dragent_e2ee::codec::ctrl::Ctrl;
-use dragent_e2ee::codec::part::{
-    self, PartBegin, PartSession, Purpose as PartPurpose,
-};
+use dragent_e2ee::codec::part::{self, PartBegin, PartSession, Purpose as PartPurpose};
 use dragent_e2ee::codec::record::MsgType;
 use dragent_e2ee::codec::term::TermHead;
 use dragent_e2ee::{ChannelId, Id};
 
-use super::super::e2e_channel::{
-    ChannelEnd, E2eEndpoint, E2eEvent, EndpointConfig, ProtocolFault,
-};
-use super::super::e2e_store::E2eDesktop;
-use super::{Core, Failure, Owner, Route};
 use super::super::desktop_catalog::AccountKey;
+use super::super::e2e_channel::{ChannelEnd, E2eEndpoint, E2eEvent, EndpointConfig, ProtocolFault};
+use super::super::e2e_store::E2eDesktop;
 use super::*;
+use super::{Core, Failure, Owner, Route};
 
 /// RPC list pagination (§4.5).
 pub const LIST_DEFAULT: usize = 50;

@@ -1,7 +1,7 @@
 mod action;
-mod team_cleanup;
 mod action_enums;
 pub(crate) mod provider_sign_in;
+mod team_cleanup;
 pub use provider_sign_in::SignInRequest;
 mod action_agent;
 mod action_agents;
@@ -37,7 +37,6 @@ mod browser_design;
 mod browser_ownership;
 mod browser_tabs;
 mod build_finish;
-mod theme_sync;
 mod chrome_inset;
 mod composer_input;
 #[cfg(test)]
@@ -54,6 +53,7 @@ mod editor_render;
 mod feedback;
 #[cfg(not(target_family = "wasm"))]
 mod linked_issue;
+mod theme_sync;
 pub(crate) use editor_render::highlighted_source;
 #[cfg(not(target_family = "wasm"))]
 mod cli_requests;
@@ -80,13 +80,13 @@ mod header_menus;
 mod header_usage;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod listening_ports;
-#[cfg(not(target_family = "wasm"))]
-pub(crate) mod remote_ports;
 mod nav;
 mod nav_history;
 #[cfg(not(target_family = "wasm"))]
 mod past_sessions;
 mod rail_usage_card;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod remote_ports;
 mod status_awake;
 #[cfg(not(target_family = "wasm"))]
 mod status_disk;
@@ -98,11 +98,11 @@ pub(crate) use header::render_dev_badge;
 pub(crate) use header_menus::{attention_menu_overlay, render_attention_bell, AutomationNotice};
 pub(crate) mod host_mirror;
 mod host_tabs;
-pub(crate) mod launch_env_cache;
 pub(crate) mod ide_chrome;
 mod input_editor;
 mod language_nav;
 pub(crate) mod language_services_tray;
+pub(crate) mod launch_env_cache;
 mod left_panel;
 mod machine_sidebar;
 pub mod multi_diff_editor;
@@ -179,8 +179,8 @@ pub(crate) mod project_workspace_creation;
 mod render_editor;
 mod render_layout;
 mod render_overlays;
-mod render_sheets;
 mod render_picker;
+mod render_sheets;
 mod tasks_host;
 mod team_prompt;
 #[cfg(not(target_family = "wasm"))]
@@ -191,14 +191,14 @@ mod action_creation_repos;
 mod action_workspace_repos;
 pub(crate) mod add_project;
 pub(crate) mod creation_repos;
+mod dock_browsers;
 mod documents_remote;
+mod environment_float;
 pub(crate) mod environment_panel;
 pub(crate) mod local_servers;
-mod environment_float;
 mod publish_dialog;
-pub(crate) mod remote_project;
 pub(crate) mod remote_banner;
-pub(crate) mod workspace_move;
+pub(crate) mod remote_project;
 pub(crate) mod review_pr_service;
 mod review_workspace;
 mod search_palette;
@@ -230,11 +230,11 @@ mod surface_plan;
 mod surface_text;
 mod tabs_git;
 mod tabs_panes;
-mod tour;
-mod dock_browsers;
 pub(crate) mod task_detail;
 pub(crate) mod task_folder;
 mod title;
+mod tour;
+pub(crate) mod workspace_move;
 pub(crate) mod workspace_repos;
 pub(crate) use title::{window_title, window_title_for};
 mod trust_prompt;

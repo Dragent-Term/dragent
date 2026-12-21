@@ -129,21 +129,33 @@ fn action_card(
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(3.0)
             .with_child(
-                Text::new(title.to_string(), ui_font, crate::theme::type_scale::large())
-                    .with_color(theme.main_text())
-                    .soft_wrap(false)
-                    .with_clip(ClipConfig::ellipsis())
-                    .finish(),
+                Text::new(
+                    title.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::large(),
+                )
+                .with_color(theme.main_text())
+                .soft_wrap(false)
+                .with_clip(ClipConfig::ellipsis())
+                .finish(),
             )
             .with_child(
-                Text::new(detail.to_string(), ui_font, crate::theme::type_scale::small())
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    detail.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .finish();
         let chevron = render_icon(
             AppIcon::Asset("icons/chevron-right.svg"),
-            if hovered { theme.accent } else { theme.disabled_text() },
+            if hovered {
+                theme.accent
+            } else {
+                theme.disabled_text()
+            },
             14.0,
         );
         let content = Flex::row()
@@ -157,7 +169,11 @@ fn action_card(
         // wash laid over it on hover.
         Container::new(
             Container::new(content)
-                .with_background_color(if hovered { with_alpha(theme.accent, 0.06) } else { ColorU::transparent_black() })
+                .with_background_color(if hovered {
+                    with_alpha(theme.accent, 0.06)
+                } else {
+                    ColorU::transparent_black()
+                })
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
                 .with_padding_left(14.0)
                 .with_padding_right(14.0)
@@ -288,9 +304,13 @@ fn ssh_host_row(
                         .finish(),
                     )
                     .with_child(
-                        Text::new(source.to_string(), ui_font, crate::theme::type_scale::caption())
-                            .with_color(theme.disabled_text())
-                            .finish(),
+                        Text::new(
+                            source.to_string(),
+                            ui_font,
+                            crate::theme::type_scale::caption(),
+                        )
+                        .with_color(theme.disabled_text())
+                        .finish(),
                     )
                     .finish(),
             )
@@ -510,16 +530,24 @@ fn input_form(props: &ProjectStartProps<'_>, mode: ProjectStartMode) -> Box<dyn 
 
 fn section_label(props: &ProjectStartProps<'_>, label: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_string(), props.ui_font, crate::theme::type_scale::small())
-            .with_color(props.theme.sub_text())
-            .finish(),
+        Text::new(
+            label.to_string(),
+            props.ui_font,
+            crate::theme::type_scale::small(),
+        )
+        .with_color(props.theme.sub_text())
+        .finish(),
     )
     .with_padding_bottom(4.0)
     .finish()
 }
 
 /// A saved machine: status dot, name, endpoint; opens Add project on it.
-fn machine_row(props: &ProjectStartProps<'_>, machine: &StartMachine, index: usize) -> Box<dyn Element> {
+fn machine_row(
+    props: &ProjectStartProps<'_>,
+    machine: &StartMachine,
+    index: usize,
+) -> Box<dyn Element> {
     let workspace_view_id = props.workspace_view_id;
     let theme = props.theme;
     let ui_font = props.ui_font;
@@ -554,11 +582,20 @@ fn machine_row(props: &ProjectStartProps<'_>, machine: &StartMachine, index: usi
                     )
                     .with_child(
                         Text::new(
-                            if state.is_hovered() { "Add project" } else { status_word(status) }.to_string(),
+                            if state.is_hovered() {
+                                "Add project"
+                            } else {
+                                status_word(status)
+                            }
+                            .to_string(),
                             ui_font,
                             crate::theme::type_scale::caption(),
                         )
-                        .with_color(if state.is_hovered() { theme.accent } else { theme.disabled_text() })
+                        .with_color(if state.is_hovered() {
+                            theme.accent
+                        } else {
+                            theme.disabled_text()
+                        })
                         .finish(),
                     )
                     .finish(),
@@ -620,7 +657,9 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
     // The brand mark over a centred heading, then the actions.
     let logo = ConstrainedBox::new(
         warpui::elements::Image::new(
-            warpui_core::assets::asset_cache::AssetSource::Bundled { path: "icons/dragent-icon.png" },
+            warpui_core::assets::asset_cache::AssetSource::Bundled {
+                path: "icons/dragent-icon.png",
+            },
             warpui_core::image_cache::CacheOption::BySize,
         )
         .contain()
@@ -647,7 +686,11 @@ pub fn render(props: ProjectStartProps<'_>) -> Box<dyn Element> {
     let mut body = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(16.0)
-        .with_child(Container::new(Align::new(heading).finish()).with_padding_bottom(12.0).finish())
+        .with_child(
+            Container::new(Align::new(heading).finish())
+                .with_padding_bottom(12.0)
+                .finish(),
+        )
         .with_child(action_rows(&props));
 
     if let Some(mode) = props.mode {

@@ -13,19 +13,19 @@
 //! background thread makes a single `deps.pipeline.launch_stream` call;
 //! fresh and resume turns differ only in `request.resume`.
 
-use std::sync::{Arc, mpsc};
+use std::sync::{mpsc, Arc};
 
 use uuid::Uuid;
 
-use super::AgentRole;
 use super::event_helpers::unix_now_ms;
 use super::session_helpers::{
-    MAX_SESSION_TURNS, QueryOrigin, RuntimeEvent, append_runtime_event, estimate_tokens,
-    resume_error_to_stream_error, tool_summary_for_approval,
+    append_runtime_event, estimate_tokens, resume_error_to_stream_error, tool_summary_for_approval,
+    QueryOrigin, RuntimeEvent, MAX_SESSION_TURNS,
 };
+use super::AgentRole;
 use crate::block::{AgentAuthor, AgentBlock, AgentBlockKind};
 use crate::pipeline::{PipelineEvent, StreamError};
-use crate::runtime::{CoreEvent, EventSink, StreamLaunchRequest, spawn_background};
+use crate::runtime::{spawn_background, CoreEvent, EventSink, StreamLaunchRequest};
 use crate::state::ConversationState;
 use crate::types::{PendingToolCall, RecoveredParkedCall, SessionMessage};
 
@@ -489,8 +489,7 @@ impl super::core::AgentController {
             _ => None,
         });
         let mode = if is_coordinator { "coordinator" } else { "" };
-        let mut loaded_mcp_tools: Vec<String> =
-            self.loaded_mcp_tools.iter().cloned().collect();
+        let mut loaded_mcp_tools: Vec<String> = self.loaded_mcp_tools.iter().cloned().collect();
         loaded_mcp_tools.sort();
         let pipeline = Arc::clone(&self.deps.pipeline);
         spawn_background(Box::new(move || {

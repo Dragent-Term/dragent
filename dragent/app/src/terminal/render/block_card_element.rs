@@ -239,8 +239,12 @@ pub fn build_sticky_block_header(
         };
         if let Some(ms) = live_duration_ms {
             right_side = right_side.with_child(Box::new(
-                Text::new(format_duration(ms), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                    .with_color(theme.disabled_text()),
+                Text::new(
+                    format_duration(ms),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.disabled_text()),
             ));
         }
 
@@ -273,13 +277,17 @@ pub fn build_sticky_block_header(
             let badge_border = ColorU::new(stripe.r, stripe.g, stripe.b, 56);
             right_side = right_side.with_child(
                 Container::new(
-                    Text::new(badge_text.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                        .with_color(stripe)
-                        .with_style(Properties {
-                            weight: Weight::Semibold,
-                            ..Default::default()
-                        })
-                        .finish(),
+                    Text::new(
+                        badge_text.to_string(),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(stripe)
+                    .with_style(Properties {
+                        weight: Weight::Semibold,
+                        ..Default::default()
+                    })
+                    .finish(),
                 )
                 .with_padding_left(7.0)
                 .with_padding_right(7.0)

@@ -172,7 +172,11 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
             AppIcon::Key,
             theme.ui_yellow(),
             "The lead".into(),
-            format!("answered {}'s permission prompt ({})", named(id), keys.join(" ")),
+            format!(
+                "answered {}'s permission prompt ({})",
+                named(id),
+                keys.join(" ")
+            ),
             Some(
                 prompt
                     .lines()
@@ -194,11 +198,7 @@ pub(super) fn stop_for(theme: &Theme, team: &Team, event: &TeamEvent) -> Option<
             format!("added {} to the team", agents.join(", ")),
             None,
         ),
-        Change::Reassigned {
-            task: id,
-            from,
-            to,
-        } => stop(
+        Change::Reassigned { task: id, from, to } => stop(
             AppIcon::RotateCcw,
             theme.accent,
             "The lead".into(),
@@ -349,4 +349,3 @@ pub(super) fn activity(view: &TeamsView, theme: &Theme, team: &Team) -> Box<dyn 
         .finish();
     ConstrainedBox::new(list).with_max_width(820.0).finish()
 }
-

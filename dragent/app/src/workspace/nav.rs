@@ -46,7 +46,9 @@ impl WorkspaceView {
         {
             return false;
         }
-        let Some(pane) = entry.pane_tab else { return true };
+        let Some(pane) = entry.pane_tab else {
+            return true;
+        };
         if entry.workspace_tab == self.active_workspace_tab_id {
             self.tabs.iter().any(|tab| tab.id == pane)
         } else {
@@ -99,9 +101,15 @@ impl WorkspaceView {
 
     /// Step through the history (`forward` or back) and show that place.
     pub(crate) fn nav_step(&mut self, forward: bool, ctx: &mut ViewContext<Self>) {
-        let Some(mut history) = self.nav_history.take() else { return };
+        let Some(mut history) = self.nav_history.take() else {
+            return;
+        };
         let valid = |entry: &NavEntry| self.nav_entry_valid(entry);
-        let target = if forward { history.forward(valid) } else { history.back(valid) };
+        let target = if forward {
+            history.forward(valid)
+        } else {
+            history.back(valid)
+        };
         self.nav_history = Some(history);
         if let Some(entry) = target {
             self.show_nav_entry(&entry, ctx);
@@ -113,7 +121,9 @@ impl WorkspaceView {
         self.go_home_from_full_window(ctx);
         if entry.workspace_tab != self.active_workspace_tab_id {
             self.handle_action(
-                &WorkspaceAction::SelectWorkspaceTab { workspace_tab_id: entry.workspace_tab },
+                &WorkspaceAction::SelectWorkspaceTab {
+                    workspace_tab_id: entry.workspace_tab,
+                },
                 ctx,
             );
         }
@@ -126,7 +136,9 @@ impl WorkspaceView {
                 self.open_settings(ctx);
                 if let Some(section) = entry.settings_section {
                     let settings = self.settings_view.clone();
-                    ctx.update_view(&settings, |view, view_ctx| view.show_section(section, view_ctx));
+                    ctx.update_view(&settings, |view, view_ctx| {
+                        view.show_section(section, view_ctx)
+                    });
                 }
             }
             #[cfg(not(target_family = "wasm"))]
@@ -136,12 +148,10 @@ impl WorkspaceView {
             #[cfg(not(target_family = "wasm"))]
             NavScreen::Tasks => self.open_tasks(ctx),
             #[cfg(not(target_family = "wasm"))]
-            NavScreen::Kanban => {
-                match self.kanban_root.clone() {
-                    Some(root) => self.open_tasks_for_project(root, ctx),
-                    None => self.open_tasks(ctx),
-                }
-            }
+            NavScreen::Kanban => match self.kanban_root.clone() {
+                Some(root) => self.open_tasks_for_project(root, ctx),
+                None => self.open_tasks(ctx),
+            },
             #[cfg(not(target_family = "wasm"))]
             NavScreen::PullRequests => self.open_pull_requests(ctx),
             #[cfg(target_family = "wasm")]

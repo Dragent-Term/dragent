@@ -389,7 +389,11 @@ pub enum Request {
     Development(crate::development::DevelopmentRequest),
     /// Teams of agents: plan, tasks, mailbox (`team.rs`).
     Team(crate::team::TeamRequest),
-    Coordination { tool: String, arguments: serde_json::Value, caller: serde_json::Value },
+    Coordination {
+        tool: String,
+        arguments: serde_json::Value,
+        caller: serde_json::Value,
+    },
     Ping,
     GetHostInfo,
     GetRuntimeState,
@@ -1095,7 +1099,9 @@ pub enum AgentRunState {
     Running,
     /// Stopped for holding too much memory, until the person resumes it.
     Paused,
-    Exited { code: i32 },
+    Exited {
+        code: i32,
+    },
 }
 
 /// A start asking whether it may go.

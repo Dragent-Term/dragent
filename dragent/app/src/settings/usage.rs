@@ -3,9 +3,9 @@
 //! Codex account's plan limits and which account new sessions use
 //! (`dragent_host::agent_usage`).
 
+use chrono::Datelike as _;
 use dragent_host::agent_usage::AccountUsage;
 use dragent_host::token_usage::{self, dollars, short_count, Row, Summary, Totals};
-use chrono::Datelike as _;
 use warpui::color::ColorU;
 use warpui::elements::{
     Align, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex,
@@ -36,7 +36,10 @@ pub enum UsageAction {
     IncludeTemporary(bool),
     Refresh,
     /// Make an account the one new sessions of its agent use.
-    UseAccount { provider: String, account: String },
+    UseAccount {
+        provider: String,
+        account: String,
+    },
 }
 
 pub(crate) struct UsageState {
@@ -55,7 +58,17 @@ pub(crate) struct UsageState {
 
 impl Default for UsageState {
     fn default() -> Self {
-        Self { days: 7, show_cost: false, include_temporary: true, rows: Vec::new(), accounts: Vec::new(), loading: false, loaded: false, last_scan_at: None, scan_errors: Vec::new() }
+        Self {
+            days: 7,
+            show_cost: false,
+            include_temporary: true,
+            rows: Vec::new(),
+            accounts: Vec::new(),
+            loading: false,
+            loaded: false,
+            last_scan_at: None,
+            scan_errors: Vec::new(),
+        }
     }
 }
 
@@ -130,7 +143,9 @@ impl SettingsView {
 // ── Agents ───────────────────────────────────────────────────────────────────
 
 fn agent_for(key: &str) -> Option<PromptAgent> {
-    PromptAgent::ALL.into_iter().find(|agent| agent.cli() == Some(key))
+    PromptAgent::ALL
+        .into_iter()
+        .find(|agent| agent.cli() == Some(key))
 }
 
 fn agent_name(key: &str) -> String {
@@ -164,7 +179,11 @@ fn agent_color(theme: &Theme, index: usize) -> ColorU {
 }
 
 fn measure(totals: &Totals, cost: bool) -> f64 {
-    if cost { totals.cost } else { totals.tokens() as f64 }
+    if cost {
+        totals.cost
+    } else {
+        totals.tokens() as f64
+    }
 }
 
 fn day_label(day: i32) -> String {
@@ -176,7 +195,9 @@ fn day_label(day: i32) -> String {
 // ── Pieces ───────────────────────────────────────────────────────────────────
 
 fn label(text: impl Into<String>, font: FamilyId, size: f32, color: ColorU) -> Box<dyn Element> {
-    Text::new(text.into(), font, text_size(size)).with_color(color).finish()
+    Text::new(text.into(), font, text_size(size))
+        .with_color(color)
+        .finish()
 }
 
 fn clipped(text: impl Into<String>, font: FamilyId, size: f32, color: ColorU) -> Box<dyn Element> {
@@ -188,7 +209,13 @@ fn clipped(text: impl Into<String>, font: FamilyId, size: f32, color: ColorU) ->
 }
 
 /// One headline number with what it is and a line of detail.
-fn tile(theme: &Theme, font: FamilyId, title: &str, value: String, detail: String) -> Box<dyn Element> {
+fn tile(
+    theme: &Theme,
+    font: FamilyId,
+    title: &str,
+    value: String,
+    detail: String,
+) -> Box<dyn Element> {
     Container::new(
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
@@ -215,12 +242,16 @@ fn bar(theme: &Theme, fraction: f32, color: ColorU, height: f32) -> Box<dyn Elem
                         fraction.max(0.0001),
                         Container::new(Empty::new().finish())
                             .with_background_color(color)
-                            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(height / 2.0)))
+                            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                                height / 2.0,
+                            )))
                             .finish(),
                     )
                     .finish(),
                 )
-                .with_child(Expanded::new((1.0 - fraction).max(0.0001), Empty::new().finish()).finish())
+                .with_child(
+                    Expanded::new((1.0 - fraction).max(0.0001), Empty::new().finish()).finish(),
+                )
                 .finish(),
         )
         .with_background_color(theme.surface_2())
@@ -243,12 +274,23 @@ fn cost_text(totals: &Totals) -> String {
 }
 
 /// Daily columns, stacked by agent, with a legend.
-fn chart(theme: &Theme, font: FamilyId, summary: &Summary, agents: &[String], cost: bool) -> Box<dyn Element> {
+fn chart(
+    theme: &Theme,
+    font: FamilyId,
+    summary: &Summary,
+    agents: &[String],
+    cost: bool,
+) -> Box<dyn Element> {
     const HEIGHT: f32 = 140.0;
     let peak = summary
         .days
         .iter()
-        .map(|(_, per_agent)| per_agent.values().map(|totals| measure(totals, cost)).sum::<f64>())
+        .map(|(_, per_agent)| {
+            per_agent
+                .values()
+                .map(|totals| measure(totals, cost))
+                .sum::<f64>()
+        })
         .fold(0.0, f64::max);
     let count = summary.days.len();
     let mut columns = Flex::row()
@@ -259,16 +301,22 @@ fn chart(theme: &Theme, font: FamilyId, summary: &Summary, agents: &[String], co
         let mut stack = Flex::column().with_main_axis_size(MainAxisSize::Min);
         // Draw the largest agent at the bottom.
         for (index, agent) in agents.iter().enumerate().rev() {
-            let Some(totals) = per_agent.get(agent) else { continue };
+            let Some(totals) = per_agent.get(agent) else {
+                continue;
+            };
             let value = measure(totals, cost);
             if value <= 0.0 || peak <= 0.0 {
                 continue;
             }
             let height = (value / peak * HEIGHT as f64).max(1.0) as f32;
             stack = stack.with_child(
-                ConstrainedBox::new(Container::new(Empty::new().finish()).with_background_color(agent_color(theme, index)).finish())
-                    .with_height(height)
-                    .finish(),
+                ConstrainedBox::new(
+                    Container::new(Empty::new().finish())
+                        .with_background_color(agent_color(theme, index))
+                        .finish(),
+                )
+                .with_height(height)
+                .finish(),
             );
         }
         let _ = day;
@@ -296,10 +344,30 @@ fn chart(theme: &Theme, font: FamilyId, summary: &Summary, agents: &[String], co
     let axis = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-        .with_child(label(summary.days.first().map(|(day, _)| day_label(*day)).unwrap_or_default(), font, 10.5, theme.disabled_text()))
-        .with_child(label(if count == 1 { String::new() } else { "Today".to_string() }, font, 10.5, theme.disabled_text()))
+        .with_child(label(
+            summary
+                .days
+                .first()
+                .map(|(day, _)| day_label(*day))
+                .unwrap_or_default(),
+            font,
+            10.5,
+            theme.disabled_text(),
+        ))
+        .with_child(label(
+            if count == 1 {
+                String::new()
+            } else {
+                "Today".to_string()
+            },
+            font,
+            10.5,
+            theme.disabled_text(),
+        ))
         .finish();
-    let mut legend = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(14.0);
+    let mut legend = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(14.0);
     for (index, agent) in agents.iter().enumerate() {
         legend = legend.with_child(
             Flex::row()
@@ -321,7 +389,11 @@ fn chart(theme: &Theme, font: FamilyId, summary: &Summary, agents: &[String], co
                 .finish(),
         );
     }
-    let peak_text = if cost { dollars(peak) } else { short_count(peak as u64) };
+    let peak_text = if cost {
+        dollars(peak)
+    } else {
+        short_count(peak as u64)
+    };
     super::widgets::settings_card(
         theme,
         Flex::column()
@@ -331,8 +403,22 @@ fn chart(theme: &Theme, font: FamilyId, summary: &Summary, agents: &[String], co
                 Flex::row()
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-                    .with_child(label(if cost { "Estimated cost per day" } else { "Tokens per day" }, font, 12.0, theme.main_text()))
-                    .with_child(label(format!("Busiest day: {peak_text}"), font, 11.0, theme.disabled_text()))
+                    .with_child(label(
+                        if cost {
+                            "Estimated cost per day"
+                        } else {
+                            "Tokens per day"
+                        },
+                        font,
+                        12.0,
+                        theme.main_text(),
+                    ))
+                    .with_child(label(
+                        format!("Busiest day: {peak_text}"),
+                        font,
+                        11.0,
+                        theme.disabled_text(),
+                    ))
                     .finish(),
             )
             .with_child(columns.finish())
@@ -357,7 +443,11 @@ fn ranked_row(
     Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(12.0)
-        .with_child(ConstrainedBox::new(Align::new(icon).finish()).with_width(18.0).finish())
+        .with_child(
+            ConstrainedBox::new(Align::new(icon).finish())
+                .with_width(18.0)
+                .finish(),
+        )
         .with_child(
             Expanded::new(
                 3.0,
@@ -372,14 +462,27 @@ fn ranked_row(
         )
         .with_child(Expanded::new(2.0, bar(theme, fraction, color, 6.0)).finish())
         .with_child(
-            ConstrainedBox::new(Align::new(label(short_count(totals.tokens()), font, 12.5, theme.main_text())).right().finish())
-                .with_width(70.0)
+            ConstrainedBox::new(
+                Align::new(label(
+                    short_count(totals.tokens()),
+                    font,
+                    12.5,
+                    theme.main_text(),
+                ))
+                .right()
                 .finish(),
+            )
+            .with_width(70.0)
+            .finish(),
         )
         .with_child(
-            ConstrainedBox::new(Align::new(label(cost_text(totals), font, 12.5, theme.sub_text())).right().finish())
-                .with_width(80.0)
-                .finish(),
+            ConstrainedBox::new(
+                Align::new(label(cost_text(totals), font, 12.5, theme.sub_text()))
+                    .right()
+                    .finish(),
+            )
+            .with_width(80.0)
+            .finish(),
         )
         .finish()
 }
@@ -405,15 +508,28 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
         .with_spacing(8.0)
         .with_child(agent_icon(&account.provider, theme, 14.0))
         .with_child(
-            Shrinkable::new(1.0, clipped(format!("{} · {}", agent_name(&account.provider), account.label), font, 12.5, theme.main_text()))
-                .finish(),
+            Shrinkable::new(
+                1.0,
+                clipped(
+                    format!("{} · {}", agent_name(&account.provider), account.label),
+                    font,
+                    12.5,
+                    theme.main_text(),
+                ),
+            )
+            .finish(),
         );
     if let Some(plan) = account.usage.as_ref().and_then(|usage| usage.plan.clone()) {
         title = title.with_child(label(plan, font, 11.0, theme.disabled_text()));
     }
     title = title.with_child(Expanded::new(1.0, Empty::new().finish()).finish());
     if account.default {
-        title = title.with_child(super::widgets::status_badge(theme, font, "Used for new sessions", true));
+        title = title.with_child(super::widgets::status_badge(
+            theme,
+            font,
+            "Used for new sessions",
+            true,
+        ));
     } else {
         let action = SettingsAction::Usage(UsageAction::UseAccount {
             provider: account.provider.clone(),
@@ -421,14 +537,29 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
         });
         let theme_owned = *theme;
         title = title.with_child(
-            Hoverable::new(view.hover(&format!("usage-use-{}-{}", account.provider, account.account)), move |state| {
-                Container::new(label("Use for new sessions", font, 11.5, if state.is_hovered() { theme_owned.main_text() } else { theme_owned.accent }))
+            Hoverable::new(
+                view.hover(&format!(
+                    "usage-use-{}-{}",
+                    account.provider, account.account
+                )),
+                move |state| {
+                    Container::new(label(
+                        "Use for new sessions",
+                        font,
+                        11.5,
+                        if state.is_hovered() {
+                            theme_owned.main_text()
+                        } else {
+                            theme_owned.accent
+                        },
+                    ))
                     .with_horizontal_padding(8.0)
                     .with_vertical_padding(3.0)
                     .with_border(Border::all(1.0).with_border_color(theme_owned.outline()))
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
                     .finish()
-            })
+                },
+            )
             .with_cursor(Cursor::PointingHand)
             .on_click({
                 let id = view.view_id;
@@ -450,7 +581,12 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
     if windows.is_empty() {
         let note = account.usage.as_ref().and_then(|usage| usage.note.clone());
         let pending = dragent_host::agent_usage::pending_text(&account.provider);
-        card = card.with_child(label(note.unwrap_or_else(|| pending.to_string()), font, 11.0, theme.disabled_text()));
+        card = card.with_child(label(
+            note.unwrap_or_else(|| pending.to_string()),
+            font,
+            11.0,
+            theme.disabled_text(),
+        ));
     }
     for window in windows {
         let color = if window.used_percent >= 95.0 {
@@ -468,10 +604,46 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(10.0)
-                .with_child(ConstrainedBox::new(clipped(window.label.clone(), font, 11.5, theme.sub_text())).with_width(140.0).finish())
-                .with_child(Expanded::new(1.0, bar(theme, (window.used_percent / 100.0) as f32, color, 6.0)).finish())
-                .with_child(ConstrainedBox::new(Align::new(label(format!("{:.0}% used", window.used_percent), font, 11.5, theme.main_text())).right().finish()).with_width(70.0).finish())
-                .with_child(ConstrainedBox::new(Align::new(label(resets, font, 11.0, theme.disabled_text())).right().finish()).with_width(110.0).finish())
+                .with_child(
+                    ConstrainedBox::new(clipped(
+                        window.label.clone(),
+                        font,
+                        11.5,
+                        theme.sub_text(),
+                    ))
+                    .with_width(140.0)
+                    .finish(),
+                )
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        bar(theme, (window.used_percent / 100.0) as f32, color, 6.0),
+                    )
+                    .finish(),
+                )
+                .with_child(
+                    ConstrainedBox::new(
+                        Align::new(label(
+                            format!("{:.0}% used", window.used_percent),
+                            font,
+                            11.5,
+                            theme.main_text(),
+                        ))
+                        .right()
+                        .finish(),
+                    )
+                    .with_width(70.0)
+                    .finish(),
+                )
+                .with_child(
+                    ConstrainedBox::new(
+                        Align::new(label(resets, font, 11.0, theme.disabled_text()))
+                            .right()
+                            .finish(),
+                    )
+                    .with_width(110.0)
+                    .finish(),
+                )
                 .finish(),
         );
     }
@@ -483,9 +655,14 @@ fn limit_card(view: &SettingsView, theme: &Theme, account: &AccountUsage) -> Box
 fn is_temporary(path: &str) -> bool {
     let temp = std::env::temp_dir();
     let temp = temp.to_string_lossy();
-    ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
-        .iter()
-        .any(|prefix| path.starts_with(prefix) || path == prefix.trim_end_matches('/'))
+    [
+        "/tmp/",
+        "/private/tmp/",
+        "/var/folders/",
+        "/private/var/folders/",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix) || path == prefix.trim_end_matches('/'))
         || (!temp.is_empty() && path.starts_with(temp.as_ref()))
 }
 
@@ -517,7 +694,10 @@ fn group_projects(projects: &[(String, Totals)]) -> Vec<(String, String, Totals)
     if let Some(totals) = temporary {
         rows.push((
             "Temporary folders".into(),
-            format!("{temporary_count} scratch, test and background-job folder{}", if temporary_count == 1 { "" } else { "s" }),
+            format!(
+                "{temporary_count} scratch, test and background-job folder{}",
+                if temporary_count == 1 { "" } else { "s" }
+            ),
             totals,
         ));
         rows.sort_by(|a, b| b.2.tokens().cmp(&a.2.tokens()));
@@ -538,7 +718,11 @@ pub fn resets_in(resets_at: i64, now: i64) -> String {
     if seconds <= 60 {
         return "now".into();
     }
-    let (days, hours, minutes) = (seconds / 86_400, seconds % 86_400 / 3_600, seconds % 3_600 / 60);
+    let (days, hours, minutes) = (
+        seconds / 86_400,
+        seconds % 86_400 / 3_600,
+        seconds % 3_600 / 60,
+    );
     if days > 0 {
         format!("in {days}d {hours}h")
     } else if hours > 0 {
@@ -585,7 +769,12 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         )],
     ));
 
-    let ranges = [(1, "Today"), (7, "7 days"), (30, "30 days"), (90, "90 days")];
+    let ranges = [
+        (1, "Today"),
+        (7, "7 days"),
+        (30, "30 days"),
+        (90, "90 days"),
+    ];
     let range_control = segmented_control(
         theme,
         font,
@@ -633,7 +822,11 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         font,
         id,
         view.hover("usage-refresh"),
-        if state.loading { "Reading…" } else { "Refresh" },
+        if state.loading {
+            "Reading…"
+        } else {
+            "Refresh"
+        },
         SettingsAction::Usage(UsageAction::Refresh),
     );
     if tracking {
@@ -678,93 +871,204 @@ pub fn render(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             .finish();
     }
     if tracking {
+        // Hiding temporary folders leaves out tests, scratch work and
+        // background jobs everywhere on the page, not only under By project.
+        let summary = if state.include_temporary {
+            token_usage::summarise(&state.rows, state.days)
+        } else {
+            let kept: Vec<Row> = state
+                .rows
+                .iter()
+                .filter(|row| !row.project.as_deref().is_some_and(is_temporary))
+                .cloned()
+                .collect();
+            token_usage::summarise(&kept, state.days)
+        };
+        let total = &summary.total;
+        let cache_share = if total.tokens() > 0 {
+            total.cache_read as f64 / total.tokens() as f64 * 100.0
+        } else {
+            0.0
+        };
+        let unpriced = if total.unpriced_tokens > 0 {
+            format!("+{} tokens unpriced", short_count(total.unpriced_tokens))
+        } else {
+            "At API list prices. Subscriptions aren't billed per token.".to_string()
+        };
+        page = page.with_child(
+            Flex::row()
+                .with_spacing(10.0)
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        tile(
+                            theme,
+                            font,
+                            "Tokens",
+                            short_count(total.tokens()),
+                            format!(
+                                "{} input · {} output",
+                                short_count(total.input),
+                                short_count(total.output)
+                            ),
+                        ),
+                    )
+                    .finish(),
+                )
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        tile(
+                            theme,
+                            font,
+                            "Estimated API cost",
+                            dollars(total.cost),
+                            unpriced,
+                        ),
+                    )
+                    .finish(),
+                )
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        tile(
+                            theme,
+                            font,
+                            "Read from cache",
+                            format!("{cache_share:.0}%"),
+                            if total.cache_savings > 0.0 {
+                                format!("Caching saved about {}", dollars(total.cache_savings))
+                            } else {
+                                "of all tokens".into()
+                            },
+                        ),
+                    )
+                    .finish(),
+                )
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        tile(
+                            theme,
+                            font,
+                            "Replies",
+                            short_count(total.replies),
+                            format!(
+                                "from {} agent{}",
+                                summary.agents.len(),
+                                if summary.agents.len() == 1 { "" } else { "s" }
+                            ),
+                        ),
+                    )
+                    .finish(),
+                )
+                .finish(),
+        );
 
-    // Hiding temporary folders leaves out tests, scratch work and
-    // background jobs everywhere on the page, not only under By project.
-    let summary = if state.include_temporary {
-        token_usage::summarise(&state.rows, state.days)
-    } else {
-        let kept: Vec<Row> = state
-            .rows
-            .iter()
-            .filter(|row| !row.project.as_deref().is_some_and(is_temporary))
-            .cloned()
-            .collect();
-        token_usage::summarise(&kept, state.days)
-    };
-    let total = &summary.total;
-    let cache_share = if total.tokens() > 0 {
-        total.cache_read as f64 / total.tokens() as f64 * 100.0
-    } else {
-        0.0
-    };
-    let unpriced = if total.unpriced_tokens > 0 {
-        format!("+{} tokens unpriced", short_count(total.unpriced_tokens))
-    } else {
-        "At API list prices. Subscriptions aren't billed per token.".to_string()
-    };
-    page = page.with_child(
-        Flex::row()
-            .with_spacing(10.0)
-            .with_child(Expanded::new(1.0, tile(theme, font, "Tokens", short_count(total.tokens()), format!("{} input · {} output", short_count(total.input), short_count(total.output)))).finish())
-            .with_child(Expanded::new(1.0, tile(theme, font, "Estimated API cost", dollars(total.cost), unpriced)).finish())
-            .with_child(Expanded::new(1.0, tile(theme, font, "Read from cache", format!("{cache_share:.0}%"), if total.cache_savings > 0.0 { format!("Caching saved about {}", dollars(total.cache_savings)) } else { "of all tokens".into() })).finish())
-            .with_child(Expanded::new(1.0, tile(theme, font, "Replies", short_count(total.replies), format!("from {} agent{}", summary.agents.len(), if summary.agents.len() == 1 { "" } else { "s" }))).finish())
-            .finish(),
-    );
-
-    if summary.agents.is_empty() {
-        page = page.with_child(super::widgets::empty_state(
+        if summary.agents.is_empty() {
+            page = page.with_child(super::widgets::empty_state(
             theme,
             font,
             "No agent activity in this period",
             "Claude Code, Codex, OpenCode, MiMo Code, GitHub Copilot, Gemini CLI and Qwen Code are counted once they reply.",
         ));
-    } else {
-        let agents: Vec<String> = summary.agents.iter().map(|(agent, _)| agent.clone()).collect();
-        page = page.with_child(chart(theme, font, &summary, &agents, state.show_cost));
-
-        let cost = state.show_cost;
-        let largest = |values: &mut dyn Iterator<Item = f64>| values.fold(0.0, f64::max).max(f64::MIN_POSITIVE);
-        let top_agent = largest(&mut summary.agents.iter().map(|(_, totals)| measure(totals, cost)));
-        let rows: Vec<_> = summary
-            .agents
-            .iter()
-            .enumerate()
-            .map(|(index, (agent, totals))| {
-                ranked_row(theme, font, agent_icon(agent, theme, 16.0), agent_name(agent), breakdown(totals), totals, (measure(totals, cost) / top_agent) as f32, agent_color(theme, index))
-            })
-            .collect();
-        page = page.with_child(setting_group(theme, font, "By agent", rows));
-
-        let top_model = largest(&mut summary.models.iter().map(|(_, _, totals)| measure(totals, cost)));
-        let rows: Vec<_> = summary
-            .models
-            .iter()
-            .take(10)
-            .map(|(agent, model, totals)| {
-                let index = agents.iter().position(|a| a == agent).unwrap_or(0);
-                ranked_row(theme, font, agent_icon(agent, theme, 14.0), model.clone(), format!("{} · {}", agent_name(agent), breakdown(totals)), totals, (measure(totals, cost) / top_model) as f32, agent_color(theme, index))
-            })
-            .collect();
-        page = page.with_child(setting_group(theme, font, "By model", rows));
-
-        let projects = group_projects(&summary.projects);
-        if !projects.is_empty() {
-            let top_project = largest(&mut projects.iter().map(|(_, _, totals)| measure(totals, cost)));
-            let rows: Vec<_> = projects
+        } else {
+            let agents: Vec<String> = summary
+                .agents
                 .iter()
-                .take(8)
-                .map(|(name, detail, totals)| {
-                    ranked_row(theme, font, crate::icons::render_icon(crate::icons::AppIcon::Folder, theme.sub_text(), 14.0), name.clone(), detail.clone(), totals, (measure(totals, cost) / top_project) as f32, theme.accent)
+                .map(|(agent, _)| agent.clone())
+                .collect();
+            page = page.with_child(chart(theme, font, &summary, &agents, state.show_cost));
+
+            let cost = state.show_cost;
+            let largest = |values: &mut dyn Iterator<Item = f64>| {
+                values.fold(0.0, f64::max).max(f64::MIN_POSITIVE)
+            };
+            let top_agent = largest(
+                &mut summary
+                    .agents
+                    .iter()
+                    .map(|(_, totals)| measure(totals, cost)),
+            );
+            let rows: Vec<_> = summary
+                .agents
+                .iter()
+                .enumerate()
+                .map(|(index, (agent, totals))| {
+                    ranked_row(
+                        theme,
+                        font,
+                        agent_icon(agent, theme, 16.0),
+                        agent_name(agent),
+                        breakdown(totals),
+                        totals,
+                        (measure(totals, cost) / top_agent) as f32,
+                        agent_color(theme, index),
+                    )
                 })
                 .collect();
-            page = page.with_child(setting_group(theme, font, "By project", rows));
+            page = page.with_child(setting_group(theme, font, "By agent", rows));
+
+            let top_model = largest(
+                &mut summary
+                    .models
+                    .iter()
+                    .map(|(_, _, totals)| measure(totals, cost)),
+            );
+            let rows: Vec<_> = summary
+                .models
+                .iter()
+                .take(10)
+                .map(|(agent, model, totals)| {
+                    let index = agents.iter().position(|a| a == agent).unwrap_or(0);
+                    ranked_row(
+                        theme,
+                        font,
+                        agent_icon(agent, theme, 14.0),
+                        model.clone(),
+                        format!("{} · {}", agent_name(agent), breakdown(totals)),
+                        totals,
+                        (measure(totals, cost) / top_model) as f32,
+                        agent_color(theme, index),
+                    )
+                })
+                .collect();
+            page = page.with_child(setting_group(theme, font, "By model", rows));
+
+            let projects = group_projects(&summary.projects);
+            if !projects.is_empty() {
+                let top_project =
+                    largest(&mut projects.iter().map(|(_, _, totals)| measure(totals, cost)));
+                let rows: Vec<_> = projects
+                    .iter()
+                    .take(8)
+                    .map(|(name, detail, totals)| {
+                        ranked_row(
+                            theme,
+                            font,
+                            crate::icons::render_icon(
+                                crate::icons::AppIcon::Folder,
+                                theme.sub_text(),
+                                14.0,
+                            ),
+                            name.clone(),
+                            detail.clone(),
+                            totals,
+                            (measure(totals, cost) / top_project) as f32,
+                            theme.accent,
+                        )
+                    })
+                    .collect();
+                page = page.with_child(setting_group(theme, font, "By project", rows));
+            }
         }
     }
-    }
 
-    let limits: Vec<_> = state.accounts.iter().map(|account| limit_card(view, theme, account)).collect();
+    let limits: Vec<_> = state
+        .accounts
+        .iter()
+        .map(|account| limit_card(view, theme, account))
+        .collect();
     if !limits.is_empty() {
         page = page
             .with_child(label("Plan limits", font, 13.0, theme.main_text()))
@@ -801,31 +1105,87 @@ pub(crate) fn preview_state() -> UsageState {
             replies: (120.0 * scale) as u64,
             ..Default::default()
         };
-        rows.push(row("claude", "claude-opus-5-5", "/demo/code/acme-app", 900_000.0, 40_000_000.0));
-        rows.push(row("claude", "claude-sonnet-5-5", "/demo/code/design-system", 300_000.0, 9_000_000.0));
-        rows.push(row("codex", "gpt-codex", "/demo/code/acme-app", 400_000.0, 15_000_000.0));
-        rows.push(row("opencode", "claude-haiku-5-5", "/demo/code/marketing-site", 200_000.0, 6_000_000.0));
+        rows.push(row(
+            "claude",
+            "claude-opus-5-5",
+            "/demo/code/acme-app",
+            900_000.0,
+            40_000_000.0,
+        ));
+        rows.push(row(
+            "claude",
+            "claude-sonnet-5-5",
+            "/demo/code/design-system",
+            300_000.0,
+            9_000_000.0,
+        ));
+        rows.push(row(
+            "codex",
+            "gpt-codex",
+            "/demo/code/acme-app",
+            400_000.0,
+            15_000_000.0,
+        ));
+        rows.push(row(
+            "opencode",
+            "claude-haiku-5-5",
+            "/demo/code/marketing-site",
+            200_000.0,
+            6_000_000.0,
+        ));
     }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64);
-    let account = |provider: &str, label: &str, default: bool, plan: &str, windows: Vec<Window>| AccountUsage {
-        provider: provider.into(),
-        account: label.to_lowercase(),
-        label: label.into(),
-        default,
-        usage: Some(Usage { provider: provider.into(), account: label.to_lowercase(), windows, plan: Some(plan.into()), updated_at: now, note: None, lines: Vec::new() }),
+    let account = |provider: &str, label: &str, default: bool, plan: &str, windows: Vec<Window>| {
+        AccountUsage {
+            provider: provider.into(),
+            account: label.to_lowercase(),
+            label: label.into(),
+            default,
+            usage: Some(Usage {
+                provider: provider.into(),
+                account: label.to_lowercase(),
+                windows,
+                plan: Some(plan.into()),
+                updated_at: now,
+                note: None,
+                lines: Vec::new(),
+            }),
+        }
     };
-    let window = |label: &str, used: f64, hours: i64| Window { label: label.into(), used_percent: used, resets_at: Some(now + hours * 3600) };
+    let window = |label: &str, used: f64, hours: i64| Window {
+        label: label.into(),
+        used_percent: used,
+        resets_at: Some(now + hours * 3600),
+    };
     UsageState {
         days: 7,
         show_cost: false,
         include_temporary: true,
         rows,
         accounts: vec![
-            account("claude", "System login", true, "max", vec![window("5-hour", 42.0, 3), window("Weekly", 83.0, 76)]),
-            account("codex", "Personal", true, "plus", vec![window("5-hour", 12.0, 2), window("Weekly", 64.0, 100)]),
-            account("codex", "Work", false, "pro", vec![window("Weekly", 21.0, 30)]),
+            account(
+                "claude",
+                "System login",
+                true,
+                "max",
+                vec![window("5-hour", 42.0, 3), window("Weekly", 83.0, 76)],
+            ),
+            account(
+                "codex",
+                "Personal",
+                true,
+                "plus",
+                vec![window("5-hour", 12.0, 2), window("Weekly", 64.0, 100)],
+            ),
+            account(
+                "codex",
+                "Work",
+                false,
+                "pro",
+                vec![window("Weekly", 21.0, 30)],
+            ),
         ],
         loading: false,
         loaded: true,
@@ -848,10 +1208,16 @@ mod tests {
 
     #[test]
     fn temporary_folders_are_one_row() {
-        let totals = |output: u64| Totals { output, ..Default::default() };
+        let totals = |output: u64| Totals {
+            output,
+            ..Default::default()
+        };
         let projects = vec![
             ("/Users/me/dev/app".to_string(), totals(10)),
-            ("/private/var/folders/b6/x/T/dragent-driver-live".to_string(), totals(7)),
+            (
+                "/private/var/folders/b6/x/T/dragent-driver-live".to_string(),
+                totals(7),
+            ),
             ("/private/tmp/acp-probe".to_string(), totals(5)),
         ];
         let rows = group_projects(&projects);
@@ -863,11 +1229,24 @@ mod tests {
 
     #[test]
     fn costs_say_when_there_is_no_price() {
-        let priced = Totals { cost: 12.5, ..Default::default() };
-        let unpriced = Totals { unpriced_tokens: 10, ..Default::default() };
+        let priced = Totals {
+            cost: 12.5,
+            ..Default::default()
+        };
+        let unpriced = Totals {
+            unpriced_tokens: 10,
+            ..Default::default()
+        };
         assert_eq!(cost_text(&priced), "$12.50");
         assert_eq!(cost_text(&unpriced), "No price");
         assert_eq!(agent_name("mimo"), "MiMo Code");
-        assert_eq!(day_label(chrono::NaiveDate::from_ymd_opt(2026, 11, 15).unwrap().num_days_from_ce()), "Nov 15");
+        assert_eq!(
+            day_label(
+                chrono::NaiveDate::from_ymd_opt(2026, 11, 15)
+                    .unwrap()
+                    .num_days_from_ce()
+            ),
+            "Nov 15"
+        );
     }
 }

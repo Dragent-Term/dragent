@@ -1,4 +1,4 @@
-use windows::core::{HSTRING, IInspectable, Interface};
+use windows::core::{IInspectable, Interface, HSTRING};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{
@@ -57,10 +57,9 @@ pub(super) async fn send_notification(
         let toast = ToastNotification::CreateToastNotification(&document)?;
         // The Activated event surfaces its args as IInspectable; cast to
         // the toast args to read the launch arguments back.
-        let handler: TypedEventHandler<ToastNotification, IInspectable> =
-            TypedEventHandler::new(
-                move |_: windows::core::Ref<ToastNotification>,
-                      args: windows::core::Ref<IInspectable>| {
+        let handler: TypedEventHandler<ToastNotification, IInspectable> = TypedEventHandler::new(
+            move |_: windows::core::Ref<ToastNotification>,
+                  args: windows::core::Ref<IInspectable>| {
                 let arguments = match &*args {
                     Some(insp) => insp
                         .cast::<ToastActivatedEventArgs>()
@@ -74,9 +73,11 @@ pub(super) async fn send_notification(
                     data: (!arguments.is_empty()).then_some(arguments),
                 });
                 Ok(())
-            });
+            },
+        );
         toast.Activated(&handler)?;
-        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(&app_id))?;
+        let notifier =
+            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(&app_id))?;
         notifier.Show(&toast)
     };
 

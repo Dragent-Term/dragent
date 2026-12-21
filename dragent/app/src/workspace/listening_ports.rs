@@ -200,7 +200,8 @@ impl ListeningPort {
         // A desktop app's own binary (`/Applications/Cursor.app/…`, an
         // agent GUI's helper): dev servers never run from an app bundle.
         // Python is the exception: macOS runs it from inside `Python.app`.
-        if (first.contains(".app/contents/") && !first.ends_with("/python.app/contents/macos/python"))
+        if (first.contains(".app/contents/")
+            && !first.ends_with("/python.app/contents/macos/python"))
             || APPS.iter().any(|app| first.contains(&format!("\\{app}\\")))
         {
             return false;
@@ -761,7 +762,11 @@ mod tests {
             8000,
             Role::Program,
             "Python",
-            &["/opt/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python", "-m", "http.server"]
+            &[
+                "/opt/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python",
+                "-m",
+                "http.server"
+            ]
         )
         .is_local_server());
         assert!(!port(80, Role::Program, "nginx", &["nginx"]).is_local_server());

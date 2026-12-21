@@ -41,7 +41,15 @@ impl ChromeFrame {
         color: ColorU,
         shell: ColorU,
     ) -> Self {
-        Self { child, left, top, color, shell, origin: None, size: None }
+        Self {
+            child,
+            left,
+            top,
+            color,
+            shell,
+            origin: None,
+            size: None,
+        }
     }
 }
 
@@ -74,19 +82,26 @@ impl Element for ChromeFrame {
         // The rect reaches 1 px past the window's right so only its left, top
         // and bottom sides (and the two corners on the left) are ever seen;
         // the bottom side is the content's last pixel row, above the bar.
-        let frame = RectF::new(origin + vec2f(x, y), vec2f(size.x() - x + 1.0, size.y() - y));
+        let frame = RectF::new(
+            origin + vec2f(x, y),
+            vec2f(size.x() - x + 1.0, size.y() - y),
+        );
         // Round the content box itself: fill each left corner's square
         // outside the curve with the shell tone. A ring whose inner edge is
         // exactly the frame's curve, clipped to the corner square, paints
         // only that wedge.
         let r = CHROME_CORNER_RADIUS;
         if self.shell.a == 255 {
-            let ring = RectF::new(frame.origin() - vec2f(r, r), frame.size() + vec2f(2.0 * r, 2.0 * r));
+            let ring = RectF::new(
+                frame.origin() - vec2f(r, r),
+                frame.size() + vec2f(2.0 * r, 2.0 * r),
+            );
             for corner in [
                 RectF::new(frame.origin(), vec2f(r, r)),
                 RectF::new(vec2f(frame.min_x(), frame.max_y() - r), vec2f(r, r)),
             ] {
-                ctx.scene.start_layer(ClipBounds::BoundedByActiveLayerAnd(corner));
+                ctx.scene
+                    .start_layer(ClipBounds::BoundedByActiveLayerAnd(corner));
                 ctx.scene.set_active_layer_click_through();
                 ctx.scene
                     .draw_rect_without_hit_recording(ring)

@@ -270,10 +270,7 @@ impl Block {
             if lines.len() > max {
                 lines.drain(0..lines.len() - max);
             }
-            self.finished = Arc::new(FinishedRows::from_semantic_lines(
-                &lines,
-                semantic_fallback,
-            ));
+            self.finished = Arc::new(FinishedRows::from_semantic_lines(&lines, semantic_fallback));
         }
         self.live_line_count = 0;
     }
@@ -357,12 +354,16 @@ mod tests {
     #[test]
     fn remote_listing_never_reads_a_local_directory() {
         let theme = crate::theme::Theme::dark();
-        let mut block = super::Block::new(
-            0, "ls".into(), std::env::temp_dir(), 24, 80,
+        let mut block = super::Block::new(0, "ls".into(), std::env::temp_dir(), 24, 80);
+        assert!(
+            block.listing(&theme).is_some(),
+            "local directory is readable"
         );
-        assert!(block.listing(&theme).is_some(), "local directory is readable");
         block.remote_filesystem = true;
-        assert!(block.listing(&theme).is_none(), "render the remote output instead");
+        assert!(
+            block.listing(&theme).is_none(),
+            "render the remote output instead"
+        );
         // A host-supplied empty listing is authoritative, too.
         block.dir_entries = Some(Vec::new());
         assert!(block.listing(&theme).unwrap().entries.is_empty());

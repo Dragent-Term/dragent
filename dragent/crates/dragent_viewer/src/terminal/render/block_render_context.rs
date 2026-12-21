@@ -17,20 +17,20 @@ use warpui::geometry::vector::vec2f;
 use warpui::platform::Cursor;
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::ui_components::tool_tip::Tooltip;
-use warpui_core::EventContext;
 use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::image_cache::CacheOption;
 use warpui_core::scene::{Border, CornerRadius, Radius};
+use warpui_core::EventContext;
 
+use super::block_output::URL_REGEX;
 use crate::console::dir_listing::{
-    DIR_GRID_ROW_SPACING, DirEntry, DirSort, DirView, EntryKind, dir_grid_column_count,
-    entry_click_hint_label, link_click_hint_label, modifier_click_label,
+    dir_grid_column_count, entry_click_hint_label, link_click_hint_label, modifier_click_label,
+    DirEntry, DirSort, DirView, EntryKind, DIR_GRID_ROW_SPACING,
 };
 use crate::console::escape_parse::ColoredLine;
 use crate::terminal::model::block::Block;
 use crate::terminal::view::actions::{EntryHint, LinkHint, TerminalAction};
-use crate::theme::{TERMINAL_PADDING_LEFT, Theme, mono_font_size};
-use super::block_output::URL_REGEX;
+use crate::theme::{mono_font_size, Theme, TERMINAL_PADDING_LEFT};
 
 const BOOTSTRAP_LINK_BLOCK_ID: usize = usize::MAX;
 
@@ -155,9 +155,13 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
         let header_title = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
-                Text::new("diagram".to_string(), mono, crate::theme::type_scale::caption())
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    "diagram".to_string(),
+                    mono,
+                    crate::theme::type_scale::caption(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
             .finish();
@@ -199,7 +203,7 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
         // The source view (also used as a fallback). While the message is still
         // streaming the fenced block is incomplete, so we must NOT spawn a render
         // on a partial diagram — show source until the message completes.
-        use crate::terminal::render::mermaid_render::{DiagramState, get_or_render};
+        use crate::terminal::render::mermaid_render::{get_or_render, DiagramState};
         let source_view = |c: &str| -> Box<dyn Element> {
             Container::new(
                 Text::new(c.to_string(), mono, font_size)
@@ -728,17 +732,10 @@ impl<'a, E: warpui::Entity> BlockRenderContext<'a, E> {
         let mut link_ranges: Vec<(usize, usize, String)> = osc8_ranges.clone();
         for mat in URL_REGEX.find_iter(&combined) {
             let (start, end) = (mat.start(), mat.end());
-            if osc8_ranges
-                .iter()
-                .any(|&(s, e, _)| start < e && s < end)
-            {
+            if osc8_ranges.iter().any(|&(s, e, _)| start < e && s < end) {
                 continue;
             }
-            link_ranges.push((
-                start,
-                end,
-                sanitize_terminal_url(&combined[start..end]),
-            ));
+            link_ranges.push((start, end, sanitize_terminal_url(&combined[start..end])));
         }
         link_ranges.sort_by_key(|&(s, _, _)| s);
 

@@ -31,9 +31,19 @@ use crate::theme::{ensure_text_contrast, Theme, MIN_TEXT_CONTRAST};
 
 /// Selection band painted over selected cells (same value the block and
 /// alt painters used historically).
-pub const SELECTION_BG: ColorU = ColorU { r: 25, g: 90, b: 120, a: 180 };
+pub const SELECTION_BG: ColorU = ColorU {
+    r: 25,
+    g: 90,
+    b: 120,
+    a: 180,
+};
 /// Translucent highlight behind filter-matched cells in blocks.
-pub const MATCH_HIGHLIGHT_BG: ColorU = ColorU { r: 230, g: 176, b: 32, a: 110 };
+pub const MATCH_HIGHLIGHT_BG: ColorU = ColorU {
+    r: 230,
+    g: 176,
+    b: 32,
+    a: 110,
+};
 /// How strongly dim text (SGR 2) is drawn relative to its normal colour.
 /// Mirrors `TextSpan::foreground` in `escape_parse`.
 const DIM_TEXT_OPACITY: f32 = 0.6;
@@ -154,10 +164,7 @@ pub fn grapheme_clusters(text: &str) -> Vec<(&str, usize)> {
             if i < chars.len() && is_regional_indicator(chars[i].1) {
                 i += 1;
             }
-            while i < chars.len()
-                && is_cluster_extender(chars[i].1)
-                && chars[i].1 != '\u{200D}'
-            {
+            while i < chars.len() && is_cluster_extender(chars[i].1) && chars[i].1 != '\u{200D}' {
                 i += 1;
             }
         } else {
@@ -210,7 +217,11 @@ fn cluster_width(cluster: &str) -> usize {
             || c == '\u{20E3}' // keycap
             || is_skin_tone_modifier(c)
             || is_tag_character(c)
-    }) || cluster.chars().filter(|&c| is_regional_indicator(c)).count() >= 2;
+    }) || cluster
+        .chars()
+        .filter(|&c| is_regional_indicator(c))
+        .count()
+        >= 2;
     if emoji_sequence {
         return 2;
     }
@@ -277,7 +288,14 @@ pub fn underline_style_for_flags(flags: u16) -> UnderlineStyle {
 
 /// Rects painting an underline of `style` across the span box
 /// `(x, y, w, h)` with stroke `thickness`.
-pub fn underline_rects(style: UnderlineStyle, x: f32, y: f32, w: f32, h: f32, thickness: f32) -> Vec<RectF> {
+pub fn underline_rects(
+    style: UnderlineStyle,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    thickness: f32,
+) -> Vec<RectF> {
     let t = thickness.max(0.5);
     let bottom = y + h - t * 1.5;
     let mk = |rx: f32, ry: f32, rw: f32| RectF::new(vec2f(rx, ry), vec2f(rw.max(0.0), t));
@@ -361,7 +379,9 @@ pub enum CursorKind {
 pub fn resolve_cursor_kind(app_shape: Option<CursorShape>, pref: CursorStyle) -> CursorKind {
     match app_shape {
         Some(CursorShape::BlinkingBlock | CursorShape::SteadyBlock) => CursorKind::Block,
-        Some(CursorShape::BlinkingUnderline | CursorShape::SteadyUnderline) => CursorKind::Underline,
+        Some(CursorShape::BlinkingUnderline | CursorShape::SteadyUnderline) => {
+            CursorKind::Underline
+        }
         Some(CursorShape::BlinkingBar | CursorShape::SteadyBar) => CursorKind::Bar,
         _ => match pref {
             CursorStyle::Block => CursorKind::Block,
@@ -457,7 +477,14 @@ pub fn paint_line(
         let s = start.min(line_cols);
         let e = end.min(line_cols);
         if s < e {
-            draw_rect(paint_ctx, origin.x() + s as f32 * cw, origin.y(), (e - s) as f32 * cw, ch, color);
+            draw_rect(
+                paint_ctx,
+                origin.x() + s as f32 * cw,
+                origin.y(),
+                (e - s) as f32 * cw,
+                ch,
+                color,
+            );
         }
     };
     for &(s, e) in opts.match_ranges {
@@ -471,14 +498,28 @@ pub fn paint_line(
         let a = s.min(line_cols);
         let b = e.min(line_cols);
         if a < b {
-            draw_rect(paint_ctx, origin.x() + a as f32 * cw, origin.y() + ch - 2.0, (b - a) as f32 * cw, 1.0, theme.link());
+            draw_rect(
+                paint_ctx,
+                origin.x() + a as f32 * cw,
+                origin.y() + ch - 2.0,
+                (b - a) as f32 * cw,
+                1.0,
+                theme.link(),
+            );
         }
     }
     for &(s, e) in opts.hovered_link_ranges {
         let a = s.min(line_cols);
         let b = e.min(line_cols);
         if a < b {
-            draw_rect(paint_ctx, origin.x() + a as f32 * cw, origin.y() + ch - 2.0, (b - a) as f32 * cw, 1.0, theme.link());
+            draw_rect(
+                paint_ctx,
+                origin.x() + a as f32 * cw,
+                origin.y() + ch - 2.0,
+                (b - a) as f32 * cw,
+                1.0,
+                theme.link(),
+            );
         }
     }
 
@@ -500,9 +541,14 @@ pub fn paint_line(
         match opts.cursor_kind {
             CursorKind::Block => draw_rect(paint_ctx, x, origin.y(), cols_wide, ch, theme.accent),
             CursorKind::Bar => draw_rect(paint_ctx, x, origin.y(), 2.0, ch, theme.accent),
-            CursorKind::Underline => {
-                draw_rect(paint_ctx, x, origin.y() + ch - 2.0, cols_wide, 2.0, theme.accent)
-            }
+            CursorKind::Underline => draw_rect(
+                paint_ctx,
+                x,
+                origin.y() + ch - 2.0,
+                cols_wide,
+                2.0,
+                theme.accent,
+            ),
         }
     };
     if let (Some(cc), Some(w)) = (opts.cursor_col, cursor_width_cols) {
@@ -533,14 +579,35 @@ pub fn paint_line(
             if ustyle != UnderlineStyle::None && scols > 0 {
                 let color = span.underline_color.unwrap_or(span.fg);
                 for r in underline_rects(ustyle, span_x, origin.y(), span_w, ch, thickness) {
-                    draw_rect(paint_ctx, r.origin().x(), r.origin().y(), r.size().x(), r.size().y(), color);
+                    draw_rect(
+                        paint_ctx,
+                        r.origin().x(),
+                        r.origin().y(),
+                        r.size().x(),
+                        r.size().y(),
+                        color,
+                    );
                 }
             }
             if span.flags & Flags::STRIKEOUT.bits() != 0 && scols > 0 {
-                draw_rect(paint_ctx, span_x, origin.y() + ch / 2.0 - thickness / 2.0, span_w, thickness, span.fg);
+                draw_rect(
+                    paint_ctx,
+                    span_x,
+                    origin.y() + ch / 2.0 - thickness / 2.0,
+                    span_w,
+                    thickness,
+                    span.fg,
+                );
             }
             if span.flags & Flags::OVERLINE.bits() != 0 && scols > 0 {
-                draw_rect(paint_ctx, span_x, origin.y() + 1.0, span_w, thickness, span.fg);
+                draw_rect(
+                    paint_ctx,
+                    span_x,
+                    origin.y() + 1.0,
+                    span_w,
+                    thickness,
+                    span.fg,
+                );
             }
 
             let mut col_in_span = 0usize;
@@ -549,10 +616,22 @@ pub fn paint_line(
                 let cell_w = w as f32 * cw;
                 let cstart = term_col + col_in_span;
                 let cend = cstart + w;
-                let in_cursor = opts.cursor_col.map(|c| c >= cstart && c < cend).unwrap_or(false);
-                let in_selection = opts.selection_cols.map(|r| overlaps(cstart, cend, r)).unwrap_or(false);
-                let in_hover = opts.hovered_link_ranges.iter().any(|&r| overlaps(cstart, cend, r));
-                let in_sel_link = opts.selected_link_range.map(|r| overlaps(cstart, cend, r)).unwrap_or(false);
+                let in_cursor = opts
+                    .cursor_col
+                    .map(|c| c >= cstart && c < cend)
+                    .unwrap_or(false);
+                let in_selection = opts
+                    .selection_cols
+                    .map(|r| overlaps(cstart, cend, r))
+                    .unwrap_or(false);
+                let in_hover = opts
+                    .hovered_link_ranges
+                    .iter()
+                    .any(|&r| overlaps(cstart, cend, r));
+                let in_sel_link = opts
+                    .selected_link_range
+                    .map(|r| overlaps(cstart, cend, r))
+                    .unwrap_or(false);
                 let fg = if in_cursor && opts.cursor_recolor_glyph {
                     opts.cursor_fg
                 } else if in_cursor {
@@ -572,15 +651,32 @@ pub fn paint_line(
                     if first != ' ' && !first.is_control() {
                         if let Some(native) = native_cell_rects(first, gx, origin.y(), cell_w, ch) {
                             let color = if native.alpha < 1.0 {
-                                ColorU { a: (f32::from(fg.a) * native.alpha) as u8, ..fg }
+                                ColorU {
+                                    a: (f32::from(fg.a) * native.alpha) as u8,
+                                    ..fg
+                                }
                             } else {
                                 fg
                             };
                             for r in &native.rects {
-                                draw_rect(paint_ctx, r.origin().x(), r.origin().y(), r.size().x(), r.size().y(), color);
+                                draw_rect(
+                                    paint_ctx,
+                                    r.origin().x(),
+                                    r.origin().y(),
+                                    r.size().x(),
+                                    r.size().y(),
+                                    color,
+                                );
                             }
-                        } else if let Some((gid, fid)) = glyph_cache.get(font_cache, font_id, first) {
-                            paint_ctx.scene.draw_glyph(vec2f(gx, origin.y() + ascent), gid, fid, opts.font_size, fg);
+                        } else if let Some((gid, fid)) = glyph_cache.get(font_cache, font_id, first)
+                        {
+                            paint_ctx.scene.draw_glyph(
+                                vec2f(gx, origin.y() + ascent),
+                                gid,
+                                fid,
+                                opts.font_size,
+                                fg,
+                            );
                         }
                     }
                 } else {
@@ -630,7 +726,13 @@ mod tests {
     use super::*;
 
     fn span<'a>(text: &'a str, fg: ColorU, bg: Option<ColorU>, flags: u16) -> SpanView<'a> {
-        SpanView { text, fg, bg, flags, underline_color: None }
+        SpanView {
+            text,
+            fg,
+            bg,
+            flags,
+            underline_color: None,
+        }
     }
 
     #[test]
@@ -655,9 +757,18 @@ mod tests {
     #[test]
     fn underline_style_priority_and_rects() {
         assert_eq!(underline_style_for_flags(0), UnderlineStyle::None);
-        assert_eq!(underline_style_for_flags(Flags::UNDERLINE.bits()), UnderlineStyle::Single);
-        assert_eq!(underline_style_for_flags(Flags::DOUBLE_UNDERLINE.bits()), UnderlineStyle::Double);
-        assert_eq!(underline_style_for_flags(Flags::UNDERCURL.bits()), UnderlineStyle::Curly);
+        assert_eq!(
+            underline_style_for_flags(Flags::UNDERLINE.bits()),
+            UnderlineStyle::Single
+        );
+        assert_eq!(
+            underline_style_for_flags(Flags::DOUBLE_UNDERLINE.bits()),
+            UnderlineStyle::Double
+        );
+        assert_eq!(
+            underline_style_for_flags(Flags::UNDERCURL.bits()),
+            UnderlineStyle::Curly
+        );
         // Curly outranks a leftover single/double bit (the parser inserts
         // DOUBLE without clearing UNDERLINE).
         assert_eq!(
@@ -679,7 +790,12 @@ mod tests {
 
         let dotted = underline_rects(UnderlineStyle::Dotted, x, y, w, h, t);
         let dashed = underline_rects(UnderlineStyle::Dashed, x, y, w, h, t);
-        assert!(dotted.len() > dashed.len(), "dotted {} > dashed {}", dotted.len(), dashed.len());
+        assert!(
+            dotted.len() > dashed.len(),
+            "dotted {} > dashed {}",
+            dotted.len(),
+            dashed.len()
+        );
 
         for r in curly.iter().chain(&dotted).chain(&dashed) {
             assert!(r.origin().x() >= x && r.origin().x() + r.size().x() <= x + w + 0.01);
@@ -758,11 +874,15 @@ mod tests {
     #[test]
     fn underline_style_decodes_dotted_and_dashed_patterns() {
         assert_eq!(
-            underline_style_for_flags(Flags::underline_bits(dragent_terminal::UnderlineStyle::Dotted).bits() as u16),
+            underline_style_for_flags(
+                Flags::underline_bits(dragent_terminal::UnderlineStyle::Dotted).bits() as u16
+            ),
             UnderlineStyle::Dotted
         );
         assert_eq!(
-            underline_style_for_flags(Flags::underline_bits(dragent_terminal::UnderlineStyle::Dashed).bits() as u16),
+            underline_style_for_flags(
+                Flags::underline_bits(dragent_terminal::UnderlineStyle::Dashed).bits() as u16
+            ),
             UnderlineStyle::Dashed
         );
         assert_eq!(
@@ -778,7 +898,12 @@ mod tests {
         let line = |fg: TermColor, bg: TermColor| StyledLine {
             spans: vec![StyledSpan {
                 text: "hi".to_string(),
-                style: Style { fg, bg, flags: Flags::empty(), underline_color: None },
+                style: Style {
+                    fg,
+                    bg,
+                    flags: Flags::empty(),
+                    underline_color: None,
+                },
                 hyperlink_id: 0,
             }],
             wrapped: false,
@@ -811,10 +936,8 @@ mod tests {
             &light,
         );
         assert!(
-            crate::theme::contrast_ratio(
-                spans[0].fg,
-                ColorU::new(20, 20, 20, 255)
-            ) >= crate::theme::MIN_TEXT_CONTRAST,
+            crate::theme::contrast_ratio(spans[0].fg, ColorU::new(20, 20, 20, 255))
+                >= crate::theme::MIN_TEXT_CONTRAST,
             "dark-on-dark explicit text must be lifted, got {:?}",
             spans[0].fg
         );
@@ -823,13 +946,28 @@ mod tests {
     #[test]
     fn cursor_kind_prefers_the_app_shape() {
         use CursorShape::*;
-        assert_eq!(resolve_cursor_kind(Some(SteadyBar), CursorStyle::Block), CursorKind::Bar);
-        assert_eq!(resolve_cursor_kind(Some(BlinkingUnderline), CursorStyle::Block), CursorKind::Underline);
-        assert_eq!(resolve_cursor_kind(Some(SteadyBlock), CursorStyle::Bar), CursorKind::Block);
+        assert_eq!(
+            resolve_cursor_kind(Some(SteadyBar), CursorStyle::Block),
+            CursorKind::Bar
+        );
+        assert_eq!(
+            resolve_cursor_kind(Some(BlinkingUnderline), CursorStyle::Block),
+            CursorKind::Underline
+        );
+        assert_eq!(
+            resolve_cursor_kind(Some(SteadyBlock), CursorStyle::Bar),
+            CursorKind::Block
+        );
         // No app shape (or the terminal's Default) -> user preference.
         assert_eq!(resolve_cursor_kind(None, CursorStyle::Bar), CursorKind::Bar);
-        assert_eq!(resolve_cursor_kind(Some(Default), CursorStyle::Underline), CursorKind::Underline);
-        assert_eq!(resolve_cursor_kind(None, CursorStyle::Block), CursorKind::Block);
+        assert_eq!(
+            resolve_cursor_kind(Some(Default), CursorStyle::Underline),
+            CursorKind::Underline
+        );
+        assert_eq!(
+            resolve_cursor_kind(None, CursorStyle::Block),
+            CursorKind::Block
+        );
 
         assert!(cursor_shape_is_steady(Some(SteadyBar)));
         assert!(!cursor_shape_is_steady(Some(BlinkingBar)));

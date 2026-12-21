@@ -15,15 +15,13 @@ use std::collections::HashMap;
 use dragent_terminal::Color as TermColor;
 
 use crate::console::escape_parse::{
-    semantic_to_colored, ColoredLine, PaletteCache, SemanticHyperlink, SemanticLine,
-    SemanticSpan,
+    semantic_to_colored, ColoredLine, PaletteCache, SemanticHyperlink, SemanticLine, SemanticSpan,
 };
 use crate::terminal::render::grid_metrics::line_terminal_column_count;
 use crate::theme::Theme;
 
 /// One interned style: everything a run of text can carry semantically.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 struct FinishedStyle {
     fg: TermColor,
     bg: TermColor,
@@ -35,8 +33,7 @@ struct FinishedStyle {
 }
 
 /// A maximal byte range of `FinishedRows::text` sharing one style.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Run {
     start: u32,
     end: u32,
@@ -44,8 +41,7 @@ struct Run {
 }
 
 /// Flat, immutable finished output. See module docs.
-#[derive(Debug, Clone, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct FinishedRows {
     /// Every line's text concatenated, no separators.
     text: String,
@@ -223,7 +219,11 @@ impl FinishedRows {
 
     /// The line's bytes in the flat buffer.
     pub fn line_text(&self, i: usize) -> &str {
-        let start = self.line_starts.get(i).copied().unwrap_or(self.text.len() as u32) as usize;
+        let start = self
+            .line_starts
+            .get(i)
+            .copied()
+            .unwrap_or(self.text.len() as u32) as usize;
         let end = self
             .line_starts
             .get(i + 1)
@@ -326,7 +326,9 @@ impl FinishedRows {
     ) -> Vec<ColoredLine> {
         let end = end.min(self.line_count());
         let start = start.min(end);
-        (start..end).map(|i| self.colored_line(i, theme, cache)).collect()
+        (start..end)
+            .map(|i| self.colored_line(i, theme, cache))
+            .collect()
     }
 
     /// Materialise every line against `theme`.
@@ -337,7 +339,9 @@ impl FinishedRows {
 
     /// Every line in semantic form.
     pub fn all_semantic(&self) -> Vec<SemanticLine> {
-        (0..self.line_count()).map(|i| self.semantic_line(i)).collect()
+        (0..self.line_count())
+            .map(|i| self.semantic_line(i))
+            .collect()
     }
 
     /// Retained heap bytes (capacities, not lengths: this is what the
@@ -349,7 +353,8 @@ impl FinishedRows {
             + self.runs.capacity() * std::mem::size_of::<Run>()
             + self.styles.capacity() * std::mem::size_of::<FinishedStyle>()
             + self.hyperlinks.capacity() * std::mem::size_of::<SemanticHyperlink>()
-            + self.hyperlinks
+            + self
+                .hyperlinks
                 .iter()
                 .map(|l| l.id.capacity() + l.uri.capacity())
                 .sum::<usize>()
@@ -381,7 +386,10 @@ mod tests {
             SemanticLine {
                 wrapped: true,
                 spans: vec![
-                    span("hello ", TermColor::Named(dragent_terminal::NamedColor::Red)),
+                    span(
+                        "hello ",
+                        TermColor::Named(dragent_terminal::NamedColor::Red),
+                    ),
                     SemanticSpan {
                         flags: Flags::BOLD.bits() | Flags::INVERSE.bits(),
                         bg: TermColor::Indexed(42),
@@ -522,7 +530,11 @@ mod tests {
             let fallback = next() % 2 == 0;
             let store = FinishedRows::from_semantic_lines(&lines, fallback);
             assert_eq!(store.line_count(), lines.len(), "case {case}");
-            let theme = if case % 2 == 0 { Theme::dark() } else { Theme::light() };
+            let theme = if case % 2 == 0 {
+                Theme::dark()
+            } else {
+                Theme::light()
+            };
             let mut cache = PaletteCache::default();
             // Canonical form drops empty-text spans before conversion (they
             // paint nothing, and emulator snapshots never produce them);
@@ -552,7 +564,10 @@ mod tests {
             assert_eq!(store.all_colored(&theme), expected, "case {case}");
             // Visible-slice materialisation equals the same slice of the
             // direct conversion.
-            assert_eq!(store.colored_range(0, 0, &theme, &mut cache), Vec::<ColoredLine>::new());
+            assert_eq!(
+                store.colored_range(0, 0, &theme, &mut cache),
+                Vec::<ColoredLine>::new()
+            );
             if lines.len() >= 2 {
                 assert_eq!(
                     store.colored_range(1, lines.len(), &theme, &mut cache),
@@ -564,8 +579,7 @@ mod tests {
             assert_eq!(
                 store.plain_text(),
                 {
-                    let mut ls: Vec<String> =
-                        lines.iter().map(|l| l.plain_text()).collect();
+                    let mut ls: Vec<String> = lines.iter().map(|l| l.plain_text()).collect();
                     while ls.last().is_some_and(|l| l.trim().is_empty()) {
                         ls.pop();
                     }
@@ -651,10 +665,13 @@ mod tests {
     fn old_form_bytes(lines: &[ColoredLine]) -> usize {
         std::mem::size_of::<Vec<ColoredLine>>()
             + lines.len() * std::mem::size_of::<ColoredLine>()
-            + lines.iter().map(|l| {
-                l.spans.capacity() * std::mem::size_of::<TextSpan>()
-                    + l.spans.iter().map(|s| s.text.capacity()).sum::<usize>()
-            }).sum::<usize>()
+            + lines
+                .iter()
+                .map(|l| {
+                    l.spans.capacity() * std::mem::size_of::<TextSpan>()
+                        + l.spans.iter().map(|s| s.text.capacity()).sum::<usize>()
+                })
+                .sum::<usize>()
     }
 
     #[test]

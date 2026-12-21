@@ -6,7 +6,6 @@ use warpui::r#async::Timer;
 use warpui::{AppContext, UpdateView, ViewContext};
 
 impl TerminalView {
-
     /// The agent is being restarted for a new access level or model: keep
     /// the chat and its input, say so above it, and hold sending until the
     /// agent is back.
@@ -17,9 +16,16 @@ impl TerminalView {
         // end without waiting for some other redraw.
         fn check(view: &mut TerminalView, notice: String, ctx: &mut ViewContext<TerminalView>) {
             // Over once the agent is back and drawing (or after 30 s).
-            let timed_out = view.chat_relaunch.is_some_and(|since| since.elapsed() > Duration::from_secs(30));
-            if !timed_out && (view.chat_relaunching(ctx) || view.active_ai_tool_inner(ctx).is_none()) {
-                ctx.spawn(Timer::after(Duration::from_millis(500)), move |view, _, ctx| check(view, notice, ctx));
+            let timed_out = view
+                .chat_relaunch
+                .is_some_and(|since| since.elapsed() > Duration::from_secs(30));
+            if !timed_out
+                && (view.chat_relaunching(ctx) || view.active_ai_tool_inner(ctx).is_none())
+            {
+                ctx.spawn(
+                    Timer::after(Duration::from_millis(500)),
+                    move |view, _, ctx| check(view, notice, ctx),
+                );
                 return;
             }
             view.chat_relaunch = None;
@@ -28,7 +34,10 @@ impl TerminalView {
             }
             ctx.notify();
         }
-        ctx.spawn(Timer::after(Duration::from_millis(500)), move |view, _, ctx| check(view, notice, ctx));
+        ctx.spawn(
+            Timer::after(Duration::from_millis(500)),
+            move |view, _, ctx| check(view, notice, ctx),
+        );
         ctx.notify();
     }
 
@@ -60,19 +69,30 @@ impl TerminalView {
         let chat = self.cli_chat.as_ref()?;
         let last_tool = chat.rows.iter().rev().find(|row| row.role == "tool");
         if let Some(row) = last_tool.filter(|row| row.running && row.ask.is_some()) {
-            return Some(ChatPrompt::Question { id: row.id.clone(), ask: row.ask.clone()?, by_message: false });
+            return Some(ChatPrompt::Question {
+                id: row.id.clone(),
+                ask: row.ask.clone()?,
+                by_message: false,
+            });
         }
         // A question the agent asked without waiting, at the end of its
         // turn: nothing said since, and it isn't working.
         let asked_at = chat.rows.iter().rposition(|row| {
             row.ask.is_some()
-                && row.tool.as_deref().is_some_and(|tool| dragent_host::agent_transcript::ASYNC_QUESTION_TOOLS.contains(&tool))
+                && row.tool.as_deref().is_some_and(|tool| {
+                    dragent_host::agent_transcript::ASYNC_QUESTION_TOOLS.contains(&tool)
+                })
         });
         if let Some(at) = asked_at {
-            let answered = chat.rows[at + 1..].iter().any(|row| row.role == "user") || self.cli_chat_sent.is_some();
+            let answered = chat.rows[at + 1..].iter().any(|row| row.role == "user")
+                || self.cli_chat_sent.is_some();
             if !answered && !self.cli_chat_busy(ctx) {
                 let row = &chat.rows[at];
-                return Some(ChatPrompt::Question { id: row.id.clone(), ask: row.ask.clone()?, by_message: true });
+                return Some(ChatPrompt::Question {
+                    id: row.id.clone(),
+                    ask: row.ask.clone()?,
+                    by_message: true,
+                });
             }
         }
         if chat.waiting {
@@ -97,7 +117,11 @@ impl TerminalView {
     /// The answers in progress for form `id` (fresh when it's a new form).
     fn ask_progress(&mut self, id: &str, questions: usize) -> &mut CliAskProgress {
         use super::cli_question::Answer;
-        if self.cli_ask.as_ref().is_none_or(|p| p.id != id || p.answers.len() != questions) {
+        if self
+            .cli_ask
+            .as_ref()
+            .is_none_or(|p| p.id != id || p.answers.len() != questions)
+        {
             self.cli_ask = Some(CliAskProgress {
                 id: id.to_string(),
                 current: 0,
@@ -115,7 +139,8 @@ impl TerminalView {
 
     /// The chat's agent, when its question form can be filled in from here.
     fn ask_form<C: warpui::ReadModel>(&self, ctx: &C) -> Option<super::cli_question::Form> {
-        self.cli_chat_provider(ctx).and_then(|provider| super::cli_question::Form::of(&provider))
+        self.cli_chat_provider(ctx)
+            .and_then(|provider| super::cli_question::Form::of(&provider))
     }
 
     /// A click in the chat's prompt card. A question: option `n` answers
@@ -131,17 +156,25 @@ impl TerminalView {
                 let key = if option.is_some() { ENTER } else { ESC };
                 self.type_into_agent(vec![(key.to_string(), 0, None)], ctx);
             }
-            Some(ChatPrompt::Question { id, ask, by_message }) => {
+            Some(ChatPrompt::Question {
+                id,
+                ask,
+                by_message,
+            }) => {
                 if !by_message && self.ask_form(ctx).is_none() {
                     return;
                 }
-                let Some(pick) = option.map(|n| n as usize) else { return };
+                let Some(pick) = option.map(|n| n as usize) else {
+                    return;
+                };
                 let progress = self.ask_progress(&id, ask.questions.len());
                 if progress.sending {
                     return;
                 }
                 let current = progress.current.min(ask.questions.len().saturating_sub(1));
-                let Some(question) = ask.questions.get(current) else { return };
+                let Some(question) = ask.questions.get(current) else {
+                    return;
+                };
                 if pick >= question.options.len() {
                     return;
                 }
@@ -169,11 +202,20 @@ impl TerminalView {
 
     /// The words typed in the question's field answer the current question.
     pub(crate) fn answer_chat_question_words(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(ChatPrompt::Question { id, ask, by_message }) = self.chat_prompt(ctx) else { return };
+        let Some(ChatPrompt::Question {
+            id,
+            ask,
+            by_message,
+        }) = self.chat_prompt(ctx)
+        else {
+            return;
+        };
         if !by_message && self.ask_form(ctx).is_none() {
             return;
         }
-        let words = self.question_editor.read(ctx, |e, _| e.get_text().to_string());
+        let words = self
+            .question_editor
+            .read(ctx, |e, _| e.get_text().to_string());
         if words.trim().is_empty() {
             return;
         }
@@ -182,7 +224,11 @@ impl TerminalView {
             return;
         }
         let current = progress.current.min(ask.questions.len().saturating_sub(1));
-        if ask.questions.get(current).is_none_or(|q| !q.custom || (q.multi_select && !by_message)) {
+        if ask
+            .questions
+            .get(current)
+            .is_none_or(|q| !q.custom || (q.multi_select && !by_message))
+        {
             return;
         }
         progress.answers[current] = super::cli_question::Answer::Words(words.trim().to_string());
@@ -194,13 +240,25 @@ impl TerminalView {
     /// type every answer into the agent's form and submit it.
     pub(crate) fn continue_chat_question(&mut self, ctx: &mut ViewContext<Self>) {
         use super::cli_question::answer_keys;
-        let Some(ChatPrompt::Question { id, ask, by_message }) = self.chat_prompt(ctx) else { return };
+        let Some(ChatPrompt::Question {
+            id,
+            ask,
+            by_message,
+        }) = self.chat_prompt(ctx)
+        else {
+            return;
+        };
         let form = self.ask_form(ctx);
         if !by_message && form.is_none() {
             return;
         }
         let progress = self.ask_progress(&id, ask.questions.len());
-        if progress.sending || progress.answers.get(progress.current).is_none_or(|a| !a.is_given()) {
+        if progress.sending
+            || progress
+                .answers
+                .get(progress.current)
+                .is_none_or(|a| !a.is_given())
+        {
             return;
         }
         if progress.current + 1 < ask.questions.len() {
@@ -213,22 +271,35 @@ impl TerminalView {
             // ordinary message, sent the way the chat sends anything typed.
             let message = answers_message(&ask, &progress.answers);
             progress.sending = true;
-            ctx.update_view(&self.rich_input_editor, |e, ectx| e.set_text(&message, ectx));
-            warpui::TypedActionView::handle_action(self, &crate::terminal::view::actions::TerminalAction::SubmitRichInput, ctx);
+            ctx.update_view(&self.rich_input_editor, |e, ectx| {
+                e.set_text(&message, ectx)
+            });
+            warpui::TypedActionView::handle_action(
+                self,
+                &crate::terminal::view::actions::TerminalAction::SubmitRichInput,
+                ctx,
+            );
             ctx.notify();
             return;
         }
         let Some(form) = form else { return };
         let Some(keys) = answer_keys(form, &ask, &progress.answers) else {
-            self.show_chat_notice("Those answers don't fit its form: answer it in its terminal.".into(), ctx);
+            self.show_chat_notice(
+                "Those answers don't fit its form: answer it in its terminal.".into(),
+                ctx,
+            );
             return;
         };
         progress.sending = true;
         let answers = progress.answers.clone();
         // Ticks wait to be confirmed: allow for that before the review.
-        let typing: u64 = keys.iter().map(|(_, wait, ticks)| (*wait).max(40) + if ticks.is_some() { 800 } else { 0 }).sum();
+        let typing: u64 = keys
+            .iter()
+            .map(|(_, wait, ticks)| (*wait).max(40) + if ticks.is_some() { 800 } else { 0 })
+            .sum();
         self.type_into_agent(keys, ctx);
-        if let super::cli_question::Finish::Review(marker) = super::cli_question::finish(form, &ask) {
+        if let super::cli_question::Finish::Review(marker) = super::cli_question::finish(form, &ask)
+        {
             // The agent shows the answers for review: submitted only once
             // that screen lists exactly the person's picks. Anything else
             // (a pick the agent missed or added) is never sent.
@@ -249,23 +320,35 @@ impl TerminalView {
                         if !matches {
                             log::warn!("[chat-question] the review on screen doesn't read as the picks; submitting anyway");
                         }
-                        view.manager.writer().write(super::cli_question::ENTER.as_bytes());
+                        view.manager
+                            .writer()
+                            .write(super::cli_question::ENTER.as_bytes());
                     }
                     None if tries > 0 => {
-                        ctx.spawn(Timer::after(Duration::from_millis(250)), move |view, _, ctx| {
-                            submit_review(view, marker, ask, answers, tries - 1, ctx)
-                        });
+                        ctx.spawn(
+                            Timer::after(Duration::from_millis(250)),
+                            move |view, _, ctx| {
+                                submit_review(view, marker, ask, answers, tries - 1, ctx)
+                            },
+                        );
                     }
                     None => {
-                        log::warn!("[chat-question] the agent's review never showed; not submitted");
-                        view.show_chat_notice("Its form is waiting for you to submit: finish it in its terminal.".into(), ctx);
+                        log::warn!(
+                            "[chat-question] the agent's review never showed; not submitted"
+                        );
+                        view.show_chat_notice(
+                            "Its form is waiting for you to submit: finish it in its terminal."
+                                .into(),
+                            ctx,
+                        );
                     }
                 }
             }
             let ask = ask.clone();
-            ctx.spawn(Timer::after(Duration::from_millis(typing + 300)), move |view, _, ctx| {
-                submit_review(view, marker, ask, answers, 16, ctx)
-            });
+            ctx.spawn(
+                Timer::after(Duration::from_millis(typing + 300)),
+                move |view, _, ctx| submit_review(view, marker, ask, answers, 16, ctx),
+            );
         }
         ctx.notify();
     }
@@ -273,17 +356,29 @@ impl TerminalView {
     /// Leave the agent's form to talk it over (Claude's "Chat about this")
     /// or reject it (OpenCode's Dismiss); then the chat's input is yours.
     pub(crate) fn leave_chat_question(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(ChatPrompt::Question { id, ask, by_message }) = self.chat_prompt(ctx) else { return };
+        let Some(ChatPrompt::Question {
+            id,
+            ask,
+            by_message,
+        }) = self.chat_prompt(ctx)
+        else {
+            return;
+        };
         if by_message {
             return;
         }
-        let Some(form) = self.ask_form(ctx) else { return };
+        let Some(form) = self.ask_form(ctx) else {
+            return;
+        };
         let progress = self.ask_progress(&id, ask.questions.len());
         if progress.sending {
             return;
         }
         let current = progress.current.min(ask.questions.len().saturating_sub(1));
-        let Some(keys) = super::cli_question::leave_keys(form, &ask, &progress.answers, current) else { return };
+        let Some(keys) = super::cli_question::leave_keys(form, &ask, &progress.answers, current)
+        else {
+            return;
+        };
         progress.sending = true;
         self.type_into_agent(keys, ctx);
         ctx.focus(&self.rich_input_editor);
@@ -294,21 +389,35 @@ impl TerminalView {
     /// does (a burst can read as a paste), waiting after each as given. A
     /// tick in a several-choices list is confirmed on screen before going
     /// on; one the screen plainly shows unticked is pressed once more.
-    pub(crate) fn type_into_agent(&mut self, keys: Vec<super::cli_question::Key>, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn type_into_agent(
+        &mut self,
+        keys: Vec<super::cli_question::Key>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         use super::cli_question::{tick_state, Key};
         use std::collections::VecDeque;
-        fn send(view: &mut TerminalView, mut keys: VecDeque<Key>, ctx: &mut ViewContext<TerminalView>) {
-            let Some((key, wait, ticks)) = keys.pop_front() else { return };
+        fn send(
+            view: &mut TerminalView,
+            mut keys: VecDeque<Key>,
+            ctx: &mut ViewContext<TerminalView>,
+        ) {
+            let Some((key, wait, ticks)) = keys.pop_front() else {
+                return;
+            };
             view.manager.writer().write(key.as_bytes());
             match ticks {
                 Some(label) => {
                     let started = web_time::Instant::now();
-                    ctx.spawn(Timer::after(Duration::from_millis(wait.max(40))), move |view, _, ctx| {
-                        confirm(view, key, label, false, started, keys, ctx)
-                    });
+                    ctx.spawn(
+                        Timer::after(Duration::from_millis(wait.max(40))),
+                        move |view, _, ctx| confirm(view, key, label, false, started, keys, ctx),
+                    );
                 }
                 None if !keys.is_empty() => {
-                    ctx.spawn(Timer::after(Duration::from_millis(wait.max(40))), move |view, _, ctx| send(view, keys, ctx));
+                    ctx.spawn(
+                        Timer::after(Duration::from_millis(wait.max(40))),
+                        move |view, _, ctx| send(view, keys, ctx),
+                    );
                 }
                 None => {}
             }
@@ -336,9 +445,10 @@ impl TerminalView {
             // Never pressed again: a tick that's merely slow to show would be
             // undone. The review check before submitting catches a lost one.
             let _ = retried;
-            ctx.spawn(Timer::after(Duration::from_millis(100)), move |view, _, ctx| {
-                confirm(view, key, label, retried, started, keys, ctx)
-            });
+            ctx.spawn(
+                Timer::after(Duration::from_millis(100)),
+                move |view, _, ctx| confirm(view, key, label, retried, started, keys, ctx),
+            );
         }
         send(self, keys.into_iter().collect(), ctx);
         self.agent_transcript_follow.set(true);
@@ -349,7 +459,9 @@ impl TerminalView {
     /// its question (option rows to pick from) or its permission prompt
     /// (Allow / Deny), drawn like Dragent's own.
     pub(crate) fn render_chat_prompt(&self, app: &AppContext) -> Option<Box<dyn Element>> {
-        use crate::terminal::render::agent_block_approval::{build_cli_permission, build_cli_question};
+        use crate::terminal::render::agent_block_approval::{
+            build_cli_permission, build_cli_question,
+        };
         use crate::terminal::view::actions::TerminalAction;
         let prompt = self.chat_prompt(app)?;
         let agent = self
@@ -360,7 +472,11 @@ impl TerminalView {
         let mono = self.mono_family;
         let terminal = TerminalAction::SetChatView { chat: false };
         Some(match prompt {
-            ChatPrompt::Question { id, ask, by_message } => {
+            ChatPrompt::Question {
+                id,
+                ask,
+                by_message,
+            } => {
                 use super::cli_question::Answer;
                 // Answers in progress for this form (none yet: the first question).
                 let progress = self
@@ -378,10 +494,16 @@ impl TerminalView {
                     &agent,
                     &ask,
                     &progress,
-                    if by_message { super::terminal_cli_chat::QuestionWay::Message } else {
-                        self.ask_form(app).map(super::terminal_cli_chat::QuestionWay::Form).unwrap_or(super::terminal_cli_chat::QuestionWay::Terminal)
+                    if by_message {
+                        super::terminal_cli_chat::QuestionWay::Message
+                    } else {
+                        self.ask_form(app)
+                            .map(super::terminal_cli_chat::QuestionWay::Form)
+                            .unwrap_or(super::terminal_cli_chat::QuestionWay::Terminal)
                     },
-                    &|i| TerminalAction::AnswerChatPrompt { option: Some(i as u32) },
+                    &|i| TerminalAction::AnswerChatPrompt {
+                        option: Some(i as u32),
+                    },
                     terminal,
                     &ctx,
                     self.theme,
@@ -418,11 +540,13 @@ impl TerminalView {
         });
         ctx.notify();
     }
-
 }
 
 /// The answers as one message: "Tools: Docker, Make" (one line a question).
-pub(crate) fn answers_message(ask: &dragent_host::agent_transcript::AgentAsk, answers: &[super::cli_question::Answer]) -> String {
+pub(crate) fn answers_message(
+    ask: &dragent_host::agent_transcript::AgentAsk,
+    answers: &[super::cli_question::Answer],
+) -> String {
     use super::cli_question::Answer;
     ask.questions
         .iter()
@@ -437,8 +561,16 @@ pub(crate) fn answers_message(ask: &dragent_host::agent_transcript::AgentAsk, an
                     .collect::<Vec<_>>()
                     .join(", "),
             };
-            let name = if question.header.is_empty() { &question.question } else { &question.header };
-            if ask.questions.len() == 1 && question.header.is_empty() { given } else { format!("{name}: {given}") }
+            let name = if question.header.is_empty() {
+                &question.question
+            } else {
+                &question.header
+            };
+            if ask.questions.len() == 1 && question.header.is_empty() {
+                given
+            } else {
+                format!("{name}: {given}")
+            }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -451,10 +583,17 @@ pub(crate) enum ChatPrompt {
     /// progress belong to this form and no other). `by_message`: the agent
     /// didn't wait for a form (Codex outside Plan mode): the answer goes as
     /// an ordinary message.
-    Question { id: String, ask: dragent_host::agent_transcript::AgentAsk, by_message: bool },
+    Question {
+        id: String,
+        ask: dragent_host::agent_transcript::AgentAsk,
+        by_message: bool,
+    },
     /// A permission prompt: what it wants to do (when known), and whether
     /// its Allow / Deny keys are known.
-    Permission { what: Option<String>, answerable: bool },
+    Permission {
+        what: Option<String>,
+        answerable: bool,
+    },
 }
 
 #[cfg(test)]
@@ -468,16 +607,30 @@ mod question_message_tests {
         let ask = AgentAsk::from_input(&serde_json::json!({"questions":[
             {"title":"Tools","question":"Which tools do you use?","options":["Git","Docker","Make","npm"]}
         ]})).unwrap();
-        assert_eq!(answers_message(&ask, &[Answer::Options(vec![3, 1])]), "Tools: npm, Docker");
+        assert_eq!(
+            answers_message(&ask, &[Answer::Options(vec![3, 1])]),
+            "Tools: npm, Docker"
+        );
         let form = AgentAsk::from_input(&serde_json::json!({"questions":[
             {"question":"Pick a color","options":["Red","Blue"]},
             {"header":"Size","question":"Pick a size","options":["S","M"]}
-        ]})).unwrap();
+        ]}))
+        .unwrap();
         assert_eq!(
-            answers_message(&form, &[Answer::Options(vec![1]), Answer::Words("XL please".into())]),
+            answers_message(
+                &form,
+                &[Answer::Options(vec![1]), Answer::Words("XL please".into())]
+            ),
             "Pick a color: Blue\nSize: XL please"
         );
-        let one = AgentAsk::from_input(&serde_json::json!({"questions":[{"question":"Pick a fruit","options":["Apple"]}]})).unwrap();
-        assert_eq!(answers_message(&one, &[Answer::Options(vec![0])]), "Apple", "a lone question needs no label");
+        let one = AgentAsk::from_input(
+            &serde_json::json!({"questions":[{"question":"Pick a fruit","options":["Apple"]}]}),
+        )
+        .unwrap();
+        assert_eq!(
+            answers_message(&one, &[Answer::Options(vec![0])]),
+            "Apple",
+            "a lone question needs no label"
+        );
     }
 }

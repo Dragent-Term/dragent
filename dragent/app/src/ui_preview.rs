@@ -2821,9 +2821,7 @@ impl View for Preview {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::workspace::project_menus_preview(self.ui, &theme, self.view_id, kind)
             }
-            Scene::AgentTranscript { narrow, dark } => {
-                self.agent_transcript_preview(narrow, dark)
-            }
+            Scene::AgentTranscript { narrow, dark } => self.agent_transcript_preview(narrow, dark),
             Scene::ComputerAsk { .. } => crate::workspace::render_computer_preview(
                 &theme,
                 self.ui,

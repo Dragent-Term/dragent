@@ -27,7 +27,11 @@ pub(crate) const PAST_SESSION_MIN_QUERY: usize = 2;
 
 /// Trimmed, single-spaced, lower case.
 pub(crate) fn normalize(query: &str) -> String {
-    query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    query
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// The distinct words of a normalized query.
@@ -97,7 +101,10 @@ pub(crate) struct PastItem {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MatchNote {
     /// The tab whose name matched, and how many tabs did.
-    Tab { name: String, hits: usize },
+    Tab {
+        name: String,
+        hits: usize,
+    },
     Project,
 }
 
@@ -125,7 +132,11 @@ pub(crate) struct ThreadHit {
     pub note: Option<MatchNote>,
 }
 
-fn score_workspace(item: &WorkspaceItem, query: &str, tokens: &[String]) -> Option<(u32, Option<MatchNote>)> {
+fn score_workspace(
+    item: &WorkspaceItem,
+    query: &str,
+    tokens: &[String],
+) -> Option<(u32, Option<MatchNote>)> {
     let mut best: (u32, Option<MatchNote>) = (0, None);
     let mut take = |score: u32, note: Option<MatchNote>| {
         if score > best.0 {
@@ -133,7 +144,14 @@ fn score_workspace(item: &WorkspaceItem, query: &str, tokens: &[String]) -> Opti
         }
     };
     if let Some(f) = fit(&item.title, query) {
-        take(match f { Fit::Exact => 170, Fit::Starts => 145, Fit::Contains => 125 }, None);
+        take(
+            match f {
+                Fit::Exact => 170,
+                Fit::Starts => 145,
+                Fit::Contains => 125,
+            },
+            None,
+        );
     }
     // The best-matching tab, like a chat's best message.
     let mut tab_best: Option<(u32, &str)> = None;
@@ -152,7 +170,13 @@ fn score_workspace(item: &WorkspaceItem, query: &str, tokens: &[String]) -> Opti
         }
     }
     if let Some((score, name)) = tab_best {
-        take(score, Some(MatchNote::Tab { name: name.to_string(), hits: tab_hits }));
+        take(
+            score,
+            Some(MatchNote::Tab {
+                name: name.to_string(),
+                hits: tab_hits,
+            }),
+        );
     }
     match fit(&item.project, query) {
         Some(Fit::Exact | Fit::Starts) => take(80, Some(MatchNote::Project)),
@@ -174,15 +198,28 @@ fn score_past(item: &PastItem, query: &str, tokens: &[String]) -> Option<u32> {
 /// Workspaces (and, while typing, past sessions) in the order shown:
 /// idle = the three most recently visited; typing = score, then recency,
 /// then the shorter title, then the original order; eight at most.
-pub(crate) fn match_threads(workspaces: &[WorkspaceItem], past: &[PastItem], query: &str) -> Vec<ThreadHit> {
+pub(crate) fn match_threads(
+    workspaces: &[WorkspaceItem],
+    past: &[PastItem],
+    query: &str,
+) -> Vec<ThreadHit> {
     let query = normalize(query);
     if query.is_empty() {
         let mut order: Vec<usize> = (0..workspaces.len()).collect();
-        order.sort_by(|a, b| workspaces[*b].visited_ms.cmp(&workspaces[*a].visited_ms).then(a.cmp(b)));
+        order.sort_by(|a, b| {
+            workspaces[*b]
+                .visited_ms
+                .cmp(&workspaces[*a].visited_ms)
+                .then(a.cmp(b))
+        });
         return order
             .into_iter()
             .take(WORKSPACE_IDLE_LIMIT)
-            .map(|i| ThreadHit { target: ThreadRef::Workspace(workspaces[i].id), score: 0, note: None })
+            .map(|i| ThreadHit {
+                target: ThreadRef::Workspace(workspaces[i].id),
+                score: 0,
+                note: None,
+            })
             .collect();
     }
     let tokens = tokens(&query);
@@ -191,7 +228,11 @@ pub(crate) fn match_threads(workspaces: &[WorkspaceItem], past: &[PastItem], que
     for (i, item) in workspaces.iter().enumerate() {
         if let Some((score, note)) = score_workspace(item, &query, &tokens) {
             hits.push((
-                ThreadHit { target: ThreadRef::Workspace(item.id), score, note },
+                ThreadHit {
+                    target: ThreadRef::Workspace(item.id),
+                    score,
+                    note,
+                },
                 item.visited_ms,
                 item.title.chars().count(),
                 i,
@@ -202,7 +243,11 @@ pub(crate) fn match_threads(workspaces: &[WorkspaceItem], past: &[PastItem], que
         for (i, item) in past.iter().enumerate() {
             if let Some(score) = score_past(item, &query, &tokens) {
                 hits.push((
-                    ThreadHit { target: ThreadRef::Past(i), score, note: None },
+                    ThreadHit {
+                        target: ThreadRef::Past(i),
+                        score,
+                        note: None,
+                    },
                     item.updated_ms,
                     item.title.chars().count(),
                     workspaces.len() + i,
@@ -211,9 +256,16 @@ pub(crate) fn match_threads(workspaces: &[WorkspaceItem], past: &[PastItem], que
         }
     }
     hits.sort_by(|a, b| {
-        b.0.score.cmp(&a.0.score).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(&b.3))
+        b.0.score
+            .cmp(&a.0.score)
+            .then(b.1.cmp(&a.1))
+            .then(a.2.cmp(&b.2))
+            .then(a.3.cmp(&b.3))
     });
-    hits.into_iter().take(WORKSPACE_LIMIT).map(|h| h.0).collect()
+    hits.into_iter()
+        .take(WORKSPACE_LIMIT)
+        .map(|h| h.0)
+        .collect()
 }
 
 // ── Projects ───────────────────────────────────────────────────────────────
@@ -228,7 +280,11 @@ pub(crate) struct ProjectItem {
 }
 
 fn score_project(item: &ProjectItem, query: &str) -> u32 {
-    let folder = item.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let folder = item
+        .root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let name = match fit(&item.name, query) {
         Some(Fit::Exact) => 150,
         Some(Fit::Starts) => 130,
@@ -241,7 +297,9 @@ fn score_project(item: &ProjectItem, query: &str) -> u32 {
         Some(Fit::Contains) => 95,
         None => 0,
     };
-    let path = if fit(&item.path_label, query).is_some() || fit(&item.root.to_string_lossy(), query).is_some() {
+    let path = if fit(&item.path_label, query).is_some()
+        || fit(&item.root.to_string_lossy(), query).is_some()
+    {
         70
     } else {
         0
@@ -264,9 +322,17 @@ pub(crate) fn match_projects(projects: &[ProjectItem], query: &str) -> Vec<usize
     hits.sort_by(|(a, sa), (b, sb)| {
         sb.cmp(sa)
             .then(projects[*b].visited_ms.cmp(&projects[*a].visited_ms))
-            .then(projects[*a].name.to_lowercase().cmp(&projects[*b].name.to_lowercase()))
+            .then(
+                projects[*a]
+                    .name
+                    .to_lowercase()
+                    .cmp(&projects[*b].name.to_lowercase()),
+            )
     });
-    hits.into_iter().take(PROJECT_LIMIT).map(|(i, _)| i).collect()
+    hits.into_iter()
+        .take(PROJECT_LIMIT)
+        .map(|(i, _)| i)
+        .collect()
 }
 
 // ── Actions ────────────────────────────────────────────────────────────────
@@ -294,7 +360,11 @@ fn score_action(item: &ActionItem, query: &str, tokens: &[String]) -> u32 {
     if label.contains(query) {
         return 100;
     }
-    if item.keywords.iter().any(|k| k.to_lowercase().contains(query)) {
+    if item
+        .keywords
+        .iter()
+        .any(|k| k.to_lowercase().contains(query))
+    {
         return 90;
     }
     if !item.description.is_empty() && item.description.to_lowercase().contains(query) {
@@ -304,7 +374,11 @@ fn score_action(item: &ActionItem, query: &str, tokens: &[String]) -> u32 {
         .chain(item.keywords.iter().map(|k| k.to_lowercase()))
         .chain(std::iter::once(item.description.to_lowercase()))
         .collect();
-    if tokens.len() > 1 && tokens.iter().all(|t| fields.iter().any(|f| f.contains(t.as_str()))) {
+    if tokens.len() > 1
+        && tokens
+            .iter()
+            .all(|t| fields.iter().any(|f| f.contains(t.as_str())))
+    {
         return 60;
     }
     0
@@ -316,7 +390,9 @@ fn score_action(item: &ActionItem, query: &str, tokens: &[String]) -> u32 {
 pub(crate) fn match_actions(actions: &[ActionItem], query: &str) -> Vec<usize> {
     let query = normalize(query);
     if query.is_empty() {
-        return (0..actions.len()).filter(|i| !actions[*i].requires_query).collect();
+        return (0..actions.len())
+            .filter(|i| !actions[*i].requires_query)
+            .collect();
     }
     let tokens = tokens(&query);
     let mut hits: Vec<(usize, u32)> = actions
@@ -363,7 +439,10 @@ fn score_settings(item: &SettingsItem, query: &str, tokens: &[String]) -> u32 {
     let mut total = 0;
     for token in tokens {
         let t = token.as_str();
-        let score = if title.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(t)) {
+        let score = if title
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.starts_with(t))
+        {
             600
         } else if title.contains(t) {
             500
@@ -397,7 +476,10 @@ pub(crate) fn match_settings(items: &[SettingsItem], query: &str) -> Vec<usize> 
         .filter(|(_, s)| *s > 0)
         .collect();
     hits.sort_by(|(a, sa), (b, sb)| sb.cmp(sa).then(a.cmp(b)));
-    hits.into_iter().take(SETTINGS_LIMIT).map(|(i, _)| i).collect()
+    hits.into_iter()
+        .take(SETTINGS_LIMIT)
+        .map(|(i, _)| i)
+        .collect()
 }
 
 // ── Appearance ─────────────────────────────────────────────────────────────
@@ -440,8 +522,17 @@ pub(crate) fn match_theme_modes(query: &str, dark_now: bool) -> Vec<ThemeMode> {
                 add(ThemeMode::Dark, &mut out);
                 add(ThemeMode::System, &mut out);
             }
-            t if t.chars().count() >= 2 && ("theme".starts_with(t) || "appearance".starts_with(t)) => {
-                add(if dark_now { ThemeMode::Light } else { ThemeMode::Dark }, &mut out);
+            t if t.chars().count() >= 2
+                && ("theme".starts_with(t) || "appearance".starts_with(t)) =>
+            {
+                add(
+                    if dark_now {
+                        ThemeMode::Light
+                    } else {
+                        ThemeMode::Dark
+                    },
+                    &mut out,
+                );
                 add(ThemeMode::System, &mut out);
             }
             _ => {}
@@ -471,7 +562,11 @@ fn score_theme(item: &ThemeItem, query: &str) -> u32 {
     if item.id.to_lowercase().contains(query) {
         return 95;
     }
-    let kind = if item.dark { "dark color theme" } else { "light color theme" };
+    let kind = if item.dark {
+        "dark color theme"
+    } else {
+        "light color theme"
+    };
     if kind.contains(query) {
         75
     } else {
@@ -494,7 +589,9 @@ pub(crate) fn match_themes(themes: &[ThemeItem], query: &str, dark_now: bool) ->
         .filter(|(_, s)| *s > 0)
         .collect();
     hits.sort_by(|(a, sa), (b, sb)| {
-        sb.cmp(sa).then(themes[*b].active.cmp(&themes[*a].active)).then(a.cmp(b))
+        sb.cmp(sa)
+            .then(themes[*b].active.cmp(&themes[*a].active))
+            .then(a.cmp(b))
     });
     hits.into_iter().map(|(i, _)| i).collect()
 }
@@ -580,7 +677,12 @@ pub(crate) fn mark_indices(text: &str, query: &str) -> Vec<usize> {
             }
         }
     }
-    marked.iter().enumerate().filter(|(_, m)| **m).map(|(i, _)| i).collect()
+    marked
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| **m)
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// Wrap-around highlight step over `count` rows.
@@ -626,7 +728,14 @@ mod tests {
         ];
         let hits = match_threads(&items, &[], "  ");
         let ids: Vec<_> = hits.iter().map(|h| h.target).collect();
-        assert_eq!(ids, vec![ThreadRef::Workspace(3), ThreadRef::Workspace(4), ThreadRef::Workspace(1)]);
+        assert_eq!(
+            ids,
+            vec![
+                ThreadRef::Workspace(3),
+                ThreadRef::Workspace(4),
+                ThreadRef::Workspace(1)
+            ]
+        );
     }
 
     #[test]
@@ -648,7 +757,13 @@ mod tests {
                 (ThreadRef::Workspace(1), 80),
             ]
         );
-        assert_eq!(hits[1].note, Some(MatchNote::Tab { name: "Login flow".into(), hits: 1 }));
+        assert_eq!(
+            hits[1].note,
+            Some(MatchNote::Tab {
+                name: "Login flow".into(),
+                hits: 1
+            })
+        );
         assert_eq!(hits[3].note, Some(MatchNote::Project));
     }
 
@@ -659,8 +774,18 @@ mod tests {
             ws(2, "api server", "p", &[], 5),
             ws(3, "api zzz", "p", &[], 9),
         ];
-        let ids: Vec<_> = match_threads(&items, &[], "api").iter().map(|h| h.target).collect();
-        assert_eq!(ids, vec![ThreadRef::Workspace(3), ThreadRef::Workspace(2), ThreadRef::Workspace(1)]);
+        let ids: Vec<_> = match_threads(&items, &[], "api")
+            .iter()
+            .map(|h| h.target)
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                ThreadRef::Workspace(3),
+                ThreadRef::Workspace(2),
+                ThreadRef::Workspace(1)
+            ]
+        );
     }
 
     #[test]
@@ -672,9 +797,15 @@ mod tests {
 
     #[test]
     fn workspaces_and_past_sessions_cap_at_eight() {
-        let items: Vec<_> = (0..6).map(|i| ws(i, &format!("deploy {i}"), "p", &[], 0)).collect();
+        let items: Vec<_> = (0..6)
+            .map(|i| ws(i, &format!("deploy {i}"), "p", &[], 0))
+            .collect();
         let past: Vec<_> = (0..6)
-            .map(|i| PastItem { title: format!("deploy fix {i}"), project: "p".into(), updated_ms: i })
+            .map(|i| PastItem {
+                title: format!("deploy fix {i}"),
+                project: "p".into(),
+                updated_ms: i,
+            })
             .collect();
         let hits = match_threads(&items, &past, "deploy");
         assert_eq!(hits.len(), WORKSPACE_LIMIT);
@@ -683,7 +814,10 @@ mod tests {
 
     #[test]
     fn past_sessions_need_two_characters() {
-        let past = vec![PastItem { title: "x marks".into(), ..Default::default() }];
+        let past = vec![PastItem {
+            title: "x marks".into(),
+            ..Default::default()
+        }];
         assert!(match_threads(&[], &past, "x").is_empty());
         assert_eq!(match_threads(&[], &past, "x m").len(), 1);
     }
@@ -691,9 +825,24 @@ mod tests {
     #[test]
     fn projects_hidden_idle_and_ranked_by_name_then_path() {
         let projects = vec![
-            ProjectItem { root: "/src/web".into(), name: "Web".into(), path_label: "/src/web".into(), visited_ms: 0 },
-            ProjectItem { root: "/src/dragent".into(), name: "Dragent".into(), path_label: "/src/dragent".into(), visited_ms: 0 },
-            ProjectItem { root: "/work/api".into(), name: "Api".into(), path_label: "/work/api".into(), visited_ms: 0 },
+            ProjectItem {
+                root: "/src/web".into(),
+                name: "Web".into(),
+                path_label: "/src/web".into(),
+                visited_ms: 0,
+            },
+            ProjectItem {
+                root: "/src/dragent".into(),
+                name: "Dragent".into(),
+                path_label: "/src/dragent".into(),
+                visited_ms: 0,
+            },
+            ProjectItem {
+                root: "/work/api".into(),
+                name: "Api".into(),
+                path_label: "/work/api".into(),
+                visited_ms: 0,
+            },
         ];
         assert!(match_projects(&projects, "").is_empty());
         assert_eq!(match_projects(&projects, "dragent"), vec![1]);
@@ -705,7 +854,11 @@ mod tests {
     #[test]
     fn project_limit_is_six() {
         let projects: Vec<_> = (0..9)
-            .map(|i| ProjectItem { root: format!("/p{i}").into(), name: format!("app {i}"), ..Default::default() })
+            .map(|i| ProjectItem {
+                root: format!("/p{i}").into(),
+                name: format!("app {i}"),
+                ..Default::default()
+            })
             .collect();
         assert_eq!(match_projects(&projects, "app").len(), PROJECT_LIMIT);
     }
@@ -713,10 +866,25 @@ mod tests {
     #[test]
     fn actions_idle_skip_query_only_and_rank_when_typing() {
         let actions = vec![
-            ActionItem { label: "New workspace".into(), keywords: vec!["create".into()], ..Default::default() },
-            ActionItem { label: "Settings".into(), keywords: vec!["preferences".into()], ..Default::default() },
-            ActionItem { label: "Switch to Acme".into(), requires_query: true, ..Default::default() },
-            ActionItem { label: "Open settings page".into(), ..Default::default() },
+            ActionItem {
+                label: "New workspace".into(),
+                keywords: vec!["create".into()],
+                ..Default::default()
+            },
+            ActionItem {
+                label: "Settings".into(),
+                keywords: vec!["preferences".into()],
+                ..Default::default()
+            },
+            ActionItem {
+                label: "Switch to Acme".into(),
+                requires_query: true,
+                ..Default::default()
+            },
+            ActionItem {
+                label: "Open settings page".into(),
+                ..Default::default()
+            },
         ];
         assert_eq!(match_actions(&actions, ""), vec![0, 1, 3]);
         assert_eq!(match_actions(&actions, "settings"), vec![1, 3]);
@@ -729,9 +897,21 @@ mod tests {
     #[test]
     fn settings_need_a_query_and_rank_title_over_keywords() {
         let items = vec![
-            SettingsItem { title: "Appearance".into(), keywords: "theme font".into(), group: String::new() },
-            SettingsItem { title: "Themes".into(), keywords: String::new(), group: String::new() },
-            SettingsItem { title: "Usage".into(), keywords: "tokens cost".into(), group: "Agent".into() },
+            SettingsItem {
+                title: "Appearance".into(),
+                keywords: "theme font".into(),
+                group: String::new(),
+            },
+            SettingsItem {
+                title: "Themes".into(),
+                keywords: String::new(),
+                group: String::new(),
+            },
+            SettingsItem {
+                title: "Usage".into(),
+                keywords: "tokens cost".into(),
+                group: "Agent".into(),
+            },
         ];
         assert!(match_settings(&items, "").is_empty());
         assert_eq!(match_settings(&items, "theme"), vec![1, 0]);
@@ -744,20 +924,47 @@ mod tests {
     fn theme_modes_only_on_keywords() {
         assert!(match_theme_modes("deploy", true).is_empty());
         assert_eq!(match_theme_modes("os", true), vec![ThemeMode::System]);
-        assert_eq!(match_theme_modes("light", true), vec![ThemeMode::Light, ThemeMode::System]);
-        assert_eq!(match_theme_modes("dark", false), vec![ThemeMode::Dark, ThemeMode::System]);
+        assert_eq!(
+            match_theme_modes("light", true),
+            vec![ThemeMode::Light, ThemeMode::System]
+        );
+        assert_eq!(
+            match_theme_modes("dark", false),
+            vec![ThemeMode::Dark, ThemeMode::System]
+        );
         // "th" → the other kind than the one showing.
-        assert_eq!(match_theme_modes("th", true), vec![ThemeMode::Light, ThemeMode::System]);
-        assert_eq!(match_theme_modes("appear", false), vec![ThemeMode::Dark, ThemeMode::System]);
+        assert_eq!(
+            match_theme_modes("th", true),
+            vec![ThemeMode::Light, ThemeMode::System]
+        );
+        assert_eq!(
+            match_theme_modes("appear", false),
+            vec![ThemeMode::Dark, ThemeMode::System]
+        );
         assert!(match_theme_modes("t", true).is_empty());
     }
 
     #[test]
     fn themes_only_of_the_showing_kind() {
         let themes = vec![
-            ThemeItem { id: "nord".into(), name: "Nord".into(), dark: true, active: false },
-            ThemeItem { id: "nord-light".into(), name: "Nord Light".into(), dark: false, active: false },
-            ThemeItem { id: "north".into(), name: "Northern".into(), dark: true, active: true },
+            ThemeItem {
+                id: "nord".into(),
+                name: "Nord".into(),
+                dark: true,
+                active: false,
+            },
+            ThemeItem {
+                id: "nord-light".into(),
+                name: "Nord Light".into(),
+                dark: false,
+                active: false,
+            },
+            ThemeItem {
+                id: "north".into(),
+                name: "Northern".into(),
+                dark: true,
+                active: true,
+            },
         ];
         assert_eq!(match_themes(&themes, "nor", true), vec![2, 0]);
         assert_eq!(match_themes(&themes, "nord", true), vec![0]);
@@ -774,9 +981,15 @@ mod tests {
         assert_eq!(split_browse("~/src/dra"), ("~/src/".into(), "dra".into()));
         assert_eq!(split_browse("~"), ("~/".into(), String::new()));
         assert_eq!(expand_home("~/a", Path::new("/h")), PathBuf::from("/h/a"));
-        let names: Vec<String> = ["Dragent", ".git", "docs", "drafts"].iter().map(|s| s.to_string()).collect();
+        let names: Vec<String> = ["Dragent", ".git", "docs", "drafts"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert_eq!(filter_folders(&names, "dr"), vec!["drafts", "Dragent"]);
-        assert_eq!(filter_folders(&names, ""), vec!["docs", "drafts", "Dragent"]);
+        assert_eq!(
+            filter_folders(&names, ""),
+            vec!["docs", "drafts", "Dragent"]
+        );
         assert_eq!(filter_folders(&names, ".g"), vec![".git"]);
         assert_eq!(parent_browse_path("~/a/b/"), Some("~/a/".into()));
         assert_eq!(parent_browse_path("/a/"), Some("/".into()));

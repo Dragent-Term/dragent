@@ -21,7 +21,8 @@ pub const BRIDGE_NAME: &str = "dragent";
 
 /// Agents that read MCP servers only from their own settings file: they get
 /// Dragent's tools only after the person allows it for that agent.
-pub const NEEDS_OWN_SETTINGS: [SyncAgent; 3] = [SyncAgent::Cursor, SyncAgent::Gemini, SyncAgent::Qwen];
+pub const NEEDS_OWN_SETTINGS: [SyncAgent; 3] =
+    [SyncAgent::Cursor, SyncAgent::Gemini, SyncAgent::Qwen];
 
 /// Set in the entry written into an agent's settings: outside Dragent the
 /// bridge then answers with no tools instead of failing in the agent.
@@ -29,7 +30,10 @@ pub const FROM_AGENT_SETTINGS_ENV: &str = "DRAGENT_MCP_FROM_AGENT_SETTINGS";
 
 /// Agents that take Dragent's tools at launch, with nothing written.
 pub fn takes_tools_at_launch(agent: SyncAgent) -> bool {
-    matches!(agent, SyncAgent::ClaudeCode | SyncAgent::Codex | SyncAgent::OpenCode)
+    matches!(
+        agent,
+        SyncAgent::ClaudeCode | SyncAgent::Codex | SyncAgent::OpenCode
+    )
 }
 
 fn allowed_path(dir: &Path) -> PathBuf {
@@ -67,7 +71,10 @@ fn allowed_in(dir: &Path) -> std::collections::BTreeSet<SyncAgent> {
 
 fn set_allowed_in(dir: &Path, agent: SyncAgent, on: bool) -> Result<(), String> {
     if !NEEDS_OWN_SETTINGS.contains(&agent) {
-        return Err(format!("{} gets Dragent's tools at launch; nothing to allow.", agent.label()));
+        return Err(format!(
+            "{} gets Dragent's tools at launch; nothing to allow.",
+            agent.label()
+        ));
     }
     let mut agents = allowed_in(dir);
     if on {
@@ -75,12 +82,17 @@ fn set_allowed_in(dir: &Path, agent: SyncAgent, on: bool) -> Result<(), String> 
     } else {
         agents.remove(&agent);
     }
-    let record = Allowed { agents: agents.iter().map(|agent| agent.key().to_string()).collect() };
+    let record = Allowed {
+        agents: agents.iter().map(|agent| agent.key().to_string()).collect(),
+    };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = allowed_path(dir);
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&temporary, serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    std::fs::write(
+        &temporary,
+        serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
     std::fs::rename(&temporary, &path).map_err(|e| e.to_string())
 }
 
@@ -89,7 +101,9 @@ fn set_allowed_in(dir: &Path, agent: SyncAgent, on: bool) -> Result<(), String> 
 #[cfg(not(target_family = "wasm"))]
 pub fn set_allowed(agent: SyncAgent, on: bool) -> Result<(), String> {
     set_allowed_in(&dragent_paths::home(), agent, on)?;
-    let entries = user_servers().ok_or("Your MCP servers file couldn't be read, so other agents' settings were left as they are.")?;
+    let entries = user_servers().ok_or(
+        "Your MCP servers file couldn't be read, so other agents' settings were left as they are.",
+    )?;
     let report = crate::agent::mcp_agent_sync::sync_agents(&entries);
     if let Some(summary) = report.summary() {
         log::info!("[integrations] {summary}");
@@ -115,13 +129,17 @@ pub(crate) fn bridge_entries(
     launcher: Option<&Path>,
     servers: &[McpServerEntry],
 ) -> Vec<McpServerEntry> {
-    let Some(launcher) = launcher else { return Vec::new() };
+    let Some(launcher) = launcher else {
+        return Vec::new();
+    };
     if servers.iter().any(|server| server.name == BRIDGE_NAME) {
         return Vec::new();
     }
     let entry = |agents: Vec<SyncAgent>, passes: &[&str]| {
         let mut env: std::collections::HashMap<String, String> =
-            [(FROM_AGENT_SETTINGS_ENV.to_string(), "1".to_string())].into_iter().collect();
+            [(FROM_AGENT_SETTINGS_ENV.to_string(), "1".to_string())]
+                .into_iter()
+                .collect();
         for name in passes {
             env.insert(name.to_string(), format!("${{env:{name}}}"));
         }
@@ -140,8 +158,10 @@ pub(crate) fn bridge_entries(
             disabled_tools: Vec::new(),
         }
     };
-    let (cursor, others): (Vec<_>, Vec<_>) =
-        allowed.iter().copied().partition(|agent| *agent == SyncAgent::Cursor);
+    let (cursor, others): (Vec<_>, Vec<_>) = allowed
+        .iter()
+        .copied()
+        .partition(|agent| *agent == SyncAgent::Cursor);
     let mut entries = Vec::new();
     if !others.is_empty() {
         entries.push(entry(others, &[]));
@@ -178,9 +198,14 @@ fn agents_with_bridge() -> std::collections::BTreeSet<String> {
             agents
                 .iter()
                 .filter(|(_, names)| {
-                    names.as_array().is_some_and(|names| names.iter().any(|name| name == BRIDGE_NAME))
+                    names
+                        .as_array()
+                        .is_some_and(|names| names.iter().any(|name| name == BRIDGE_NAME))
                 })
-                .map(|(key, _)| SyncAgent::from_key(key).map_or_else(|| key.clone(), |agent| agent.label().to_string()))
+                .map(|(key, _)| {
+                    SyncAgent::from_key(key)
+                        .map_or_else(|| key.clone(), |agent| agent.label().to_string())
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -217,8 +242,19 @@ pub fn sync_in_background() {
         }
         let after = agents_with_bridge();
         // A withdrawal the person made isn't a cleanup to report.
-        let theirs: Vec<&str> = if chosen() { NEEDS_OWN_SETTINGS.iter().map(|agent| agent.label()).collect() } else { Vec::new() };
-        let removed: Vec<_> = before.difference(&after).filter(|label| !theirs.contains(&label.as_str())).cloned().collect();
+        let theirs: Vec<&str> = if chosen() {
+            NEEDS_OWN_SETTINGS
+                .iter()
+                .map(|agent| agent.label())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let removed: Vec<_> = before
+            .difference(&after)
+            .filter(|label| !theirs.contains(&label.as_str()))
+            .cloned()
+            .collect();
         if !removed.is_empty() {
             crate::cli::agent_skill::add_cleanup_note(&format!(
                 "Removed Dragent's tools from the settings of {}.",
@@ -253,7 +289,6 @@ pub(crate) fn user_servers() -> Option<Vec<McpServerEntry>> {
             .map(|_| crate::settings::mcp_config::load_from_path(&path)),
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -296,7 +331,10 @@ mod tests {
         set_allowed_in(dir.path(), SyncAgent::Gemini, true).unwrap();
         assert!(set_allowed_in(dir.path(), SyncAgent::ClaudeCode, true).is_err());
         set_allowed_in(dir.path(), SyncAgent::Gemini, false).unwrap();
-        assert_eq!(allowed_in(dir.path()), [SyncAgent::Cursor].into_iter().collect());
+        assert_eq!(
+            allowed_in(dir.path()),
+            [SyncAgent::Cursor].into_iter().collect()
+        );
     }
 
     #[test]
@@ -312,28 +350,46 @@ mod tests {
         )
         .unwrap();
         let launcher = std::path::Path::new("/opt/dragent/bin/dragent");
-        let both: std::collections::BTreeSet<_> = [SyncAgent::Cursor, SyncAgent::Gemini].into_iter().collect();
+        let both: std::collections::BTreeSet<_> =
+            [SyncAgent::Cursor, SyncAgent::Gemini].into_iter().collect();
         assert!(bridge_entries(&Default::default(), Some(launcher), &[]).is_empty());
         assert!(bridge_entries(&both, None, &[]).is_empty());
         let entries = bridge_entries(&both, Some(launcher), &[]);
         assert_eq!(entries.len(), 2, "Cursor's entry is its own");
         dragent_host::mcp_sync::sync(&entries, home.path(), &record);
         let read = |file: &str| {
-            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(home.path().join(file)).unwrap()).unwrap()
+            serde_json::from_str::<serde_json::Value>(
+                &std::fs::read_to_string(home.path().join(file)).unwrap(),
+            )
+            .unwrap()
         };
         let cursor = read(".cursor/mcp.json");
-        assert_eq!(cursor["mcpServers"]["dragent"]["command"], "/opt/dragent/bin/dragent");
+        assert_eq!(
+            cursor["mcpServers"]["dragent"]["command"],
+            "/opt/dragent/bin/dragent"
+        );
         assert_eq!(cursor["mcpServers"]["dragent"]["args"][0], "mcp");
-        assert_eq!(cursor["mcpServers"]["dragent"]["env"][FROM_AGENT_SETTINGS_ENV], "1");
+        assert_eq!(
+            cursor["mcpServers"]["dragent"]["env"][FROM_AGENT_SETTINGS_ENV],
+            "1"
+        );
         assert_eq!(
             cursor["mcpServers"]["dragent"]["env"]["DRAGENT_HOST_TERMINAL_ID"],
             "${env:DRAGENT_HOST_TERMINAL_ID}"
         );
-        assert_eq!(read(".gemini/settings.json")["mcpServers"]["dragent"]["command"], "/mine");
+        assert_eq!(
+            read(".gemini/settings.json")["mcpServers"]["dragent"]["command"],
+            "/mine"
+        );
         // Withdrawn: nothing allowed, so no entry, and Dragent's comes out.
         dragent_host::mcp_sync::sync(&[], home.path(), &record);
-        assert!(read(".cursor/mcp.json")["mcpServers"].get("dragent").is_none());
-        assert_eq!(read(".gemini/settings.json")["mcpServers"]["dragent"]["command"], "/mine");
+        assert!(read(".cursor/mcp.json")["mcpServers"]
+            .get("dragent")
+            .is_none());
+        assert_eq!(
+            read(".gemini/settings.json")["mcpServers"]["dragent"]["command"],
+            "/mine"
+        );
     }
 
     #[test]

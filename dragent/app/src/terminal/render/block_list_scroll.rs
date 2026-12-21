@@ -254,11 +254,11 @@ impl ScrollableElement for BlockListScrollAdapter {
         } else {
             -delta.as_f32()
         } * multiplier;
-        let new_pos = self
-            .scroll_pos
-            .lock()
-            .unwrap()
-            .scroll_by(delta_px, self.total_height_px, viewport_h);
+        let new_pos =
+            self.scroll_pos
+                .lock()
+                .unwrap()
+                .scroll_by(delta_px, self.total_height_px, viewport_h);
         *self.scroll_pos.lock().unwrap() = new_pos;
         ctx.notify();
     }
@@ -281,7 +281,7 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                        hyperlink: None,
                         text: line.to_string(),
                         color: Some(theme.main_text()),
                         bg: None,
@@ -299,7 +299,7 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: reason.clone(),
                     color: Some(theme.disabled_text()),
                     bg: None,
@@ -310,7 +310,7 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: format!("$ {command}"),
                     color: Some(theme.main_text()),
                     bg: None,
@@ -328,7 +328,7 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                        hyperlink: None,
                         text: q.question.clone(),
                         color: Some(theme.main_text()),
                         bg: None,
@@ -341,7 +341,7 @@ pub(crate) fn agent_block_selection_lines(
                     lines.push(ColoredLine {
                         wrapped: false,
                         spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                            hyperlink: None,
                             text: format!("→ {}", picked.join(", ")),
                             color: Some(theme.sub_text()),
                             bg: None,
@@ -361,7 +361,7 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: format!("$ {command}"),
                     color: Some(theme.disabled_text()),
                     bg: None,
@@ -377,7 +377,7 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: exit_str,
                     color: Some(theme.main_text()),
                     bg: None,
@@ -389,7 +389,7 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                        hyperlink: None,
                         text: line.to_string(),
                         color: Some(theme.disabled_text()),
                         bg: None,
@@ -403,7 +403,7 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: "# Todos".to_string(),
                     color: Some(theme.main_text()),
                     bg: None,
@@ -422,7 +422,7 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                        hyperlink: None,
                         text: format!("[{marker}] {}", todo.content),
                         color: Some(theme.sub_text()),
                         bg: None,
@@ -450,7 +450,7 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text,
                     color: Some(theme.sub_text()),
                     bg: None,
@@ -464,7 +464,7 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: format!("🧠 {truncated}"),
                     color: Some(theme.disabled_text()),
                     bg: None,
@@ -478,7 +478,7 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                        hyperlink: None,
                         text: line.to_string(),
                         color: Some(theme.main_text()),
                         bg: None,
@@ -492,7 +492,7 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text: format!("[queued] {text}"),
                     color: Some(theme.sub_text()),
                     bg: None,
@@ -507,7 +507,7 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
-                hyperlink: None,
+                        hyperlink: None,
                         text: line.to_string(),
                         color: Some(theme.ui_red()),
                         bg: None,

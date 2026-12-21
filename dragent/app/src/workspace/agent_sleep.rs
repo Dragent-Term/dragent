@@ -55,7 +55,10 @@ fn asleep() -> &'static Mutex<HashSet<Uuid>> {
 
 /// Whether this pane's agent is asleep (cheap; read while drawing).
 pub(crate) fn is_pane_asleep(pane: Uuid) -> bool {
-    asleep().lock().map(|set| set.contains(&pane)).unwrap_or(false)
+    asleep()
+        .lock()
+        .map(|set| set.contains(&pane))
+        .unwrap_or(false)
 }
 
 /// Whether any agent is asleep: lets callers skip all work otherwise.
@@ -66,7 +69,8 @@ pub(crate) fn any_asleep() -> bool {
 /// When each agent last woke: its idle time counts from then, so one woken
 /// and then left isn't put straight back to sleep.
 fn woken() -> &'static Mutex<std::collections::HashMap<Uuid, std::time::Instant>> {
-    static WOKEN: OnceLock<Mutex<std::collections::HashMap<Uuid, std::time::Instant>>> = OnceLock::new();
+    static WOKEN: OnceLock<Mutex<std::collections::HashMap<Uuid, std::time::Instant>>> =
+        OnceLock::new();
     WOKEN.get_or_init(Default::default)
 }
 
@@ -124,7 +128,11 @@ fn may_offer(awake: usize) -> usize {
 /// Whether the person may be asked, given how long ago they said to keep
 /// agents awake.
 fn may_ask(since_declined: Option<Duration>, start_waits: bool) -> bool {
-    let again = if start_waits { ASK_AGAIN_WAITING } else { ASK_AGAIN };
+    let again = if start_waits {
+        ASK_AGAIN_WAITING
+    } else {
+        ASK_AGAIN
+    };
     since_declined.is_none_or(|since| since >= again)
 }
 
@@ -166,7 +174,9 @@ struct OfferedAgent {
 
 impl SleepPrompt {
     fn chosen(&self) -> impl Iterator<Item = &OfferedAgent> {
-        self.agents.iter().filter(|agent| !self.keep.contains(&agent.pane))
+        self.agents
+            .iter()
+            .filter(|agent| !self.keep.contains(&agent.pane))
     }
 }
 
@@ -188,8 +198,16 @@ pub(crate) fn stayed_awake_notice(slept: usize, freed: u64, agents: usize) -> St
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     let why = "working, running something in the background, waiting for you, on screen, coordinating a team, or can't be resumed";
     match (slept, awake) {
-        (0, _) => format!("No agent was put to sleep: {awake} agent{} {} ({why}).", plural(awake), if awake == 1 { "is" } else { "are" }),
-        (_, 0) => format!("Put {slept} agent{} to sleep, freeing about {}. Open a tab to wake it.", plural(slept), size_label(freed)),
+        (0, _) => format!(
+            "No agent was put to sleep: {awake} agent{} {} ({why}).",
+            plural(awake),
+            if awake == 1 { "is" } else { "are" }
+        ),
+        (_, 0) => format!(
+            "Put {slept} agent{} to sleep, freeing about {}. Open a tab to wake it.",
+            plural(slept),
+            size_label(freed)
+        ),
         _ => format!(
             "Put {slept} agent{} to sleep, freeing about {}. {awake} stayed awake ({why}).",
             plural(slept),
@@ -199,7 +217,11 @@ pub(crate) fn stayed_awake_notice(slept: usize, freed: u64, agents: usize) -> St
 }
 
 /// The idle time required before an agent may sleep.
-pub(crate) fn idle_before_sleep(minutes: u32, short_of_memory: bool, asked: bool) -> Option<Duration> {
+pub(crate) fn idle_before_sleep(
+    minutes: u32,
+    short_of_memory: bool,
+    asked: bool,
+) -> Option<Duration> {
     if asked {
         // The person chose "Sleep idle agents": no waiting.
         return Some(Duration::ZERO);
@@ -208,7 +230,11 @@ pub(crate) fn idle_before_sleep(minutes: u32, short_of_memory: bool, asked: bool
         return None;
     }
     let configured = Duration::from_secs(u64::from(minutes) * 60);
-    Some(if short_of_memory { configured.min(SHORT_OF_MEMORY_IDLE) } else { configured })
+    Some(if short_of_memory {
+        configured.min(SHORT_OF_MEMORY_IDLE)
+    } else {
+        configured
+    })
 }
 
 /// [`idle_before_sleep`], and how long while a start waits for memory: two
@@ -248,7 +274,10 @@ struct Sleeper {
 /// workers (`team::panes_to_keep_awake`). Pure so the rule can be tested.
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
 fn spare_kept_awake(candidates: Vec<Candidate>, keep: &HashSet<Uuid>) -> Vec<Candidate> {
-    candidates.into_iter().filter(|candidate| !keep.contains(&candidate.pane)).collect()
+    candidates
+        .into_iter()
+        .filter(|candidate| !keep.contains(&candidate.pane))
+        .collect()
 }
 
 /// Splits wake requests by the window and tab that own each pane:
@@ -281,7 +310,12 @@ pub(crate) fn may_sleep(
     listening: Option<bool>,
     background: bool,
 ) -> bool {
-    resumable && between_turns && idle >= required && found && listening == Some(false) && !background
+    resumable
+        && between_turns
+        && idle >= required
+        && found
+        && listening == Some(false)
+        && !background
 }
 
 impl WorkspaceView {
@@ -310,7 +344,10 @@ impl WorkspaceView {
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn sweep_idle_agents(&mut self, ctx: &mut ViewContext<Self>) {
         let start_waits = !self.agent_resources.waiting.is_empty();
-        let since = declined().lock().ok().and_then(|at| at.map(|at| at.elapsed()));
+        let since = declined()
+            .lock()
+            .ok()
+            .and_then(|at| at.map(|at| at.elapsed()));
         if !may_ask(since, start_waits) || self.sleep_prompt_open(ctx) {
             return;
         }
@@ -324,12 +361,17 @@ impl WorkspaceView {
         if self.agent_sleep_prompt.is_some() {
             return true;
         }
-        let others: Vec<_> = ctx.window_ids().filter(|window| *window != this_window).collect();
+        let others: Vec<_> = ctx
+            .window_ids()
+            .filter(|window| *window != this_window)
+            .collect();
         others.into_iter().any(|window| {
             let workspace = ctx
                 .root_view::<crate::root_view::RootView>(window)
                 .and_then(|root| root.read(ctx, |root, _| root.workspace()));
-            workspace.is_some_and(|workspace| workspace.read(ctx, |other, _| other.agent_sleep_prompt.is_some()))
+            workspace.is_some_and(|workspace| {
+                workspace.read(ctx, |other, _| other.agent_sleep_prompt.is_some())
+            })
         })
     }
 
@@ -339,14 +381,22 @@ impl WorkspaceView {
     /// resumed stay awake, and the notice says so.
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn sleep_workspace(&mut self, workspace_id: usize, ctx: &mut ViewContext<Self>) {
-        let Some(workspace) = self.workspaces.iter().find(|workspace| workspace.id == workspace_id) else {
+        let Some(workspace) = self
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.id == workspace_id)
+        else {
             return;
         };
         let mut tabs = HashSet::new();
         for surface in &workspace.tab_ids {
             if *surface == self.active_workspace_tab_id {
                 tabs.extend(self.tabs.iter().map(|tab| tab.id));
-            } else if let Some(parked) = self.parked_workspace_tabs.iter().find(|tab| tab.id == *surface) {
+            } else if let Some(parked) = self
+                .parked_workspace_tabs
+                .iter()
+                .find(|tab| tab.id == *surface)
+            {
                 tabs.extend(parked.panes.iter().map(|tab| tab.id));
             }
         }
@@ -354,15 +404,21 @@ impl WorkspaceView {
         let agents = self
             .host_owned_tabs
             .iter()
-            .filter(|(tab_id, owned)| tabs.contains(tab_id) && owned.session_id.is_some() && owned.remote_host.is_none())
+            .filter(|(tab_id, owned)| {
+                tabs.contains(tab_id) && owned.session_id.is_some() && owned.remote_host.is_none()
+            })
             .filter(|(_, owned)| {
                 owned.pane.read(ctx, |view, _| {
-                    view.agent_id.as_deref().is_some_and(|id| id != "dragent") && !is_pane_asleep(view.pane_uuid)
+                    view.agent_id.as_deref().is_some_and(|id| id != "dragent")
+                        && !is_pane_asleep(view.pane_uuid)
                 })
             })
             .count();
         if agents == 0 {
-            self.show_agent_sleep_notice("No running agents in this workspace to put to sleep.".into(), ctx);
+            self.show_agent_sleep_notice(
+                "No running agents in this workspace to put to sleep.".into(),
+                ctx,
+            );
             return;
         }
         self.sweep_agents(Sweep::Workspace(tabs, agents), ctx);
@@ -389,7 +445,9 @@ impl WorkspaceView {
             }
             return;
         }
-        let minutes = crate::settings::AppSettings::global().agent.idle_sleep_minutes;
+        let minutes = crate::settings::AppSettings::global()
+            .agent
+            .idle_sleep_minutes;
         if minutes == 0 && matches!(sweep, Sweep::Look) {
             return;
         }
@@ -420,16 +478,19 @@ impl WorkspaceView {
                     let typed = view.manager.writer().input_quiet_for()?;
                     let quiet = since_woken(view.pane_uuid).map_or(typed, |woke| woke.min(typed));
                     // Drawing output: working, whatever its reports say.
-                    let drawing = crate::terminal::output_activity::busy(view.pane_uuid) == Some(true);
+                    let drawing =
+                        crate::terminal::output_activity::busy(view.pane_uuid) == Some(true);
                     let wanted = match &sweep {
                         Sweep::Chosen(panes) => panes.contains(&view.pane_uuid),
                         _ => true,
                     };
-                    (cli_agent && wanted && !drawing && !is_pane_asleep(view.pane_uuid)).then_some(Candidate {
-                        tab_id: *tab_id,
-                        pane: view.pane_uuid,
-                        quiet,
-                    })
+                    (cli_agent && wanted && !drawing && !is_pane_asleep(view.pane_uuid)).then_some(
+                        Candidate {
+                            tab_id: *tab_id,
+                            pane: view.pane_uuid,
+                            quiet,
+                        },
+                    )
                 })
             })
             // A team's worker waits for its lead's messages: it stays awake.
@@ -454,8 +515,12 @@ impl WorkspaceView {
         }
         let look = matches!(sweep, Sweep::Look);
         let chosen = matches!(sweep, Sweep::Chosen(_));
-        let waiting: HashSet<String> =
-            self.agent_resources.waiting.iter().map(|agent| agent.id.clone()).collect();
+        let waiting: HashSet<String> = self
+            .agent_resources
+            .waiting
+            .iter()
+            .map(|agent| agent.id.clone())
+            .collect();
         self.agent_sleep_sweeping = true;
         let (tx, rx) = futures::channel::oneshot::channel();
         crate::bg::detach(move || {
@@ -481,7 +546,8 @@ impl WorkspaceView {
                 return;
             };
             // A team's lead and its running workers stay awake: it needs them.
-            let candidates = spare_kept_awake(candidates, &dragent_host::team::panes_to_keep_awake());
+            let candidates =
+                spare_kept_awake(candidates, &dragent_host::team::panes_to_keep_awake());
             let panes: Vec<Uuid> = candidates.iter().map(|c| c.pane).collect();
             let processes = dragent_host::agent_sleep::agent_processes(&panes);
             let now_ms = std::time::SystemTime::now()
@@ -498,7 +564,9 @@ impl WorkspaceView {
                     let resumable = sessions::resume_command(&record, &record.cwd, "sh").is_some();
                     // Idle since the agent's last report and the last keystroke.
                     let reported = sessions::load_activity(candidate.pane)
-                        .map(|activity| Duration::from_millis(now_ms.saturating_sub(activity.at_ms)))
+                        .map(|activity| {
+                            Duration::from_millis(now_ms.saturating_sub(activity.at_ms))
+                        })
                         .unwrap_or(candidate.quiet);
                     let idle = reported.min(candidate.quiet);
                     let found = processes.get(&candidate.pane).copied().unwrap_or_default();
@@ -568,7 +636,10 @@ impl WorkspaceView {
             .into_iter()
             .filter_map(|sleeper| {
                 let owned = self.host_owned_tabs.get(&sleeper.tab_id)?;
-                let provider = owned.pane.read(ctx, |view, _| view.agent_id.clone()).unwrap_or_default();
+                let provider = owned
+                    .pane
+                    .read(ctx, |view, _| view.agent_id.clone())
+                    .unwrap_or_default();
                 let (title, place) = self.sleeper_place(sleeper.tab_id);
                 Some(OfferedAgent {
                     pane: sleeper.pane,
@@ -592,10 +663,18 @@ impl WorkspaceView {
     /// A tab's name and the workspace it is in.
     #[cfg(not(target_family = "wasm"))]
     fn sleeper_place(&self, tab_id: usize) -> (String, String) {
-        let here = self.tabs.iter().find(|tab| tab.id == tab_id).map(|tab| (tab, self.active_workspace_tab_id));
+        let here = self
+            .tabs
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .map(|tab| (tab, self.active_workspace_tab_id));
         let found = here.or_else(|| {
             self.parked_workspace_tabs.iter().find_map(|surface| {
-                surface.panes.iter().find(|tab| tab.id == tab_id).map(|tab| (tab, surface.id))
+                surface
+                    .panes
+                    .iter()
+                    .find(|tab| tab.id == tab_id)
+                    .map(|tab| (tab, surface.id))
             })
         });
         let Some((tab, surface)) = found else {
@@ -607,10 +686,19 @@ impl WorkspaceView {
             .find(|workspace| workspace.tab_ids.contains(&surface))
             .map(|workspace| workspace.title.clone())
             .unwrap_or_default();
-        (tab.custom_label.clone().unwrap_or_else(|| tab.title.clone()), place)
+        (
+            tab.custom_label
+                .clone()
+                .unwrap_or_else(|| tab.title.clone()),
+            place,
+        )
     }
 
-    pub(crate) fn handle_sleep_prompt_action(&mut self, action: &WorkspaceAction, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn handle_sleep_prompt_action(
+        &mut self,
+        action: &WorkspaceAction,
+        ctx: &mut ViewContext<Self>,
+    ) {
         match action {
             WorkspaceAction::ToggleSleepAgent { pane } => {
                 if let Some(prompt) = &mut self.agent_sleep_prompt {
@@ -648,7 +736,11 @@ impl WorkspaceView {
 
     /// "Put these agents to sleep?", over the window. It takes no keys, so
     /// typing carries on and Enter never answers it.
-    pub(crate) fn overlay_sleep_prompt(&self, root: Box<dyn Element>, theme: &Theme) -> Box<dyn Element> {
+    pub(crate) fn overlay_sleep_prompt(
+        &self,
+        root: Box<dyn Element>,
+        theme: &Theme,
+    ) -> Box<dyn Element> {
         use crate::machine_ui::{self as mui, Size, Variant};
         use warpui::elements::{CrossAxisAlignment, Expanded, Flex, Hoverable};
         let Some(prompt) = &self.agent_sleep_prompt else {
@@ -675,14 +767,20 @@ impl WorkspaceView {
             let known = super::action::PromptAgent::ALL
                 .into_iter()
                 .find(|known| known.command_key() == agent.provider);
-            let name = known.map(|known| known.label().to_string()).unwrap_or_else(|| agent.provider.clone());
+            let name = known
+                .map(|known| known.label().to_string())
+                .unwrap_or_else(|| agent.provider.clone());
             let mut detail: Vec<String> = Vec::new();
             if !agent.place.is_empty() && agent.place != agent.title {
                 detail.push(agent.place.clone());
             }
             detail.push(format!("idle {}", idle_label(agent.idle)));
             detail.push(size_label(agent.memory));
-            let title = if agent.title.is_empty() { name } else { agent.title.clone() };
+            let title = if agent.title.is_empty() {
+                name
+            } else {
+                agent.title.clone()
+            };
             let pane = agent.pane;
             let theme = *theme;
             let detail = detail.join(" · ");
@@ -701,18 +799,34 @@ impl WorkspaceView {
                                 Flex::column()
                                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                                     .with_spacing(3.0)
-                                    .with_child(mui::line(ui, title.clone(), 13.0, theme.main_text()))
-                                    .with_child(mui::line(ui, detail.clone(), 11.5, theme.sub_text()))
+                                    .with_child(mui::line(
+                                        ui,
+                                        title.clone(),
+                                        13.0,
+                                        theme.main_text(),
+                                    ))
+                                    .with_child(mui::line(
+                                        ui,
+                                        detail.clone(),
+                                        11.5,
+                                        theme.sub_text(),
+                                    ))
                                     .finish(),
                             )
                             .finish(),
                         )
                         .with_child(if on {
-                            crate::icons::render_icon(crate::icons::AppIcon::CircleCheck, theme.accent, 17.0)
+                            crate::icons::render_icon(
+                                crate::icons::AppIcon::CircleCheck,
+                                theme.accent,
+                                17.0,
+                            )
                         } else {
                             ConstrainedBox::new(
                                 Container::new(warpui::elements::Empty::new().finish())
-                                    .with_border(Border::all(1.5).with_border_color(theme.disabled_text()))
+                                    .with_border(
+                                        Border::all(1.5).with_border_color(theme.disabled_text()),
+                                    )
                                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.5)))
                                     .finish(),
                             )
@@ -738,7 +852,9 @@ impl WorkspaceView {
                 .finish(),
             );
         }
-        let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(2.0);
+        let mut list = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(2.0);
         for row in rows {
             list = list.with_child(row);
         }
@@ -754,19 +870,43 @@ impl WorkspaceView {
                 theme.disabled_text(),
             ))
             .finish();
-        let (count, memory) = prompt.chosen().fold((0usize, 0u64), |(n, m), agent| (n + 1, m + agent.memory));
-        let free = (count > 0).then(|| mui::text(ui, format!("Frees about {}", size_label(memory)), 12.0, theme.sub_text()));
+        let (count, memory) = prompt
+            .chosen()
+            .fold((0usize, 0u64), |(n, m), agent| (n + 1, m + agent.memory));
+        let free = (count > 0).then(|| {
+            mui::text(
+                ui,
+                format!("Frees about {}", size_label(memory)),
+                12.0,
+                theme.sub_text(),
+            )
+        });
         let footer = mui::dialog_footer(
             free,
             vec![
-                mui::button(theme, ui, id, hover("keep".into()), None, "Keep awake", Variant::Secondary, Size::Md, true, WorkspaceAction::KeepAgentsAwake),
+                mui::button(
+                    theme,
+                    ui,
+                    id,
+                    hover("keep".into()),
+                    None,
+                    "Keep awake",
+                    Variant::Secondary,
+                    Size::Md,
+                    true,
+                    WorkspaceAction::KeepAgentsAwake,
+                ),
                 mui::button(
                     theme,
                     ui,
                     id,
                     hover("sleep".into()),
                     None,
-                    &if count == prompt.agents.len() { "Put to sleep".to_string() } else { format!("Put {count} to sleep") },
+                    &if count == prompt.agents.len() {
+                        "Put to sleep".to_string()
+                    } else {
+                        format!("Put {count} to sleep")
+                    },
                     Variant::Primary,
                     Size::Md,
                     count > 0,
@@ -774,7 +914,11 @@ impl WorkspaceView {
                 ),
             ],
         );
-        let title = if prompt.agents.len() == 1 { "Put an idle agent to sleep?" } else { "Put idle agents to sleep?" };
+        let title = if prompt.agents.len() == 1 {
+            "Put an idle agent to sleep?"
+        } else {
+            "Put idle agents to sleep?"
+        };
         let dialog = mui::dialog::<WorkspaceAction>(
             theme,
             ui,
@@ -797,7 +941,12 @@ impl WorkspaceView {
 
     /// Stop a tab's agent process; the tab stays and wakes it when opened.
     #[cfg(not(target_family = "wasm"))]
-    fn put_agent_to_sleep(&mut self, tab_id: usize, pane_uuid: Uuid, ctx: &mut ViewContext<Self>) -> bool {
+    fn put_agent_to_sleep(
+        &mut self,
+        tab_id: usize,
+        pane_uuid: Uuid,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
         let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
             return false;
         };
@@ -843,7 +992,11 @@ impl WorkspaceView {
 
     /// A restored tab whose agent was asleep before the restart.
     pub(crate) fn mark_tab_asleep(&mut self, tab_id: usize, ctx: &mut ViewContext<Self>) {
-        let Some(pane) = self.host_owned_tabs.get(&tab_id).map(|owned| owned.pane.clone()) else {
+        let Some(pane) = self
+            .host_owned_tabs
+            .get(&tab_id)
+            .map(|owned| owned.pane.clone())
+        else {
             return;
         };
         let pane_uuid = pane.read(ctx, |view, _| view.pane_uuid);
@@ -867,7 +1020,11 @@ impl WorkspaceView {
     /// Wake one tab's agent, if it is asleep: resume its conversation in a
     /// new process in the same pane.
     pub(crate) fn wake_agent(&mut self, tab_id: usize, ctx: &mut ViewContext<Self>) -> bool {
-        let Some(pane) = self.host_owned_tabs.get(&tab_id).map(|owned| owned.pane.clone()) else {
+        let Some(pane) = self
+            .host_owned_tabs
+            .get(&tab_id)
+            .map(|owned| owned.pane.clone())
+        else {
             return false;
         };
         let pane_uuid = pane.read(ctx, |view, _| view.pane_uuid);
@@ -877,12 +1034,22 @@ impl WorkspaceView {
         note(pane_uuid, false);
         let plan = self.host_recovery_plan(&pane, ctx);
         let used = dragent_host::agent_sessions::load(pane_uuid).is_some_and(|record| record.used);
-        let command = if used { plan.resume.clone() } else { plan.fresh.clone() };
+        let command = if used {
+            plan.resume.clone()
+        } else {
+            plan.fresh.clone()
+        };
         let Some(command) = command else {
-            log::warn!("[agent-sleep] cannot wake {}: no way to resume it", plan.name);
+            log::warn!(
+                "[agent-sleep] cannot wake {}: no way to resume it",
+                plan.name
+            );
             ctx.update_view(&pane, |terminal, terminal_ctx| {
                 terminal.set_host_notice(
-                    Some(format!("{} couldn't be woken: its conversation can't be resumed.", plan.name)),
+                    Some(format!(
+                        "{} couldn't be woken: its conversation can't be resumed.",
+                        plan.name
+                    )),
                     terminal_ctx,
                 );
             });
@@ -897,12 +1064,10 @@ impl WorkspaceView {
             let (tx, rx) = futures::channel::oneshot::channel();
             crate::bg::detach(move || {
                 match dragent_host::agent_sessions::set_asleep(pane_uuid, false) {
-                    Ok(()) => {
-                        crate::remote_agent_sync::push_state(pane_uuid, "asleep", None)
+                    Ok(()) => crate::remote_agent_sync::push_state(pane_uuid, "asleep", None),
+                    Err(error) => {
+                        log::warn!("[agent-sleep] couldn't clear sleep for {pane_uuid}: {error}")
                     }
-                    Err(error) => log::warn!(
-                        "[agent-sleep] couldn't clear sleep for {pane_uuid}: {error}"
-                    ),
                 }
                 let _ = tx.send(());
             });
@@ -928,7 +1093,8 @@ impl WorkspaceView {
     ) {
         use crate::terminal::view::agent_launch_choices as choices;
         let Some((tab_id, pane)) = self.host_owned_tabs.iter().find_map(|(id, owned)| {
-            (owned.pane.read(ctx, |view, _| view.pane_uuid) == pane_uuid).then(|| (*id, owned.pane.clone()))
+            (owned.pane.read(ctx, |view, _| view.pane_uuid) == pane_uuid)
+                .then(|| (*id, owned.pane.clone()))
         }) else {
             return;
         };
@@ -936,27 +1102,39 @@ impl WorkspaceView {
             (
                 view.cli_chat_provider(app),
                 view.cli_chat_busy(app),
-                view.launch_shell.clone().unwrap_or_else(|| "sh".to_string()),
+                view.launch_shell
+                    .clone()
+                    .unwrap_or_else(|| "sh".to_string()),
             )
         });
         let say = |text: &str, ctx: &mut ViewContext<Self>| {
             let text = text.to_string();
-            ctx.update_view(&pane, |terminal, terminal_ctx| terminal.show_chat_notice(text, terminal_ctx));
+            ctx.update_view(&pane, |terminal, terminal_ctx| {
+                terminal.show_chat_notice(text, terminal_ctx)
+            });
         };
         let Some(provider) = provider else {
             return;
         };
-        let Some(mut record) = dragent_host::agent_sessions::load(pane_uuid).filter(|record| record.active) else {
-            say("This agent can't be restarted here: Dragent has no record of its conversation.", ctx);
+        let Some(mut record) =
+            dragent_host::agent_sessions::load(pane_uuid).filter(|record| record.active)
+        else {
+            say(
+                "This agent can't be restarted here: Dragent has no record of its conversation.",
+                ctx,
+            );
             return;
         };
         // Hooks say when a turn ends; agents without hooks are judged by
         // their terminal going quiet.
         let reports_turns = dragent_host::agent_sessions::load_activity(pane_uuid).is_some();
-        let between_turns = !busy
-            && (!reports_turns || dragent_host::agent_sessions::is_between_turns(pane_uuid));
+        let between_turns =
+            !busy && (!reports_turns || dragent_host::agent_sessions::is_between_turns(pane_uuid));
         if !between_turns {
-            say("Wait until it finishes, then pick again: changing this restarts the agent.", ctx);
+            say(
+                "Wait until it finishes, then pick again: changing this restarts the agent.",
+                ctx,
+            );
             return;
         }
         let Some(mut options) = record.resume_options.clone() else {
@@ -976,14 +1154,22 @@ impl WorkspaceView {
                 Some(edited) => options = edited,
                 None => return,
             }
-            what.push(if model == "default" { "its default model".to_string() } else { model.to_string() });
+            what.push(if model == "default" {
+                "its default model".to_string()
+            } else {
+                model.to_string()
+            });
         }
         if let Some(level) = effort.as_deref() {
             match choices::with_effort(&provider, &options, Some(level)) {
                 Some(edited) => options = edited,
                 None => return,
             }
-            what.push(if level == "default" { "its default effort".to_string() } else { format!("{level} effort") });
+            what.push(if level == "default" {
+                "its default effort".to_string()
+            } else {
+                format!("{level} effort")
+            });
         }
         if what.is_empty() {
             return;
@@ -996,7 +1182,10 @@ impl WorkspaceView {
             dragent_host::agent_sessions::start_over_command(&record, &shell)
         };
         let Some(command) = command else {
-            say("This agent can't be restarted here: its conversation can't be resumed.", ctx);
+            say(
+                "This agent can't be restarted here: its conversation can't be resumed.",
+                ctx,
+            );
             return;
         };
         let name = self.host_recovery_plan(&pane, ctx).name;
@@ -1020,7 +1209,9 @@ impl WorkspaceView {
             // (marked first, while its agent is still the running command).
             terminal.begin_chat_relaunch(notice.clone(), terminal_ctx);
             let theme = terminal.theme;
-            terminal.model.update(terminal_ctx, |model, model_ctx| model.end_running_command(&theme, model_ctx));
+            terminal.model.update(terminal_ctx, |model, model_ctx| {
+                model.end_running_command(&theme, model_ctx)
+            });
         });
         let (tx, rx) = futures::channel::oneshot::channel();
         crate::bg::detach(move || {
@@ -1079,7 +1270,8 @@ impl WorkspaceView {
             .filter(|window| *window != this_window)
             .filter_map(|window| {
                 let root = ctx.root_view::<crate::root_view::RootView>(window)?;
-                root.read(ctx, |root, _| root.workspace()).map(|workspace| (window, workspace))
+                root.read(ctx, |root, _| root.workspace())
+                    .map(|workspace| (window, workspace))
             })
             .collect();
         if workspaces.iter().any(|(window, _)| *window < this_window) {
@@ -1136,7 +1328,11 @@ impl WorkspaceView {
     }
 
     /// Wake a tab's agent asked for by its window-local tab id (the phone).
-    pub(crate) fn wake_agent_for_phone(&mut self, local_tab_id: u64, ctx: &mut ViewContext<Self>) -> bool {
+    pub(crate) fn wake_agent_for_phone(
+        &mut self,
+        local_tab_id: u64,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
         self.wake_agent(local_tab_id as usize, ctx)
     }
 
@@ -1154,7 +1350,11 @@ impl WorkspaceView {
     }
 
     /// The sleep notice, over the window.
-    pub(crate) fn overlay_agent_sleep(&self, root: Box<dyn Element>, theme: &Theme) -> Box<dyn Element> {
+    pub(crate) fn overlay_agent_sleep(
+        &self,
+        root: Box<dyn Element>,
+        theme: &Theme,
+    ) -> Box<dyn Element> {
         let mut stack = warpui::elements::Stack::new().with_child(root);
         if let Some(text) = &self.agent_sleep_notice {
             let pill = Container::new(
@@ -1187,7 +1387,8 @@ impl WorkspaceView {
 }
 
 /// What a sleeping agent's pane says.
-const SLEEPING_NOTICE: &str = "Sleeping to save memory. It wakes on the same conversation when you open this tab.";
+const SLEEPING_NOTICE: &str =
+    "Sleeping to save memory. It wakes on the same conversation when you open this tab.";
 
 #[cfg(test)]
 mod tests {
@@ -1198,7 +1399,10 @@ mod tests {
         let gb = 1_500_000_000;
         assert!(stayed_awake_notice(2, gb, 2).starts_with("Put 2 agents to sleep, freeing about"));
         let mixed = stayed_awake_notice(1, gb, 3);
-        assert!(mixed.starts_with("Put 1 agent to sleep") && mixed.contains("2 stayed awake"), "{mixed}");
+        assert!(
+            mixed.starts_with("Put 1 agent to sleep") && mixed.contains("2 stayed awake"),
+            "{mixed}"
+        );
         assert!(stayed_awake_notice(0, 0, 1).starts_with("No agent was put to sleep: 1 agent is"));
     }
 
@@ -1206,39 +1410,101 @@ mod tests {
     fn the_idle_time_follows_the_setting_memory_and_the_persons_choice() {
         let min = |m: u64| Duration::from_secs(m * 60);
         assert_eq!(idle_before_sleep(15, false, false), Some(min(15)));
-        assert_eq!(idle_before_sleep(60, true, false), Some(min(2)), "short of memory: sooner");
-        assert_eq!(idle_before_sleep(1, true, false), Some(min(1)), "never later than the setting");
-        assert_eq!(idle_before_sleep(0, true, false), None, "Never means never on its own");
-        assert_eq!(idle_before_sleep(0, false, true), Some(Duration::ZERO), "but the person can ask");
+        assert_eq!(
+            idle_before_sleep(60, true, false),
+            Some(min(2)),
+            "short of memory: sooner"
+        );
+        assert_eq!(
+            idle_before_sleep(1, true, false),
+            Some(min(1)),
+            "never later than the setting"
+        );
+        assert_eq!(
+            idle_before_sleep(0, true, false),
+            None,
+            "Never means never on its own"
+        );
+        assert_eq!(
+            idle_before_sleep(0, false, true),
+            Some(Duration::ZERO),
+            "but the person can ask"
+        );
     }
 
     #[test]
     fn only_an_idle_resumable_agent_with_nothing_serving_sleeps() {
         let idle = Duration::from_secs(20 * 60);
         let required = Duration::from_secs(15 * 60);
-        assert!(may_sleep(true, true, idle, required, true, Some(false), false));
-        assert!(!may_sleep(false, true, idle, required, true, Some(false), false), "can't resume exactly");
-        assert!(!may_sleep(true, false, idle, required, true, Some(false), false), "working or asking");
-        assert!(!may_sleep(true, true, Duration::from_secs(60), required, true, Some(false), false), "not idle long enough");
-        assert!(!may_sleep(true, true, idle, required, false, Some(false), false), "no process found");
-        assert!(!may_sleep(true, true, idle, required, true, Some(true), false), "a server it started still runs");
-        assert!(!may_sleep(true, true, idle, required, true, None, false), "can't tell what it serves");
-        assert!(!may_sleep(true, true, idle, required, true, Some(false), true), "a build it started still runs");
+        assert!(may_sleep(
+            true,
+            true,
+            idle,
+            required,
+            true,
+            Some(false),
+            false
+        ));
+        assert!(
+            !may_sleep(false, true, idle, required, true, Some(false), false),
+            "can't resume exactly"
+        );
+        assert!(
+            !may_sleep(true, false, idle, required, true, Some(false), false),
+            "working or asking"
+        );
+        assert!(
+            !may_sleep(
+                true,
+                true,
+                Duration::from_secs(60),
+                required,
+                true,
+                Some(false),
+                false
+            ),
+            "not idle long enough"
+        );
+        assert!(
+            !may_sleep(true, true, idle, required, false, Some(false), false),
+            "no process found"
+        );
+        assert!(
+            !may_sleep(true, true, idle, required, true, Some(true), false),
+            "a server it started still runs"
+        );
+        assert!(
+            !may_sleep(true, true, idle, required, true, None, false),
+            "can't tell what it serves"
+        );
+        assert!(
+            !may_sleep(true, true, idle, required, true, Some(false), true),
+            "a build it started still runs"
+        );
     }
 
     #[test]
     fn a_waiting_start_makes_idle_agents_sleep_after_two_minutes() {
         let two_minutes = Duration::from_secs(2 * 60);
         // Sooner than the setting, never at once; only while memory is short.
-        assert_eq!(required_idle(15, false, false, true), idle_before_sleep(15, false, false));
+        assert_eq!(
+            required_idle(15, false, false, true),
+            idle_before_sleep(15, false, false)
+        );
         assert_eq!(required_idle(15, true, false, true), Some(two_minutes));
         assert_eq!(required_idle(1, true, false, true), Some(two_minutes));
         // The person's explicit ask still means now; Never still means never.
         assert_eq!(required_idle(0, true, true, true), Some(Duration::ZERO));
         assert_eq!(required_idle(0, true, false, true), None);
         // Without a waiter, the setting (shortened when short) applies.
-        assert_eq!(required_idle(15, true, false, false), idle_before_sleep(15, true, false));
-        assert_eq!(required_idle(15, false, false, false), idle_before_sleep(15, false, false));
+        assert_eq!(
+            required_idle(15, true, false, false),
+            idle_before_sleep(15, true, false)
+        );
+        assert_eq!(
+            required_idle(15, false, false, false),
+            idle_before_sleep(15, false, false)
+        );
     }
 
     #[test]
@@ -1259,7 +1525,10 @@ mod tests {
 
     #[test]
     fn five_agents_are_always_left_running() {
-        assert_eq!((may_offer(0), may_offer(5), may_offer(6), may_offer(9)), (0, 0, 1, 4));
+        assert_eq!(
+            (may_offer(0), may_offer(5), may_offer(6), may_offer(9)),
+            (0, 0, 1, 4)
+        );
     }
 
     #[test]
@@ -1267,7 +1536,10 @@ mod tests {
         let min = |m: u64| Some(Duration::from_secs(m * 60));
         assert!(may_ask(None, false), "never declined");
         assert!(!may_ask(min(30), false) && may_ask(min(60), false));
-        assert!(!may_ask(min(5), true) && may_ask(min(10), true), "sooner while a start waits");
+        assert!(
+            !may_ask(min(5), true) && may_ask(min(10), true),
+            "sooner while a start waits"
+        );
     }
 
     #[test]
@@ -1281,8 +1553,15 @@ mod tests {
             memory: 1,
         };
         let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
-        let prompt = SleepPrompt { agents: vec![agent(a), agent(b)], keep: HashSet::from([b]), ..Default::default() };
-        assert_eq!(prompt.chosen().map(|agent| agent.pane).collect::<Vec<_>>(), [a]);
+        let prompt = SleepPrompt {
+            agents: vec![agent(a), agent(b)],
+            keep: HashSet::from([b]),
+            ..Default::default()
+        };
+        assert_eq!(
+            prompt.chosen().map(|agent| agent.pane).collect::<Vec<_>>(),
+            [a]
+        );
     }
 
     #[test]
@@ -1295,8 +1574,19 @@ mod tests {
     fn a_team_s_lead_and_workers_are_spared_from_sleep() {
         let (lead, worker, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
         let keep: HashSet<Uuid> = [lead, worker].into_iter().collect();
-        let candidate = |tab_id, pane| Candidate { tab_id, pane, quiet: Duration::from_secs(3600) };
-        let kept = spare_kept_awake(vec![candidate(1, lead), candidate(2, other), candidate(3, worker)], &keep);
+        let candidate = |tab_id, pane| Candidate {
+            tab_id,
+            pane,
+            quiet: Duration::from_secs(3600),
+        };
+        let kept = spare_kept_awake(
+            vec![
+                candidate(1, lead),
+                candidate(2, other),
+                candidate(3, worker),
+            ],
+            &keep,
+        );
         assert_eq!(kept.iter().map(|c| c.tab_id).collect::<Vec<_>>(), vec![2]);
         assert!(spare_kept_awake(vec![candidate(4, other)], &HashSet::new()).len() == 1);
     }
@@ -1306,10 +1596,17 @@ mod tests {
         let (a, b, c) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
         let owned = std::collections::HashMap::from([(a, (1u8, 7usize)), (b, (2u8, 9usize))]);
         let (routed, dropped) = route_wake_requests(
-            vec![(a, "news".to_string()), (c, "closed tab".to_string()), (b, "more".to_string())],
+            vec![
+                (a, "news".to_string()),
+                (c, "closed tab".to_string()),
+                (b, "more".to_string()),
+            ],
             &owned,
         );
-        assert_eq!(routed, vec![(1, 7, a, "news".to_string()), (2, 9, b, "more".to_string())]);
+        assert_eq!(
+            routed,
+            vec![(1, 7, a, "news".to_string()), (2, 9, b, "more".to_string())]
+        );
         assert_eq!(dropped, vec![(c, "closed tab".to_string())]);
     }
 

@@ -68,21 +68,29 @@ pub(crate) fn build_todo_list(
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_spacing(8.0)
                 .with_child(
-                    Text::new(format!("[{marker}]"), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                        .with_color(color)
-                        .finish(),
+                    Text::new(
+                        format!("[{marker}]"),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(color)
+                    .finish(),
                 )
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(todo.content.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                            .with_color(color)
-                            .with_style(Properties {
-                                weight: Weight::Medium,
-                                ..Default::default()
-                            })
-                            .soft_wrap(true)
-                            .finish(),
+                        Text::new(
+                            todo.content.clone(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(color)
+                        .with_style(Properties {
+                            weight: Weight::Medium,
+                            ..Default::default()
+                        })
+                        .soft_wrap(true)
+                        .finish(),
                     )
                     .finish(),
                 )
@@ -240,9 +248,15 @@ pub(crate) fn build_tool_step(
 ) -> Box<dyn Element> {
     // A tool result can acknowledge a background job before its process exits.
     // Keep the row live and cancellable until the actual process finishes.
-    let live_run = crate::agent::local_tools::running_agent_commands().into_iter().find(|run| run.id == tool_id);
+    let live_run = crate::agent::local_tools::running_agent_commands()
+        .into_iter()
+        .find(|run| run.id == tool_id);
     let running_status = ToolStepStatus::Running;
-    let status = if live_run.is_some() { &running_status } else { status };
+    let status = if live_run.is_some() {
+        &running_status
+    } else {
+        status
+    };
     let (accent, status_suffix) = match status {
         ToolStepStatus::Running => (theme.accent, " …"),
         ToolStepStatus::Done => (theme.main_text(), ""),
@@ -255,16 +269,24 @@ pub(crate) fn build_tool_step(
     // Semantic header: monochrome glyph + human verb, e.g. "◇ Read" / "◆ Edited"
     // / "▷ Ran". No emoji, no snake_case tool name, no raw arg blob.
     let pres = crate::terminal::render::agent_presentation::tool_presentation(name, args_summary);
-    let verb = if matches!(status, ToolStepStatus::Running) && pres.verb == "Ran" { "Running" } else { &pres.verb };
+    let verb = if matches!(status, ToolStepStatus::Running) && pres.verb == "Ran" {
+        "Running"
+    } else {
+        &pres.verb
+    };
     let header_text = format!("{chevron} {verb}{status_suffix}");
 
-    let header_el = Text::new(header_text, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-        .with_color(accent)
-        .with_style(warpui::fonts::Properties {
-            weight: warpui::fonts::Weight::Medium,
-            ..Default::default()
-        })
-        .finish();
+    let header_el = Text::new(
+        header_text,
+        crate::fonts::ui_role(mono),
+        crate::theme::type_scale::body(),
+    )
+    .with_color(accent)
+    .with_style(warpui::fonts::Properties {
+        weight: warpui::fonts::Weight::Medium,
+        ..Default::default()
+    })
+    .finish();
 
     let mut header_row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -307,9 +329,13 @@ pub(crate) fn build_tool_step(
             let detail = crate::terminal::render::agent_presentation::result_detail(name, rs);
             if !detail.is_empty() {
                 header_row = header_row.with_child(
-                    Text::new(detail, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        detail,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 );
             }
         }
@@ -323,9 +349,13 @@ pub(crate) fn build_tool_step(
             format!("{ms}ms")
         };
         header_row = header_row.with_child(
-            Text::new(dur, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                .with_color(theme.sub_text())
-                .finish(),
+            Text::new(
+                dur,
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
+            )
+            .with_color(theme.sub_text())
+            .finish(),
         );
     }
 
@@ -399,7 +429,15 @@ pub(crate) fn build_tool_step(
                     };
                     {
                         let icon = Container::new(
-                            warpui::elements::Align::new(Text::new("Stop", crate::fonts::ui_role(mono), crate::theme::type_scale::small()).with_color(color).finish())
+                            warpui::elements::Align::new(
+                                Text::new(
+                                    "Stop",
+                                    crate::fonts::ui_role(mono),
+                                    crate::theme::type_scale::small(),
+                                )
+                                .with_color(color)
+                                .finish(),
+                            )
                             .finish(),
                         )
                         .with_border(Border::all(1.0).with_border_color(border))
@@ -464,9 +502,13 @@ pub(crate) fn build_tool_step(
                         theme.sub_text()
                     };
                     Container::new(
-                        Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                            .with_color(color)
-                            .finish(),
+                        Text::new(
+                            label.clone(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(color)
+                        .finish(),
                     )
                     .with_padding_left(16.0)
                     .with_padding_top(4.0)
@@ -488,14 +530,29 @@ pub(crate) fn build_tool_step(
     // cannot resize the whole conversation or move its composer off screen.
     let live_output = if matches!(status, ToolStepStatus::Running) {
         crate::agent::local_tools::agent_command_output(tool_id)
-    } else { None };
+    } else {
+        None
+    };
     if (expanded || live_output.is_some()) && diff.is_none() {
         if expanded && (args_summary.chars().count() > 52 || args_summary.contains('\n')) {
-            col = col.with_child(Text::new(args_summary.to_string(), mono, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish());
+            col = col.with_child(
+                Text::new(
+                    args_summary.to_string(),
+                    mono,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
+            );
         }
-        let result = live_output.as_deref().or(result_summary).unwrap_or_default();
+        let result = live_output
+            .as_deref()
+            .or(result_summary)
+            .unwrap_or_default();
         if !result.is_empty() {
-            col = col.with_child(super::agent_transcript::output_panel(tool_id, result, ctx, theme, mono));
+            col = col.with_child(super::agent_transcript::output_panel(
+                tool_id, result, ctx, theme, mono,
+            ));
         }
     }
 
@@ -598,13 +655,17 @@ pub(crate) fn build_thinking_step(
         }
 
         row = row.with_child(
-            Text::new(status_label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                .with_color(header_color)
-                .with_style(warpui::fonts::Properties {
-                    weight: warpui::fonts::Weight::Medium,
-                    ..Default::default()
-                })
-                .finish(),
+            Text::new(
+                status_label.clone(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::body(),
+            )
+            .with_color(header_color)
+            .with_style(warpui::fonts::Properties {
+                weight: warpui::fonts::Weight::Medium,
+                ..Default::default()
+            })
+            .finish(),
         );
 
         if let Some(ref preview) = heading_preview {
@@ -661,9 +722,7 @@ pub(crate) fn build_thinking_step(
         col = col.with_child(content_el);
     }
 
-    Container::new(col.finish())
-
-        .finish()
+    Container::new(col.finish()).finish()
 }
 
 pub(crate) fn build_loading(

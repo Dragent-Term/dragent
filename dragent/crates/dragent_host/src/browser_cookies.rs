@@ -23,7 +23,9 @@ const WINDOWS_EPOCH_OFFSET: i64 = 11_644_473_600;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     /// Chromium-family; the Keychain item holding its cookie key (macOS).
-    Chromium { keychain: &'static str },
+    Chromium {
+        keychain: &'static str,
+    },
     Firefox,
 }
 
@@ -78,7 +80,11 @@ fn now() -> i64 {
 #[cfg(target_os = "macos")]
 const CHROMIUM: &[(&str, &str, &str)] = &[
     ("Google Chrome", "Google/Chrome", "Chrome Safe Storage"),
-    ("Microsoft Edge", "Microsoft Edge", "Microsoft Edge Safe Storage"),
+    (
+        "Microsoft Edge",
+        "Microsoft Edge",
+        "Microsoft Edge Safe Storage",
+    ),
     ("Brave", "BraveSoftware/Brave-Browser", "Brave Safe Storage"),
     ("Arc", "Arc/User Data", "Arc Safe Storage"),
     ("Chromium", "Chromium", "Chromium Safe Storage"),
@@ -87,15 +93,21 @@ const CHROMIUM: &[(&str, &str, &str)] = &[
 
 /// Profile folder → the name the person gave it, from Chromium's Local State.
 fn chromium_profile_names(user_data: &Path) -> std::collections::HashMap<String, String> {
-    let Ok(bytes) = std::fs::read(user_data.join("Local State")) else { return Default::default() };
-    let Ok(state) = serde_json::from_slice::<Value>(&bytes) else { return Default::default() };
+    let Ok(bytes) = std::fs::read(user_data.join("Local State")) else {
+        return Default::default();
+    };
+    let Ok(state) = serde_json::from_slice::<Value>(&bytes) else {
+        return Default::default();
+    };
     state
         .pointer("/profile/info_cache")
         .and_then(Value::as_object)
         .map(|cache| {
             cache
                 .iter()
-                .filter_map(|(dir, info)| Some((dir.clone(), info.get("name")?.as_str()?.to_string())))
+                .filter_map(|(dir, info)| {
+                    Some((dir.clone(), info.get("name")?.as_str()?.to_string()))
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -103,7 +115,9 @@ fn chromium_profile_names(user_data: &Path) -> std::collections::HashMap<String,
 
 #[cfg(target_os = "macos")]
 fn chromium_sources(out: &mut Vec<Source>) {
-    let Some(support) = dirs::data_dir() else { return };
+    let Some(support) = dirs::data_dir() else {
+        return;
+    };
     for (browser, folder, keychain) in CHROMIUM {
         let user_data = support.join(folder);
         let names = chromium_profile_names(&user_data);
@@ -113,13 +127,21 @@ fn chromium_sources(out: &mut Vec<Source>) {
             .flatten()
             .map(|entry| entry.path())
             .filter(|path| {
-                path.file_name().and_then(|n| n.to_str()).is_some_and(|name| name == "Default" || name.starts_with("Profile "))
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|name| name == "Default" || name.starts_with("Profile "))
             })
             .collect();
         // By the names people gave them, not folder order ("Profile 12" < "Profile 2").
         profiles.sort_by_key(|profile| {
-            let dir = profile.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            (dir != "Default", names.get(&dir).cloned().unwrap_or(dir).to_lowercase())
+            let dir = profile
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            (
+                dir != "Default",
+                names.get(&dir).cloned().unwrap_or(dir).to_lowercase(),
+            )
         });
         for profile in profiles {
             // Newer versions keep the database under Network/.
@@ -129,7 +151,10 @@ fn chromium_sources(out: &mut Vec<Source>) {
             else {
                 continue;
             };
-            let dir = profile.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let dir = profile
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             out.push(Source {
                 browser: browser.to_string(),
                 profile: names.get(&dir).cloned().unwrap_or(dir),
@@ -165,8 +190,14 @@ fn firefox_sources(out: &mut Vec<Source>) {
         profiles.sort();
         for profile in profiles {
             // Folders are "<random>.<name>"; the name is what people recognise.
-            let folder = profile.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let name = folder.split_once('.').map_or(folder.as_str(), |(_, name)| name).to_string();
+            let folder = profile
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let name = folder
+                .split_once('.')
+                .map_or(folder.as_str(), |(_, name)| name)
+                .to_string();
             out.push(Source {
                 browser: "Firefox".into(),
                 profile: name,
@@ -201,7 +232,8 @@ impl Copy {
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let name = database.file_name().ok_or("no database")?;
         let copy = folder.join(name);
-        std::fs::copy(database, &copy).map_err(|e| format!("Couldn't read the browser's cookies: {e}"))?;
+        std::fs::copy(database, &copy)
+            .map_err(|e| format!("Couldn't read the browser's cookies: {e}"))?;
         for suffix in ["-wal", "-shm"] {
             let mut side = database.as_os_str().to_owned();
             side.push(suffix);
@@ -209,7 +241,10 @@ impl Copy {
             target.push(suffix);
             let _ = std::fs::copy(PathBuf::from(side), PathBuf::from(target));
         }
-        Ok(Self { folder, database: copy })
+        Ok(Self {
+            folder,
+            database: copy,
+        })
     }
 }
 
@@ -229,7 +264,10 @@ fn open(path: &Path) -> Result<diesel::SqliteConnection, String> {
 /// the Keychain's prompt for a Chromium browser: run it off the UI thread.
 /// Only from the person's click on an import (`consent`): a Chromium
 /// browser's cookie key is in the Keychain.
-pub fn read(source: &Source, consent: crate::secrets::Consent) -> Result<Vec<ImportedCookie>, String> {
+pub fn read(
+    source: &Source,
+    consent: crate::secrets::Consent,
+) -> Result<Vec<ImportedCookie>, String> {
     let copy = Copy::of(&source.database)?;
     let mut connection = open(&copy.database)?;
     let mut cookies = match source.family {
@@ -278,7 +316,11 @@ fn read_firefox(connection: &mut diesel::SqliteConnection) -> Result<Vec<Importe
             domain: row.host,
             path: row.path,
             // Seconds, or milliseconds in newer versions.
-            expires: Some(if row.expiry > 100_000_000_000 { row.expiry / 1000 } else { row.expiry }),
+            expires: Some(if row.expiry > 100_000_000_000 {
+                row.expiry / 1000
+            } else {
+                row.expiry
+            }),
             secure: row.secure != 0,
             http_only: row.http_only != 0,
             same_site: match row.same_site {
@@ -336,8 +378,14 @@ fn read_chromium(
         .ok()
         .and_then(|rows| rows.first()?.value.parse().ok())
         .unwrap_or(0);
-    let needs_key = rows.iter().any(|row| row.encrypted_value.starts_with(b"v10"));
-    let key = if needs_key { Some(chromium_key(keychain, consent)?) } else { None };
+    let needs_key = rows
+        .iter()
+        .any(|row| row.encrypted_value.starts_with(b"v10"));
+    let key = if needs_key {
+        Some(chromium_key(keychain, consent)?)
+    } else {
+        None
+    };
     let mut cookies = Vec::with_capacity(rows.len());
     for row in rows {
         let value = if row.encrypted_value.starts_with(b"v10") {
@@ -354,7 +402,8 @@ fn read_chromium(
             value,
             domain: row.host_key,
             path: row.path,
-            expires: (row.expires_utc > 0).then(|| row.expires_utc / 1_000_000 - WINDOWS_EPOCH_OFFSET),
+            expires: (row.expires_utc > 0)
+                .then(|| row.expires_utc / 1_000_000 - WINDOWS_EPOCH_OFFSET),
             secure: row.is_secure != 0,
             http_only: row.is_httponly != 0,
             same_site: match row.samesite {
@@ -416,7 +465,11 @@ pub(crate) fn decrypt_v10(key: &[u8; 16], data: &[u8], digest_prefix: bool) -> O
     let plain = Decryptor::new(key.into(), &[b' '; 16].into())
         .decrypt_padded_mut::<aes::cipher::block_padding::Pkcs7>(&mut buffer)
         .ok()?;
-    let plain = if digest_prefix { plain.get(32..)? } else { plain };
+    let plain = if digest_prefix {
+        plain.get(32..)?
+    } else {
+        plain
+    };
     String::from_utf8(plain.to_vec()).ok()
 }
 
@@ -429,7 +482,10 @@ mod tests {
         // RFC 6070: "password" / "salt", 2 rounds → ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957.
         assert_eq!(
             pbkdf2_sha1_16(b"password", b"salt", 2),
-            [0xea, 0x6c, 0x01, 0x4d, 0xc7, 0x2d, 0x6f, 0x8c, 0xcd, 0x1e, 0xd9, 0x2a, 0xce, 0x1d, 0x41, 0xf0]
+            [
+                0xea, 0x6c, 0x01, 0x4d, 0xc7, 0x2d, 0x6f, 0x8c, 0xcd, 0x1e, 0xd9, 0x2a, 0xce, 0x1d,
+                0x41, 0xf0
+            ]
         );
     }
 
@@ -447,13 +503,22 @@ mod tests {
     #[test]
     fn decrypts_values_with_and_without_the_domain_digest() {
         let key = pbkdf2_sha1_16(b"peanuts", b"saltysalt", 1003);
-        assert_eq!(decrypt_v10(&key, &encrypt(&key, b"session=abc"), false).as_deref(), Some("session=abc"));
+        assert_eq!(
+            decrypt_v10(&key, &encrypt(&key, b"session=abc"), false).as_deref(),
+            Some("session=abc")
+        );
         let mut prefixed = vec![7u8; 32];
         prefixed.extend_from_slice(b"token");
-        assert_eq!(decrypt_v10(&key, &encrypt(&key, &prefixed), true).as_deref(), Some("token"));
+        assert_eq!(
+            decrypt_v10(&key, &encrypt(&key, &prefixed), true).as_deref(),
+            Some("token")
+        );
         // The wrong key never yields a value.
         let other = pbkdf2_sha1_16(b"other", b"saltysalt", 1003);
-        assert_ne!(decrypt_v10(&other, &encrypt(&key, b"session=abc"), false).as_deref(), Some("session=abc"));
+        assert_ne!(
+            decrypt_v10(&other, &encrypt(&key, b"session=abc"), false).as_deref(),
+            Some("session=abc")
+        );
     }
 
     #[test]
@@ -490,14 +555,23 @@ mod tests {
         assert_eq!(cookies[0].domain, ".example.com");
         assert!(cookies[0].secure && cookies[0].http_only);
         assert_eq!(cookies[0].same_site, Some(SameSite::Lax));
-        assert_eq!(cookies[1].expires, Some(future), "milliseconds are read as seconds");
-        assert_eq!(std::fs::read(&database).unwrap(), before, "the browser's file is unchanged");
+        assert_eq!(
+            cookies[1].expires,
+            Some(future),
+            "milliseconds are read as seconds"
+        );
+        assert_eq!(
+            std::fs::read(&database).unwrap(),
+            before,
+            "the browser's file is unchanged"
+        );
         let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]
     fn chromium_profile_names_come_from_local_state() {
-        let folder = std::env::temp_dir().join(format!("dragent-chromium-{}", uuid::Uuid::new_v4()));
+        let folder =
+            std::env::temp_dir().join(format!("dragent-chromium-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(
             folder.join("Local State"),

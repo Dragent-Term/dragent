@@ -2,9 +2,11 @@
 //! 1500-line limit; private items raised to `pub(super)`, `super::`
 //! paths repointed one level up). No behaviour change.
 
-use std::path::{Path, PathBuf};
+use super::{
+    auto_init::*, detected::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*, trust::*,
+};
 use dragent_workspace_setup::config::{config_hash, setup_hash, WorkspaceConfig};
-use super::{auto_init::*, detected::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*, trust::*};
+use std::path::{Path, PathBuf};
 
 // ── Sidebar card state ───────────────────────────────────────────────
 
@@ -147,9 +149,9 @@ pub(super) fn task_folder_card(
         return None;
     }
     let record = dragent_workspace_setup::registry::load_init(&state_dir(), worktree);
-    let ran_this = record.as_ref().is_some_and(|record| {
-        matches!(record.config_hash.as_deref(), Some(h) if h == hash || h == setup)
-    });
+    let ran_this = record.as_ref().is_some_and(
+        |record| matches!(record.config_hash.as_deref(), Some(h) if h == hash || h == setup),
+    );
     match record {
         Some(record) if ran_this && record.ok => None,
         Some(record) if ran_this => Some(SetupCardState::Failed {
@@ -167,10 +169,7 @@ pub(super) fn task_folder_card(
 }
 
 /// The card for one worktree, from its config, trust and init record.
-pub(crate) fn setup_card_for(
-    worktree: &Path,
-    running: Option<&Path>,
-) -> Option<SetupCardState> {
+pub(crate) fn setup_card_for(worktree: &Path, running: Option<&Path>) -> Option<SetupCardState> {
     // Remote worktrees show the card too: their config is read from
     // their machine (`load_merged_at`, whose reads are cached there),
     // and Run/trust act through a visible terminal on that machine.
@@ -191,9 +190,10 @@ pub(crate) fn setup_card_for(
     let loaded = load_merged_at(worktree);
     let root = worktree.to_path_buf();
     let Some(config) = loaded.filter(|config| {
-        !(config.init.is_empty() && config.cleanup.is_empty() && config.environment_recipes.is_empty())
-    })
-    else {
+        !(config.init.is_empty()
+            && config.cleanup.is_empty()
+            && config.environment_recipes.is_empty())
+    }) else {
         // No effective steps: offer a detected setup instead, unless
         // the person already dismissed the detection for this project.
         let main = main_key(worktree);
@@ -250,9 +250,9 @@ pub(crate) fn setup_card_for(
         return None;
     }
     let record = dragent_workspace_setup::registry::load_init(&state_dir(), worktree);
-    let ran_this = record.as_ref().is_some_and(|record| {
-        matches!(record.config_hash.as_deref(), Some(h) if h == hash || h == setup)
-    });
+    let ran_this = record.as_ref().is_some_and(
+        |record| matches!(record.config_hash.as_deref(), Some(h) if h == hash || h == setup),
+    );
     match record {
         Some(record) if ran_this && record.ok => None,
         Some(record) if ran_this => Some(SetupCardState::Failed {

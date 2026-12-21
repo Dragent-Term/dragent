@@ -334,15 +334,14 @@ impl WorkspaceView {
                 .find(|workspace| workspace.active_tab_id == self.active_workspace_tab_id)
                 .map(|workspace| workspace.root.clone());
             lp.scripts_collapsed = self.scripts_collapsed;
-            lp.dev_script_fallback = if lp.launch_profiles.is_empty()
-                && lp.project_actions.is_empty()
-            {
-                lp.scripts_root
-                    .as_deref()
-                    .and_then(crate::workspace::package_scripts::suggest_dev_script)
-            } else {
-                None
-            };
+            lp.dev_script_fallback =
+                if lp.launch_profiles.is_empty() && lp.project_actions.is_empty() {
+                    lp.scripts_root
+                        .as_deref()
+                        .and_then(crate::workspace::package_scripts::suggest_dev_script)
+                } else {
+                    None
+                };
             lp.theme = theme;
             // Repaint while any synced row needs animation. Static states
             // (idle, review) clear on focus-driven syncs instead.
@@ -375,7 +374,8 @@ impl WorkspaceView {
         // task detail panel without reopening the page. Unchanged lists
         // skip the repaint inside the setter.
         if self.tasks_open {
-            let projects = crate::workspace::tasks_host::project_refs_for_roots(&sidebar_project_roots);
+            let projects =
+                crate::workspace::tasks_host::project_refs_for_roots(&sidebar_project_roots);
             let page = self.tasks_view.clone();
             ctx.update_view(&page, |page, page_ctx| {
                 page.set_available_projects(projects, page_ctx)
@@ -457,7 +457,9 @@ impl WorkspaceView {
                         .into_iter()
                         .map(|root| {
                             let project =
-                                crate::workspace::project_naming::resolve_sidebar_project_root(&root);
+                                crate::workspace::project_naming::resolve_sidebar_project_root(
+                                    &root,
+                                );
                             (root, project)
                         })
                         .collect::<Vec<_>>()
@@ -515,7 +517,9 @@ impl WorkspaceView {
                     view.worktree_git_cache.insert(key.clone(), status);
                     if !unchanged {
                         let saved = view.worktree_git_cache.clone();
-                        crate::bg::detach(move || crate::workspace::worktree_status::save_statuses(&saved));
+                        crate::bg::detach(move || {
+                            crate::workspace::worktree_status::save_statuses(&saved)
+                        });
                     }
                     // A remembered branch is last run's: a different live
                     // one was switched while Dragent was closed, not now.
@@ -611,9 +615,9 @@ impl WorkspaceView {
                         // Ahead / behind the picked base, by commit count
                         // (cheap), from the first repo that has it.
                         if ahead_behind.is_none() {
-                            let base = selected
-                                .clone()
-                                .or_else(|| crate::workspace::project_naming::local_branch_name(&repo));
+                            let base = selected.clone().or_else(|| {
+                                crate::workspace::project_naming::local_branch_name(&repo)
+                            });
                             if let Some(base) = base {
                                 if let Some(output) = git(&[
                                     "rev-list",
@@ -941,9 +945,9 @@ pub(crate) fn refresh_sidebar_projects(
     let active_cwd = view.sidebar_context_root(ctx);
     if follows_terminal_cwd {
         // Git actions must use the same live directory as the Files panel.
-        view.git_panel_state.borrow_mut().cwd = active_cwd
-            .as_ref()
-            .map(|cwd| crate::workspace::project_sidebar::find_git_root(cwd).unwrap_or_else(|| cwd.clone()));
+        view.git_panel_state.borrow_mut().cwd = active_cwd.as_ref().map(|cwd| {
+            crate::workspace::project_sidebar::find_git_root(cwd).unwrap_or_else(|| cwd.clone())
+        });
     }
     // CWD changes must also invalidate folder-scoped search and Git history,
     // not just refresh the tree when switching tabs.
@@ -1035,7 +1039,12 @@ pub(crate) fn refresh_sidebar_projects(
                 return;
             }
             ctx.spawn(
-                async move { (root.clone(), crate::workspace::project_documents::discover(&root)) },
+                async move {
+                    (
+                        root.clone(),
+                        crate::workspace::project_documents::discover(&root),
+                    )
+                },
                 move |view, (root, index), ctx| {
                     if view.document_index_root != expected_root || root != expected_root {
                         log::debug!(
@@ -1407,4 +1416,3 @@ pub(crate) fn subscribe_terminal_pane(
         }
     });
 }
-

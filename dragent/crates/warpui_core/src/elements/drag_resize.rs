@@ -140,8 +140,10 @@ impl DragResizeElement {
         let (Some(origin), Some(size)) = (self.origin, self.size()) else {
             return false;
         };
-        ctx.visible_rect(origin, size)
-            .is_some_and(|rect| rect.dilate(Vector2F::splat(self.hit_slop)).contains_point(position))
+        ctx.visible_rect(origin, size).is_some_and(|rect| {
+            rect.dilate(Vector2F::splat(self.hit_slop))
+                .contains_point(position)
+        })
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, DragResizeState> {

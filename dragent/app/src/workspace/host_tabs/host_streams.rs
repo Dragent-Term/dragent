@@ -34,12 +34,22 @@ mod snapshot_tests {
     #[test]
     fn a_slow_machines_screen_is_asked_for_again() {
         let mut asked = 0;
-        let screen = patient_snapshot(|| false, |_| {
-            asked += 1;
-            if asked < 3 { Err("timed out".to_string()) } else { Ok("screen") }
-        });
+        let screen = patient_snapshot(
+            || false,
+            |_| {
+                asked += 1;
+                if asked < 3 {
+                    Err("timed out".to_string())
+                } else {
+                    Ok("screen")
+                }
+            },
+        );
         assert_eq!((screen, asked), (Ok("screen"), 3));
-        assert_eq!(patient_snapshot(|| false, |_| Err::<(), _>("gone".into())), Err("gone".into()));
+        assert_eq!(
+            patient_snapshot(|| false, |_| Err::<(), _>("gone".into())),
+            Err("gone".into())
+        );
     }
 
     #[test]

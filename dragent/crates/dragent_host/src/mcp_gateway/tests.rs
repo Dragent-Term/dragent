@@ -6,12 +6,12 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::http;
 use super::{
-    GatewayConfig, GatewayEndpoint, GatewayHandle, ResyncConfig, STATE_FILENAME, rotate_token_at,
-    start,
+    rotate_token_at, start, GatewayConfig, GatewayEndpoint, GatewayHandle, ResyncConfig,
+    STATE_FILENAME,
 };
 
 // ── A tiny upstream MCP server ───────────────────────────────────────────────
@@ -199,7 +199,12 @@ fn exchange(
     (status, body.to_string())
 }
 
-fn post(endpoint: &GatewayEndpoint, server: &str, token: Option<&str>, body: &str) -> (u16, String) {
+fn post(
+    endpoint: &GatewayEndpoint,
+    server: &str,
+    token: Option<&str>,
+    body: &str,
+) -> (u16, String) {
     exchange(
         endpoint,
         "POST",
@@ -211,7 +216,8 @@ fn post(endpoint: &GatewayEndpoint, server: &str, token: Option<&str>, body: &st
     )
 }
 
-const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#;
+const INITIALIZE: &str =
+    r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#;
 
 // ── Tests ───────────────────────────────────────────────────────────────────
 
@@ -224,7 +230,13 @@ fn a_request_without_the_session_token_is_refused() {
 
     assert_eq!(post(gateway.endpoint(), "weather", None, INITIALIZE).0, 401);
     assert_eq!(
-        post(gateway.endpoint(), "weather", Some("not-the-token"), INITIALIZE).0,
+        post(
+            gateway.endpoint(),
+            "weather",
+            Some("not-the-token"),
+            INITIALIZE
+        )
+        .0,
         401
     );
     assert!(upstream.seen().is_empty(), "nothing reached the server");
@@ -287,8 +299,14 @@ fn a_call_is_forwarded_with_dragents_credential_not_the_agents() {
     let seen = upstream.seen();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].method, "POST");
-    assert_eq!(seen[0].header("authorization"), Some("Bearer server-secret"));
-    assert!(seen[0].header("authorization") != Some(&format!("Bearer {}", gateway.endpoint().token)[..]));
+    assert_eq!(
+        seen[0].header("authorization"),
+        Some("Bearer server-secret")
+    );
+    assert!(
+        seen[0].header("authorization")
+            != Some(&format!("Bearer {}", gateway.endpoint().token)[..])
+    );
     assert_eq!(seen[0].body, INITIALIZE.as_bytes());
 
     std::fs::remove_dir_all(&dir).ok();
@@ -309,7 +327,13 @@ fn a_stored_oauth_token_is_used_and_never_needed_by_the_agent() {
     let gateway = start_gateway(&dir);
 
     assert_eq!(
-        post(gateway.endpoint(), "weather", Some(&gateway.endpoint().token), INITIALIZE).0,
+        post(
+            gateway.endpoint(),
+            "weather",
+            Some(&gateway.endpoint().token),
+            INITIALIZE
+        )
+        .0,
         200
     );
     assert_eq!(
@@ -348,7 +372,10 @@ fn a_server_that_needs_sign_in_says_where_to_do_it() {
 #[test]
 fn a_stdio_server_points_at_the_exec_wrapper() {
     let dir = scratch("stdio");
-    write_servers(&dir, json!({"files": {"command": "npx", "args": ["-y", "pkg"]}}));
+    write_servers(
+        &dir,
+        json!({"files": {"command": "npx", "args": ["-y", "pkg"]}}),
+    );
     let gateway = start_gateway(&dir);
 
     let (status, body) = post(
@@ -530,7 +557,10 @@ fn a_legacy_sse_endpoint_is_rewritten_to_the_gateway() {
         "text/event-stream",
         "event: endpoint\ndata: /message?sessionId=abc\n\n",
     );
-    write_servers(&dir, json!({"old": {"url": format!("{}/sse", upstream.url)}}));
+    write_servers(
+        &dir,
+        json!({"old": {"url": format!("{}/sse", upstream.url)}}),
+    );
     let gateway = start_gateway(&dir);
 
     let (status, body) = exchange(

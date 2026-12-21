@@ -45,7 +45,10 @@ pub(crate) enum Place {
     Here,
     /// On a remote machine, with the local port it is forwarded to once
     /// opened.
-    Machine { id: String, forwarded: Option<u16> },
+    Machine {
+        id: String,
+        forwarded: Option<u16>,
+    },
 }
 
 /// One running development server.
@@ -70,7 +73,11 @@ impl ServerRow {
             .map(|port| format!("localhost:{port}"))
             .collect::<Vec<_>>()
             .join(", ")];
-        if let Place::Machine { forwarded: Some(local), .. } = &self.place {
+        if let Place::Machine {
+            forwarded: Some(local),
+            ..
+        } = &self.place
+        {
             parts.push(format!("open on localhost:{local}"));
         }
         parts.extend(self.folder.clone());
@@ -121,7 +128,10 @@ pub(crate) fn render(
             AppIcon::Globe,
             if remote { "Servers" } else { "Local servers" },
             None,
-            EnvironmentTrailing::Running { count: rows.len(), open: !collapsed },
+            EnvironmentTrailing::Running {
+                count: rows.len(),
+                open: !collapsed,
+            },
             false,
             Some(WorkspaceAction::LocalServers(ServersAction::Toggle)),
         ));
@@ -132,10 +142,14 @@ pub(crate) fn render(
         return block
             .with_child(
                 Container::new(
-                    Text::new("No servers running".to_string(), cx.ui_font, crate::theme::type_scale::small())
-                        .with_color(theme.disabled_text())
-                        .soft_wrap(false)
-                        .finish(),
+                    Text::new(
+                        "No servers running".to_string(),
+                        cx.ui_font,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.disabled_text())
+                    .soft_wrap(false)
+                    .finish(),
                 )
                 // Under the row's label.
                 .with_padding_left(36.0)
@@ -173,7 +187,10 @@ pub(crate) fn render(
 /// A green "running" dot with a soft halo, as wide as a row's icon.
 fn running_dot(green: ColorU) -> Box<dyn Element> {
     let core = Container::new(
-        ConstrainedBox::new(Empty::new().finish()).with_width(4.0).with_height(4.0).finish(),
+        ConstrainedBox::new(Empty::new().finish())
+            .with_width(4.0)
+            .with_height(4.0)
+            .finish(),
     )
     .with_background_color(green)
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(2.0)))
@@ -183,7 +200,10 @@ fn running_dot(green: ColorU) -> Box<dyn Element> {
         .with_background_color(ColorU::new(green.r, green.g, green.b, 64))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
         .finish();
-    Container::new(halo).with_padding_left(4.0).with_padding_right(4.0).finish()
+    Container::new(halo)
+        .with_padding_left(4.0)
+        .with_padding_right(4.0)
+        .finish()
 }
 
 fn server_row(cx: &EnvRowCtx<'_>, prefix: &str, server: &ServerRow) -> Box<dyn Element> {
@@ -193,7 +213,13 @@ fn server_row(cx: &EnvRowCtx<'_>, prefix: &str, server: &ServerRow) -> Box<dyn E
     let states = cx.mouse_states;
     let port = server.ports.first().copied().unwrap_or_default();
     let key = format!("{prefix}_server_{}_{port}", server.pid);
-    let mouse = |key: &str| states.borrow_mut().entry(key.to_string()).or_default().clone();
+    let mouse = |key: &str| {
+        states
+            .borrow_mut()
+            .entry(key.to_string())
+            .or_default()
+            .clone()
+    };
     let stop_mouse = mouse(&format!("{key}_stop"));
     let label = server.label.clone();
     let detail = server.detail();
@@ -201,10 +227,15 @@ fn server_row(cx: &EnvRowCtx<'_>, prefix: &str, server: &ServerRow) -> Box<dyn E
     let (open, stop) = match &server.place {
         Place::Here => (
             WorkspaceAction::LocalServers(ServersAction::Open { port }),
-            Some(WorkspaceAction::LocalServers(ServersAction::Stop { pid: server.pid })),
+            Some(WorkspaceAction::LocalServers(ServersAction::Stop {
+                pid: server.pid,
+            })),
         ),
         Place::Machine { id, forwarded } => (
-            WorkspaceAction::OpenRemoteServer { machine_id: id.clone(), port },
+            WorkspaceAction::OpenRemoteServer {
+                machine_id: id.clone(),
+                port,
+            },
             forwarded.map(|_| WorkspaceAction::StopRemoteServerForward {
                 machine_id: id.clone(),
                 port,
@@ -229,8 +260,16 @@ fn server_row(cx: &EnvRowCtx<'_>, prefix: &str, server: &ServerRow) -> Box<dyn E
                     1.0,
                     Flex::column()
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                        .with_child(line(label.clone(), crate::theme::type_scale::body(), theme.main_text()))
-                        .with_child(line(detail.clone(), crate::theme::type_scale::small(), theme.disabled_text()))
+                        .with_child(line(
+                            label.clone(),
+                            crate::theme::type_scale::body(),
+                            theme.main_text(),
+                        ))
+                        .with_child(line(
+                            detail.clone(),
+                            crate::theme::type_scale::small(),
+                            theme.disabled_text(),
+                        ))
                         .finish(),
                 )
                 .finish(),
@@ -240,7 +279,11 @@ fn server_row(cx: &EnvRowCtx<'_>, prefix: &str, server: &ServerRow) -> Box<dyn E
                 Hoverable::new(stop_mouse.clone(), move |state| {
                     Container::new(render_icon(
                         AppIcon::Square,
-                        if state.is_hovered() { theme.ui_red() } else { theme.disabled_text() },
+                        if state.is_hovered() {
+                            theme.ui_red()
+                        } else {
+                            theme.disabled_text()
+                        },
                         12.0,
                     ))
                     .with_uniform_padding(4.0)
@@ -278,7 +321,11 @@ fn server_row(cx: &EnvRowCtx<'_>, prefix: &str, server: &ServerRow) -> Box<dyn E
 }
 
 impl WorkspaceView {
-    pub(crate) fn handle_servers_action(&mut self, action: &ServersAction, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn handle_servers_action(
+        &mut self,
+        action: &ServersAction,
+        ctx: &mut ViewContext<Self>,
+    ) {
         match action {
             ServersAction::Toggle => self.servers_ui.collapsed = !self.servers_ui.collapsed,
             ServersAction::Open { port } => {
@@ -323,7 +370,13 @@ mod tests {
         };
         assert_eq!(row.detail(), "localhost:3000, localhost:3001 · web");
         row.ports.truncate(1);
-        row.place = Place::Machine { id: "m".into(), forwarded: Some(41001) };
-        assert_eq!(row.detail(), "localhost:3000 · open on localhost:41001 · web");
+        row.place = Place::Machine {
+            id: "m".into(),
+            forwarded: Some(41001),
+        };
+        assert_eq!(
+            row.detail(),
+            "localhost:3000 · open on localhost:41001 · web"
+        );
     }
 }

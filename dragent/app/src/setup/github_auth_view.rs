@@ -56,8 +56,12 @@ pub fn render_git_auth_view(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(12.0)
             .with_child(Box::new(
-                Text::new(code.to_string(), ui_font, crate::theme::type_scale::headline())
-                    .with_color(theme.accent),
+                Text::new(
+                    code.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::headline(),
+                )
+                .with_color(theme.accent),
             ))
             .with_child(Box::new(
                 Text::new(
@@ -148,8 +152,12 @@ pub fn render_git_auth_view(
     if device_code.is_some() {
         if let Some(message) = message {
             body = body.with_child(Box::new(
-                Text::new(message.to_string(), ui_font, crate::theme::type_scale::body())
-                    .with_color(theme.ansi(3)),
+                Text::new(
+                    message.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.ansi(3)),
             ));
         }
     }

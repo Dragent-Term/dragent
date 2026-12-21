@@ -105,10 +105,7 @@ fn isolated_project_actions_settle_and_bind() {
 
         // A provider hook reports the turn finished (the sidebar poll's
         // event): the run_on_settle action gets its terminal exactly once.
-        let finish = super::action::WorkspaceAction::AgentTurnSettled {
-            pane,
-            at_ms: 1_000,
-        };
+        let finish = super::action::WorkspaceAction::AgentTurnSettled { pane, at_ms: 1_000 };
         workspace.update(&mut app, |view, ctx| view.handle_action(&finish, ctx));
         let runs = workspace.read(&app, |view, _| view.project_action_runs.clone());
         assert_eq!(runs.len(), 1, "{runs:?}");
@@ -164,9 +161,10 @@ fn isolated_project_actions_settle_and_bind() {
             super::bindings::register_script_bindings(ctx, &["bound".to_string()]);
             ctx.set_custom_trigger(
                 "script.bound.run".to_string(),
-                warpui::keymap::Trigger::Keystrokes(vec![
-                    warpui::keymap::Keystroke::parse("ctrl-alt-shift-Y").unwrap(),
-                ]),
+                warpui::keymap::Trigger::Keystrokes(vec![warpui::keymap::Keystroke::parse(
+                    "ctrl-alt-shift-Y",
+                )
+                .unwrap()]),
             );
         });
         let chord = warpui::keymap::Keystroke::parse("ctrl-alt-shift-Y").unwrap();
@@ -175,9 +173,9 @@ fn isolated_project_actions_settle_and_bind() {
             .unwrap();
         assert!(handled, "the action's chord wasn't matched");
         assert!(
-            workspace
-                .read(&app, |view, _| view.project_action_runs
-                    .contains_key(&(root.clone(), "bound".to_string()))),
+            workspace.read(&app, |view, _| view
+                .project_action_runs
+                .contains_key(&(root.clone(), "bound".to_string()))),
             "the bound chord didn't run the action"
         );
         assert!(

@@ -17,9 +17,9 @@ impl WorkspaceView {
                     .ok()
                     .filter(|output| output.status.success())?;
                 Some(
-                    crate::workspace::project_naming::parse_worktree_list(&String::from_utf8_lossy(
-                        &output.stdout,
-                    ))
+                    crate::workspace::project_naming::parse_worktree_list(
+                        &String::from_utf8_lossy(&output.stdout),
+                    )
                     .into_iter()
                     .map(|(path, branch)| crate::workspace::action::PromptWorktree { path, branch })
                     .collect::<Vec<_>>(),

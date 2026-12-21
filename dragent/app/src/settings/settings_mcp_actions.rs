@@ -110,8 +110,7 @@ impl SettingsView {
                 if names.is_empty() {
                     return;
                 }
-                self.mcp_status_message =
-                    Some(format!("Reconnecting {} server(s)…", names.len()));
+                self.mcp_status_message = Some(format!("Reconnecting {} server(s)…", names.len()));
                 let tx = self.mcp_reconnect_tx.clone();
                 for name in names {
                     let tx = tx.clone();
@@ -196,7 +195,9 @@ impl SettingsView {
                     }
                 };
                 for name in remove {
-                    self.app_settings.mcp_servers.retain(|server| &server.name != name);
+                    self.app_settings
+                        .mcp_servers
+                        .retain(|server| &server.name != name);
                     self.app_settings.plugin.consents.remove(name);
                     clear_mcp_token_file(name);
                     drop_live(name);

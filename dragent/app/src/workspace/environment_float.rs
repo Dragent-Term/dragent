@@ -151,9 +151,9 @@ impl WorkspaceView {
         // Only the summary's own bordered card shows: no second card, fill
         // or shadow around it.
         let card = ConstrainedBox::new(self.render_environment_home(app, theme))
-        .with_width(ENVIRONMENT_WIDTH)
-        .with_max_height(available_height)
-        .finish();
+            .with_width(ENVIRONMENT_WIDTH)
+            .with_max_height(available_height)
+            .finish();
         let card = EventHandler::new(card)
             .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
             .finish();
@@ -172,8 +172,10 @@ impl WorkspaceView {
             .finish(),
         )
         .on_left_mouse_down(move |event_ctx, _, _| {
-            event_ctx
-                .dispatch_typed_action_for(workspace_view_id, WorkspaceAction::ToggleEnvironmentOverlay);
+            event_ctx.dispatch_typed_action_for(
+                workspace_view_id,
+                WorkspaceAction::ToggleEnvironmentOverlay,
+            );
             DispatchEventResult::StopPropagation
         })
         .on_scroll_wheel(|_, _, _, _, _, _| DispatchEventResult::PropagateToParent)

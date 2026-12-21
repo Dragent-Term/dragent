@@ -29,7 +29,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
         .map(str::to_string)
     {
         if entry.name.eq_ignore_ascii_case("github") {
-            environment.entry("GITHUB_TOKEN".into()).or_insert(token.clone());
+            environment
+                .entry("GITHUB_TOKEN".into())
+                .or_insert(token.clone());
         }
         for value in environment.values_mut() {
             if value.is_empty() {
@@ -95,8 +97,14 @@ mod tests {
             entry("web", "sse", true),
         ];
         assert_eq!(server_named(&entries, "files").unwrap().name, "files");
-        assert!(server_named(&entries, "off").unwrap_err().contains("turned off"));
-        assert!(server_named(&entries, "web").unwrap_err().contains("remote server"));
-        assert!(server_named(&entries, "missing").unwrap_err().contains("No MCP server named"));
+        assert!(server_named(&entries, "off")
+            .unwrap_err()
+            .contains("turned off"));
+        assert!(server_named(&entries, "web")
+            .unwrap_err()
+            .contains("remote server"));
+        assert!(server_named(&entries, "missing")
+            .unwrap_err()
+            .contains("No MCP server named"));
     }
 }

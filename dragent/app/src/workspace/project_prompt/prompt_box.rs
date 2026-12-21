@@ -49,7 +49,10 @@ pub(crate) fn prompt_box(
             .finish(),
     )
     .on_left_mouse_down(move |ctx, _app, position| {
-        ctx.dispatch_typed_action_for(editor_id, crate::workspace::InputEditorAction::ClickAt(position));
+        ctx.dispatch_typed_action_for(
+            editor_id,
+            crate::workspace::InputEditorAction::ClickAt(position),
+        );
         DispatchEventResult::StopPropagation
     })
     // Enter sends; Shift+Enter is the editor's newline.
@@ -320,10 +323,14 @@ pub(crate) fn prompt_box(
                 .with_spacing(5.0)
                 .with_child(render_icon(AppIcon::Lock, fg, 12.0))
                 .with_child(
-                    Text::new(access_label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                        .with_color(fg)
-                        .with_style(Properties::default().weight(Weight::Medium))
-                        .finish(),
+                    Text::new(
+                        access_label.clone(),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(fg)
+                    .with_style(Properties::default().weight(Weight::Medium))
+                    .finish(),
                 )
                 .with_child(render_icon(
                     AppIcon::ChevronDown,
@@ -645,11 +652,15 @@ pub(super) fn selector_chip(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                            .with_color(color)
-                            .soft_wrap(false)
-                            .with_clip(ClipConfig::ellipsis())
-                            .finish(),
+                        Text::new(
+                            label.clone(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(color)
+                        .soft_wrap(false)
+                        .with_clip(ClipConfig::ellipsis())
+                        .finish(),
                     )
                     .finish(),
                 )
@@ -805,11 +816,15 @@ pub(super) fn attachment_chip(
                 .with_child(leading)
                 .with_child(
                     ConstrainedBox::new(
-                        Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                            .with_color(theme.main_text())
-                            .soft_wrap(false)
-                            .with_clip(ClipConfig::ellipsis())
-                            .finish(),
+                        Text::new(
+                            label.clone(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.main_text())
+                        .soft_wrap(false)
+                        .with_clip(ClipConfig::ellipsis())
+                        .finish(),
                     )
                     .with_max_width(220.0)
                     .finish(),
@@ -892,4 +907,3 @@ pub(super) fn context_chip(
     .finish();
     SavePosition::new(trigger, &key_owned).finish()
 }
-

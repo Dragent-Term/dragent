@@ -516,9 +516,13 @@ impl TerminalView {
                 }
                 inner = inner.with_child(Box::new(Expanded::new(
                     1.0,
-                    Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                        .with_color(color)
-                        .finish(),
+                    Text::new(
+                        label.clone(),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(color)
+                    .finish(),
                 )));
                 let mut row = Container::new(inner.finish())
                     .with_padding_left(8.0)

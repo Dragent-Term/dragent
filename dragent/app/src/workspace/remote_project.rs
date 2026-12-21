@@ -48,7 +48,10 @@ impl MachineAgents {
     pub fn agents(&self) -> std::collections::HashSet<super::PromptAgent> {
         super::PromptAgent::ALL
             .into_iter()
-            .filter(|agent| *agent == super::PromptAgent::Dragent || agent.cli().is_some_and(|cli| self.has(cli)))
+            .filter(|agent| {
+                *agent == super::PromptAgent::Dragent
+                    || agent.cli().is_some_and(|cli| self.has(cli))
+            })
             .collect()
     }
 
@@ -119,7 +122,11 @@ impl WorkspaceView {
         });
     }
 
-    pub(crate) fn handle_remote_action(&mut self, action: &RemoteAction, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn handle_remote_action(
+        &mut self,
+        action: &RemoteAction,
+        ctx: &mut ViewContext<Self>,
+    ) {
         match action {
             RemoteAction::Open(project_id) => self.open_remote_project(project_id, ctx),
             RemoteAction::Connect(machine_id) => {
@@ -160,9 +167,9 @@ impl WorkspaceView {
             RemoteAction::RunToolJob { machine_id, job } => {
                 self.run_remote_tool_job(machine_id, job.clone(), ctx)
             }
-            RemoteAction::PlainSsh {
-                title, command, ..
-            } => self.open_plain_ssh_terminal(title, command, ctx),
+            RemoteAction::PlainSsh { title, command, .. } => {
+                self.open_plain_ssh_terminal(title, command, ctx)
+            }
             RemoteAction::RestartRuntime(machine_id) => {
                 let store = MachinesStore::handle(ctx);
                 let machine_id = machine_id.clone();
@@ -203,7 +210,11 @@ impl WorkspaceView {
     }
 
     /// The agents on `root`'s machine, when `root` is a remote project.
-    pub(crate) fn machine_agents(&self, root: Option<&std::path::Path>, app: &warpui::AppContext) -> Option<MachineAgents> {
+    pub(crate) fn machine_agents(
+        &self,
+        root: Option<&std::path::Path>,
+        app: &warpui::AppContext,
+    ) -> Option<MachineAgents> {
         let remote = crate::remote_fs::resolve(root?)?;
         let store = MachinesStore::handle(app);
         Some(store.read(app, |s, _| {
@@ -212,13 +223,18 @@ impl WorkspaceView {
                 .map(|m| m.name().to_string())
                 .unwrap_or_else(|| remote.machine_id.clone());
             let connection = s.connection(&remote.machine_id);
-            let tools = connection.and_then(|c| c.environment.as_ref()).map(|e| e.tools.clone());
+            let tools = connection
+                .and_then(|c| c.environment.as_ref())
+                .map(|e| e.tools.clone());
             let reports = connection.map(|c| c.reports.clone()).unwrap_or_default();
             let installed = tools
                 .iter()
                 .flatten()
                 .filter(|(name, found)| {
-                    *found && reports.get(name).is_none_or(|r| r.status != dragent_host::development::ToolStatus::Broken)
+                    *found
+                        && reports.get(name).is_none_or(|r| {
+                            r.status != dragent_host::development::ToolStatus::Broken
+                        })
                 })
                 .map(|(name, _)| name.clone())
                 .collect();
@@ -226,7 +242,9 @@ impl WorkspaceView {
                 .iter()
                 .filter_map(|(name, report)| {
                     let words = match report.pin.as_ref()? {
-                        dragent_host::development::ToolPin::Path(path) => dragent_host::remote::quote(path),
+                        dragent_host::development::ToolPin::Path(path) => {
+                            dragent_host::remote::quote(path)
+                        }
                         dragent_host::development::ToolPin::Command(command) => command.clone(),
                     };
                     Some((name.clone(), words))
@@ -235,7 +253,8 @@ impl WorkspaceView {
             MachineAgents {
                 machine_id: remote.machine_id.clone(),
                 machine,
-                checked: tools.is_some() && s.status(&remote.machine_id) == MachineStatus::Connected,
+                checked: tools.is_some()
+                    && s.status(&remote.machine_id) == MachineStatus::Connected,
                 installed,
                 chosen,
             }
@@ -243,25 +262,44 @@ impl WorkspaceView {
     }
 
     /// Why `executable` can't start on the project's machine, if it can't.
-    pub(crate) fn machine_agent_problem(&mut self, machine: &MachineAgents, executable: &str, label: &str, ctx: &mut ViewContext<Self>) -> Option<String> {
+    pub(crate) fn machine_agent_problem(
+        &mut self,
+        machine: &MachineAgents,
+        executable: &str,
+        label: &str,
+        ctx: &mut ViewContext<Self>,
+    ) -> Option<String> {
         if !machine.checked {
             let id = machine.machine_id.clone();
             self.ensure_machine(&id, ctx);
-            return Some(format!("{} isn't connected. Dragent is connecting it; try again in a moment.", machine.machine));
+            return Some(format!(
+                "{} isn't connected. Dragent is connecting it; try again in a moment.",
+                machine.machine
+            ));
         }
         (!machine.has(executable)).then(|| {
-            format!("{label} isn't installed on {}. Choose it in the agent menu to install it there.", machine.machine)
+            format!(
+                "{label} isn't installed on {}. Choose it in the agent menu to install it there.",
+                machine.machine
+            )
         })
     }
 
     /// Install an agent on a remote project's machine (the agent menu's
     /// Install on a remote project).
-    pub(crate) fn install_agent_on_machine(&mut self, machine: &MachineAgents, agent: super::PromptAgent, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn install_agent_on_machine(
+        &mut self,
+        machine: &MachineAgents,
+        agent: super::PromptAgent,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let Some(cli) = agent.cli() else {
             return;
         };
         let store = MachinesStore::handle(ctx);
-        let os = store.read(ctx, |s, _| s.connection(&machine.machine_id).map(|c| c.os()));
+        let os = store.read(ctx, |s, _| {
+            s.connection(&machine.machine_id).map(|c| c.os())
+        });
         let Some(method) = os.and_then(|os| tool_catalog::recommended(cli, os)) else {
             self.project_start_error = Some(format!(
                 "Dragent can't install {} on {} automatically.",
@@ -271,13 +309,22 @@ impl WorkspaceView {
             ctx.notify();
             return;
         };
-        let job = ToolJob::new(JobKind::Install, vec![cli.to_string()], method.install, method.may_elevate);
+        let job = ToolJob::new(
+            JobKind::Install,
+            vec![cli.to_string()],
+            method.install,
+            method.may_elevate,
+        );
         let id = machine.machine_id.clone();
         self.run_remote_tool_job(&id, job, ctx);
     }
 
     /// The local root of a saved remote project.
-    fn remote_project_root(&self, project_id: &str, app: &warpui::AppContext) -> Option<(String, PathBuf)> {
+    fn remote_project_root(
+        &self,
+        project_id: &str,
+        app: &warpui::AppContext,
+    ) -> Option<(String, PathBuf)> {
         let store = MachinesStore::handle(app);
         store.read(app, |s, _| {
             let project = s.project(project_id)?;
@@ -323,8 +370,11 @@ impl WorkspaceView {
     }
 
     pub(crate) fn attach_remote_session_at_project(
-        &mut self, machine_id: &str, session: dragent_host::TerminalSession,
-        project: Option<PathBuf>, ctx: &mut ViewContext<Self>,
+        &mut self,
+        machine_id: &str,
+        session: dragent_host::TerminalSession,
+        project: Option<PathBuf>,
+        ctx: &mut ViewContext<Self>,
     ) {
         let store = MachinesStore::handle(ctx);
         let project_root = store.read(ctx, |s, _| {
@@ -435,7 +485,9 @@ impl WorkspaceView {
         };
         let store = MachinesStore::handle(ctx);
         let machine = store
-            .read(ctx, |s, _| s.machine(machine_id).map(|m| m.name().to_string()))
+            .read(ctx, |s, _| {
+                s.machine(machine_id).map(|m| m.name().to_string())
+            })
             .unwrap_or_else(|| machine_id.to_string());
         let job = RemoteToolJob {
             machine_id: machine_id.to_string(),
@@ -446,10 +498,16 @@ impl WorkspaceView {
         self.start_remote_tool_job(job, &home, ctx);
     }
 
-    fn start_remote_tool_job(&mut self, job: RemoteToolJob, home: &str, ctx: &mut ViewContext<Self>) {
+    fn start_remote_tool_job(
+        &mut self,
+        job: RemoteToolJob,
+        home: &str,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let home = crate::remote_fs::alias(&job.machine_id, home);
         crate::remote_fs::ensure_stand_in(&home);
-        let (terminal, generation) = self.create_installer_terminal(Some(home), &job.job.command, ctx);
+        let (terminal, generation) =
+            self.create_installer_terminal(Some(home), &job.job.command, ctx);
         // Set after the helper: it closes any previous installer, which
         // clears the subject being replaced.
         self.remote_tool_install = Some(job);
@@ -702,9 +760,14 @@ mod machine_agent_tests {
             machine_id: "m".into(),
             machine: "Build box".into(),
             checked: true,
-            installed: ["claude".to_string(), "codex".to_string()].into_iter().collect(),
+            installed: ["claude".to_string(), "codex".to_string()]
+                .into_iter()
+                .collect(),
             chosen: [
-                ("claude".to_string(), "'/opt/claude beta/bin/claude'".to_string()),
+                (
+                    "claude".to_string(),
+                    "'/opt/claude beta/bin/claude'".to_string(),
+                ),
                 ("codex".to_string(), "npx -y @openai/codex".to_string()),
             ]
             .into_iter()

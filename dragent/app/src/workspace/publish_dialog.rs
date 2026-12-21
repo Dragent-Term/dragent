@@ -461,10 +461,14 @@ fn repository_step(
                 12.0,
             ))
             .with_child(
-                Text::new("Advanced".to_string(), ui, crate::theme::type_scale::small())
-                    .with_color(color)
-                    .with_style(Properties::default().weight(Weight::Medium))
-                    .finish(),
+                Text::new(
+                    "Advanced".to_string(),
+                    ui,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(color)
+                .with_style(Properties::default().weight(Weight::Medium))
+                .finish(),
             )
             .finish()
     })

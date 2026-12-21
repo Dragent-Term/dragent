@@ -397,7 +397,12 @@ pub fn build_block_filter_bar(
         .with_spacing(7.0)
         .with_child(Box::new(Expanded::new(1.0, search_field)))
         .with_child(Box::new(
-            Text::new(count_text, crate::fonts::ui_role(mono), crate::theme::type_scale::caption()).with_color(count_color),
+            Text::new(
+                count_text,
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::caption(),
+            )
+            .with_color(count_color),
         ))
         .with_child(previous_match)
         .with_child(next_match)
@@ -476,7 +481,12 @@ fn block_menu_item(
             .with_spacing(9.0)
             .with_child(render_icon(icon, fg, 12.0))
             .with_child(Box::new(
-                Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body()).with_color(fg),
+                Text::new(
+                    label.clone(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(fg),
             ))
             .finish();
         Container::new(row)
@@ -697,13 +707,17 @@ pub fn render_fix_button(
         };
 
         Container::new(
-            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                .with_color(label_color)
-                .with_style(warpui::fonts::Properties {
-                    weight: warpui::fonts::Weight::Medium,
-                    ..Default::default()
-                })
-                .finish(),
+            Text::new(
+                label.to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::body(),
+            )
+            .with_color(label_color)
+            .with_style(warpui::fonts::Properties {
+                weight: warpui::fonts::Weight::Medium,
+                ..Default::default()
+            })
+            .finish(),
         )
         .with_padding_left(8.0)
         .with_padding_right(8.0)
@@ -861,8 +875,12 @@ pub fn build_block_header_widget(
     };
     if let Some(ms) = live_duration_ms {
         right_side = right_side.with_child(Box::new(
-            Text::new(format_duration(ms), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                .with_color(theme.disabled_text()),
+            Text::new(
+                format_duration(ms),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
+            )
+            .with_color(theme.disabled_text()),
         ));
     }
 
@@ -896,13 +914,17 @@ pub fn build_block_header_widget(
         let badge_bg = ColorU::new(stripe.r, stripe.g, stripe.b, 31);
         let badge_border = ColorU::new(stripe.r, stripe.g, stripe.b, 56);
         let badge_el = Container::new(
-            Text::new(badge_text.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                .with_color(stripe)
-                .with_style(Properties {
-                    weight: Weight::Semibold,
-                    ..Default::default()
-                })
-                .finish(),
+            Text::new(
+                badge_text.to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
+            )
+            .with_color(stripe)
+            .with_style(Properties {
+                weight: Weight::Semibold,
+                ..Default::default()
+            })
+            .finish(),
         )
         .with_padding_left(7.0)
         .with_padding_right(7.0)

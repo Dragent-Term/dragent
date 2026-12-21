@@ -227,9 +227,7 @@ mod tests {
         let started = Instant::now();
         let _ = probe_login_environment(&shell);
         let probe_time = started.elapsed();
-        eprintln!(
-            "[login-env] probe={probe_time:?} cached_50={cached_total:?}"
-        );
+        eprintln!("[login-env] probe={probe_time:?} cached_50={cached_total:?}");
         assert!(
             cached_total < probe_time,
             "50 cached reads ({cached_total:?}) must beat one probe ({probe_time:?})"

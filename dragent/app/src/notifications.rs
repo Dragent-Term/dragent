@@ -368,9 +368,18 @@ const SUMMARY_CHARS: usize = 160;
 /// the agent's icon by the name before the " · "), saying what happened in
 /// a short sentence. A finished turn says what the agent replied, its first
 /// line, so the notification is worth reading without opening anything.
-pub fn agent_alert(agent: &str, workspace: &str, kind: Kind, reply: Option<&str>) -> (String, String) {
+pub fn agent_alert(
+    agent: &str,
+    workspace: &str,
+    kind: Kind,
+    reply: Option<&str>,
+) -> (String, String) {
     let workspace = workspace.trim();
-    let title = if workspace.is_empty() { agent.to_string() } else { format!("{agent} · {workspace}") };
+    let title = if workspace.is_empty() {
+        agent.to_string()
+    } else {
+        format!("{agent} · {workspace}")
+    };
     let body = match kind {
         Kind::AgentNeedsYou => "Wants your permission to continue".to_string(),
         Kind::AgentError => "Stopped with an error".to_string(),
@@ -411,7 +420,8 @@ pub fn pane_alert_data(pane: uuid::Uuid) -> String {
 
 /// The pane a clicked agent alert is about.
 pub fn pane_from_alert(data: &str) -> Option<&str> {
-    data.strip_prefix(PANE_ALERT_PREFIX).filter(|id| !id.is_empty())
+    data.strip_prefix(PANE_ALERT_PREFIX)
+        .filter(|id| !id.is_empty())
 }
 
 pub fn notify<V: warpui::View>(
@@ -496,17 +506,38 @@ mod tests {
     #[test]
     fn an_agents_alert_names_agent_and_workspace_and_says_what_happened() {
         let (title, body) = agent_alert("Claude Code", "fix-auth", Kind::AgentNeedsYou, None);
-        assert_eq!((title.as_str(), body.as_str()), ("Claude Code · fix-auth", "Wants your permission to continue"));
-        assert_eq!(agent_alert("Codex", "  ", Kind::AgentError, None), ("Codex".into(), "Stopped with an error".into()));
+        assert_eq!(
+            (title.as_str(), body.as_str()),
+            (
+                "Claude Code · fix-auth",
+                "Wants your permission to continue"
+            )
+        );
+        assert_eq!(
+            agent_alert("Codex", "  ", Kind::AgentError, None),
+            ("Codex".into(), "Stopped with an error".into())
+        );
         // A finished turn quotes the first line of prose it replied.
         let reply = "## Summary\n\n**Fixed** the `login` redirect loop.\n\n- Changed router.ts";
-        assert_eq!(agent_alert("Codex", "web", Kind::AgentFinished, Some(reply)).1, "Fixed the login redirect loop.");
-        assert_eq!(agent_alert("Codex", "web", Kind::AgentFinished, Some("```\n")).1, "Finished · ready for your review");
-        assert_eq!(agent_alert("Codex", "web", Kind::AgentFinished, None).1, "Finished · ready for your review");
+        assert_eq!(
+            agent_alert("Codex", "web", Kind::AgentFinished, Some(reply)).1,
+            "Fixed the login redirect loop."
+        );
+        assert_eq!(
+            agent_alert("Codex", "web", Kind::AgentFinished, Some("```\n")).1,
+            "Finished · ready for your review"
+        );
+        assert_eq!(
+            agent_alert("Codex", "web", Kind::AgentFinished, None).1,
+            "Finished · ready for your review"
+        );
         // Long replies are cut at a word.
         let long = format!("{} end", "word ".repeat(60));
         let body = agent_alert("Amp", "w", Kind::AgentFinished, Some(&long)).1;
-        assert!(body.ends_with("word…") && body.chars().count() <= SUMMARY_CHARS + 1, "{body}");
+        assert!(
+            body.ends_with("word…") && body.chars().count() <= SUMMARY_CHARS + 1,
+            "{body}"
+        );
     }
 
     #[test]
@@ -552,9 +583,8 @@ mod tests {
     #[test]
     fn loud_medium_and_quiet_play_at_40_30_and_20_percent() {
         use crate::settings::pages::notifications::VOLUMES;
-        let gain_of = |name: &str| {
-            gain(VOLUMES.iter().find(|(label, _)| *label == name).unwrap().1)
-        };
+        let gain_of =
+            |name: &str| gain(VOLUMES.iter().find(|(label, _)| *label == name).unwrap().1);
         assert!((gain_of("Loud") - 0.40).abs() < 1e-6);
         assert!((gain_of("Medium") - 0.30).abs() < 1e-6);
         assert!((gain_of("Quiet") - 0.20).abs() < 1e-6);

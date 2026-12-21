@@ -32,9 +32,9 @@ use super::left_panel::{
     SidebarDropDestination, SidebarSortMode, TabData, FONT_MENU_SECTION,
 };
 use super::panel_nav::{menu_item, menu_separator, render_color_strip};
+use super::panel_tabs::{render_tab_menu, worktree_hover_card};
 use super::sidebar::{tab_color_options, SidebarFocus, SidebarViewMode};
 use super::WorkspaceAction;
-use super::panel_tabs::{render_tab_menu, worktree_hover_card};
 
 /// Sample tabs for the pin/menu previews.
 fn preview_tab(id: usize, label: &str, cwd: &str, project: &str, branch: &str) -> TabData {

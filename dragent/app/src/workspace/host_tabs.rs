@@ -899,9 +899,7 @@ impl WorkspaceView {
                         .clone()
                         // A remote stand-in may have no local folder; its
                         // machine decides, so remote roots stay.
-                        .filter(|root| {
-                            crate::remote_fs::is_remote(root) || root.is_dir()
-                        })
+                        .filter(|root| crate::remote_fs::is_remote(root) || root.is_dir())
                         .unwrap_or_else(|| reattach.cwd.clone()),
                     cwd: reattach.cwd.clone(),
                     env: env.clone(),
@@ -1293,5 +1291,4 @@ impl WorkspaceView {
             fresh,
         }
     }
-
 }

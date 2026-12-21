@@ -127,7 +127,9 @@ impl AgentSession {
     /// A failed resume is not a crash: resuming again would fail again.
     pub fn crashed(&self) -> bool {
         !self.active
-            && self.last_exit_code.is_some_and(|code| code != 0 && !quit_with_ctrl_c(code))
+            && self
+                .last_exit_code
+                .is_some_and(|code| code != 0 && !quit_with_ctrl_c(code))
             && !self.resume_failed()
             && self.used
             && self.resume_options.is_some()
@@ -1466,13 +1468,13 @@ fn apply_hook(
     Ok(())
 }
 
-pub use crate::agent_launch::run_if_requested;
-pub(crate) use crate::agent_launch::program;
 #[cfg(test)]
 pub(crate) use crate::agent_capture::{
     claude_dragent_tools, codex_capture_config, codex_dragent_args, codex_probe_args,
     config_rejection_in, strip_injected,
 };
+pub(crate) use crate::agent_launch::program;
+pub use crate::agent_launch::run_if_requested;
 #[cfg(test)]
 pub(crate) use crate::agent_launch::{npm_shim_target, resolve_program};
 

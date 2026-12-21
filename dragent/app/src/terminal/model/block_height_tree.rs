@@ -28,9 +28,6 @@ use crate::terminal::model::block::{live_primary_line_count, Block};
 // ~26px icon buttons + border).
 // Block-size constants moved to the shared `dragent_viewer` model layer; kept
 // re-exported here so existing `block_height_tree::…` paths still resolve.
-pub use crate::terminal::model::{
-    BLOCK_HEADER_HEIGHT_PX, COMPLETED_BLOCK_MAX_LINES, LIVE_BLOCK_MAX_RENDER_LINES,
-};
 /// Bottom padding INSIDE every command or agent card, for the normal and
 /// compact spacing modes. It is part of each block's indexed height (and
 /// painted with the block's own background), rather than a gap between
@@ -40,6 +37,9 @@ pub use crate::terminal::model::{
 /// settings UI) and are re-exported here.
 pub use crate::console::editor_settings::{
     BLOCK_BOTTOM_PADDING_COMPACT_PX, BLOCK_BOTTOM_PADDING_PX,
+};
+pub use crate::terminal::model::{
+    BLOCK_HEADER_HEIGHT_PX, COMPLETED_BLOCK_MAX_LINES, LIVE_BLOCK_MAX_RENDER_LINES,
 };
 
 const CARD_BODY_PADDING: f32 = 40.0;
@@ -223,9 +223,7 @@ impl EntryPositions {
                 BlockListEntry::Block { block_id, .. } => {
                     positions.blocks.entry(*block_id).or_insert(index);
                 }
-                BlockListEntry::AgentBlock {
-                    agent_block_id, ..
-                } => {
+                BlockListEntry::AgentBlock { agent_block_id, .. } => {
                     positions.agents.entry(*agent_block_id).or_insert(index);
                 }
                 BlockListEntry::Bootstrap { .. } => {
@@ -480,10 +478,7 @@ impl BlockHeightIndex {
 
     pub fn set_clear_gap_height(&mut self, height_px: f32) {
         if let Some(index) = self.positions.clear_gap {
-            self.splice_entry_at(
-                index,
-                BlockListEntry::ViewportClearGap { height_px },
-            );
+            self.splice_entry_at(index, BlockListEntry::ViewportClearGap { height_px });
         }
     }
 
@@ -548,8 +543,8 @@ impl BlockHeightIndex {
         let mut cursor = self.tree.cursor::<Dimensions<HeightPx, EntryCount>>(());
         cursor.seek(&HeightPx(scroll_top), Bias::Right);
 
-        let mut accumulated = cursor.start().0.0;
-        let consumed = cursor.start().1.0;
+        let mut accumulated = cursor.start().0 .0;
+        let consumed = cursor.start().1 .0;
         let mut tree_index = consumed
             + if cursor.item().is_some() && accumulated < scroll_top {
                 1
@@ -705,7 +700,7 @@ impl BlockHeightIndex {
         let mut cursor = self.tree.cursor::<Dimensions<EntryCount, HeightPx>>(());
         cursor.seek(&EntryCount(index), Bias::Right);
         if cursor.item().is_some() {
-            Some(cursor.start().1.0)
+            Some(cursor.start().1 .0)
         } else {
             None
         }
@@ -810,7 +805,15 @@ mod tests {
 
     #[test]
     fn height_ordering_is_consistent_for_seeks() {
-        let values = [f32::NEG_INFINITY, -1.0, -0.0, 0.0, 1.0, f32::INFINITY, f32::NAN];
+        let values = [
+            f32::NEG_INFINITY,
+            -1.0,
+            -0.0,
+            0.0,
+            1.0,
+            f32::INFINITY,
+            f32::NAN,
+        ];
         for left in values {
             for right in values {
                 let (a, b) = (HeightPx(left), HeightPx(right));

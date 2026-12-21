@@ -2,15 +2,19 @@
 //! 1500-line limit; private items raised to `pub(super)`, `super::`
 //! paths repointed one level up). No behaviour change.
 
-use std::path::{Path, PathBuf};
+use super::{
+    auto_init::*, card::*, detected::*, lifecycle::*, project_actions::*, setup_run::*, trust::*,
+};
 use dragent_workspace_setup::config::{config_hash, WorkspaceConfig};
-use super::{auto_init::*, card::*, detected::*, lifecycle::*, project_actions::*, setup_run::*, trust::*};
+use std::path::{Path, PathBuf};
 
 // ── Environment recipes ──────────────────────────────────────────────
 
 /// The recipe this workspace uses: requested id (none in this build's UI),
 /// else the config's default, else the first declared.
-pub(super) fn selected_recipe(config: &WorkspaceConfig) -> Option<&dragent_workspace_setup::EnvironmentRecipe> {
+pub(super) fn selected_recipe(
+    config: &WorkspaceConfig,
+) -> Option<&dragent_workspace_setup::EnvironmentRecipe> {
     dragent_workspace_setup::select_recipe(
         &config.environment_recipes,
         config.default_environment_recipe.as_deref(),
@@ -18,10 +22,12 @@ pub(super) fn selected_recipe(config: &WorkspaceConfig) -> Option<&dragent_works
     )
 }
 
-pub(super) fn recipe_has_mode(config: &WorkspaceConfig, mode: dragent_workspace_setup::RecipeMode) -> bool {
-    selected_recipe(config).is_some_and(|recipe| {
-        dragent_workspace_setup::recipe_has_command(recipe, mode)
-    })
+pub(super) fn recipe_has_mode(
+    config: &WorkspaceConfig,
+    mode: dragent_workspace_setup::RecipeMode,
+) -> bool {
+    selected_recipe(config)
+        .is_some_and(|recipe| dragent_workspace_setup::recipe_has_command(recipe, mode))
 }
 
 /// Run the selected recipe's `mode` for `worktree`, assuming the caller

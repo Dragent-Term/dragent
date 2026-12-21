@@ -43,14 +43,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use dragent_host::HostClient;
 use dragent_host::development::{DevelopmentRequest, DevelopmentResponse, FsRequest};
 use dragent_host::protocol::{Request, Response};
+use dragent_host::HostClient;
 use uuid::Uuid;
 
 /// State files that make hook activity readable locally. `asleep` is a
 /// bare marker mirrored in both directions (see the module docs).
-const FILES: [&str; 4] = ["session.json", "activity.json", "activity-version", "reply.json"];
+const FILES: [&str; 4] = [
+    "session.json",
+    "activity.json",
+    "activity-version",
+    "reply.json",
+];
 const ASLEEP: &str = "asleep";
 /// Launch staging the machine-side launcher reads before starting the
 /// agent: pushed when a pane is first watched (the desktop writes these
@@ -135,7 +140,11 @@ fn entry_for(pane: Uuid) -> Option<Arc<Entry>> {
 /// The connection a watched remote pane's agent runs behind; `None` for a
 /// pane on this computer.
 pub fn client_of(pane: Uuid) -> Option<HostClient> {
-    entry_for(pane)?.client.lock().ok().map(|client| client.clone())
+    entry_for(pane)?
+        .client
+        .lock()
+        .ok()
+        .map(|client| client.clone())
 }
 
 /// Whether a newer registration replaced this thread's entry (the tab was
@@ -143,7 +152,8 @@ pub fn client_of(pane: Uuid) -> Option<HostClient> {
 /// with two pollers.
 fn superseded(pane: Uuid, entry: &Entry) -> bool {
     let all = entries().lock().unwrap_or_else(|p| p.into_inner());
-    !all.get(&pane).is_some_and(|current| std::ptr::eq(Arc::as_ptr(current), entry))
+    !all.get(&pane)
+        .is_some_and(|current| std::ptr::eq(Arc::as_ptr(current), entry))
 }
 
 /// Whether the pane's machine is explicitly disconnected. Background
@@ -183,16 +193,23 @@ fn run(pane: Uuid, entry: Arc<Entry>, stop: Arc<AtomicBool>) {
 /// [`push_state_file`] at their write sites.
 fn push_staged(pane: Uuid, entry: &Entry) {
     {
-        let mut pushed = entry.staged_pushed.lock().unwrap_or_else(|p| p.into_inner());
+        let mut pushed = entry
+            .staged_pushed
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         if *pushed {
             return;
         }
         *pushed = true;
     }
-    let Ok(client) = entry.client.lock().map(|c| c.clone()) else { return };
+    let Ok(client) = entry.client.lock().map(|c| c.clone()) else {
+        return;
+    };
     for name in STAGED {
         if let Ok(bytes) = std::fs::read(local_dir(pane).join(name)) {
-            if let Err(error) = push_bytes(&client, &entry.home, &entry.scope, pane, name, Some(&bytes)) {
+            if let Err(error) =
+                push_bytes(&client, &entry.home, &entry.scope, pane, name, Some(&bytes))
+            {
                 log::debug!("[remote-agent-sync] pane {pane} staging {name}: {error}");
             }
         }
@@ -237,12 +254,17 @@ fn push_bytes(
             if let Some(parent) = path.rsplit_once('/').map(|(parent, _)| parent) {
                 let _ = development(
                     client,
-                    DevelopmentRequest::Fs(FsRequest::CreateDir { path: parent.into() }),
+                    DevelopmentRequest::Fs(FsRequest::CreateDir {
+                        path: parent.into(),
+                    }),
                 );
             }
             let _ = development(
                 client,
-                DevelopmentRequest::Fs(FsRequest::Write { path, data: bytes.to_vec() }),
+                DevelopmentRequest::Fs(FsRequest::Write {
+                    path,
+                    data: bytes.to_vec(),
+                }),
             )?;
             Ok(())
         }
@@ -274,8 +296,17 @@ pub fn push_state(pane: Uuid, name: &str, content: Option<&[u8]>) {
             if entry.stop.load(Ordering::Relaxed) {
                 return;
             }
-            let Ok(client) = entry.client.lock().map(|c| c.clone()) else { return };
-            if let Err(error) = push_bytes(&client, &entry.home, &entry.scope, pane, &name, content.as_deref()) {
+            let Ok(client) = entry.client.lock().map(|c| c.clone()) else {
+                return;
+            };
+            if let Err(error) = push_bytes(
+                &client,
+                &entry.home,
+                &entry.scope,
+                pane,
+                &name,
+                content.as_deref(),
+            ) {
                 log::debug!("[remote-agent-sync] pane {pane} push {name}: {error}");
             }
         })
@@ -287,20 +318,27 @@ pub fn push_state(pane: Uuid, name: &str, content: Option<&[u8]>) {
 /// stand-in path (`hint`): panes not yet watched (staged before the tab
 /// binds) resolve their machine from the hint instead of the registry.
 pub fn push_state_file(pane: Uuid, name: &str, hint: Option<&Path>) {
-    let Ok(bytes) = std::fs::read(local_dir(pane).join(name)) else { return };
+    let Ok(bytes) = std::fs::read(local_dir(pane).join(name)) else {
+        return;
+    };
     if entry_for(pane).is_some() {
         push_state(pane, name, Some(&bytes));
         return;
     }
-    let Some(remote) = hint.and_then(crate::remote_fs::resolve) else { return };
-    let Ok(client) = crate::remote_fs::client(&remote.machine_id) else { return };
+    let Some(remote) = hint.and_then(crate::remote_fs::resolve) else {
+        return;
+    };
+    let Ok(client) = crate::remote_fs::client(&remote.machine_id) else {
+        return;
+    };
     let scope = dragent_host::remote::runtime_scope();
     let home_cache = Mutex::new(crate::remote_fs::home(&remote.machine_id));
     let name = name.to_string();
     std::thread::Builder::new()
         .name("remote-agent-push".into())
         .spawn(move || {
-            if let Err(error) = push_bytes(&client, &home_cache, &scope, pane, &name, Some(&bytes)) {
+            if let Err(error) = push_bytes(&client, &home_cache, &scope, pane, &name, Some(&bytes))
+            {
                 log::debug!("[remote-agent-sync] pane {pane} staged push {name}: {error}");
             }
         })
@@ -335,7 +373,10 @@ fn home(client: &HostClient, cache: &Mutex<Option<String>>) -> Result<String, St
 }
 
 fn read_remote(client: &HostClient, path: &str) -> Result<Vec<u8>, String> {
-    match development(client, DevelopmentRequest::Fs(FsRequest::Read { path: path.into() }))? {
+    match development(
+        client,
+        DevelopmentRequest::Fs(FsRequest::Read { path: path.into() }),
+    )? {
         DevelopmentResponse::File { data, .. } => Ok(data),
         other => Err(format!("unexpected read response: {other:?}")),
     }
@@ -403,7 +444,11 @@ fn cycle(pane: Uuid, entry: &Entry) -> Result<(), String> {
     let local = local_dir(pane);
     // The reads are independent round trips; run them together so one
     // slow tunnel doesn't serialise the whole pane's state.
-    let names: Vec<&str> = FILES.iter().copied().chain(std::iter::once(ASLEEP)).collect();
+    let names: Vec<&str> = FILES
+        .iter()
+        .copied()
+        .chain(std::iter::once(ASLEEP))
+        .collect();
     let results: Vec<(String, Result<Vec<u8>, String>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = names
             .iter()
@@ -415,7 +460,11 @@ fn cycle(pane: Uuid, entry: &Entry) -> Result<(), String> {
             .collect();
         handles
             .into_iter()
-            .map(|handle| handle.join().unwrap_or_else(|_| ("?".into(), Err("read panicked".into()))))
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| ("?".into(), Err("read panicked".into())))
+            })
             .collect()
     });
     let mut any = false;
@@ -515,11 +564,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         write_if_changed(&dir, "activity.json", b"one").expect("first write");
         assert_eq!(std::fs::read(dir.join("activity.json")).unwrap(), b"one");
-        let mtime = std::fs::metadata(dir.join("activity.json")).unwrap().modified().unwrap();
+        let mtime = std::fs::metadata(dir.join("activity.json"))
+            .unwrap()
+            .modified()
+            .unwrap();
         std::thread::sleep(Duration::from_millis(20));
         write_if_changed(&dir, "activity.json", b"one").expect("unchanged write");
         assert_eq!(
-            std::fs::metadata(dir.join("activity.json")).unwrap().modified().unwrap(),
+            std::fs::metadata(dir.join("activity.json"))
+                .unwrap()
+                .modified()
+                .unwrap(),
             mtime,
             "unchanged content is not rewritten"
         );

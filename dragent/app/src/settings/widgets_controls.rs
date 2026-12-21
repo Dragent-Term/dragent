@@ -38,9 +38,13 @@ pub fn link_button(
                 theme.link()
             };
             Container::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                    .with_color(color)
-                    .finish(),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(color)
+                .finish(),
             )
             .with_padding_left(10.0)
             .with_padding_right(10.0)
@@ -77,8 +81,12 @@ pub fn primary_button(
                 theme.accent
             };
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                    .with_color(theme.accent_text()),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.accent_text()),
             ))
             .with_padding_left(16.0)
             .with_padding_right(16.0)
@@ -123,8 +131,12 @@ pub fn secondary_button<A: warpui::Action + Clone>(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                    .with_color(color),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(color),
             ))
             .with_border(Border::all(1.0).with_border_color(border))
             .with_padding_left(16.0)
@@ -158,8 +170,12 @@ pub fn accent_outline_button(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                    .with_color(theme.accent),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.accent),
             ))
             .with_border(Border::all(1.0).with_border_color(theme.accent))
             .with_padding_left(14.0)
@@ -199,8 +215,12 @@ pub fn danger_button(
                 ColorU::new(0, 0, 0, 0)
             };
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                    .with_color(red),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(red),
             ))
             .with_border(Border::all(1.0).with_border_color(border))
             .with_padding_left(14.0)
@@ -362,9 +382,13 @@ pub fn select_control_with_scroll(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                            .with_color(theme_c.main_text())
-                            .finish(),
+                        Text::new(
+                            label_owned.clone(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme_c.main_text())
+                        .finish(),
                     )
                     .finish(),
                 )

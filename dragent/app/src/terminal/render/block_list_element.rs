@@ -643,9 +643,7 @@ impl BlockListElement {
                     ..Default::default()
                 };
                 Some(Tooltip::new(label, styles).build().finish())
-            } else if ctx.link_hint.is_some()
-                && crate::terminal::input::link_tooltip_enabled()
-            {
+            } else if ctx.link_hint.is_some() && crate::terminal::input::link_tooltip_enabled() {
                 let label = crate::console::dir_listing::link_click_hint_label();
                 let styles = UiComponentStyles {
                     font_family_id: Some(mono),

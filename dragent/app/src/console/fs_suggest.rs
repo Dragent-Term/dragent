@@ -632,7 +632,8 @@ mod tests {
 
     #[test]
     fn a_stored_listing_is_matched_without_touching_the_disk() {
-        let root = std::env::temp_dir().join(format!("dragent-fs-suggest-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("dragent-fs-suggest-{}", uuid::Uuid::new_v4()));
         let dir = root.join("project");
         std::fs::create_dir_all(dir.join("folder")).unwrap();
         std::fs::write(dir.join("file.txt"), b"x").unwrap();
@@ -640,10 +641,17 @@ mod tests {
         // The directory is gone: only the cache can answer now.
         std::fs::remove_dir_all(&root).unwrap();
         let request = build_fs_suggest("project/", &root).expect("cached entries");
-        let names: Vec<&str> = request.entries.iter().map(|entry| entry.name.as_str()).collect();
+        let names: Vec<&str> = request
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
         assert!(names.contains(&"folder"));
         assert!(names.contains(&"file.txt"));
-        assert!(request.entries.iter().any(|entry| entry.is_dir && entry.name == "folder"));
+        assert!(request
+            .entries
+            .iter()
+            .any(|entry| entry.is_dir && entry.name == "folder"));
     }
 
     #[test]

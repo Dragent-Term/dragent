@@ -40,9 +40,12 @@ pub(crate) fn integrated_shell(preferred: Option<&str>) -> Result<String, String
     if ShellKind::from_program(&shell).has_hooks() {
         return Ok(shell);
     }
-    let name = std::path::Path::new(&shell).file_name().and_then(|s| s.to_str());
+    let name = std::path::Path::new(&shell)
+        .file_name()
+        .and_then(|s| s.to_str());
     if matches!(name, Some("sh" | "dash" | "ash")) {
-        if let Some(choice) = dragent_pty::available_shells().iter()
+        if let Some(choice) = dragent_pty::available_shells()
+            .iter()
             .find(|choice| ShellKind::from_program(&choice.path).has_hooks())
         {
             return Ok(choice.path.clone());
@@ -285,7 +288,10 @@ struct Startup {
 impl Startup {
     #[cfg(unix)]
     fn ready() -> Arc<Mutex<Self>> {
-        Arc::new(Mutex::new(Self { ready: true, pending: Vec::new() }))
+        Arc::new(Mutex::new(Self {
+            ready: true,
+            pending: Vec::new(),
+        }))
     }
 }
 
@@ -528,12 +534,25 @@ impl TerminalRegistry {
             let quote = |s: &str| crate::agent_sessions::quote(s, &resolved_shell);
             let vars = match shell_kind {
                 dragent_shell_hooks::ShellKind::PowerShell => format!(
-                    "$env:DRAGENT_HOST_WORKSPACE_ID={}; $env:DRAGENT_HOST_TERMINAL_ID={}; ", quote(workspace_id), quote(&id)),
+                    "$env:DRAGENT_HOST_WORKSPACE_ID={}; $env:DRAGENT_HOST_TERMINAL_ID={}; ",
+                    quote(workspace_id),
+                    quote(&id)
+                ),
                 dragent_shell_hooks::ShellKind::Fish => format!(
-                    "set -gx DRAGENT_HOST_WORKSPACE_ID {}; set -gx DRAGENT_HOST_TERMINAL_ID {}; ", quote(workspace_id), quote(&id)),
+                    "set -gx DRAGENT_HOST_WORKSPACE_ID {}; set -gx DRAGENT_HOST_TERMINAL_ID {}; ",
+                    quote(workspace_id),
+                    quote(&id)
+                ),
                 dragent_shell_hooks::ShellKind::Nu => format!(
-                    "$env.DRAGENT_HOST_WORKSPACE_ID = {}; $env.DRAGENT_HOST_TERMINAL_ID = {}; ", quote(workspace_id), quote(&id)),
-                _ => format!("export DRAGENT_HOST_WORKSPACE_ID={} DRAGENT_HOST_TERMINAL_ID={}; ", quote(workspace_id), quote(&id)),
+                    "$env.DRAGENT_HOST_WORKSPACE_ID = {}; $env.DRAGENT_HOST_TERMINAL_ID = {}; ",
+                    quote(workspace_id),
+                    quote(&id)
+                ),
+                _ => format!(
+                    "export DRAGENT_HOST_WORKSPACE_ID={} DRAGENT_HOST_TERMINAL_ID={}; ",
+                    quote(workspace_id),
+                    quote(&id)
+                ),
             };
             bootstrap.insert_str(0, &vars);
             // Where Cargo builds in a worktree, and the build slots every
@@ -566,15 +585,22 @@ impl TerminalRegistry {
             bootstrap
         };
         use dragent_shell_hooks::SetupDelivery;
-        let (args, mut env, typed) = match dragent_shell_hooks::deliver_setup(shell_kind, &integration) {
-            Some(SetupDelivery::Typed { value, line }) => {
-                (Vec::new(), vec![(dragent_shell_hooks::SETUP_ENV, value)], Some(line))
-            }
-            Some(SetupDelivery::Arguments(args)) => (args, Vec::new(), None),
-            None => (Vec::new(), Vec::new(), None),
-        };
+        let (args, mut env, typed) =
+            match dragent_shell_hooks::deliver_setup(shell_kind, &integration) {
+                Some(SetupDelivery::Typed { value, line }) => (
+                    Vec::new(),
+                    vec![(dragent_shell_hooks::SETUP_ENV, value)],
+                    Some(line),
+                ),
+                Some(SetupDelivery::Arguments(args)) => (args, Vec::new(), None),
+                None => (Vec::new(), Vec::new(), None),
+            };
         if let Some(extra) = extra_env {
-            env.extend(extra.iter().map(|(key, value)| (key.as_str(), value.clone())));
+            env.extend(
+                extra
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.clone())),
+            );
         }
         if has_bootstrap {
             // Before the shell exists, so no prompt can beat it.
@@ -599,7 +625,11 @@ impl TerminalRegistry {
             plumbing.wakeup,
         )
         .map_err(|e| format!("pty spawn failed: {e:#}"))?;
-        plumbing.replies.lock().unwrap_or_else(|p| p.into_inner()).bind(handle.clone());
+        plumbing
+            .replies
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .bind(handle.clone());
         if let Some(line) = typed {
             if let Err(error) = handle.write(format!("{line}\r").as_bytes()) {
                 let _ = handle.shutdown();
@@ -688,22 +718,27 @@ impl TerminalRegistry {
     /// never prompts still releases at [`STARTUP_RELEASE_TIMEOUT`], so held
     /// input can never wait forever; the user can also close the terminal.
     /// The watcher ends with the session.
-    fn release_when_ready(
-        &self,
-        id: String,
-        shell: String,
-        starting: Starting,
-    ) {
+    fn release_when_ready(&self, id: String, shell: String, starting: Starting) {
         let sessions = self.sessions.clone();
         std::thread::spawn(move || {
-            let Starting { screen, ring, fanout, startup, handle, prompt } = starting;
+            let Starting {
+                screen,
+                ring,
+                fanout,
+                startup,
+                handle,
+                prompt,
+            } = starting;
             let started = std::time::Instant::now();
             let mut reported_slow = false;
             let mut held_back: Option<std::time::Instant> = None;
             loop {
                 let elapsed = started.elapsed();
                 let prompt_ready = *prompt.0.lock().unwrap_or_else(|p| p.into_inner())
-                    || screen.lock().unwrap_or_else(|p| p.into_inner()).shell_ready();
+                    || screen
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .shell_ready();
                 if startup_flush_due(prompt_ready, elapsed) {
                     let timed_out = !prompt_ready;
                     let mut startup = startup.lock().unwrap_or_else(|p| p.into_inner());
@@ -712,7 +747,13 @@ impl TerminalRegistry {
                     // editing lines itself; until then the terminal would
                     // cut a longer one.
                     let cut = handle.line_limit().is_some_and(|limit| longest > limit);
-                    if prompt_ready && cut && held_back.get_or_insert_with(std::time::Instant::now).elapsed() < LINE_WAIT {
+                    if prompt_ready
+                        && cut
+                        && held_back
+                            .get_or_insert_with(std::time::Instant::now)
+                            .elapsed()
+                            < LINE_WAIT
+                    {
                         drop(startup);
                     } else {
                         if timed_out {
@@ -726,18 +767,27 @@ impl TerminalRegistry {
                             say(&text, &screen, &ring, &fanout);
                         } else if !startup.pending.is_empty() {
                             if let Err(error) = handle.write(&startup.pending) {
-                                log::warn!("[terminal] {id}: delivering held input failed: {error:#}");
+                                log::warn!(
+                                    "[terminal] {id}: delivering held input failed: {error:#}"
+                                );
                             }
                         }
                         startup.pending.clear();
                         startup.ready = true;
                         if reported_slow {
-                            log::info!("[terminal] {id}: {shell} ready after {:?}", started.elapsed());
+                            log::info!(
+                                "[terminal] {id}: {shell} ready after {:?}",
+                                started.elapsed()
+                            );
                         }
                         return;
                     }
                 }
-                if !sessions.lock().unwrap_or_else(|p| p.into_inner()).contains_key(&id) {
+                if !sessions
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .contains_key(&id)
+                {
                     return;
                 }
                 if !reported_slow && elapsed >= Duration::from_secs(10) {
@@ -776,8 +826,7 @@ impl TerminalRegistry {
         let feed_screen = screen.clone();
         let ring: Arc<Mutex<ReplayBuffer>> = Arc::new(Mutex::new(ring));
         let fanout = Arc::new(Fanout::default());
-        let prompt: Arc<(Mutex<bool>, Condvar)> =
-            Arc::new((Mutex::new(false), Condvar::new()));
+        let prompt: Arc<(Mutex<bool>, Condvar)> = Arc::new((Mutex::new(false), Condvar::new()));
         let feed_prompt = prompt.clone();
         let feed_ring = ring.clone();
         let feed_fanout = fanout.clone();
@@ -1015,7 +1064,9 @@ impl TerminalRegistry {
         let repaint = {
             let mut screen = plumbing.screen.lock().unwrap_or_else(|p| p.into_inner());
             // Historical resize/grid state is still absent from legacy handoff.
-            if session.ring_start != 0 { screen.mark_incomplete(); }
+            if session.ring_start != 0 {
+                screen.mark_incomplete();
+            }
             if let Some(checkpoint) = session.operations {
                 screen.restore_operations(checkpoint)?;
             }
@@ -1040,7 +1091,11 @@ impl TerminalRegistry {
             let _ = handle.resize(rows, cols);
         }
         plumbing.fanout.hold(true);
-        plumbing.replies.lock().unwrap_or_else(|p| p.into_inner()).bind(handle.clone());
+        plumbing
+            .replies
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .bind(handle.clone());
         let record = TerminalSession {
             id: session.id,
             workspace_id: session.workspace_id,
@@ -1321,8 +1376,12 @@ impl TerminalRegistry {
     }
 
     pub fn running_count(&self) -> usize {
-        self.sessions.lock().unwrap_or_else(|p| p.into_inner()).values()
-            .filter(|(record, _)| matches!(record.state, TerminalState::Running)).count()
+        self.sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .filter(|(record, _)| matches!(record.state, TerminalState::Running))
+            .count()
     }
 
     /// Close everything; returns how many sessions were dropped.
@@ -1356,7 +1415,9 @@ fn launcher_path_entry(
     let (dir, _) = launcher(shell_kind, "dragent")?;
     let dir = quote(&dir);
     Some(match shell_kind {
-        ShellKind::PowerShell => format!("$env:PATH = {dir} + [IO.Path]::PathSeparator + $env:PATH; "),
+        ShellKind::PowerShell => {
+            format!("$env:PATH = {dir} + [IO.Path]::PathSeparator + $env:PATH; ")
+        }
         ShellKind::Nu => format!("$env.PATH = ($env.PATH | prepend {dir}); "),
         ShellKind::Fish => format!("set -gx PATH {dir} $PATH; "),
         ShellKind::Zsh | ShellKind::Bash => format!("export PATH={dir}:\"$PATH\"; "),
@@ -1378,7 +1439,9 @@ fn browser_entry(
         ShellKind::PowerShell => format!("if (-not $env:BROWSER) {{ $env:BROWSER = {file} }}; "),
         ShellKind::Nu => format!("$env.BROWSER = ($env.BROWSER? | default {file}); "),
         ShellKind::Fish => format!("set -q BROWSER; or set -gx BROWSER {file}; "),
-        ShellKind::Zsh | ShellKind::Bash => format!("[ -n \"$BROWSER\" ] || export BROWSER={file}; "),
+        ShellKind::Zsh | ShellKind::Bash => {
+            format!("[ -n \"$BROWSER\" ] || export BROWSER={file}; ")
+        }
         ShellKind::Cmd | ShellKind::Other => return None,
     })
 }
@@ -1423,7 +1486,8 @@ pub fn system_browser_entry(
 fn launcher(shell_kind: dragent_shell_hooks::ShellKind, name: &str) -> Option<(String, String)> {
     use dragent_shell_hooks::ShellKind;
     let bin = dragent_paths::organisation_dir().join("bin");
-    let windows_native = cfg!(windows) && matches!(shell_kind, ShellKind::PowerShell | ShellKind::Nu);
+    let windows_native =
+        cfg!(windows) && matches!(shell_kind, ShellKind::PowerShell | ShellKind::Nu);
     let (dir, file) = if !cfg!(windows) {
         (bin, name.to_string())
     } else if windows_native {

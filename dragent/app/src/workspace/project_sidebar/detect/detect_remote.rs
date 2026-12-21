@@ -36,8 +36,8 @@ fn remote_versions(dir: &Path) -> HashMap<String, String> {
         return HashMap::new();
     };
     let names = [
-        "node", "bun", "deno", "rustc", "go", "java", "kotlin", "python3", "python", "ruby",
-        "php", "swift",
+        "node", "bun", "deno", "rustc", "go", "java", "kotlin", "python3", "python", "ruby", "php",
+        "swift",
     ];
     let queries = names
         .iter()
@@ -89,12 +89,8 @@ pub(super) fn detect_runtimes_remote(dir: &Path) -> Vec<RuntimeInfo> {
     }
 
     if has("Cargo.toml") {
-        let parsed = version("rustc").map(|text| {
-            text.split_whitespace()
-                .nth(1)
-                .unwrap_or(&text)
-                .to_string()
-        });
+        let parsed = version("rustc")
+            .map(|text| text.split_whitespace().nth(1).unwrap_or(&text).to_string());
         push(&mut runtimes, RuntimeKind::Rust, parsed);
     }
 
@@ -109,8 +105,7 @@ pub(super) fn detect_runtimes_remote(dir: &Path) -> Vec<RuntimeInfo> {
     }
 
     if has("pom.xml") || has("build.gradle") || has("build.gradle.kts") {
-        let is_kotlin = has("build.gradle.kts")
-            || names.iter().any(|name| name.ends_with(".kt"));
+        let is_kotlin = has("build.gradle.kts") || names.iter().any(|name| name.ends_with(".kt"));
         if is_kotlin {
             let parsed = version("kotlin")
                 .and_then(|text| super::extract_first_semver(&text).or(Some(text)));
@@ -128,38 +123,25 @@ pub(super) fn detect_runtimes_remote(dir: &Path) -> Vec<RuntimeInfo> {
     if has("pyproject.toml") || has("requirements.txt") || has("setup.py") || has("Pipfile") {
         let parsed = version("python3")
             .or_else(|| version("python"))
-            .map(|text| {
-                text.split_whitespace()
-                    .nth(1)
-                    .unwrap_or(&text)
-                    .to_string()
-            });
+            .map(|text| text.split_whitespace().nth(1).unwrap_or(&text).to_string());
         push(&mut runtimes, RuntimeKind::Python, parsed);
     }
 
     if has("Gemfile") {
-        let parsed = version("ruby").map(|text| {
-            text.split_whitespace()
-                .nth(1)
-                .unwrap_or(&text)
-                .to_string()
-        });
+        let parsed =
+            version("ruby").map(|text| text.split_whitespace().nth(1).unwrap_or(&text).to_string());
         push(&mut runtimes, RuntimeKind::Ruby, parsed);
     }
 
     if has("composer.json") {
-        let parsed = version("php").map(|text| {
-            text.split_whitespace()
-                .nth(1)
-                .unwrap_or(&text)
-                .to_string()
-        });
+        let parsed =
+            version("php").map(|text| text.split_whitespace().nth(1).unwrap_or(&text).to_string());
         push(&mut runtimes, RuntimeKind::Php, parsed);
     }
 
     if has("Package.swift") {
-        let parsed = version("swift")
-            .and_then(|text| super::extract_first_semver(&text).or(Some(text)));
+        let parsed =
+            version("swift").and_then(|text| super::extract_first_semver(&text).or(Some(text)));
         push(&mut runtimes, RuntimeKind::Swift, parsed);
     }
 
