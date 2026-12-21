@@ -120,7 +120,27 @@ pub struct UiSettings {
     /// as built-ins (rail, tabs, installer, launcher, input editor).
     #[serde(default)]
     pub custom_agents: Vec<crate::workspace::CustomAgentDefinition>,
+    /// Which change of the default theme this file has been brought up to
+    /// (see [`RETIRED_DEFAULT_THEMES`]). Files saved before the field
+    /// existed load as 0.
+    #[serde(default)]
+    pub theme_defaults_revision: u32,
 }
+
+/// The default theme's history: each entry is a theme id that used to be the
+/// default and the revision that retired it. A settings file below that
+/// revision that still holds the retired id was most likely never changed
+/// from the default, so on load it moves to today's default; any other
+/// choice is left as it is. When the default changes again, add the old
+/// id here with the next revision number.
+const RETIRED_DEFAULT_THEMES: &[(u32, &str)] = &[
+    // Every release up to 0.2.9-rc.25 started in GitHub Dark.
+    (1, "github_dark"),
+];
+
+/// The revision a settings file is at once it holds no retired default: the
+/// newest revision in [`RETIRED_DEFAULT_THEMES`].
+pub const THEME_DEFAULTS_REVISION: u32 = 1;
 
 /// A fresh install starts in Dragent's own dark theme, not the OS scheme.
 fn default_theme_id() -> String {
@@ -187,6 +207,7 @@ impl Default for UiSettings {
             agent_commands: HashMap::new(),
             agent_command_configs: HashMap::new(),
             custom_agents: Vec::new(),
+            theme_defaults_revision: THEME_DEFAULTS_REVISION,
         }
     }
 }
@@ -233,11 +254,42 @@ impl UiSettings {
         )
     }
 
+    /// Move a theme that is still an old default to today's default, until
+    /// the file is saved at the current revision. The theme saved in the file can't say whether it was picked
+    /// or just never changed, so a retired default is taken as never
+    /// changed; picking it again afterwards sticks, because the file is
+    /// then at the current revision. Returns whether anything changed.
+    pub fn adopt_current_default_theme(&mut self) -> bool {
+        if self.theme_defaults_revision >= THEME_DEFAULTS_REVISION {
+            return false;
+        }
+        for &(revision, retired) in RETIRED_DEFAULT_THEMES {
+            if self.theme_defaults_revision >= revision {
+                continue;
+            }
+            if self.theme_id == retired {
+                self.theme_id = default_theme_id();
+            }
+            // The OS-sync dark theme starts as the default too.
+            if self.sync_dark_id == retired {
+                self.sync_dark_id = default_sync_dark_id();
+            }
+        }
+        self.theme_defaults_revision = THEME_DEFAULTS_REVISION;
+        true
+    }
+
     pub fn load() -> Self {
         let mut settings: UiSettings = settings_path()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+
+        // An upgrade from a version with an older default theme. The move
+        // happens in memory only: loading never writes the file, so a read
+        // can't damage it or race a save. The first save records the new
+        // revision, and the move gives the same answer until then.
+        settings.adopt_current_default_theme();
 
         if force_show_onboarding() {
             settings.onboarding_completed = false;
@@ -355,6 +407,96 @@ mod tests {
         assert_eq!(loaded.sync_light_id, "light");
         assert_eq!(loaded.sync_dark_id, "dark");
         assert_eq!(loaded.agent_commands["claude"], "claude --x");
+    }
+
+    #[test]
+    fn upgrade_moves_the_old_default_theme_to_dragent_dark() {
+        // A file saved by 0.2.9-rc.25 or earlier, never changed from the
+        // GitHub Dark default (OS sync off, its dark side the default too).
+        let legacy = serde_json::json!({
+            "onboarding_completed": true,
+            "theme_id": "github_dark",
+            "sync_os": false,
+            "sync_light_id": "gruvbox_light",
+            "sync_dark_id": "github_dark",
+            "agent_commands": { "claude": "claude --x" }
+        });
+        let mut loaded: UiSettings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(loaded.theme_defaults_revision, 0);
+        assert!(loaded.adopt_current_default_theme());
+        assert_eq!(loaded.theme_id, DEFAULT_THEME_ID);
+        assert_eq!(loaded.sync_dark_id, DEFAULT_THEME_ID);
+        assert_eq!(loaded.theme_defaults_revision, THEME_DEFAULTS_REVISION);
+        // Nothing else moves.
+        assert!(loaded.onboarding_completed);
+        assert_eq!(loaded.sync_light_id, "gruvbox_light");
+        assert_eq!(loaded.agent_commands["claude"], "claude --x");
+        // Once only.
+        assert!(!loaded.adopt_current_default_theme());
+    }
+
+    #[test]
+    fn upgrade_keeps_a_theme_the_person_picked() {
+        let legacy = serde_json::json!({
+            "onboarding_completed": true,
+            "theme_id": "dracula",
+            "sync_os": true,
+            "sync_light_id": "light",
+            "sync_dark_id": "gruvbox_dark"
+        });
+        let mut loaded: UiSettings = serde_json::from_value(legacy).unwrap();
+        assert!(loaded.adopt_current_default_theme());
+        assert_eq!(loaded.theme_id, "dracula");
+        assert!(loaded.sync_os);
+        assert_eq!(loaded.sync_dark_id, "gruvbox_dark");
+        assert_eq!(loaded.theme_defaults_revision, THEME_DEFAULTS_REVISION);
+
+        // Only the side still on the old default moves.
+        let mixed = serde_json::json!({
+            "onboarding_completed": true,
+            "theme_id": "github_dark",
+            "sync_dark_id": "ayu_dark"
+        });
+        let mut loaded: UiSettings = serde_json::from_value(mixed).unwrap();
+        loaded.adopt_current_default_theme();
+        assert_eq!(loaded.theme_id, DEFAULT_THEME_ID);
+        assert_eq!(loaded.sync_dark_id, "ayu_dark");
+    }
+
+    #[test]
+    fn picking_github_dark_after_the_upgrade_sticks() {
+        // Saved at the current revision, GitHub Dark is a choice.
+        let mut settings = UiSettings {
+            onboarding_completed: true,
+            theme_id: "github_dark".to_string(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains(&format!(
+            r#""theme_defaults_revision":{THEME_DEFAULTS_REVISION}"#
+        )));
+        let mut restored: UiSettings = serde_json::from_str(&json).unwrap();
+        assert!(!restored.adopt_current_default_theme());
+        assert_eq!(restored.theme_id, "github_dark");
+        assert!(!settings.adopt_current_default_theme());
+    }
+
+    #[test]
+    fn fresh_install_is_already_at_the_current_revision() {
+        let mut fresh = UiSettings::default();
+        assert_eq!(fresh.theme_defaults_revision, THEME_DEFAULTS_REVISION);
+        assert_eq!(
+            RETIRED_DEFAULT_THEMES
+                .iter()
+                .map(|(revision, _)| *revision)
+                .max(),
+            Some(THEME_DEFAULTS_REVISION)
+        );
+        assert!(!fresh.adopt_current_default_theme());
+        // No retired default is today's default.
+        assert!(RETIRED_DEFAULT_THEMES
+            .iter()
+            .all(|(_, id)| *id != DEFAULT_THEME_ID));
     }
 
     #[test]

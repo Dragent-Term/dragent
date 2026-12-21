@@ -12,7 +12,7 @@ that changes behavior must add a one-line entry under `Unreleased`
 
 ### Changed
 
-- Nothing yet.
+- Installs upgraded from 0.2.9-rc.25 or earlier that were still on the old GitHub Dark default move to the new Dragent Dark default once; any other theme choice is kept.
 
 ### Fixed
 

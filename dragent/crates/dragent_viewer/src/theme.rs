@@ -34,8 +34,10 @@ pub const MONO_FONT_SIZE: f32 = 14.0;
 /// [`terminal_line_height_ratio`].
 pub const TERMINAL_LINE_HEIGHT_RATIO: f32 = 1.15;
 /// First-run application theme and fallback when a persisted/custom theme can
-/// no longer be resolved. Existing user selections are never replaced.
-/// Dragent's own dark theme ([`Theme::dark`]).
+/// no longer be resolved. Existing user selections are never replaced, but a
+/// settings file still on an earlier default moves to this one on upgrade:
+/// when changing it, add the old id to `RETIRED_DEFAULT_THEMES` in the app's
+/// `setup/settings.rs`. Dragent's own dark theme ([`Theme::dark`]).
 pub const DEFAULT_THEME_ID: &str = "dark";
 
 // ── Typography ────────────────────────────────────────────────────────────────
