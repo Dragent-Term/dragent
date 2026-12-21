@@ -42,7 +42,11 @@ impl WorkspaceView {
     /// The pane's agent could not be resumed, but its conversation never got
     /// a prompt: start the agent again rather than report a failure. Once per
     /// pane per app run, so a new session that also fails is shown instead.
-    pub(crate) fn start_over_if_unused(&mut self, tab_id: usize, ctx: &mut ViewContext<Self>) -> bool {
+    pub(crate) fn start_over_if_unused(
+        &mut self,
+        tab_id: usize,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
         let Some(pane) = self
             .host_owned_tabs
             .get(&tab_id)

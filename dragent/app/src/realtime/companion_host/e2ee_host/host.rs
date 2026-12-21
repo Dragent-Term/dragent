@@ -38,9 +38,7 @@ impl E2eeHost {
             agent_subs: HashMap::new(),
             agents_checked_ms: None,
             catalog_checked_ms: None,
-            allowlist_source: Arc::new(
-                super::super::companion_coordination::allowlist_for_test,
-            ),
+            allowlist_source: Arc::new(super::super::companion_coordination::allowlist_for_test),
             recipients_changed: Arc::new(|| {}),
         })
     }
@@ -104,7 +102,10 @@ impl E2eeHost {
     pub fn revoke_phone_checked(
         &mut self,
         phone: &Id,
-    ) -> (Result<bool, super::super::e2e_store::StoreFailure>, Vec<Vec<u8>>) {
+    ) -> (
+        Result<bool, super::super::e2e_store::StoreFailure>,
+        Vec<Vec<u8>>,
+    ) {
         let open = self.endpoint.channels_of(phone);
         let (result, outs) = self.endpoint.revoke_phone(phone);
         let mut sends = self.handle_outputs(outs, 0);
@@ -117,7 +118,10 @@ impl E2eeHost {
     /// channel closed and zeroised, every handle and stream released.
     pub fn reset_keys(
         &mut self,
-    ) -> (Result<Vec<Id>, super::super::e2e_store::StoreFailure>, Vec<Vec<u8>>) {
+    ) -> (
+        Result<Vec<Id>, super::super::e2e_store::StoreFailure>,
+        Vec<Vec<u8>>,
+    ) {
         let open: Vec<ChannelId> = self
             .chans
             .values()
@@ -237,7 +241,9 @@ impl E2eeHost {
         let chans: Vec<ChannelId> = self.chans.keys().copied().collect();
         for c in chans {
             let actions = {
-                let Some(ctx) = self.chans.get_mut(&c) else { continue };
+                let Some(ctx) = self.chans.get_mut(&c) else {
+                    continue;
+                };
                 let Some(g) = ctx.gate.as_mut() else { continue };
                 let ledger = self.ledgers.entry(ctx.phone).or_default();
                 g.poll(now_ms, ledger)
@@ -288,10 +294,12 @@ impl E2eeHost {
                 "[e2ee-host] a phone's channel predates the desktop's current account state; \
                  closing it so the phone reconnects"
             );
-            if let Ok(frames) = self
-                .endpoint
-                .send_ctrl(chan, &Ctrl::Bye { reason: "owner_changed".to_string() })
-            {
+            if let Ok(frames) = self.endpoint.send_ctrl(
+                chan,
+                &Ctrl::Bye {
+                    reason: "owner_changed".to_string(),
+                },
+            ) {
                 sends.extend(frames);
             }
             self.drop_channel_state(chan);
@@ -363,7 +371,9 @@ impl E2eeHost {
         // Owner at hello time (account + generation); nothing is served
         // after an account switch or window retire.
         let Some(owner) = self.core.current() else {
-            let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("no owner"));
+            let _ = self
+                .endpoint
+                .protocol_error(chan, ProtocolFault::Host("no owner"));
             return self.drain_endpoint();
         };
         // Live progress for the named old channel (same phone).
@@ -408,7 +418,9 @@ impl E2eeHost {
                 log::warn!(
                     "[e2ee] refusing a resume: old channel {old:?}, the phone says it sent through {claimed:?}"
                 );
-                let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("inconsistent resume"));
+                let _ = self
+                    .endpoint
+                    .protocol_error(chan, ProtocolFault::Host("inconsistent resume"));
                 return self.drain_endpoint();
             }
         };
@@ -440,9 +452,7 @@ impl E2eeHost {
         let waiting: Vec<ChannelId> = self
             .chans
             .iter()
-            .filter_map(|(c, ctx)| {
-                ctx.gate.as_ref().is_some_and(|_| *c != chan).then_some(*c)
-            })
+            .filter_map(|(c, ctx)| ctx.gate.as_ref().is_some_and(|_| *c != chan).then_some(*c))
             .collect();
         // Actually the gate lives on the *new* channel; old-channel DATA
         // arrives on the old channel id. Find gates whose old_live == chan.
@@ -477,7 +487,8 @@ impl E2eeHost {
                 if let Some(g) = ctx.gate.as_mut() {
                     if g.is_draining() {
                         let ledger = self.ledgers.entry(phone).or_default();
-                        gate_actions.extend(g.on_old_processed(ctr, ledger).into_iter().map(|a| (nc, a)));
+                        gate_actions
+                            .extend(g.on_old_processed(ctr, ledger).into_iter().map(|a| (nc, a)));
                     }
                 }
             }
@@ -517,7 +528,9 @@ impl E2eeHost {
                 match a {
                     GateAction::Process(recs) => {
                         for r in recs {
-                            out.extend(self.dispatch_record(chan, phone, r.ctr, r.mtype, &r.content));
+                            out.extend(
+                                self.dispatch_record(chan, phone, r.ctr, r.mtype, &r.content),
+                            );
                         }
                     }
                     GateAction::Discard(_) => {
@@ -525,7 +538,10 @@ impl E2eeHost {
                         // so the phone fails them at once (note 3). Flow
                         // control already passed through as Process.
                     }
-                    GateAction::SendInputLost(_) | GateAction::InputLostCleared | GateAction::LimitOld { .. } | GateAction::WindDownOld(_) => {
+                    GateAction::SendInputLost(_)
+                    | GateAction::InputLostCleared
+                    | GateAction::LimitOld { .. }
+                    | GateAction::WindDownOld(_) => {
                         out.extend(self.apply_gate_actions(chan, vec![a], now_ms));
                     }
                 }
@@ -558,7 +574,11 @@ impl E2eeHost {
         // never discarded (note 3), or streams may stall.
         if mtype == MsgType::Json {
             if let Ok(v) = serde_json::from_slice::<Value>(content) {
-                if v.get("part_id").is_some() && v.get("index").is_some() && v.get("bytes").is_some() && v.get("type").is_none() {
+                if v.get("part_id").is_some()
+                    && v.get("index").is_some()
+                    && v.get("bytes").is_some()
+                    && v.get("type").is_none()
+                {
                     return RecordClass::FlowControl;
                 }
             }
@@ -590,7 +610,9 @@ impl E2eeHost {
                 continue;
             }
             let actions = {
-                let Some(ctx) = self.chans.get_mut(&nc) else { continue };
+                let Some(ctx) = self.chans.get_mut(&nc) else {
+                    continue;
+                };
                 if ctx.phone != phone {
                     continue;
                 }
@@ -621,7 +643,10 @@ impl E2eeHost {
                     self.forget_phone(&phone);
                 }
             }
-            ChannelEnd::Rekeyed | ChannelEnd::Evicted | ChannelEnd::PeerClosed | ChannelEnd::Local => {}
+            ChannelEnd::Rekeyed
+            | ChannelEnd::Evicted
+            | ChannelEnd::PeerClosed
+            | ChannelEnd::Local => {}
         }
         sends
     }
@@ -635,7 +660,10 @@ impl E2eeHost {
         let mut sends = Vec::new();
         for a in actions {
             match a {
-                GateAction::LimitOld { chan: old, last_sent_ctr } => {
+                GateAction::LimitOld {
+                    chan: old,
+                    last_sent_ctr,
+                } => {
                     self.endpoint.set_resume_ceiling(&old, last_sent_ctr);
                 }
                 GateAction::Process(recs) => {
@@ -645,20 +673,30 @@ impl E2eeHost {
                     if let Some(phone) = phone {
                         for r in recs {
                             // Flow-control held during drain: process now.
-                            sends.extend(self.dispatch_record(chan, phone, r.ctr, r.mtype, &r.content));
+                            sends.extend(
+                                self.dispatch_record(chan, phone, r.ctr, r.mtype, &r.content),
+                            );
                         }
                     }
                 }
                 GateAction::Discard(_) => {}
                 GateAction::SendInputLost(handles) => {
                     let list: Vec<u32> = handles.into_iter().collect();
-                    if let Ok(frames) = self.endpoint.send_ctrl(chan, &Ctrl::InputLost { handles: list }) {
+                    if let Ok(frames) = self
+                        .endpoint
+                        .send_ctrl(chan, &Ctrl::InputLost { handles: list })
+                    {
                         sends.extend(frames);
                     }
                 }
                 GateAction::InputLostCleared => {}
                 GateAction::WindDownOld(old) => {
-                    if let Ok(frames) = self.endpoint.send_ctrl(old, &Ctrl::Bye { reason: "rekeyed".to_string() }) {
+                    if let Ok(frames) = self.endpoint.send_ctrl(
+                        old,
+                        &Ctrl::Bye {
+                            reason: "rekeyed".to_string(),
+                        },
+                    ) {
                         sends.extend(frames);
                     }
                     self.endpoint.begin_wind_down(&old, now_ms);
@@ -708,7 +746,9 @@ impl E2eeHost {
             MsgType::Json => self.dispatch_json(chan, phone, content),
             MsgType::Term => {
                 // The phone never sends TERM (desktop → phone output only).
-                let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("unexpected TERM"));
+                let _ = self
+                    .endpoint
+                    .protocol_error(chan, ProtocolFault::Host("unexpected TERM"));
                 self.handle_outputs(Vec::new(), 0)
             }
             MsgType::Ctrl => self.dispatch_ctrl(chan, phone, content),
@@ -726,7 +766,9 @@ impl E2eeHost {
             }
             Ok(Some(Ctrl::Bye { .. })) => Vec::new(),
             Ok(Some(_)) => {
-                let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("unexpected CTRL"));
+                let _ = self
+                    .endpoint
+                    .protocol_error(chan, ProtocolFault::Host("unexpected CTRL"));
                 Vec::new()
             }
             Err(_) => {
@@ -735,7 +777,9 @@ impl E2eeHost {
                     self.chans.get_mut(&chan).map(|c| c.parts.clear());
                     return Vec::new();
                 }
-                let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad CTRL"));
+                let _ = self
+                    .endpoint
+                    .protocol_error(chan, ProtocolFault::Host("bad CTRL"));
                 Vec::new()
             }
         }
@@ -745,8 +789,14 @@ impl E2eeHost {
         if content.starts_with(b"part-begin ") {
             match part::decode_begin(content) {
                 Ok(begin) => {
-                    if self.chans.get(&chan).is_some_and(|c| c.parts.len() >= super::E2EE_MAX_PARTS_PER_CHANNEL) {
-                        let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("too many parts"));
+                    if self
+                        .chans
+                        .get(&chan)
+                        .is_some_and(|c| c.parts.len() >= super::E2EE_MAX_PARTS_PER_CHANNEL)
+                    {
+                        let _ = self
+                            .endpoint
+                            .protocol_error(chan, ProtocolFault::Host("too many parts"));
                         return Vec::new();
                     }
                     // Caps enforced at decode (total ≤ purpose cap).
@@ -757,7 +807,9 @@ impl E2eeHost {
                     Vec::new()
                 }
                 Err(_) => {
-                    let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad part-begin"));
+                    let _ = self
+                        .endpoint
+                        .protocol_error(chan, ProtocolFault::Host("bad part-begin"));
                     Vec::new()
                 }
             }
@@ -767,7 +819,9 @@ impl E2eeHost {
                     let session = self.chans.get_mut(&chan).and_then(|c| c.parts.remove(&pid));
                     match session {
                         None => {
-                            let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("unknown part"));
+                            let _ = self
+                                .endpoint
+                                .protocol_error(chan, ProtocolFault::Host("unknown part"));
                             Vec::new()
                         }
                         Some(s) => match s.end(&pid) {
@@ -777,14 +831,18 @@ impl E2eeHost {
                                 self.dispatch_json(chan, _phone, &payload)
                             }
                             Err(_) => {
-                                let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("part failed"));
+                                let _ = self
+                                    .endpoint
+                                    .protocol_error(chan, ProtocolFault::Host("part failed"));
                                 Vec::new()
                             }
                         },
                     }
                 }
                 Err(_) => {
-                    let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad part-end"));
+                    let _ = self
+                        .endpoint
+                        .protocol_error(chan, ProtocolFault::Host("bad part-end"));
                     Vec::new()
                 }
             }
@@ -798,12 +856,16 @@ impl E2eeHost {
                     return Vec::new();
                 }
             }
-            let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad part-abort"));
+            let _ = self
+                .endpoint
+                .protocol_error(chan, ProtocolFault::Host("bad part-abort"));
             Vec::new()
         } else {
             // `part` chunks arrive as JSON, not CTRL. Anything else here
             // is a protocol error.
-            let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad part CTRL"));
+            let _ = self
+                .endpoint
+                .protocol_error(chan, ProtocolFault::Host("bad part CTRL"));
             Vec::new()
         }
     }
@@ -819,7 +881,9 @@ impl E2eeHost {
         let req: Value = match serde_json::from_slice(content) {
             Ok(v) => v,
             Err(_) => {
-                let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad JSON"));
+                let _ = self
+                    .endpoint
+                    .protocol_error(chan, ProtocolFault::Host("bad JSON"));
                 return Vec::new();
             }
         };
@@ -829,7 +893,9 @@ impl E2eeHost {
             "rpc-subscribe" => self.dispatch_subscribe(chan, phone, &req),
             "rpc-unsubscribe" => self.dispatch_unsubscribe(chan, phone, &req),
             _ => {
-                let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad envelope"));
+                let _ = self
+                    .endpoint
+                    .protocol_error(chan, ProtocolFault::Host("bad envelope"));
                 Vec::new()
             }
         }
@@ -844,18 +910,24 @@ impl E2eeHost {
                     None => return Vec::new(),
                 };
                 let Some(sess) = ctx.parts.get_mut(&pid) else {
-                    let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("unknown part"));
+                    let _ = self
+                        .endpoint
+                        .protocol_error(chan, ProtocolFault::Host("unknown part"));
                     return Vec::new();
                 };
                 if sess.feed(chunk).is_err() {
                     ctx.parts.remove(&pid);
-                    let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad part chunk"));
+                    let _ = self
+                        .endpoint
+                        .protocol_error(chan, ProtocolFault::Host("bad part chunk"));
                     return Vec::new();
                 }
                 Vec::new()
             }
             Err(_) => {
-                let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad part chunk"));
+                let _ = self
+                    .endpoint
+                    .protocol_error(chan, ProtocolFault::Host("bad part chunk"));
                 Vec::new()
             }
         }
@@ -865,7 +937,12 @@ impl E2eeHost {
         req.get("id").cloned().unwrap_or(Value::Null)
     }
 
-    pub(super) fn send_reply(&mut self, chan: ChannelId, id: Value, result: Result<Value, Failure>) -> Vec<Vec<u8>> {
+    pub(super) fn send_reply(
+        &mut self,
+        chan: ChannelId,
+        id: Value,
+        result: Result<Value, Failure>,
+    ) -> Vec<Vec<u8>> {
         self.send_reply_for(chan, id, "", result)
     }
 
@@ -880,7 +957,9 @@ impl E2eeHost {
     ) -> Vec<Vec<u8>> {
         let body = match result {
             Ok(v) => json!({"type":"rpc-reply","v":1,"id":id,"ok":true,"result":v}),
-            Err(e) => json!({"type":"rpc-reply","v":1,"id":id,"ok":false,"error":error_payload(method, e)}),
+            Err(e) => {
+                json!({"type":"rpc-reply","v":1,"id":id,"ok":false,"error":error_payload(method, e)})
+            }
         };
         let bytes = serde_json::to_vec(&body).unwrap_or_default();
         // Large replies go via the bounded part protocol (purpose=reply,
@@ -903,7 +982,10 @@ impl E2eeHost {
             // via `limit`; anything still over the cap is unavailable.
             let err = json!({"type":"rpc-reply","v":1,"id":id,"ok":false,"error":error_payload("", Failure::Unavailable)});
             let b = serde_json::to_vec(&err).unwrap_or_default();
-            return self.endpoint.send(chan, MsgType::Json, &b).unwrap_or_default();
+            return self
+                .endpoint
+                .send(chan, MsgType::Json, &b)
+                .unwrap_or_default();
         }
         let sum = Sha256::digest(bytes);
         let mut hash = [0u8; 32];

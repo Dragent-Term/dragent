@@ -84,8 +84,7 @@ impl<T: Clone + Default> ProbeCache<T> {
     }
 }
 
-static EXISTS: std::sync::LazyLock<ProbeCache<bool>> =
-    std::sync::LazyLock::new(ProbeCache::new);
+static EXISTS: std::sync::LazyLock<ProbeCache<bool>> = std::sync::LazyLock::new(ProbeCache::new);
 static TEXT: std::sync::LazyLock<ProbeCache<Option<String>>> =
     std::sync::LazyLock::new(ProbeCache::new);
 static GIT_ROOT: std::sync::LazyLock<ProbeCache<Option<PathBuf>>> =

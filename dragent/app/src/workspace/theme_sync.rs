@@ -41,9 +41,13 @@ impl WorkspaceView {
 
         let settings = self.settings_view.clone();
         let followed = theme_id.to_string();
-        ctx.update_view(&settings, |view, view_ctx| view.follow_theme(&followed, view_ctx));
+        ctx.update_view(&settings, |view, view_ctx| {
+            view.follow_theme(&followed, view_ctx)
+        });
         let automations = self.automations_view.clone();
-        ctx.update_view(&automations, |view, view_ctx| view.set_theme(new_theme, view_ctx));
+        ctx.update_view(&automations, |view, view_ctx| {
+            view.set_theme(new_theme, view_ctx)
+        });
 
         let lp = self.left_panel_view.clone();
         ctx.update_view(&lp, |lp_view, lp_ctx| {

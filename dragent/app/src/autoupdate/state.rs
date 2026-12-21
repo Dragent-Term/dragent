@@ -23,7 +23,10 @@ pub enum UpdateState {
     Checking,
     /// A newer version is downloading; `percent` is unknown until the
     /// first progress report.
-    Downloading { version: String, percent: Option<u8> },
+    Downloading {
+        version: String,
+        percent: Option<u8>,
+    },
     /// A newer version is downloaded and verified; restarting uses it.
     Ready(String),
     /// "Restart to update" was clicked and the app is on its way out.
@@ -71,7 +74,11 @@ pub struct CheckError {
 
 impl CheckError {
     pub fn other(message: impl Into<String>) -> Self {
-        Self { message: message.into(), offline: false, server: false }
+        Self {
+            message: message.into(),
+            offline: false,
+            server: false,
+        }
     }
 
     /// Background checks drop these silently and try again later.
@@ -98,7 +105,10 @@ enum Status {
     #[default]
     Idle,
     Checking,
-    Downloading { version: String, percent: Option<u8> },
+    Downloading {
+        version: String,
+        percent: Option<u8>,
+    },
     Installing(String),
     Error(String),
 }
@@ -134,26 +144,38 @@ impl Machine {
     /// A newer version was accepted and its download starts.
     pub fn downloading(&mut self, version: &str) {
         self.last_progress = None;
-        self.set(Status::Downloading { version: version.to_string(), percent: None });
+        self.set(Status::Downloading {
+            version: version.to_string(),
+            percent: None,
+        });
     }
 
     /// Bytes arrived. Returns whether the UI was told (at most twice a
     /// second, and only when the whole percent moved).
     pub fn progress(&mut self, transferred: u64, total: u64, now: Instant) -> bool {
-        let Status::Downloading { version, percent: shown } = &self.status else {
+        let Status::Downloading {
+            version,
+            percent: shown,
+        } = &self.status
+        else {
             return false;
         };
         let next = percent(transferred, total);
         if next == *shown {
             return false;
         }
-        let due = self.last_progress.is_none_or(|at| now.duration_since(at) >= PROGRESS_EVERY);
+        let due = self
+            .last_progress
+            .is_none_or(|at| now.duration_since(at) >= PROGRESS_EVERY);
         if !due {
             return false;
         }
         self.last_progress = Some(now);
         let version = version.clone();
-        self.set(Status::Downloading { version, percent: next });
+        self.set(Status::Downloading {
+            version,
+            percent: next,
+        });
         true
     }
 
@@ -178,7 +200,10 @@ impl Machine {
     /// "Restart to update" clicked: the staged version, if the control is
     /// on ready and not already installing (a second click does nothing).
     pub fn begin_install(&mut self) -> Option<String> {
-        if matches!(self.status, Status::Installing(_) | Status::Downloading { .. }) {
+        if matches!(
+            self.status,
+            Status::Installing(_) | Status::Downloading { .. }
+        ) {
             return None;
         }
         let version = self.staged.clone()?;
@@ -212,7 +237,10 @@ impl Machine {
         match &self.status {
             Status::Installing(version) => return UpdateState::Installing(version.clone()),
             Status::Downloading { version, percent } => {
-                return UpdateState::Downloading { version: version.clone(), percent: *percent }
+                return UpdateState::Downloading {
+                    version: version.clone(),
+                    percent: *percent,
+                }
             }
             _ => {}
         }
@@ -284,12 +312,18 @@ mod tests {
         m.downloading("1.2.0");
         assert_eq!(
             m.snapshot(now),
-            UpdateState::Downloading { version: "1.2.0".into(), percent: None }
+            UpdateState::Downloading {
+                version: "1.2.0".into(),
+                percent: None
+            }
         );
         assert!(m.progress(42, 100, now));
         assert_eq!(
             m.snapshot(now),
-            UpdateState::Downloading { version: "1.2.0".into(), percent: Some(42) }
+            UpdateState::Downloading {
+                version: "1.2.0".into(),
+                percent: Some(42)
+            }
         );
         m.ready("1.2.0");
         assert_eq!(m.snapshot(now), UpdateState::Ready("1.2.0".into()));
@@ -306,7 +340,10 @@ mod tests {
         assert!(m.progress(299, 300, at(600, start)));
         assert_eq!(
             m.snapshot(start),
-            UpdateState::Downloading { version: "1.2.0".into(), percent: Some(99) }
+            UpdateState::Downloading {
+                version: "1.2.0".into(),
+                percent: Some(99)
+            }
         );
         assert_eq!(percent(5, 0), None);
         assert_eq!(percent(150, 100), Some(100));
@@ -326,10 +363,18 @@ mod tests {
         let now = Instant::now();
         let mut m = Machine::default();
         m.begin_check();
-        let offline = CheckError { message: "dns".into(), offline: true, server: false };
+        let offline = CheckError {
+            message: "dns".into(),
+            offline: true,
+            server: false,
+        };
         m.failed(&offline, false);
         assert_eq!(m.snapshot(now), UpdateState::Idle);
-        let server = CheckError { message: "503".into(), offline: false, server: true };
+        let server = CheckError {
+            message: "503".into(),
+            offline: false,
+            server: true,
+        };
         m.failed(&server, false);
         assert_eq!(m.snapshot(now), UpdateState::Idle);
         // A manual check reports a server failure; offline it says itself.
@@ -378,10 +423,19 @@ mod tests {
         let start = Instant::now();
         let mut m = Machine::default();
         m.updated("1.2.0", start);
-        assert_eq!(m.snapshot(at(1_000, start)), UpdateState::Updated("1.2.0".into()));
-        assert_eq!(m.snapshot(at(5_300, start)), UpdateState::Updated("1.2.0".into()));
+        assert_eq!(
+            m.snapshot(at(1_000, start)),
+            UpdateState::Updated("1.2.0".into())
+        );
+        assert_eq!(
+            m.snapshot(at(5_300, start)),
+            UpdateState::Updated("1.2.0".into())
+        );
         assert_eq!(m.snapshot(at(5_500, start)), UpdateState::Idle);
-        assert_eq!(tooltip(&UpdateState::Updated("1.2.0".into())), "Updated to v1.2.0");
+        assert_eq!(
+            tooltip(&UpdateState::Updated("1.2.0".into())),
+            "Updated to v1.2.0"
+        );
     }
 
     #[test]
@@ -391,7 +445,10 @@ mod tests {
             "Install v0.3.0. Sessions keep running"
         );
         assert_eq!(
-            tooltip(&UpdateState::Downloading { version: String::new(), percent: None }),
+            tooltip(&UpdateState::Downloading {
+                version: String::new(),
+                percent: None
+            }),
             "Downloading update"
         );
         assert_eq!(short_version("0.3.0-rc.2"), "0.3.0-rc.2");

@@ -133,7 +133,7 @@ pub fn dir_listing_selection_lines(entries: &[DirEntry], theme: &Theme) -> Vec<C
             ColoredLine {
                 wrapped: false,
                 spans: vec![TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text,
                     color: Some(color),
                     bg: None,

@@ -259,7 +259,8 @@ impl WorkspaceView {
             .map(|tab| &tab.pane)?;
         match pane {
             super::super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            super::super::pane::WorkspacePane::Settings(_) | super::super::pane::WorkspacePane::Browser(_) => None,
+            super::super::pane::WorkspacePane::Settings(_)
+            | super::super::pane::WorkspacePane::Browser(_) => None,
         }
     }
 
@@ -395,7 +396,10 @@ impl WorkspaceView {
         self.prune_stale_project_action_runs();
         let state = self.project_action_state(root, id);
         if state == ProjectActionState::Running {
-            log::info!("[project-action] run {id} at {} skipped: already running", root.display());
+            log::info!(
+                "[project-action] run {id} at {} skipped: already running",
+                root.display()
+            );
             return false;
         }
         // A remote root's config lives on its machine: load it on a
@@ -425,11 +429,17 @@ impl WorkspaceView {
         self.prune_stale_project_action_runs();
         let state = self.project_action_state(root, id);
         if state == ProjectActionState::Running {
-            log::info!("[project-action] run {id} at {} skipped: already running", root.display());
+            log::info!(
+                "[project-action] run {id} at {} skipped: already running",
+                root.display()
+            );
             return false;
         }
         let Some(config) = config else {
-            log::warn!("[project-action] run {id} refused for {}: no workspace config", root.display());
+            log::warn!(
+                "[project-action] run {id} refused for {}: no workspace config",
+                root.display()
+            );
             if !automatic {
                 let detail = if crate::remote_fs::is_remote(root) {
                     "No workspace config could be read for this project. The machine may be disconnected, or the project has no .dragent/workspace.json."
@@ -440,8 +450,15 @@ impl WorkspaceView {
             }
             return false;
         };
-        let Some(action) = config.actions.iter().find(|action| action.id == id && !action.removed) else {
-            log::warn!("[project-action] run {id} refused for {}: action not in config", root.display());
+        let Some(action) = config
+            .actions
+            .iter()
+            .find(|action| action.id == id && !action.removed)
+        else {
+            log::warn!(
+                "[project-action] run {id} refused for {}: action not in config",
+                root.display()
+            );
             if !automatic {
                 self.show_error_notice(
                     "Couldn't run script",
@@ -459,9 +476,16 @@ impl WorkspaceView {
             return false;
         }
         let action = action.clone();
-        let workspace_id = self.workspaces.iter().find(|workspace| workspace.root == root).map(|workspace| workspace.id);
+        let workspace_id = self
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.root == root)
+            .map(|workspace| workspace.id);
         let Some(workspace_id) = workspace_id else {
-            log::warn!("[project-action] run {id} refused for {}: no open workspace for root", root.display());
+            log::warn!(
+                "[project-action] run {id} refused for {}: no open workspace for root",
+                root.display()
+            );
             if !automatic {
                 self.show_error_notice(
                     "Couldn't run script",
@@ -526,7 +550,8 @@ impl WorkspaceView {
         let tab_id = tab.id;
         let terminal = match &tab.pane {
             super::super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            super::super::pane::WorkspacePane::Settings(_) | super::super::pane::WorkspacePane::Browser(_) => None,
+            super::super::pane::WorkspacePane::Settings(_)
+            | super::super::pane::WorkspacePane::Browser(_) => None,
         };
         if active {
             self.tabs.push(tab);
@@ -585,7 +610,10 @@ impl WorkspaceView {
             ctx.update_view(&terminal, |terminal, _| {
                 terminal.write_pty_bytes(&[0x03]);
             });
-            log::info!("[project-action] stop {id} at {}: interrupted", root.display());
+            log::info!(
+                "[project-action] stop {id} at {}: interrupted",
+                root.display()
+            );
         }
         ctx.notify();
     }
@@ -601,7 +629,11 @@ impl WorkspaceView {
         let Ok(parsed) = dragent_workspace_model::BrowserUrl::parse(url) else {
             return;
         };
-        let workspace_id = self.workspaces.iter().find(|workspace| workspace.root == root).map(|workspace| workspace.id);
+        let workspace_id = self
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.root == root)
+            .map(|workspace| workspace.id);
         let active = workspace_id.is_some_and(|id| {
             self.workspaces
                 .iter()
@@ -642,7 +674,10 @@ impl WorkspaceView {
             }
             let id = action.id.clone();
             let mut lifecycle = ScriptLifecycle::load();
-            if lifecycle.create_action_done.contains(&lifecycle_key(&root_buf)) {
+            if lifecycle
+                .create_action_done
+                .contains(&lifecycle_key(&root_buf))
+            {
                 return;
             }
             if !lifecycle.claim_create_action(&lifecycle_key(&root_buf)) {
@@ -670,7 +705,10 @@ impl WorkspaceView {
         let root_buf = root.to_path_buf();
         self.with_effective_config(root, ctx, move |view, config, ctx| {
             let Some(config) = config else {
-                log::warn!("[project-action] settle at {} skipped: no workspace config", root_buf.display());
+                log::warn!(
+                    "[project-action] settle at {} skipped: no workspace config",
+                    root_buf.display()
+                );
                 return;
             };
             let (stop_ids, settle_id) = settle_hook_plan(&config);

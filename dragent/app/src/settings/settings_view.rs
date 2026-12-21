@@ -85,7 +85,6 @@ pub enum SettingsEvent {
     OpenSkill(std::path::PathBuf),
 }
 
-
 pub struct SettingsView {
     pub(crate) agent_accounts: super::agent_accounts::AccountsState,
     pub(crate) usage: super::usage::UsageState,
@@ -250,7 +249,8 @@ pub struct SettingsView {
     pub(crate) open_in_draft_editor: Option<warpui::ViewHandle<crate::workspace::InputEditor>>,
     pub(crate) selected_repo_project: Option<std::path::PathBuf>,
     pub(crate) project_page: super::settings_project_page::ProjectPageState,
-    pub(crate) repo_editors: std::collections::HashMap<String, warpui::ViewHandle<crate::workspace::InputEditor>>,
+    pub(crate) repo_editors:
+        std::collections::HashMap<String, warpui::ViewHandle<crate::workspace::InputEditor>>,
     pub(crate) repo_hook_draft: String,
     pub(crate) repo_hook_draft_editor: Option<warpui::ViewHandle<crate::workspace::InputEditor>>,
     pub(crate) repo_symlink_draft: String,
@@ -373,7 +373,8 @@ impl SettingsView {
         });
 
         // Machines: connection and runtime state changes repaint the page.
-        let machines = <super::machines_store::MachinesStore as warpui::SingletonEntity>::handle(ctx);
+        let machines =
+            <super::machines_store::MachinesStore as warpui::SingletonEntity>::handle(ctx);
         ctx.subscribe_to_model(&machines, |view, _, _, ctx| {
             if view.section == SettingsSection::Machines {
                 ctx.notify();
@@ -406,12 +407,17 @@ impl SettingsView {
         );
         let app_settings = AppSettings::load();
         let theme = ui.themed(Theme::from_id(&ui.theme_id));
-        let initial_config = crate::workspace::agent_command_config(
-            crate::workspace::PromptAgent::Claude, &ui,
-        );
+        let initial_config =
+            crate::workspace::agent_command_config(crate::workspace::PromptAgent::Claude, &ui);
         let initial_agent_command = initial_config.prompt_command.clone();
-        let agent_configs = crate::workspace::PromptAgent::ALL.into_iter()
-            .map(|agent| (agent.command_key().to_string(), crate::workspace::agent_command_config(agent, &ui)))
+        let agent_configs = crate::workspace::PromptAgent::ALL
+            .into_iter()
+            .map(|agent| {
+                (
+                    agent.command_key().to_string(),
+                    crate::workspace::agent_command_config(agent, &ui),
+                )
+            })
             .collect();
 
         // Optional system fonts are discovered lazily when Terminal & Input is
@@ -628,14 +634,23 @@ impl SettingsView {
             let initial = initial.to_string();
             ctx.add_typed_action_view(move |inner| {
                 InputEditor::new_secure(
-                    "", ui_font, crate::theme::type_scale::body(), theme.main_text(),
-                    theme.disabled_text(), theme.accent, theme,
-                    InputMode::Settings(key), inner.focus_handle(), false, &initial,
+                    "",
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                    theme.main_text(),
+                    theme.disabled_text(),
+                    theme.accent,
+                    theme,
+                    InputMode::Settings(key),
+                    inner.focus_handle(),
+                    false,
+                    &initial,
                 )
             })
         };
         let agent_base_editor = command_input("agent_base_command", &initial_config.command);
-        let agent_suffix_editor = command_input("agent_prompt_suffix", &initial_config.prompt_suffix);
+        let agent_suffix_editor =
+            command_input("agent_prompt_suffix", &initial_config.prompt_suffix);
 
         // Pre-create one masked editor per supported provider.
         let provider_entries: &[(&str, &str)] = &[
@@ -673,11 +688,19 @@ impl SettingsView {
             provider_key_editors.insert(pid.to_string(), editor);
         }
 
-        let projects_search_editor = ctx.add_typed_action_view(|editor_ctx| InputEditor::new(
-            "Search projects", ui_font, crate::theme::scaled(13.0),
-            theme.main_text(), theme.sub_text(), theme.accent, theme,
-            InputMode::Settings("projects_search".into()), editor_ctx.focus_handle(),
-        ));
+        let projects_search_editor = ctx.add_typed_action_view(|editor_ctx| {
+            InputEditor::new(
+                "Search projects",
+                ui_font,
+                crate::theme::scaled(13.0),
+                theme.main_text(),
+                theme.sub_text(),
+                theme.accent,
+                theme,
+                InputMode::Settings("projects_search".into()),
+                editor_ctx.focus_handle(),
+            )
+        });
         let agent_accounts = super::agent_accounts::AccountsState::new(ctx, ui_font, theme);
         let machines = super::machines::MachinesState::new(ctx, ui_font, theme);
         let integrations = super::integrations::IntegrationsState::new(ctx, ui_font, theme);
@@ -1080,13 +1103,17 @@ impl SettingsView {
     /// numbers on open — no manual Refresh needed.
     pub fn on_opened(&mut self, ctx: &mut ViewContext<Self>) {
         if self.section == SettingsSection::Projects {
-            ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Refresh));
+            ctx.emit(SettingsEvent::Project(
+                super::ProjectSettingsAction::Refresh,
+            ));
         }
         // Keyboard lists project actions as bindable `script.<id>.run`
         // commands; refresh their projects even when Settings was opened
         // straight on this page (cmd+, with Keyboard last shown).
         if self.section == SettingsSection::KeyboardShortcuts {
-            ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Refresh));
+            ctx.emit(SettingsEvent::Project(
+                super::ProjectSettingsAction::Refresh,
+            ));
         }
         if self.section == SettingsSection::Account {
             let account = AccountStore::handle(ctx);
@@ -1308,23 +1335,29 @@ impl View for SettingsView {
             let scrollable = ClippedScrollable::vertical(
                 self.content_scroll.clone(),
                 ResponsivePaddingContainer::new(
-                    self.render_content(app), ColorU::new(0, 0, 0, 0), self.content_pane_width,
-                ).finish(),
-                ScrollbarWidth::Auto, theme.disabled_text().into(),
-                theme.sub_text().into(), theme.content_background().into(),
-            ).finish();
-            ConstrainedBox::new(scrollable).with_max_height(self.pane_height()).finish()
+                    self.render_content(app),
+                    ColorU::new(0, 0, 0, 0),
+                    self.content_pane_width,
+                )
+                .finish(),
+                ScrollbarWidth::Auto,
+                theme.disabled_text().into(),
+                theme.sub_text().into(),
+                theme.content_background().into(),
+            )
+            .finish();
+            ConstrainedBox::new(scrollable)
+                .with_max_height(self.pane_height())
+                .finish()
         };
 
         // ViewportWidthCapture sits outside the scroll — it sees the real bounded
         // pane constraint from the workspace layout and reports it back to the view
         // so ResponsivePaddingContainer can compute correct centering/responsive padding.
-        let captured_content: Box<dyn Element> = Container::new(
-            Box::new(ViewportWidthCapture {
-                child: content,
-                tx: self.content_width_tx.clone(),
-            }) as Box<dyn Element>,
-        )
+        let captured_content: Box<dyn Element> = Container::new(Box::new(ViewportWidthCapture {
+            child: content,
+            tx: self.content_width_tx.clone(),
+        }) as Box<dyn Element>)
         .with_background_color(theme.content_background())
         .finish();
 
@@ -1341,8 +1374,13 @@ impl View for SettingsView {
             tx: self.content_height_tx.clone(),
         });
 
-        let agent_menu = if self.section == SettingsSection::AgentGeneral && self.picker_open("default_agent") {
-            Some((pages::render_default_agent_menu(self, &theme), DEFAULT_AGENT_CHIP_TAG))
+        let agent_menu = if self.section == SettingsSection::AgentGeneral
+            && self.picker_open("default_agent")
+        {
+            Some((
+                pages::render_default_agent_menu(self, &theme),
+                DEFAULT_AGENT_CHIP_TAG,
+            ))
         } else if self.section == SettingsSection::Projects && self.picker_open("project_agent") {
             Some((
                 super::projects_detail::render_project_agent_menu(self, &theme),
@@ -1370,14 +1408,25 @@ impl View for SettingsView {
         };
         let base = if self.section == SettingsSection::AgentSkills {
             if let Some(menu) = pages::render_skill_menu(self, &theme) {
-                Stack::new().with_child(base).with_positioned_overlay_child(menu,
-                    warpui::elements::OffsetPositioning::offset_from_save_position_element(
-                        pages::SKILL_MENU_TAG, warpui::geometry::vector::vec2f(0.0,6.0),
-                        warpui::elements::PositionedElementOffsetBounds::WindowByPosition,
-                        warpui::elements::PositionedElementAnchor::BottomRight,
-                        warpui::elements::ChildAnchor::TopRight)).finish()
-            } else { base }
-        } else { base };
+                Stack::new()
+                    .with_child(base)
+                    .with_positioned_overlay_child(
+                        menu,
+                        warpui::elements::OffsetPositioning::offset_from_save_position_element(
+                            pages::SKILL_MENU_TAG,
+                            warpui::geometry::vector::vec2f(0.0, 6.0),
+                            warpui::elements::PositionedElementOffsetBounds::WindowByPosition,
+                            warpui::elements::PositionedElementAnchor::BottomRight,
+                            warpui::elements::ChildAnchor::TopRight,
+                        ),
+                    )
+                    .finish()
+            } else {
+                base
+            }
+        } else {
+            base
+        };
         if let Some(modal) = (self.section == SettingsSection::Appearance)
             .then(|| pages::render_theme_dialog(self, &theme))
             .flatten()
@@ -1431,8 +1480,14 @@ impl TypedActionView for SettingsView {
     type Action = SettingsAction;
 
     fn handle_action(&mut self, action: &SettingsAction, ctx: &mut ViewContext<Self>) {
-        if let SettingsAction::AgentAccount(action) = action { self.handle_agent_account(action, ctx); return; }
-        if let SettingsAction::Usage(action) = action { self.handle_usage(action, ctx); return; }
+        if let SettingsAction::AgentAccount(action) = action {
+            self.handle_agent_account(action, ctx);
+            return;
+        }
+        if let SettingsAction::Usage(action) = action {
+            self.handle_usage(action, ctx);
+            return;
+        }
         if let SettingsAction::Project(action) = action {
             ctx.emit(SettingsEvent::Project(action.clone()));
             return;
@@ -1458,12 +1513,30 @@ impl TypedActionView for SettingsView {
                 return;
             }
         }
-        if let SettingsAction::Machine(action) = action { self.handle_machine_action(action, ctx); return; }
-        if let SettingsAction::Mobile(action) = action { self.handle_mobile_action(action, ctx); return; }
-        if let SettingsAction::Integration(action) = action { self.handle_integration_action(action, ctx); return; }
-        if let SettingsAction::Notification(action) = action { self.handle_notification_action(action, ctx); return; }
-        if let SettingsAction::QuickCommand(action) = action { self.handle_quick_command_action(action, ctx); return; }
-        if let SettingsAction::TaskHost(action) = action { self.handle_task_host_action(action, ctx); return; }
+        if let SettingsAction::Machine(action) = action {
+            self.handle_machine_action(action, ctx);
+            return;
+        }
+        if let SettingsAction::Mobile(action) = action {
+            self.handle_mobile_action(action, ctx);
+            return;
+        }
+        if let SettingsAction::Integration(action) = action {
+            self.handle_integration_action(action, ctx);
+            return;
+        }
+        if let SettingsAction::Notification(action) = action {
+            self.handle_notification_action(action, ctx);
+            return;
+        }
+        if let SettingsAction::QuickCommand(action) = action {
+            self.handle_quick_command_action(action, ctx);
+            return;
+        }
+        if let SettingsAction::TaskHost(action) = action {
+            self.handle_task_host_action(action, ctx);
+            return;
+        }
         self.handle_nav(action, ctx);
         if self.handle_theme_library(action, ctx) {
             return;
@@ -1485,13 +1558,11 @@ impl TypedActionView for SettingsView {
     }
 }
 
-
 /// The width pages get inside a settings pane `pane_width` wide (0 = not
 /// measured yet, guessed wide like the first frame's layout).
 pub(crate) fn content_width(pane_width: f32) -> f32 {
     ResponsivePaddingContainer::content_width(pane_width)
 }
-
 
 /// What Dragent would write into another agent's own setup, waiting for a yes.
 #[derive(Clone, Debug)]

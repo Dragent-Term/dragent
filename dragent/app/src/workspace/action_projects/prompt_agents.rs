@@ -252,7 +252,11 @@ impl WorkspaceView {
     /// terminal modal as built-ins. Verification re-probes customs and the
     /// success path lands in `custom_installed_agents`, so the rail flips
     /// to launchable with no restart.
-    pub(super) fn open_custom_agent_install(&mut self, agent_id: String, ctx: &mut ViewContext<Self>) {
+    pub(super) fn open_custom_agent_install(
+        &mut self,
+        agent_id: String,
+        ctx: &mut ViewContext<Self>,
+    ) {
         use super::super::agent_definition::{custom_id, detect_custom_agents};
         let settings = crate::setup::UiSettings::load();
         let Some(custom) = settings
@@ -360,7 +364,8 @@ impl WorkspaceView {
         #[cfg(not(test))]
         let terminal = match self.create_host_auxiliary_pane(cwd, ctx) {
             super::super::pane::WorkspacePane::Terminal(terminal) => terminal,
-            super::super::pane::WorkspacePane::Settings(_) | super::super::pane::WorkspacePane::Browser(_) => {
+            super::super::pane::WorkspacePane::Settings(_)
+            | super::super::pane::WorkspacePane::Browser(_) => {
                 unreachable!("installer terminal")
             }
         };

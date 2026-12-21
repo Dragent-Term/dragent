@@ -341,8 +341,8 @@ impl WorkspaceView {
             })
             .map(|(handle, project_root)| {
                 let status_model = handle.read(app, |view, _| view.git_repo_status());
-                let root = super::project_sidebar::find_git_root(&project_root)
-                    .unwrap_or(project_root);
+                let root =
+                    super::project_sidebar::find_git_root(&project_root).unwrap_or(project_root);
                 (Some(handle.id()), Some(status_model), Some(root))
             })
             .unwrap_or_else(|| {
@@ -587,8 +587,12 @@ impl WorkspaceView {
         };
         // The floating Environment card sits under the menu overlays, so
         // menus opened from its own rows still paint above it.
-        let root_inner =
-            self.wrap_environment_float(app, &self.theme, environment_float_right_inset, root_inner);
+        let root_inner = self.wrap_environment_float(
+            app,
+            &self.theme,
+            environment_float_right_inset,
+            root_inner,
+        );
         // Layer popups above the workspace.
         let root = self.render_menu_overlays(app, &self.theme, ui, header_mouse_state, root_inner);
         let (root, pending_document_ready) = self.render_sheet_overlays(app, &self.theme, ui, root);
@@ -822,5 +826,4 @@ impl WorkspaceView {
             })
             .finish()
     }
-
 }

@@ -40,7 +40,12 @@ pub(crate) fn shortcut_label(id: &str) -> String {
         .custom_bindings
         .get(id)
         .cloned()
-        .or_else(|| EDITABLE_DEFAULTS.iter().find(|(k, _)| *k == id).map(|(_, c)| c.to_string()))
+        .or_else(|| {
+            EDITABLE_DEFAULTS
+                .iter()
+                .find(|(k, _)| *k == id)
+                .map(|(_, c)| c.to_string())
+        })
         .unwrap_or_default();
     pretty_chord(&chord)
 }
@@ -64,8 +69,7 @@ fn pretty_chord(chord: &str) -> String {
 }
 
 fn parse_trigger(chord: &str) -> Option<Trigger> {
-    let steps: Result<Vec<Keystroke>, _> =
-        chord.split_whitespace().map(Keystroke::parse).collect();
+    let steps: Result<Vec<Keystroke>, _> = chord.split_whitespace().map(Keystroke::parse).collect();
     steps.ok().map(Trigger::Keystrokes)
 }
 
@@ -74,12 +78,28 @@ fn parse_trigger(chord: &str) -> Option<Trigger> {
 /// Bindings are *editable*: rebinding flows through
 /// [`apply_shortcut_overrides`], and Reset = dropping the custom trigger.
 pub fn register(ctx: &mut AppContext) {
-    #[cfg(not(target_family="wasm"))]
+    #[cfg(not(target_family = "wasm"))]
     ctx.register_fixed_bindings([
-        FixedBinding::new("cmdorctrl-f",crate::pull_requests::Action::FocusSearch,id!("PullRequestsView")),
-        FixedBinding::new("cmdorctrl-r",crate::pull_requests::Action::Refresh,id!("PullRequestsView")),
-        FixedBinding::new("cmdorctrl-enter",crate::pull_requests::Action::PrimarySubmit,id!("PullRequestsView")),
-        FixedBinding::new("escape",crate::pull_requests::Action::Escape,id!("PullRequestsView")),
+        FixedBinding::new(
+            "cmdorctrl-f",
+            crate::pull_requests::Action::FocusSearch,
+            id!("PullRequestsView"),
+        ),
+        FixedBinding::new(
+            "cmdorctrl-r",
+            crate::pull_requests::Action::Refresh,
+            id!("PullRequestsView"),
+        ),
+        FixedBinding::new(
+            "cmdorctrl-enter",
+            crate::pull_requests::Action::PrimarySubmit,
+            id!("PullRequestsView"),
+        ),
+        FixedBinding::new(
+            "escape",
+            crate::pull_requests::Action::Escape,
+            id!("PullRequestsView"),
+        ),
     ]);
     // Match when the terminal pane or workspace shell is in the responder chain.
     let context = id!("WorkspaceView") | id!("TerminalView");
@@ -150,7 +170,7 @@ pub fn register(ctx: &mut AppContext) {
     // Dev-only perf overlay toggle (native only): never registered in release
     // or wasm builds, so it can't fire for users. `cmdorctrl-shift-O` is free
     // (workflow palette is cmdorctrl-shift-P).
-    #[cfg(not(target_family="wasm"))]
+    #[cfg(not(target_family = "wasm"))]
     if dragent_paths::is_dev() || cfg!(debug_assertions) {
         ctx.register_fixed_bindings([FixedBinding::new(
             "cmdorctrl-shift-O",
@@ -167,9 +187,8 @@ pub fn register(ctx: &mut AppContext) {
 /// too. The keymap API wants `&'static str` names, so each distinct
 /// action id's binding name/description is leaked once — bounded by
 /// the number of distinct action ids ever bound.
-static SCRIPT_BINDINGS: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashSet<String>>,
-> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+static SCRIPT_BINDINGS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
 
 /// The action id a `script.<id>.run` binding name stands for.
 pub(crate) fn script_action_id(binding_name: &str) -> Option<&str> {
@@ -198,7 +217,9 @@ pub fn register_script_bindings(ctx: &mut AppContext, ids: &[String]) {
                 EditableBinding::new(
                     leaked_name,
                     description,
-                    WorkspaceAction::RunScriptById { id: action_id.clone() },
+                    WorkspaceAction::RunScriptById {
+                        id: action_id.clone(),
+                    },
                 )
                 .with_context_predicate(context.clone()),
             );
@@ -238,7 +259,10 @@ pub fn apply_shortcut_overrides(ctx: &mut AppContext) {
         .collect();
     register_script_bindings(
         ctx,
-        &script_customs.iter().map(|(action_id, _)| action_id.clone()).collect::<Vec<_>>(),
+        &script_customs
+            .iter()
+            .map(|(action_id, _)| action_id.clone())
+            .collect::<Vec<_>>(),
     );
     let bound: std::collections::HashSet<String> = script_customs
         .iter()
@@ -254,7 +278,9 @@ pub fn apply_shortcut_overrides(ctx: &mut AppContext) {
     for (action_id, chord) in &script_customs {
         match parse_trigger(chord) {
             Some(trigger) => ctx.set_custom_trigger(format!("script.{action_id}.run"), trigger),
-            None => log::warn!("[shortcuts] ignoring invalid chord for “script.{action_id}.run”: {chord}"),
+            None => log::warn!(
+                "[shortcuts] ignoring invalid chord for “script.{action_id}.run”: {chord}"
+            ),
         }
     }
 }
@@ -265,7 +291,10 @@ mod tests {
 
     #[test]
     fn script_binding_names_round_trip() {
-        assert_eq!(script_action_id("script.dev-server.run"), Some("dev-server"));
+        assert_eq!(
+            script_action_id("script.dev-server.run"),
+            Some("dev-server")
+        );
         assert_eq!(script_action_id("script.a_b-1.run"), Some("a_b-1"));
         assert_eq!(script_action_id("new-tab"), None);
         assert_eq!(script_action_id("script.run"), None);

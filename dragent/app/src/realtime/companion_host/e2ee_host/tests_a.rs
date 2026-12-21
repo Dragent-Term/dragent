@@ -1,15 +1,15 @@
 use super::*;
 
-use super::{E2eeHost, ProviderRunner, WorkItem, HANDLE_LEASE_MS, MAX_SAFE};
-use super::super::{Core, Failure, Owner, Route, TerminalAuthority};
 use super::super::super::desktop_catalog::AccountKey;
+use super::super::{Core, Failure, Owner, Route, TerminalAuthority};
+use super::{E2eeHost, ProviderRunner, WorkItem, HANDLE_LEASE_MS, MAX_SAFE};
 use crate::realtime::e2e_channel::ProtocolFault;
 use crate::realtime::e2e_keys::MemorySecretStore;
 use crate::realtime::e2e_store::tests::{device as desktop_device, TempHome};
 use crate::realtime::e2e_store::E2eDesktop;
 use crate::theme::Theme;
-use dragent_e2ee::channel::Channel;
 use dragent_e2ee::channel::resume::ResumeLedger;
+use dragent_e2ee::channel::Channel;
 use dragent_e2ee::codec::ctrl::Ctrl as CtrlCodec;
 use dragent_e2ee::codec::header::{self, Head, Kind, Purpose as WirePurpose};
 use dragent_e2ee::codec::hs::{self, Hello};
@@ -67,7 +67,10 @@ impl TerminalAuthority for FakeTerm {
                         hyperlink_uri: None,
                     }],
                 },
-                ScreenRow { wrapped: false, spans: vec![] },
+                ScreenRow {
+                    wrapped: false,
+                    spans: vec![],
+                },
             ],
         })
     }
@@ -147,7 +150,11 @@ impl PhoneChan {
         let inbound = self.ch.receive(f.ctr, f.body).unwrap();
         match inbound {
             dragent_e2ee::channel::Inbound::Record(pt) => {
-                let msg = self.rx.feed(&record::decode(&pt).unwrap()).unwrap().unwrap();
+                let msg = self
+                    .rx
+                    .feed(&record::decode(&pt).unwrap())
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(msg.mtype, MsgType::Json);
                 serde_json::from_slice(&msg.content).unwrap()
             }
@@ -159,10 +166,22 @@ impl PhoneChan {
         let inbound = self.ch.receive(f.ctr, f.body).unwrap();
         match inbound {
             dragent_e2ee::channel::Inbound::Record(pt) => {
-                let msg = self.rx.feed(&record::decode(&pt).unwrap()).unwrap().unwrap();
+                let msg = self
+                    .rx
+                    .feed(&record::decode(&pt).unwrap())
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(msg.mtype, MsgType::Term);
                 let t = term::decode(&msg.content).unwrap();
-                (t.handle, t.seq, t.base, t.total, t.data.to_vec(), t.alive, t.reset)
+                (
+                    t.handle,
+                    t.seq,
+                    t.base,
+                    t.total,
+                    t.data.to_vec(),
+                    t.alive,
+                    t.reset,
+                )
             }
             _ => panic!("expected term"),
         }
@@ -211,20 +230,28 @@ pub(super) fn rig(tag: &str) -> Rig {
         calls: Arc<Mutex<Vec<String>>>,
     }
     impl TerminalAuthority for Wrap {
-    fn screen(&self) -> Result<TerminalScreen, String> {
-            FakeTerm { calls: Mutex::new(Vec::new()), base: 100 }.screen()
+        fn screen(&self) -> Result<TerminalScreen, String> {
+            FakeTerm {
+                calls: Mutex::new(Vec::new()),
+                base: 100,
+            }
+            .screen()
         }
-    fn read(&self, offset: u64) -> Result<TerminalChunk, String> {
-            FakeTerm { calls: Mutex::new(Vec::new()), base: 100 }.read(offset)
+        fn read(&self, offset: u64) -> Result<TerminalChunk, String> {
+            FakeTerm {
+                calls: Mutex::new(Vec::new()),
+                base: 100,
+            }
+            .read(offset)
         }
-    fn input(&self, text: &str) -> Result<(), String> {
+        fn input(&self, text: &str) -> Result<(), String> {
             self.calls.lock().unwrap().push(text.to_string());
             Ok(())
         }
-    fn resize(&self, _r: u16, _c: u16) -> Result<(), String> {
+        fn resize(&self, _r: u16, _c: u16) -> Result<(), String> {
             Ok(())
         }
-    fn stream(
+        fn stream(
             &self,
             _o: u64,
             _c: Box<dyn FnMut(TerminalChunk) -> bool + Send + '_>,
@@ -287,7 +314,11 @@ pub(super) fn rig(tag: &str) -> Rig {
     }
 }
 
-pub(super) fn kk_connect(r: &mut Rig, now: u64, resume: Option<dragent_e2ee::channel::resume::HelloResume>) -> ChannelId {
+pub(super) fn kk_connect(
+    r: &mut Rig,
+    now: u64,
+    resume: Option<dragent_e2ee::channel::resume::HelloResume>,
+) -> ChannelId {
     let chan = ChannelId::random().unwrap();
     let prologue = KkPrologue {
         account: ACCOUNT,
@@ -295,21 +326,24 @@ pub(super) fn kk_connect(r: &mut Rig, now: u64, resume: Option<dragent_e2ee::cha
         desktop: desktop_device(),
         chan,
     };
-    let payload = hs::encode_hello(&Hello { caps: vec!["term".into()] }).unwrap();
-    let (init, body) =
-        KkInitiator::start(&r.phone.keys, &r.host.endpoint_mut().desktop().public(), &prologue, &payload).unwrap();
+    let payload = hs::encode_hello(&Hello {
+        caps: vec!["term".into()],
+    })
+    .unwrap();
+    let (init, body) = KkInitiator::start(
+        &r.phone.keys,
+        &r.host.endpoint_mut().desktop().public(),
+        &prologue,
+        &payload,
+    )
+    .unwrap();
     let hs1 = hs1_frame(chan, r.phone.id, &body);
     let out = r.host.on_frame(&hs1, now);
     assert_eq!(out.len(), 1, "HS2 answered: {out:?}");
     let (f, _) = header::decode(&out[0]).unwrap();
     let (t, _) = init.read_hs2(f.body).unwrap();
     let mut pc = PhoneChan {
-        ch: Channel::initiator(
-            dragent_e2ee::channel::Purpose::Companion,
-            chan,
-            t,
-            now,
-        ),
+        ch: Channel::initiator(dragent_e2ee::channel::Purpose::Companion, chan, t, now),
         next_msg_id: 1,
         rx: Reassembler::new(),
     };
@@ -323,10 +357,19 @@ pub(super) fn kk_connect(r: &mut Rig, now: u64, resume: Option<dragent_e2ee::cha
     chan
 }
 
-pub(super) fn rpc(r: &mut Rig, chan: ChannelId, method: &str, params: Value, now: &mut u64) -> Value {
+pub(super) fn rpc(
+    r: &mut Rig,
+    chan: ChannelId,
+    method: &str,
+    params: Value,
+    now: &mut u64,
+) -> Value {
     *now += 1;
     let id = *now;
-    let text = serde_json::to_string(&json!({"type":"rpc-request","v":1,"id":id,"method":method,"params":params})).unwrap();
+    let text = serde_json::to_string(
+        &json!({"type":"rpc-request","v":1,"id":id,"method":method,"params":params}),
+    )
+    .unwrap();
     let frames = {
         let pc = r.pc.as_mut().unwrap();
         assert_eq!(pc.chan(), chan);
@@ -364,13 +407,20 @@ impl ProviderRunner for MockRunner {
 pub(super) fn e2ee_opening_a_tab_tells_the_windows_it_was_seen() {
     let mut r = rig("seen");
     let (tx, heard) = async_channel::bounded(4);
-    r.host.core.seers.lock().unwrap().insert("window-a".into(), tx);
+    r.host
+        .core
+        .seers
+        .lock()
+        .unwrap()
+        .insert("window-a".into(), tx);
     let mut now = 100;
     let chan = kk_connect(&mut r, now, None);
     let reply = rpc(&mut r, chan, "tabs.attach", json!({"tab_id": 7}), &mut now);
     assert_eq!(reply["ok"], true);
     match heard.try_recv() {
-        Ok(crate::realtime::companion_host::PhoneSaw::Terminal(session)) => assert_eq!(session, "pty-seen"),
+        Ok(crate::realtime::companion_host::PhoneSaw::Terminal(session)) => {
+            assert_eq!(session, "pty-seen")
+        }
         other => panic!("the window wasn't told: {other:?}"),
     }
 }
@@ -379,16 +429,29 @@ pub(super) fn e2ee_opening_a_tab_tells_the_windows_it_was_seen() {
 pub(super) fn e2ee_a_phone_showing_a_tab_tells_the_windows() {
     let mut r = rig("shown");
     let (tx, heard) = async_channel::bounded(4);
-    r.host.core.seers.lock().unwrap().insert("window-a".into(), tx);
+    r.host
+        .core
+        .seers
+        .lock()
+        .unwrap()
+        .insert("window-a".into(), tx);
     let mut now = 100;
     let chan = kk_connect(&mut r, now, None);
     let reply = rpc(&mut r, chan, "tabs.seen", json!({"tab_id": 7}), &mut now);
     assert_eq!(reply["result"]["seen"], true);
     match heard.try_recv() {
-        Ok(crate::realtime::companion_host::PhoneSaw::Terminal(session)) => assert_eq!(session, "pty-shown"),
+        Ok(crate::realtime::companion_host::PhoneSaw::Terminal(session)) => {
+            assert_eq!(session, "pty-shown")
+        }
         other => panic!("the window wasn't told: {other:?}"),
     }
-    let bad = rpc(&mut r, chan, "tabs.seen", json!({"tab_id": 7, "x": 1}), &mut now);
+    let bad = rpc(
+        &mut r,
+        chan,
+        "tabs.seen",
+        json!({"tab_id": 7, "x": 1}),
+        &mut now,
+    );
     assert_eq!(bad["ok"], false, "unknown fields are refused");
 }
 
@@ -405,22 +468,57 @@ pub(super) fn e2ee_tabs_attach_mints_u32_bound_to_phone() {
     let reply2 = rpc(&mut r, chan, "tabs.attach", json!({"tab_id": 7}), &mut now);
     assert!(reply2["result"]["handle"].as_u64().unwrap() != h as u64);
     // Unknown tab → unavailable, never a handle.
-    let bad = rpc(&mut r, chan, "tabs.attach", json!({"tab_id": 999}), &mut now);
+    let bad = rpc(
+        &mut r,
+        chan,
+        "tabs.attach",
+        json!({"tab_id": 999}),
+        &mut now,
+    );
     assert_eq!(bad["ok"], false);
     // Other phone cannot use this handle.
     let other = phone(9);
-    r.host.endpoint_mut().desktop().store().pin_phone(other.id, other.keys.public(), other.push.public(), "O".into(), 1).unwrap();
+    r.host
+        .endpoint_mut()
+        .desktop()
+        .store()
+        .pin_phone(
+            other.id,
+            other.keys.public(),
+            other.push.public(),
+            "O".into(),
+            1,
+        )
+        .unwrap();
     // Fresh channel for other phone.
     let chan2 = {
         let c = ChannelId::random().unwrap();
-        let prologue = KkPrologue { account: ACCOUNT, phone: other.id, desktop: desktop_device(), chan: c };
-        let payload = hs::encode_hello(&Hello { caps: vec!["term".into()] }).unwrap();
-        let (init, body) = KkInitiator::start(&other.keys, &r.host.endpoint_mut().desktop().public(), &prologue, &payload).unwrap();
+        let prologue = KkPrologue {
+            account: ACCOUNT,
+            phone: other.id,
+            desktop: desktop_device(),
+            chan: c,
+        };
+        let payload = hs::encode_hello(&Hello {
+            caps: vec!["term".into()],
+        })
+        .unwrap();
+        let (init, body) = KkInitiator::start(
+            &other.keys,
+            &r.host.endpoint_mut().desktop().public(),
+            &prologue,
+            &payload,
+        )
+        .unwrap();
         let hs1 = hs1_frame(c, other.id, &body);
         let out = r.host.on_frame(&hs1, now);
         let (f, _) = header::decode(&out[0]).unwrap();
         let (t, _) = init.read_hs2(f.body).unwrap();
-        let mut pc2 = PhoneChan { ch: Channel::initiator(dragent_e2ee::channel::Purpose::Companion, c, t, now), next_msg_id: 1, rx: Reassembler::new() };
+        let mut pc2 = PhoneChan {
+            ch: Channel::initiator(dragent_e2ee::channel::Purpose::Companion, c, t, now),
+            next_msg_id: 1,
+            rx: Reassembler::new(),
+        };
         let hello = pc2.ctrl(&CtrlCodec::Hello { resume: None });
         let _ = r.host.on_frame(&hello, now);
         // Swap phone chan aside; keep original for further checks.
@@ -437,7 +535,8 @@ pub(super) fn e2ee_tabs_attach_mints_u32_bound_to_phone() {
     };
     let _ = chan2;
     // Expired handle is gone.
-    r.wall.store(10_000 + HANDLE_LEASE_MS + 1, Ordering::Relaxed);
+    r.wall
+        .store(10_000 + HANDLE_LEASE_MS + 1, Ordering::Relaxed);
     let res = r.host.execute_e2ee(
         &r.host.chans.get(&chan).unwrap().owner.clone(),
         r.phone.id,
@@ -461,7 +560,11 @@ pub(super) fn e2ee_workspace_delete_checks_first_then_asks_the_window() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let git = |args: &[&str]| {
-        std::process::Command::new("git").args(args).current_dir(&root).output().unwrap();
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
     };
     git(&["init", "-q"]);
     std::fs::write(root.join("notes.txt"), "draft").unwrap();
@@ -479,29 +582,64 @@ pub(super) fn e2ee_workspace_delete_checks_first_then_asks_the_window() {
         let account = registry.owner.clone().unwrap();
         registry.note_workspaces(&contributor, &account, 0, vec![("w1w2".into(), 3)]);
     }
-    for bad in [json!({}), json!({"workspace_id": "../w1"}), json!({"workspace_id": "w1w2", "path": "/"})] {
+    for bad in [
+        json!({}),
+        json!({"workspace_id": "../w1"}),
+        json!({"workspace_id": "w1w2", "path": "/"}),
+    ] {
         let reply = rpc(&mut r, chan, "workspace.delete", bad, &mut now);
         assert_eq!(reply["error"]["code"], "invalid");
     }
-    let gone = rpc(&mut r, chan, "workspace.delete", json!({"workspace_id": "w9w9"}), &mut now);
+    let gone = rpc(
+        &mut r,
+        chan,
+        "workspace.delete",
+        json!({"workspace_id": "w9w9"}),
+        &mut now,
+    );
     assert_eq!(gone["error"]["code"], "gone");
     // Uncommitted work: nothing is deleted, and the phone hears why.
-    let held = rpc(&mut r, chan, "workspace.delete", json!({"workspace_id": "w1w2"}), &mut now);
-    assert_eq!(held["result"], json!({"deleted": false, "agents": [], "changes": 1}));
+    let held = rpc(
+        &mut r,
+        chan,
+        "workspace.delete",
+        json!({"workspace_id": "w1w2"}),
+        &mut now,
+    );
+    assert_eq!(
+        held["result"],
+        json!({"deleted": false, "agents": [], "changes": 1})
+    );
     // No window listening: unavailable, not a silent success.
-    let none = rpc(&mut r, chan, "workspace.delete", json!({"workspace_id": "w1w2", "force": true}), &mut now);
+    let none = rpc(
+        &mut r,
+        chan,
+        "workspace.delete",
+        json!({"workspace_id": "w1w2", "force": true}),
+        &mut now,
+    );
     assert_eq!(none["error"]["code"], "unavailable");
     // Deleting anyway goes to the owning window, with the folder it checked.
-    let requests = crate::realtime::companion_host::delete_workspace_requests_for(&r.host.core, "window-a");
+    let requests =
+        crate::realtime::companion_host::delete_workspace_requests_for(&r.host.core, "window-a");
     let expected = root.clone();
     let window = std::thread::spawn(move || {
         let request = requests.recv_blocking().unwrap();
         assert_eq!((request.workspace_id, request.root.clone()), (3, expected));
         request.answer(Ok(()));
     });
-    let done = rpc(&mut r, chan, "workspace.delete", json!({"workspace_id": "w1w2", "force": true}), &mut now);
+    let done = rpc(
+        &mut r,
+        chan,
+        "workspace.delete",
+        json!({"workspace_id": "w1w2", "force": true}),
+        &mut now,
+    );
     window.join().unwrap();
-    assert_eq!(done["result"], json!({"deleted": true, "kept_files": false}));
+    assert_eq!(
+        done["result"],
+        json!({"deleted": true, "kept_files": false})
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -513,12 +651,30 @@ pub(super) fn e2ee_terminal_input_writes_and_detach_releases() {
     let reply = rpc(&mut r, chan, "tabs.attach", json!({"tab_id": 7}), &mut now);
     let h = reply["result"]["handle"].as_u64().unwrap() as u32;
     // `terminal.*` alias serves the same handle.
-    let ok = rpc(&mut r, chan, "terminal.input", json!({"handle": h, "text": "hello"}), &mut now);
+    let ok = rpc(
+        &mut r,
+        chan,
+        "terminal.input",
+        json!({"handle": h, "text": "hello"}),
+        &mut now,
+    );
     assert_eq!(ok["ok"], true);
     assert_eq!(*r.pty_calls.lock().unwrap(), vec!["hello".to_string()]);
-    let det = rpc(&mut r, chan, "terminal.detach", json!({"handle": h}), &mut now);
+    let det = rpc(
+        &mut r,
+        chan,
+        "terminal.detach",
+        json!({"handle": h}),
+        &mut now,
+    );
     assert_eq!(det["ok"], true);
-    let gone = rpc(&mut r, chan, "tabs.input", json!({"handle": h, "text": "x"}), &mut now);
+    let gone = rpc(
+        &mut r,
+        chan,
+        "tabs.input",
+        json!({"handle": h, "text": "x"}),
+        &mut now,
+    );
     assert_eq!(gone["ok"], false);
     assert_eq!(gone["error"]["code"], "gone");
 }
@@ -530,14 +686,38 @@ pub(super) fn e2ee_tabs_read_screen_resize_reject_bad_offsets_and_grids() {
     let chan = kk_connect(&mut r, now, None);
     let reply = rpc(&mut r, chan, "tabs.attach", json!({"tab_id": 7}), &mut now);
     let h = reply["result"]["handle"].as_u64().unwrap() as u32;
-    let read = rpc(&mut r, chan, "tabs.read", json!({"handle": h, "offset": 0}), &mut now);
+    let read = rpc(
+        &mut r,
+        chan,
+        "tabs.read",
+        json!({"handle": h, "offset": 0}),
+        &mut now,
+    );
     assert_eq!(read["ok"], true);
     assert_eq!(read["result"]["data"], "YWJj");
-    let bad = rpc(&mut r, chan, "tabs.read", json!({"handle": h, "offset": MAX_SAFE + 1}), &mut now);
+    let bad = rpc(
+        &mut r,
+        chan,
+        "tabs.read",
+        json!({"handle": h, "offset": MAX_SAFE + 1}),
+        &mut now,
+    );
     assert_eq!(bad["ok"], false);
-    let bad_grid = rpc(&mut r, chan, "tabs.resize", json!({"handle": h, "rows": 241, "cols": 10}), &mut now);
+    let bad_grid = rpc(
+        &mut r,
+        chan,
+        "tabs.resize",
+        json!({"handle": h, "rows": 241, "cols": 10}),
+        &mut now,
+    );
     assert_eq!(bad_grid["ok"], false);
-    let ok_grid = rpc(&mut r, chan, "tabs.resize", json!({"handle": h, "rows": 24, "cols": 80}), &mut now);
+    let ok_grid = rpc(
+        &mut r,
+        chan,
+        "tabs.resize",
+        json!({"handle": h, "rows": 24, "cols": 80}),
+        &mut now,
+    );
     assert_eq!(ok_grid["ok"], true);
     let screen = rpc(&mut r, chan, "tabs.screen", json!({"handle": h}), &mut now);
     assert_eq!(screen["ok"], true);
@@ -554,11 +734,21 @@ pub(super) fn e2ee_desktop_take_back_releases_the_phone_until_it_opens_the_tab_a
     let reply = rpc(&mut r, chan, "tabs.attach", json!({"tab_id": 7}), &mut now);
     let h = reply["result"]["handle"].as_u64().unwrap() as u32;
     // The phone sizes the terminal: the desktop pane is covered.
-    let sized = rpc(&mut r, chan, "tabs.resize", json!({"handle": h, "rows": 20, "cols": 40}), &mut now);
+    let sized = rpc(
+        &mut r,
+        chan,
+        "tabs.resize",
+        json!({"handle": h, "rows": 20, "cols": 40}),
+        &mut now,
+    );
     assert_eq!(sized["ok"], true);
     assert!(matches!(
         phone_control::get(session),
-        Some(Control::Phone { cols: 40, rows: 20, .. })
+        Some(Control::Phone {
+            cols: 40,
+            rows: 20,
+            ..
+        })
     ));
     // The desktop takes it back: the phone is told and its handle ends.
     phone_control::desktop_take_back(session);
@@ -568,7 +758,8 @@ pub(super) fn e2ee_desktop_take_back_releases_the_phone_until_it_opens_the_tab_a
     {
         let pc = r.pc.as_mut().unwrap();
         let (f, _) = header::decode(&told[0]).unwrap();
-        let dragent_e2ee::channel::Inbound::Record(pt) = pc.ch.receive(f.ctr, f.body).unwrap() else {
+        let dragent_e2ee::channel::Inbound::Record(pt) = pc.ch.receive(f.ctr, f.body).unwrap()
+        else {
             panic!("expected record")
         };
         let msg = pc.rx.feed(&record::decode(&pt).unwrap()).unwrap().unwrap();
@@ -578,7 +769,11 @@ pub(super) fn e2ee_desktop_take_back_releases_the_phone_until_it_opens_the_tab_a
             Some(CtrlCodec::ControlTaken { handles: vec![h] })
         );
     }
-    assert_eq!(phone_control::get(session), None, "the desktop pane is free again");
+    assert_eq!(
+        phone_control::get(session),
+        None,
+        "the desktop pane is free again"
+    );
     for (method, params) in [
         ("tabs.resize", json!({"handle": h, "rows": 20, "cols": 40})),
         ("tabs.input", json!({"handle": h, "text": "x"})),
@@ -588,18 +783,34 @@ pub(super) fn e2ee_desktop_take_back_releases_the_phone_until_it_opens_the_tab_a
         assert_eq!(refused["ok"], false, "{method}");
         assert_eq!(refused["error"]["code"], "desktop_in_control", "{method}");
     }
-    assert_eq!(phone_control::get(session), None, "a stale handle never steals it back");
+    assert_eq!(
+        phone_control::get(session),
+        None,
+        "a stale handle never steals it back"
+    );
     // Opening the tab again on the phone takes it over: covered again.
     let reply = rpc(&mut r, chan, "tabs.attach", json!({"tab_id": 7}), &mut now);
     let h2 = reply["result"]["handle"].as_u64().unwrap() as u32;
     assert_ne!(h2, h);
-    let again = rpc(&mut r, chan, "tabs.resize", json!({"handle": h2, "rows": 20, "cols": 40}), &mut now);
+    let again = rpc(
+        &mut r,
+        chan,
+        "tabs.resize",
+        json!({"handle": h2, "rows": 20, "cols": 40}),
+        &mut now,
+    );
     assert_eq!(again["ok"], true);
-    assert!(matches!(phone_control::get(session), Some(Control::Phone { .. })));
+    assert!(matches!(
+        phone_control::get(session),
+        Some(Control::Phone { .. })
+    ));
     // The phone leaves: the terminal stays at its size until restored.
     let det = rpc(&mut r, chan, "tabs.detach", json!({"handle": h2}), &mut now);
     assert_eq!(det["ok"], true);
-    assert_eq!(phone_control::get(session), Some(Control::Held { cols: 40, rows: 20 }));
+    assert_eq!(
+        phone_control::get(session),
+        Some(Control::Held { cols: 40, rows: 20 })
+    );
     phone_control::desktop_take_back(session);
     assert_eq!(phone_control::get(session), None);
 }
@@ -609,7 +820,14 @@ pub(super) fn e2ee_agent_conversation_streams_changes_and_takes_the_phones_promp
     use super::super::super::phone_agent::{self, Command};
     use crate::agent::controller::{AgentBlock, AgentBlockKind};
     let message = |id: usize, text: &str| {
-        AgentBlock::new(id, uuid::Uuid::nil(), AgentBlockKind::AgentMessage { text: text.into(), is_streaming: false })
+        AgentBlock::new(
+            id,
+            uuid::Uuid::nil(),
+            AgentBlockKind::AgentMessage {
+                text: text.into(),
+                is_streaming: false,
+            },
+        )
     };
     let mut r = rig("agentconv");
     let mut now = 700;
@@ -620,7 +838,9 @@ pub(super) fn e2ee_agent_conversation_streams_changes_and_takes_the_phones_promp
     {
         let mut registry = r.host.core.registry.lock().unwrap();
         let contributor = registry.contributors.keys().next().unwrap().clone();
-        registry.agents.insert(contributor, [(31u64, pane)].into_iter().collect());
+        registry
+            .agents
+            .insert(contributor, [(31u64, pane)].into_iter().collect());
     }
     let subscribe = |r: &mut Rig, tab: u64, now: &mut u64| -> Vec<Vec<u8>> {
         *now += 1;
@@ -638,7 +858,10 @@ pub(super) fn e2ee_agent_conversation_streams_changes_and_takes_the_phones_promp
     assert_eq!(sends.len(), 1);
     let (_, c) = open_any(r.pc.as_mut().unwrap(), &sends[0]);
     let v: Value = serde_json::from_slice(&c).unwrap();
-    assert_eq!((v["type"].as_str(), v["stream"].as_str(), v["seq"].as_u64()), (Some("rpc-stream"), Some("agent.31"), Some(1)));
+    assert_eq!(
+        (v["type"].as_str(), v["stream"].as_str(), v["seq"].as_u64()),
+        (Some("rpc-stream"), Some("agent.31"), Some(1))
+    );
     assert_eq!(v["payload"]["ready"], false);
     assert_eq!(commands.try_recv(), Ok(Command::Refresh));
     // The pane publishes: the phone gets every row.
@@ -656,7 +879,10 @@ pub(super) fn e2ee_agent_conversation_streams_changes_and_takes_the_phones_promp
     // Nothing new: nothing sent. A streaming row: only that row.
     now += super::AGENT_POLL_MS;
     assert!(r.host.poll(now).is_empty());
-    blocks[1].kind = AgentBlockKind::AgentMessage { text: "world".into(), is_streaming: false };
+    blocks[1].kind = AgentBlockKind::AgentMessage {
+        text: "world".into(),
+        is_streaming: false,
+    };
     phone_agent::publish(pane, phone_agent::project(&blocks, false));
     now += super::AGENT_POLL_MS;
     let sends = r.host.poll(now);
@@ -666,26 +892,56 @@ pub(super) fn e2ee_agent_conversation_streams_changes_and_takes_the_phones_promp
     assert_eq!(v["payload"]["blocks"].as_array().unwrap().len(), 1);
     assert_eq!(v["payload"]["blocks"][0]["text"], "world");
     // The phone's prompt and answers reach the pane.
-    let sent = rpc(&mut r, chan, "agent.send", json!({"tab_id": 31, "text": "fix the tests"}), &mut now);
+    let sent = rpc(
+        &mut r,
+        chan,
+        "agent.send",
+        json!({"tab_id": 31, "text": "fix the tests"}),
+        &mut now,
+    );
     assert_eq!(sent["result"]["sent"], true);
-    assert_eq!(commands.try_recv(), Ok(Command::Submit("fix the tests".into())));
+    assert_eq!(
+        commands.try_recv(),
+        Ok(Command::Submit("fix the tests".into()))
+    );
     let id = uuid::Uuid::new_v4();
-    let done = rpc(&mut r, chan, "agent.act", json!({"tab_id": 31, "action": "approve", "ref": id.to_string()}), &mut now);
+    let done = rpc(
+        &mut r,
+        chan,
+        "agent.act",
+        json!({"tab_id": 31, "action": "approve", "ref": id.to_string()}),
+        &mut now,
+    );
     assert_eq!(done["result"]["done"], true);
     assert_eq!(commands.try_recv(), Ok(Command::Approve(id)));
-    let stop = rpc(&mut r, chan, "agent.act", json!({"tab_id": 31, "action": "stop"}), &mut now);
+    let stop = rpc(
+        &mut r,
+        chan,
+        "agent.act",
+        json!({"tab_id": 31, "action": "stop"}),
+        &mut now,
+    );
     assert_eq!(stop["ok"], true);
     assert_eq!(commands.try_recv(), Ok(Command::Stop));
     // Bad requests never reach the pane.
     for (method, params) in [
         ("agent.send", json!({"tab_id": 31, "text": "  "})),
         ("agent.act", json!({"tab_id": 31, "action": "approve"})),
-        ("agent.act", json!({"tab_id": 31, "action": "delete_everything"})),
+        (
+            "agent.act",
+            json!({"tab_id": 31, "action": "delete_everything"}),
+        ),
     ] {
         let bad = rpc(&mut r, chan, method, params, &mut now);
         assert_eq!(bad["error"]["code"], "invalid", "{method}");
     }
-    let other = rpc(&mut r, chan, "agent.send", json!({"tab_id": 99, "text": "x"}), &mut now);
+    let other = rpc(
+        &mut r,
+        chan,
+        "agent.send",
+        json!({"tab_id": 99, "text": "x"}),
+        &mut now,
+    );
     assert_eq!(other["error"]["code"], "unavailable");
     assert!(commands.try_recv().is_err());
     // The tab closes: its stream ends quietly.
@@ -710,7 +966,10 @@ pub(super) fn e2ee_unknown_methods_and_extra_fields_are_invalid_not_protocol_err
     // plaintext host, which has no `deny_unknown_fields` on the
     // envelope): still an invalid-method check, not a protocol error.
     now += 1;
-    let text = format!(r#"{{"type":"rpc-request","v":1,"id":{},"method":"tabs.list","params":{{}},"extra":1}}"#, now);
+    let text = format!(
+        r#"{{"type":"rpc-request","v":1,"id":{},"method":"tabs.list","params":{{}},"extra":1}}"#,
+        now
+    );
     let frames = r.pc.as_mut().unwrap().send_json(&text);
     let sends = r.host.on_frame(&frames[0], now);
     assert!(!sends.is_empty());
@@ -746,20 +1005,49 @@ pub(super) fn e2ee_files_list_search_open_round_trip_with_allowlist() {
     let chan = kk_connect(&mut r, now, None);
     let list = rpc(&mut r, chan, "files.list", json!({"path": base}), &mut now);
     assert_eq!(list["ok"], true, "{list:?}");
-    let names: Vec<String> = list["result"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap().to_string()).collect();
+    let names: Vec<String> = list["result"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap().to_string())
+        .collect();
     assert!(names.contains(&"hello.txt".to_string()));
-    let search = rpc(&mut r, chan, "files.search", json!({"query": "hello"}), &mut now);
+    let search = rpc(
+        &mut r,
+        chan,
+        "files.search",
+        json!({"query": "hello"}),
+        &mut now,
+    );
     assert_eq!(search["ok"], true);
     assert!(search["result"]["entries"].as_array().unwrap().len() >= 1);
-    let open = rpc(&mut r, chan, "files.open", json!({"path": format!("{base}/hello.txt")}), &mut now);
+    let open = rpc(
+        &mut r,
+        chan,
+        "files.open",
+        json!({"path": format!("{base}/hello.txt")}),
+        &mut now,
+    );
     assert_eq!(open["ok"], true);
     assert_eq!(open["result"]["content"], "hi there");
     assert_eq!(open["result"]["truncated"], false);
     // Outside the allowlist is gone (sanitized, no leak).
-    let outside = rpc(&mut r, chan, "files.open", json!({"path": "/etc/hosts"}), &mut now);
+    let outside = rpc(
+        &mut r,
+        chan,
+        "files.open",
+        json!({"path": "/etc/hosts"}),
+        &mut now,
+    );
     assert_eq!(outside["ok"], false);
     // Traversal is invalid.
-    let trav = rpc(&mut r, chan, "files.list", json!({"path": format!("{base}/../x")}), &mut now);
+    let trav = rpc(
+        &mut r,
+        chan,
+        "files.list",
+        json!({"path": format!("{base}/../x")}),
+        &mut now,
+    );
     assert_eq!(trav["ok"], false);
 }
 
@@ -773,9 +1061,18 @@ pub(super) fn e2ee_workspace_changes_and_paged_files_for_a_published_checkout() 
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let git = |args: &[&str]| {
-        assert!(std::process::Command::new("git").current_dir(&dir).args(args)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null")
-            .output().unwrap().status.success(), "{args:?}");
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .output()
+                .unwrap()
+                .status
+                .success(),
+            "{args:?}"
+        );
     };
     git(&["init", "-q", "-b", "main"]);
     git(&["config", "user.email", "t@example.invalid"]);
@@ -796,7 +1093,8 @@ pub(super) fn e2ee_workspace_changes_and_paged_files_for_a_published_checkout() 
     // A git request answers from `poll`, once its thread is done.
     let mut ask = |r: &mut Rig, method: &str, params: Value, now: &mut u64| -> Value {
         *now += 1;
-        let text = json!({"type":"rpc-request","v":1,"id":*now,"method":method,"params":params}).to_string();
+        let text = json!({"type":"rpc-request","v":1,"id":*now,"method":method,"params":params})
+            .to_string();
         let frames = r.pc.as_mut().unwrap().send_json(&text);
         let mut sends = r.host.on_frame(&frames[0], *now);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -812,7 +1110,12 @@ pub(super) fn e2ee_workspace_changes_and_paged_files_for_a_published_checkout() 
     assert_eq!(status["result"]["branch"], "main");
     assert_eq!(status["result"]["unstaged"][0]["path"], "a.txt");
     assert_eq!(status["result"]["unstaged"][0]["added"], 1);
-    let diff = ask(&mut r, "git.diff", json!({"path": root, "file": "a.txt", "side": "unstaged"}), &mut now);
+    let diff = ask(
+        &mut r,
+        "git.diff",
+        json!({"path": root, "file": "a.txt", "side": "unstaged"}),
+        &mut now,
+    );
     assert!(diff["result"]["diff"].as_str().unwrap().contains("+two"));
     for params in [
         json!({"path": root, "file": "../a.txt", "side": "unstaged"}),
@@ -823,13 +1126,25 @@ pub(super) fn e2ee_workspace_changes_and_paged_files_for_a_published_checkout() 
         assert_eq!(bad["error"]["code"], "invalid");
     }
     // The checkout's files open too, a page at a time.
-    let page = rpc(&mut r, chan, "files.open", json!({"path": format!("{root}/a.txt"), "offset": 0}), &mut now);
+    let page = rpc(
+        &mut r,
+        chan,
+        "files.open",
+        json!({"path": format!("{root}/a.txt"), "offset": 0}),
+        &mut now,
+    );
     assert_eq!(page["result"]["content"], "one\ntwo\n");
     assert_eq!(page["result"]["size"], 8);
     assert!(page["result"]["next_offset"].is_null());
     let list = rpc(&mut r, chan, "files.list", json!({"path": root}), &mut now);
     assert_eq!(list["ok"], true);
-    let outside = rpc(&mut r, chan, "git.status", json!({"path": "/etc"}), &mut now);
+    let outside = rpc(
+        &mut r,
+        chan,
+        "git.status",
+        json!({"path": "/etc"}),
+        &mut now,
+    );
     assert_eq!(outside["ok"], false);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -846,11 +1161,19 @@ pub(super) fn e2ee_browser_actions_reach_the_window_that_owns_the_tab() {
         let contributor = registry.contributors.keys().next().unwrap().clone();
         registry.workspaces.insert(
             contributor.clone(),
-            super::super::WindowWorkspaces { index: 3, by_wire: std::collections::HashMap::new() },
+            super::super::WindowWorkspaces {
+                index: 3,
+                by_wire: std::collections::HashMap::new(),
+            },
         );
         contributor
     };
-    r.host.core.browsers.lock().unwrap().insert(contributor, requests);
+    r.host
+        .core
+        .browsers
+        .lock()
+        .unwrap()
+        .insert(contributor, requests);
     let tab = (3u64 << 32) | 5;
     // The window: answers each request as its browser control would.
     let seen = Arc::new(Mutex::new(Vec::new()));
@@ -859,7 +1182,12 @@ pub(super) fn e2ee_browser_actions_reach_the_window_that_owns_the_tab() {
     let taken_back = taken.clone();
     std::thread::spawn(move || {
         while let Ok(request) = window.recv_blocking() {
-            log.lock().unwrap().push((request.tab_id, request.tool.clone(), request.arguments.clone(), request.claim));
+            log.lock().unwrap().push((
+                request.tab_id,
+                request.tool.clone(),
+                request.arguments.clone(),
+                request.claim,
+            ));
             let reply = request.replier();
             if taken_back.load(Ordering::Acquire) && !request.claim {
                 reply(Err(super::super::super::phone_browser::TAKEN_BACK.into()));
@@ -883,7 +1211,9 @@ pub(super) fn e2ee_browser_actions_reach_the_window_that_owns_the_tab() {
     });
     let mut ask = |r: &mut Rig, params: Value, now: &mut u64| -> Value {
         *now += 1;
-        let text = json!({"type":"rpc-request","v":1,"id":*now,"method":"browser.act","params":params}).to_string();
+        let text =
+            json!({"type":"rpc-request","v":1,"id":*now,"method":"browser.act","params":params})
+                .to_string();
         let frames = r.pc.as_mut().unwrap().send_json(&text);
         let mut sends = r.host.on_frame(&frames[0], *now);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -895,15 +1225,31 @@ pub(super) fn e2ee_browser_actions_reach_the_window_that_owns_the_tab() {
         r.pc.as_mut().unwrap().open_reply(&sends[0])
     };
     // One request: the action, then the page as it is now.
-    let opened = ask(&mut r, json!({"tab_id": tab, "action": "open", "url": "localhost:3000", "claim": true}), &mut now);
+    let opened = ask(
+        &mut r,
+        json!({"tab_id": tab, "action": "open", "url": "localhost:3000", "claim": true}),
+        &mut now,
+    );
     assert_eq!(opened["result"]["page"], true, "{opened:?}");
     assert_eq!(opened["result"]["url"], "http://localhost:3000/");
     assert_eq!(opened["result"]["image_width"], 40);
     assert!(opened["result"]["image"].as_str().unwrap().len() > 100);
     {
         let seen = seen.lock().unwrap();
-        assert_eq!(seen[0], (5, "open".to_string(), json!({"url": "localhost:3000"}), true));
-        assert_eq!((seen[1].1.as_str(), seen[1].3), ("eval", false), "only the first step claims");
+        assert_eq!(
+            seen[0],
+            (
+                5,
+                "open".to_string(),
+                json!({"url": "localhost:3000"}),
+                true
+            )
+        );
+        assert_eq!(
+            (seen[1].1.as_str(), seen[1].3),
+            ("eval", false),
+            "only the first step claims"
+        );
         assert_eq!(seen[2].1, "picture");
     }
     // An action the page refuses still shows the page.
@@ -913,12 +1259,27 @@ pub(super) fn e2ee_browser_actions_reach_the_window_that_owns_the_tab() {
     assert_eq!(view["result"]["title"], "App");
     // The desktop takes the tab back: refused until the phone opens it again.
     taken.store(true, Ordering::Release);
-    let refused = ask(&mut r, json!({"tab_id": tab, "action": "scroll", "by": 1}), &mut now);
+    let refused = ask(
+        &mut r,
+        json!({"tab_id": tab, "action": "scroll", "by": 1}),
+        &mut now,
+    );
     assert_eq!(refused["error"]["code"], "desktop_in_control");
-    let again = ask(&mut r, json!({"tab_id": tab, "action": "view", "claim": true}), &mut now);
-    assert_eq!(again["error"]["code"], "desktop_in_control", "the look after the claiming step is refused by this mock");
+    let again = ask(
+        &mut r,
+        json!({"tab_id": tab, "action": "view", "claim": true}),
+        &mut now,
+    );
+    assert_eq!(
+        again["error"]["code"], "desktop_in_control",
+        "the look after the claiming step is refused by this mock"
+    );
     taken.store(false, Ordering::Release);
-    let released = ask(&mut r, json!({"tab_id": tab, "action": "release"}), &mut now);
+    let released = ask(
+        &mut r,
+        json!({"tab_id": tab, "action": "release"}),
+        &mut now,
+    );
     assert_eq!(released["result"]["done"], true);
     // Bad requests and other windows' tabs never reach a window.
     let before = seen.lock().unwrap().len();
@@ -931,7 +1292,13 @@ pub(super) fn e2ee_browser_actions_reach_the_window_that_owns_the_tab() {
         let bad = rpc(&mut r, chan, "browser.act", params, &mut now);
         assert_eq!(bad["error"]["code"], "invalid");
     }
-    let other = rpc(&mut r, chan, "browser.act", json!({"tab_id": (9u64 << 32) | 5, "action": "reload"}), &mut now);
+    let other = rpc(
+        &mut r,
+        chan,
+        "browser.act",
+        json!({"tab_id": (9u64 << 32) | 5, "action": "reload"}),
+        &mut now,
+    );
     assert_eq!(other["error"]["code"], "gone");
     assert_eq!(seen.lock().unwrap().len(), before);
 }
@@ -947,16 +1314,37 @@ pub(super) fn e2ee_github_gitlab_serve_via_runner_and_reject_bad_params() {
         state: "open".into(),
         repo: "o/r".into(),
     }];
-    r.host.provider = Arc::new(MockRunner { items: items.clone(), fail: false });
+    r.host.provider = Arc::new(MockRunner {
+        items: items.clone(),
+        fail: false,
+    });
     let mut now = 700;
     let chan = kk_connect(&mut r, now, None);
-    let gh = rpc(&mut r, chan, "github.listWorkItems", json!({"query": "bug"}), &mut now);
+    let gh = rpc(
+        &mut r,
+        chan,
+        "github.listWorkItems",
+        json!({"query": "bug"}),
+        &mut now,
+    );
     assert_eq!(gh["ok"], true);
     assert_eq!(gh["result"]["items"][0]["title"], "Fix bug");
-    let gl = rpc(&mut r, chan, "gitlab.listWorkItems", json!({"project": "o/r"}), &mut now);
+    let gl = rpc(
+        &mut r,
+        chan,
+        "gitlab.listWorkItems",
+        json!({"project": "o/r"}),
+        &mut now,
+    );
     assert_eq!(gl["ok"], true);
     // Wrong scope key is invalid (repo on gitlab, project on github).
-    let bad = rpc(&mut r, chan, "github.listWorkItems", json!({"project": "o/r"}), &mut now);
+    let bad = rpc(
+        &mut r,
+        chan,
+        "github.listWorkItems",
+        json!({"project": "o/r"}),
+        &mut now,
+    );
     assert_eq!(bad["ok"], false);
     // Empty query with no scope is fine (lists).
     let empty = rpc(&mut r, chan, "github.listWorkItems", json!({}), &mut now);
@@ -985,7 +1373,9 @@ pub(super) fn e2ee_term_output_decodes_with_seq_and_continuity() {
     assert!(treset);
     assert_eq!(tseq, 0);
     // Live chunk increments seq.
-    let extra = r.host.emit_term_chunk(chan, r.phone.id, h, 103, 104, b"x", true, None, false, None);
+    let extra = r
+        .host
+        .emit_term_chunk(chan, r.phone.id, h, 103, 104, b"x", true, None, false, None);
     assert_eq!(extra.len(), 1);
     let (_, t2seq, t2base, t2total, t2data, _, _) = r.pc.as_mut().unwrap().open_term(&extra[0]);
     assert_eq!(t2seq, 1);
@@ -1001,7 +1391,12 @@ pub(super) fn e2ee_seed_over_cap_is_bounded_with_declared_omission() {
     let chan = kk_connect(&mut r, now, None);
     // 40 MiB scrollback → bounded 16 MiB seed with omission declared.
     let big = vec![b'a'; 40 * 1024 * 1024];
-    let screen = FakeTerm { calls: Mutex::new(Vec::new()), base: 0 }.screen().unwrap();
+    let screen = FakeTerm {
+        calls: Mutex::new(Vec::new()),
+        base: 0,
+    }
+    .screen()
+    .unwrap();
     let sends = r.host.send_seed_parts(chan, 7, &screen, &big, None);
     assert!(!sends.is_empty(), "large seed goes via parts");
     // First send is part-begin (CTRL).

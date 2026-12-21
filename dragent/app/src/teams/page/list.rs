@@ -2,22 +2,42 @@
 use super::*;
 
 pub(super) fn list_width(view: &TeamsView) -> f32 {
-    if view.list_collapsed { FOLDED_WIDTH } else { LIST_WIDTH }
+    if view.list_collapsed {
+        FOLDED_WIDTH
+    } else {
+        LIST_WIDTH
+    }
 }
 
 pub(super) const FOLDED_WIDTH: f32 = 52.0;
 
 /// Folds the list away to give the chosen one the room, or brings it back.
-pub(super) fn collapse_button(view: &TeamsView, theme: &Theme, collapsed: bool) -> Box<dyn Element> {
+pub(super) fn collapse_button(
+    view: &TeamsView,
+    theme: &Theme,
+    collapsed: bool,
+) -> Box<dyn Element> {
     let theme = *theme;
     let view_id = view.view_id;
     Hoverable::new(view.mouse("list-collapse"), move |state| {
         Container::new(render_icon(
-            if collapsed { AppIcon::ChevronRight } else { AppIcon::ChevronLeft },
-            if state.is_hovered() { theme.main_text() } else { theme.sub_text() },
+            if collapsed {
+                AppIcon::ChevronRight
+            } else {
+                AppIcon::ChevronLeft
+            },
+            if state.is_hovered() {
+                theme.main_text()
+            } else {
+                theme.sub_text()
+            },
             14.0,
         ))
-        .with_background_color(if state.is_hovered() { theme.surface_3() } else { ColorU::transparent_black() })
+        .with_background_color(if state.is_hovered() {
+            theme.surface_3()
+        } else {
+            ColorU::transparent_black()
+        })
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
         .with_uniform_padding(5.0)
         .finish()
@@ -34,7 +54,11 @@ pub(super) fn list_rail(view: &TeamsView, theme: &Theme) -> Box<dyn Element> {
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(10.0)
         .with_child(collapse_button(view, theme, true));
-    for team in view.teams.iter().filter(|team| shows(view.filter, team.status)) {
+    for team in view
+        .teams
+        .iter()
+        .filter(|team| shows(view.filter, team.status))
+    {
         let (icon, color, _) = team_style(theme, team.status);
         let selected = view.selected.as_deref() == Some(team.id.as_str());
         let theme_copy = *theme;
@@ -49,13 +73,19 @@ pub(super) fn list_rail(view: &TeamsView, theme: &Theme) -> Box<dyn Element> {
                         .with_height(28.0)
                         .finish(),
                 )
-                .with_background_color(if selected || state.is_hovered() { theme_copy.surface_2() } else { ColorU::transparent_black() })
+                .with_background_color(if selected || state.is_hovered() {
+                    theme_copy.surface_2()
+                } else {
+                    ColorU::transparent_black()
+                })
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
                 .with_uniform_padding(3.0)
                 .finish()
             })
             .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, TeamsAction::Select(id.clone())))
+            .on_click(move |ctx, _, _| {
+                ctx.dispatch_typed_action_for(view_id, TeamsAction::Select(id.clone()))
+            })
             .finish(),
         );
     }
@@ -198,7 +228,8 @@ pub(super) fn team_row(view: &TeamsView, theme: &Theme, team: &TeamSummary) -> B
     let status = team.status;
     let title = team.title.clone();
     let mut meta = project_name(&team.project_root);
-    if let Some(machine) = crate::remote_fs::machine_name(std::path::Path::new(&team.project_root)) {
+    if let Some(machine) = crate::remote_fs::machine_name(std::path::Path::new(&team.project_root))
+    {
         meta.push_str(&format!(" · {machine}"));
     }
     if team.tasks > 0 {
@@ -319,4 +350,3 @@ pub(super) fn empty_state(view: &TeamsView, theme: &Theme) -> Box<dyn Element> {
 }
 
 // ── The chosen one ───────────────────────────────────────────────────────────
-

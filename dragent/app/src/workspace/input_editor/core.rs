@@ -228,8 +228,7 @@ impl InputEditor {
         } else {
             family
         };
-        let typography_changed =
-            self.ui_font != family || (self.font_size() - size).abs() >= 0.01;
+        let typography_changed = self.ui_font != family || (self.font_size() - size).abs() >= 0.01;
         self.ui_font = family;
         self.given_font_size = size;
         self.font_scale_basis = self.kind_scale();
@@ -1271,7 +1270,11 @@ impl InputEditor {
             return;
         }
         let query: String = query_chars.iter().collect();
-        ctx.emit(InputEditorEvent::MentionQueryChanged { anchor: at, query, trigger: self.mention_trigger });
+        ctx.emit(InputEditorEvent::MentionQueryChanged {
+            anchor: at,
+            query,
+            trigger: self.mention_trigger,
+        });
     }
 
     pub(crate) fn close_mention(&mut self, ctx: &mut ViewContext<Self>) {
@@ -1297,9 +1300,11 @@ impl InputEditor {
             self.insert_chip(mention_anchor, entry.path, entry.label, entry.is_dir, ctx);
             return;
         }
-        if let Some(command) = entry.insert.clone().filter(|_| {
-            entry.run && mention_anchor == 0 && self.char_vec().len() == self.cursor
-        }) {
+        if let Some(command) = entry
+            .insert
+            .clone()
+            .filter(|_| entry.run && mention_anchor == 0 && self.char_vec().len() == self.cursor)
+        {
             // A command alone in the message: run it, leaving the input empty.
             self.snapshot_undo();
             self.buffer.clear();
@@ -1330,21 +1335,32 @@ impl InputEditor {
             ctx.notify();
             return;
         }
-        if matches!(entry.kind, MentionKind::Action | MentionKind::LinkKind | MentionKind::Link) {
+        if matches!(
+            entry.kind,
+            MentionKind::Action | MentionKind::LinkKind | MentionKind::Link
+        ) {
             // Clear what was typed after `@`. A kind of linked work keeps the
             // menu open (now searching it); anything else closes it and
             // takes the `@` too.
             let keep_open = entry.kind == MentionKind::LinkKind;
             self.snapshot_undo();
             let mut chars = self.char_vec();
-            let start = if keep_open { mention_anchor + 1 } else { mention_anchor }.min(chars.len());
+            let start = if keep_open {
+                mention_anchor + 1
+            } else {
+                mention_anchor
+            }
+            .min(chars.len());
             let end = self.cursor.min(chars.len()).max(start);
             self.drop_and_rebase_chips(start, end);
             chars.drain(start..end);
             self.buffer = chars.into_iter().collect();
             self.invalidate_buffer_content();
             self.cursor = start;
-            ctx.emit(InputEditorEvent::MentionPick { kind: entry.kind, payload: entry.payload.clone() });
+            ctx.emit(InputEditorEvent::MentionPick {
+                kind: entry.kind,
+                payload: entry.payload.clone(),
+            });
             if keep_open {
                 self.mention_candidates.clear();
                 self.mention_selected = 0;
@@ -1375,7 +1391,11 @@ impl InputEditor {
             }
             kind => {
                 self.insert_chip(mention_anchor, entry.path, entry.label, entry.is_dir, ctx);
-                if let Some(chip) = self.chip_spans.iter_mut().find(|c| c.range.end == self.cursor) {
+                if let Some(chip) = self
+                    .chip_spans
+                    .iter_mut()
+                    .find(|c| c.range.end == self.cursor)
+                {
                     chip.kind = kind;
                 }
             }
@@ -1388,13 +1408,25 @@ impl InputEditor {
     pub fn chat_mention_menu(&self) -> Option<(char, String, &[MentionEntry], usize, bool)> {
         let at = self.active_mention?;
         let chars = self.char_vec();
-        let query: String = chars.get(at + 1..self.cursor.min(chars.len())).map(|q| q.iter().collect()).unwrap_or_default();
-        Some((self.mention_trigger, query, &self.mention_candidates, self.mention_selected, at == 0))
+        let query: String = chars
+            .get(at + 1..self.cursor.min(chars.len()))
+            .map(|q| q.iter().collect())
+            .unwrap_or_default();
+        Some((
+            self.mention_trigger,
+            query,
+            &self.mention_candidates,
+            self.mention_selected,
+            at == 0,
+        ))
     }
 
     /// Highlight row `index` of the open menu (the pointer moved onto it).
     pub fn set_mention_selected(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
-        if self.active_mention.is_some() && index < self.mention_candidates.len() && index != self.mention_selected {
+        if self.active_mention.is_some()
+            && index < self.mention_candidates.len()
+            && index != self.mention_selected
+        {
             self.mention_selected = index;
             ctx.emit(InputEditorEvent::MentionMenuChanged);
             ctx.notify();
@@ -1403,7 +1435,10 @@ impl InputEditor {
 
     /// Pick row `index` of the open menu (a click on the chat's menu).
     pub fn pick_mention_index(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
-        if let (Some(at), Some(entry)) = (self.active_mention, self.mention_candidates.get(index).cloned()) {
+        if let (Some(at), Some(entry)) = (
+            self.active_mention,
+            self.mention_candidates.get(index).cloned(),
+        ) {
             self.pick_mention(at, entry, ctx);
         }
     }
@@ -1416,7 +1451,10 @@ impl InputEditor {
         let mut out = String::new();
         let mut at = 0;
         for chip in &self.chip_spans {
-            let (start, end) = (chip.range.start.min(chars.len()), chip.range.end.min(chars.len()));
+            let (start, end) = (
+                chip.range.start.min(chars.len()),
+                chip.range.end.min(chars.len()),
+            );
             if start < at {
                 continue;
             }

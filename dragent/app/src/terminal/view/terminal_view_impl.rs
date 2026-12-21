@@ -339,10 +339,8 @@ impl View for TerminalView {
             // paint them in the docked presentation.
             // No sticky header in pin-to-top: its scan is chronological,
             // and the newest block already sits at the visual top.
-            let scroll_area: Box<dyn Element> = if self.sticky_headers_enabled
-                && !self.docked_backdrop_enabled
-                && !inverted
-            {
+            let scroll_area: Box<dyn Element> =
+                if self.sticky_headers_enabled && !self.docked_backdrop_enabled && !inverted {
                     if let Some(ref info) = self.sticky_header {
                         let render_ctx = self.block_render_context(app);
                         let sticky_el = build_sticky_block_header(info, &render_ctx);
@@ -591,8 +589,7 @@ impl View for TerminalView {
             input_group_children.push(branch_panel);
         }
         if self.branch_menu_open {
-            input_group_children
-                .push(self.render_branch_menu_panel(app, &theme, self.mono_family));
+            input_group_children.push(self.render_branch_menu_panel(app, &theme, self.mono_family));
         }
         if let Some(activity_strip) = self.render_agent_activity_strip() {
             input_group_children.push(activity_strip);
@@ -610,8 +607,7 @@ impl View for TerminalView {
         // never inside the input box.
         // Dragent's own tab shows them in the tab on its input instead.
         if !self.pending_attachments.is_empty() && !self.is_builtin_agent_tab() {
-            input_group_children
-                .push(self.render_attachment_strip(&theme, self.mono_family));
+            input_group_children.push(self.render_attachment_strip(&theme, self.mono_family));
         }
 
         if self.host_session_lost() {
@@ -646,8 +642,7 @@ impl View for TerminalView {
             input_group_children.push(self.render_command_input_box(app));
         }
 
-        let mut input_group =
-            Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
+        let mut input_group = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
         for child in input_group_children {
             input_group = input_group.with_child(child);
         }

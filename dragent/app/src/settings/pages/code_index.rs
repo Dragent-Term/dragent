@@ -417,9 +417,13 @@ fn index_accordion(
         &view.index_search_editor,
         crate::shared_input::SharedInputOpts {
             leading_element: Some(
-                Text::new("\u{2315}".to_string(), ui, crate::theme::type_scale::large())
-                    .with_color(theme.disabled_text())
-                    .finish(),
+                Text::new(
+                    "\u{2315}".to_string(),
+                    ui,
+                    crate::theme::type_scale::large(),
+                )
+                .with_color(theme.disabled_text())
+                .finish(),
             ),
             width: crate::shared_input::SharedInputWidth::Fill,
             radius: 8.0,

@@ -1,34 +1,36 @@
 mod account_store;
 mod action;
-mod agent_account_dialogs;
 pub(crate) mod agent_account_detail;
+mod agent_account_dialogs;
 pub(crate) mod agent_accounts;
 mod api_key_check;
-pub(crate) mod usage;
 mod app_settings;
 mod config;
+pub(crate) mod connect_errors;
 pub mod credentials;
 pub mod git_consumers;
 mod git_settings;
 pub mod integrations;
 pub mod local_models;
 pub(crate) mod logout_confirm;
-pub(crate) mod connect_errors;
 pub(crate) mod machines;
 pub(crate) mod machines_reconnect;
 pub(crate) mod machines_store;
 pub mod mcp_config;
 mod mobile;
 mod nav;
-pub(crate) use nav::{search_entries as settings_search_entries, SearchEntry as SettingsSearchEntry};
+pub(crate) mod usage;
+pub(crate) use nav::{
+    search_entries as settings_search_entries, SearchEntry as SettingsSearchEntry,
+};
 mod org_store;
 pub mod plugin_settings;
-pub mod quick_commands;
 pub(crate) mod project_config;
 pub(crate) mod project_members;
-pub(crate) mod render_memo;
 mod projects;
 mod projects_detail;
+pub mod quick_commands;
+pub(crate) mod render_memo;
 mod settings_project_page;
 pub(crate) mod settings_tasks_hosts;
 pub mod task_settings;
@@ -50,12 +52,12 @@ mod settings_shortcuts;
 mod settings_skills;
 mod settings_skills_actions;
 mod settings_theme;
-mod theme_editor;
-pub(crate) mod theme_library;
 mod settings_view;
 mod settings_voice;
 pub mod shortcut_settings;
 pub mod telemetry_outbox;
+mod theme_editor;
+pub(crate) mod theme_library;
 pub mod voice_settings;
 mod widgets;
 mod widgets_controls;
@@ -79,15 +81,15 @@ pub use git_settings::{
     BranchPrefix, DiffView, GeneralSettings, GitSettings, JiraCasing, RepoSettings,
     RepoSettingsStore, ScGroupOrder, ScViewMode,
 };
-pub use project_members::{MemberKind, ProjectMember};
 pub use org_store::{OrgStore, OrgStoreEvent};
 pub use plugin_settings::{
     DevPluginManifest, PluginSettings, SharingSettings, PLUGIN_CONSENT_VERSION,
 };
+pub use project_members::{MemberKind, ProjectMember};
+pub use quick_commands::{QuickCommandAction, QuickCommandScope, TerminalQuickCommand};
 pub use settings_view::{SettingsEvent, SettingsView};
 pub use shortcut_settings::{
     AwakeMode, ComputerUseRequest, ComputerUseSettings, CtrlTabOrder, DevPermissionsSettings,
     PermissionReport, PermissionState, ShortcutSettings, TerminalShortcutPolicy,
 };
-pub use quick_commands::{QuickCommandAction, QuickCommandScope, TerminalQuickCommand};
 pub use voice_settings::{DictationMode, VoiceSettings};

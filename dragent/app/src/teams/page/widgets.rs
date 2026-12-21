@@ -52,12 +52,23 @@ pub(super) fn working_mark(icon: AppIcon, size: f32) -> Box<dyn Element> {
     .with_border(Border::all(1.0).with_border_color(tint(amber, 70)))
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(side / 2.0)))
     .finish();
-    let lapped = Box::new(crate::workspace::workspace_activity::EdgeLap::new(ring, amber, side / 2.0));
-    Box::new(crate::workspace::workspace_activity::FacePulse::new(lapped, 0, 3, amber))
+    let lapped = Box::new(crate::workspace::workspace_activity::EdgeLap::new(
+        ring,
+        amber,
+        side / 2.0,
+    ));
+    Box::new(crate::workspace::workspace_activity::FacePulse::new(
+        lapped, 0, 3, amber,
+    ))
 }
 
 /// A coordination's state mark: animated while it works.
-pub(super) fn state_mark(icon: AppIcon, color: ColorU, status: TeamStatus, size: f32) -> Box<dyn Element> {
+pub(super) fn state_mark(
+    icon: AppIcon,
+    color: ColorU,
+    status: TeamStatus,
+    size: f32,
+) -> Box<dyn Element> {
     if status == TeamStatus::Running {
         working_mark(icon, size)
     } else {
@@ -65,7 +76,12 @@ pub(super) fn state_mark(icon: AppIcon, color: ColorU, status: TeamStatus, size:
     }
 }
 
-pub(super) fn pill(ui: FamilyId, mark: Box<dyn Element>, text: &str, color: ColorU) -> Box<dyn Element> {
+pub(super) fn pill(
+    ui: FamilyId,
+    mark: Box<dyn Element>,
+    text: &str,
+    color: ColorU,
+) -> Box<dyn Element> {
     Container::new(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -165,7 +181,11 @@ pub(super) fn needs_lead(view: &TeamsView, team: &Team) -> bool {
 pub(super) fn team_style(theme: &Theme, status: TeamStatus) -> (AppIcon, ColorU, &'static str) {
     match status {
         TeamStatus::Planning => (AppIcon::Clock, theme.accent, "Planning"),
-        TeamStatus::Running => (AppIcon::Activity, crate::workspace::worktree_status::WORKING_AMBER, "At work"),
+        TeamStatus::Running => (
+            AppIcon::Activity,
+            crate::workspace::worktree_status::WORKING_AMBER,
+            "At work",
+        ),
         TeamStatus::Done => (AppIcon::CircleCheck, theme.ansi_blue(), "Done"),
         TeamStatus::Stopped => (AppIcon::CircleX, theme.disabled_text(), "Stopped"),
     }
@@ -180,4 +200,3 @@ pub(super) fn shows(filter: ListFilter, status: TeamStatus) -> bool {
 }
 
 // ── The list ─────────────────────────────────────────────────────────────────
-

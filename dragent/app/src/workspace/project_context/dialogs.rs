@@ -486,9 +486,13 @@ impl WorkspaceView {
             col = col
                 .with_child(text("SETUP COMMAND".to_string(), 10.5, theme.sub_text()))
                 .with_child(
-                    Text::new(candidate.setup.clone(), ui, crate::theme::type_scale::body())
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        candidate.setup.clone(),
+                        ui,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 );
         }
         // Cleanup command: editable for every candidate (an imported

@@ -46,20 +46,43 @@ pub fn render_markdown_agent<E: warpui::Entity>(
     mono: FamilyId,
     diagrams_live: bool,
 ) -> Box<dyn Element> {
-    render_agent_with_style(text, block_id, ctx, theme, MarkdownStyle::compact(mono), diagrams_live)
+    render_agent_with_style(
+        text,
+        block_id,
+        ctx,
+        theme,
+        MarkdownStyle::compact(mono),
+        diagrams_live,
+    )
 }
 
 /// Conversation prose uses the interface font; fenced code retains its code font.
 pub fn render_markdown_agent_document<E: warpui::Entity>(
-    text: &str, block_id: usize, ctx: &BlockRenderContext<'_, E>, theme: Theme,
-    body: FamilyId, code: FamilyId, diagrams_live: bool,
+    text: &str,
+    block_id: usize,
+    ctx: &BlockRenderContext<'_, E>,
+    theme: Theme,
+    body: FamilyId,
+    code: FamilyId,
+    diagrams_live: bool,
 ) -> Box<dyn Element> {
-    render_agent_with_style(text, block_id, ctx, theme, MarkdownStyle::document(body, code, crate::theme::type_scale::large(), 1.5), diagrams_live)
+    render_agent_with_style(
+        text,
+        block_id,
+        ctx,
+        theme,
+        MarkdownStyle::document(body, code, crate::theme::type_scale::large(), 1.5),
+        diagrams_live,
+    )
 }
 
 fn render_agent_with_style<E: warpui::Entity>(
-    text: &str, block_id: usize, ctx: &BlockRenderContext<'_, E>, theme: Theme,
-    style: MarkdownStyle, diagrams_live: bool,
+    text: &str,
+    block_id: usize,
+    ctx: &BlockRenderContext<'_, E>,
+    theme: Theme,
+    style: MarkdownStyle,
+    diagrams_live: bool,
 ) -> Box<dyn Element> {
     let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
     let events: Vec<Event<'_>> = Parser::new_ext(text, opts).collect();
@@ -143,7 +166,13 @@ fn render_block_agent<E: warpui::Entity>(
             (Some(el), 1 + consumed)
         }
         // For everything else fall back to the non-interactive render_block path
-        _ => if style.document { render_block_with_style(events, i, theme, style) } else { render_block(events, i, theme, mono) },
+        _ => {
+            if style.document {
+                render_block_with_style(events, i, theme, style)
+            } else {
+                render_block(events, i, theme, mono)
+            }
+        }
     }
 }
 
@@ -213,7 +242,9 @@ pub(crate) fn collect_inline_links(
                     has_styling = true;
                     char_styles = vec![CharStyle::default(); text.chars().count()];
                 }
-                char_styles.extend(crate::terminal::render::markdown_inline::code_span_styles(&clean));
+                char_styles.extend(crate::terminal::render::markdown_inline::code_span_styles(
+                    &clean,
+                ));
                 text.push_str(&clean);
             }
             Event::SoftBreak => {

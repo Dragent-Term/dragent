@@ -135,7 +135,12 @@ mod tests {
         for style in AppIconStyle::ALL {
             let bytes = style.png_bytes();
             assert!(bytes.len() > 1000, "{} icon looks truncated", style.label());
-            assert_eq!(&bytes[..4], &PNG_MAGIC, "{} icon is not a PNG", style.label());
+            assert_eq!(
+                &bytes[..4],
+                &PNG_MAGIC,
+                "{} icon is not a PNG",
+                style.label()
+            );
             assert!(
                 !seen.contains(&bytes),
                 "{} icon reuses another style's bytes",
@@ -145,8 +150,14 @@ mod tests {
         }
         // The picker previews the same file the Dock is set from.
         assert_eq!(AppIconStyle::Default.asset_path(), "icons/dragent-icon.png");
-        assert_eq!(AppIconStyle::Snow.asset_path(), "icons/dragent-icon-snow.png");
-        assert_eq!(AppIconStyle::Classic.asset_path(), "icons/dragent-icon-classic.png");
+        assert_eq!(
+            AppIconStyle::Snow.asset_path(),
+            "icons/dragent-icon-snow.png"
+        );
+        assert_eq!(
+            AppIconStyle::Classic.asset_path(),
+            "icons/dragent-icon-classic.png"
+        );
     }
 
     #[test]
@@ -174,7 +185,13 @@ mod tests {
         }
         assert_eq!(AppIconStyle::default(), AppIconStyle::Default);
         // Values saved by the first version of the picker.
-        assert_eq!(serde_json::from_str::<AppIconStyle>("\"3d\"").unwrap(), AppIconStyle::Default);
-        assert_eq!(serde_json::from_str::<AppIconStyle>("\"silver\"").unwrap(), AppIconStyle::Snow);
+        assert_eq!(
+            serde_json::from_str::<AppIconStyle>("\"3d\"").unwrap(),
+            AppIconStyle::Default
+        );
+        assert_eq!(
+            serde_json::from_str::<AppIconStyle>("\"silver\"").unwrap(),
+            AppIconStyle::Snow
+        );
     }
 }

@@ -74,15 +74,20 @@ impl SidebarOpenTabs {
     /// open tab after it in `display_order`, else the previous one, else
     /// any remaining open tab. Closing the last tab leaves `active` as
     /// `None` (the empty state). Returns the active tab afterwards.
-    pub fn close_tab(&mut self, tab: SidebarTab, display_order: &[SidebarTab]) -> Option<SidebarTab> {
+    pub fn close_tab(
+        &mut self,
+        tab: SidebarTab,
+        display_order: &[SidebarTab],
+    ) -> Option<SidebarTab> {
         let was_active = self.active == Some(tab);
         self.open.retain(|open| *open != tab);
         if self.open.is_empty() {
             self.active = None;
             return None;
         }
-        let active_missing =
-            self.active.is_none_or(|active| !self.open.contains(&active));
+        let active_missing = self
+            .active
+            .is_none_or(|active| !self.open.contains(&active));
         if was_active || active_missing {
             let neighbour = display_order
                 .iter()
@@ -123,7 +128,10 @@ impl SidebarOpenTabs {
 
 /// The strip's display order for the open set: the saved drag order,
 /// filtered to open tabs.
-pub(crate) fn ordered_open_tabs(open: &SidebarOpenTabs, saved_order: &[SidebarTab]) -> Vec<SidebarTab> {
+pub(crate) fn ordered_open_tabs(
+    open: &SidebarOpenTabs,
+    saved_order: &[SidebarTab],
+) -> Vec<SidebarTab> {
     super::sidebar_tab_order(saved_order)
         .into_iter()
         .filter(|tab| open.is_open(*tab))
@@ -275,10 +283,12 @@ fn sidebar_tab_menu_row(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
             .with_child(
-                ConstrainedBox::new(Align::new(render_icon(sidebar_tab_icon(tab), mark_color, 14.0)).finish())
-                    .with_width(16.0)
-                    .with_height(16.0)
-                    .finish(),
+                ConstrainedBox::new(
+                    Align::new(render_icon(sidebar_tab_icon(tab), mark_color, 14.0)).finish(),
+                )
+                .with_width(16.0)
+                .with_height(16.0)
+                .finish(),
             )
             .with_child(
                 Text::new(label.to_string(), ui, crate::theme::type_scale::body())
@@ -295,19 +305,19 @@ fn sidebar_tab_menu_row(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                 .with_child(row.finish())
-                .with_child(
-                    if is_open {
-                        ConstrainedBox::new(Align::new(render_icon(AppIcon::Check, theme.sub_text(), 13.0)).finish())
-                            .with_width(16.0)
-                            .with_height(16.0)
-                            .finish()
-                    } else {
-                        ConstrainedBox::new(warpui::elements::Empty::new().finish())
-                            .with_width(16.0)
-                            .with_height(16.0)
-                            .finish()
-                    },
-                )
+                .with_child(if is_open {
+                    ConstrainedBox::new(
+                        Align::new(render_icon(AppIcon::Check, theme.sub_text(), 13.0)).finish(),
+                    )
+                    .with_width(16.0)
+                    .with_height(16.0)
+                    .finish()
+                } else {
+                    ConstrainedBox::new(warpui::elements::Empty::new().finish())
+                        .with_width(16.0)
+                        .with_height(16.0)
+                        .finish()
+                })
                 .finish(),
         )
         .with_background_color(if state.is_hovered() {

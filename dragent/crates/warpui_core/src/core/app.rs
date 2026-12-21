@@ -39,11 +39,11 @@ use crate::r#async::{block_on, FutureId};
 use crate::windowing::{self, WindowManager};
 use crate::{
     assets, rendering, Action, AddSingletonModel, AddWindowOptions, AnyModel, AnyModelHandle,
-    AnyView, Effect, Element, Entity, EntityId, EntityIdMap, EntityIdSet, Event, GetSingletonModelHandle, ModelAsRef,
-    ModelContext, ModelHandle, NextNewWindowsHasThisWindowsBoundsUponClose, Presenter, ReadModel,
-    ReadView, SingletonEntity, SpawnedFuture, TaskId, TypedActionView, UpdateModel, UpdateView,
-    View, ViewAsRef, ViewContext, ViewHandle, ViewUpdateError, WindowId, WindowInvalidation,
-    ZoomFactor,
+    AnyView, Effect, Element, Entity, EntityId, EntityIdMap, EntityIdSet, Event,
+    GetSingletonModelHandle, ModelAsRef, ModelContext, ModelHandle,
+    NextNewWindowsHasThisWindowsBoundsUponClose, Presenter, ReadModel, ReadView, SingletonEntity,
+    SpawnedFuture, TaskId, TypedActionView, UpdateModel, UpdateView, View, ViewAsRef, ViewContext,
+    ViewHandle, ViewUpdateError, WindowId, WindowInvalidation, ZoomFactor,
 };
 
 lazy_static! {

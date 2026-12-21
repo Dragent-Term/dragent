@@ -24,7 +24,11 @@ pub(crate) struct Slide {
 
 impl Slide {
     pub(crate) fn new(from: f32, to: f32) -> Self {
-        Self { start: Instant::now(), from, to }
+        Self {
+            start: Instant::now(),
+            from,
+            to,
+        }
     }
 
     pub(crate) fn opening(&self) -> bool {
@@ -75,12 +79,24 @@ pub(crate) struct SlidePanel {
 
 impl SlidePanel {
     pub(crate) fn new(child: Box<dyn Element>, slide: Slide) -> Self {
-        Self { child, slide, shown: 1.0, origin: None, size: None, child_width: 0.0 }
+        Self {
+            child,
+            slide,
+            shown: 1.0,
+            origin: None,
+            size: None,
+            child_width: 0.0,
+        }
     }
 }
 
 impl Element for SlidePanel {
-    fn layout(&mut self, constraint: SizeConstraint, ctx: &mut LayoutContext, app: &AppContext) -> Vector2F {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
         let size = self.child.layout(constraint, ctx, app);
         self.child_width = size.x();
         self.shown = self.slide.shown();
@@ -108,7 +124,12 @@ impl Element for SlidePanel {
         }
     }
 
-    fn dispatch_event(&mut self, event: &DispatchedEvent, ctx: &mut EventContext, app: &AppContext) -> bool {
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
         self.child.origin().is_some() && self.child.dispatch_event(event, ctx, app)
     }
 

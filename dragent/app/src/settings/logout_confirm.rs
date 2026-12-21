@@ -96,9 +96,13 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
                     .with_spacing(9.0)
                     .with_child(inner.finish())
                     .with_child(
-                        Text::new("Don't ask again".to_string(), ui, crate::theme::type_scale::body())
-                            .with_color(theme.main_text())
-                            .finish(),
+                        Text::new(
+                            "Don't ask again".to_string(),
+                            ui,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme.main_text())
+                        .finish(),
                     )
                     .finish(),
             )
@@ -116,9 +120,13 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
                 theme.accent
             };
             Container::new(
-                Text::new("Yes, log out".to_string(), ui, crate::theme::type_scale::body())
-                    .with_color(theme.accent_text())
-                    .finish(),
+                Text::new(
+                    "Yes, log out".to_string(),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.accent_text())
+                .finish(),
             )
             .with_padding_left(16.0)
             .with_padding_right(16.0)
@@ -137,9 +145,13 @@ pub(crate) fn logout_confirm_modal<A: Action + Clone>(
             .with_spacing(14.0)
             .with_child(icon)
             .with_child(
-                Text::new("Log out?".to_string(), ui, crate::theme::type_scale::title())
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    "Log out?".to_string(),
+                    ui,
+                    crate::theme::type_scale::title(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .with_child(
                 Text::new(subtitle, ui, crate::theme::type_scale::body())

@@ -13,8 +13,8 @@ use crate::settings::machines_store::{endpoint_label, MachineStatus};
 use crate::theme::Theme;
 use warpui::color::ColorU;
 use warpui::elements::{
-    ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex,
-    MainAxisSize, ParentElement, ScrollbarWidth,
+    ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, MainAxisSize,
+    ParentElement, ScrollbarWidth,
 };
 use warpui_core::elements::Hoverable;
 use warpui_core::platform::Cursor;
@@ -238,7 +238,13 @@ impl WorkspaceView {
         &self,
         theme: &Theme,
         left: Option<(&str, &str, WorkspaceMoveAction)>,
-        actions: Vec<(&'static str, &'static str, Variant, bool, WorkspaceMoveAction)>,
+        actions: Vec<(
+            &'static str,
+            &'static str,
+            Variant,
+            bool,
+            WorkspaceMoveAction,
+        )>,
     ) -> Box<dyn Element> {
         let left = left.map(|(key, label, action)| {
             self.move_button(theme, key, label, Variant::Secondary, true, action)
@@ -336,7 +342,13 @@ impl WorkspaceView {
         let footer = Some(self.move_footer(
             theme,
             None,
-            vec![("cancel", "Cancel", Variant::Secondary, true, WorkspaceMoveAction::Close)],
+            vec![(
+                "cancel",
+                "Cancel",
+                Variant::Secondary,
+                true,
+                WorkspaceMoveAction::Close,
+            )],
         ));
         if let Some(error) = &dialog.source_error {
             return (
@@ -356,12 +368,16 @@ impl WorkspaceView {
                 Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(10.0)
-                    .with_child(Container::new(render_icon(
-                        AppIcon::RefreshCw,
-                        theme.accent,
-                        16.0,
-                    )).finish())
-                    .with_child(mui::text(ui, "Reading this workspace…", 13.0, theme.main_text()))
+                    .with_child(
+                        Container::new(render_icon(AppIcon::RefreshCw, theme.accent, 16.0))
+                            .finish(),
+                    )
+                    .with_child(mui::text(
+                        ui,
+                        "Reading this workspace…",
+                        13.0,
+                        theme.main_text(),
+                    ))
                     .finish(),
                 footer,
             );
@@ -421,10 +437,7 @@ impl WorkspaceView {
                 source.branch, dialog.source_label
             )
         } else {
-            format!(
-                "Move “{}” from {} to…",
-                source.branch, dialog.source_label
-            )
+            format!("Move “{}” from {} to…", source.branch, dialog.source_label)
         };
         (
             Flex::column()
@@ -450,7 +463,10 @@ impl WorkspaceView {
             .with_spacing(12.0)
             .with_child(mui::text(
                 ui,
-                format!("No checkout of this repository was found on {}.", dest.label()),
+                format!(
+                    "No checkout of this repository was found on {}.",
+                    dest.label()
+                ),
                 13.0,
                 theme.main_text(),
             ))
@@ -477,7 +493,13 @@ impl WorkspaceView {
                 theme,
                 None,
                 vec![
-                    ("cancel", "Cancel", Variant::Secondary, true, WorkspaceMoveAction::Close),
+                    (
+                        "cancel",
+                        "Cancel",
+                        Variant::Secondary,
+                        true,
+                        WorkspaceMoveAction::Close,
+                    ),
                     (
                         "choose-folder",
                         if matches!(dest, MoveDestination::Local) {
@@ -495,9 +517,19 @@ impl WorkspaceView {
                 body = body.with_child(self.remote_browser_panel(theme, browser));
                 Some(self.move_footer(
                     theme,
-                    Some(("browser-back", "Back", WorkspaceMoveAction::RemoteBrowserCancel)),
+                    Some((
+                        "browser-back",
+                        "Back",
+                        WorkspaceMoveAction::RemoteBrowserCancel,
+                    )),
                     vec![
-                        ("cancel", "Cancel", Variant::Secondary, true, WorkspaceMoveAction::Close),
+                        (
+                            "cancel",
+                            "Cancel",
+                            Variant::Secondary,
+                            true,
+                            WorkspaceMoveAction::Close,
+                        ),
                         (
                             "use-folder",
                             "Use this folder",
@@ -525,15 +557,13 @@ impl WorkspaceView {
         } else {
             if browser.path != "/" {
                 let up = parent_remote(&browser.path);
-                list = list.with_child(self.browser_folder_row(
-                    theme,
-                    "..",
-                    up,
-                    true,
-                ));
+                list = list.with_child(self.browser_folder_row(theme, "..", up, true));
             }
-            let mut folders: Vec<&FileEntry> =
-                browser.entries.iter().filter(|entry| entry.directory).collect();
+            let mut folders: Vec<&FileEntry> = browser
+                .entries
+                .iter()
+                .filter(|entry| entry.directory)
+                .collect();
             folders.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
             if folders.is_empty() {
                 list = list.with_child(mui::text(
@@ -545,19 +575,16 @@ impl WorkspaceView {
             }
             for entry in folders {
                 let full = join_remote(&browser.path, &entry.path);
-                list = list.with_child(self.browser_folder_row(
-                    theme,
-                    &entry.path,
-                    full,
-                    false,
-                ));
+                list = list.with_child(self.browser_folder_row(theme, &entry.path, full, false));
             }
         }
         let _ = id;
         let list = ConstrainedBox::new(
             ClippedScrollable::vertical(
                 browser.scroll.clone(),
-                Container::new(list.finish()).with_uniform_padding(6.0).finish(),
+                Container::new(list.finish())
+                    .with_uniform_padding(6.0)
+                    .finish(),
                 ScrollbarWidth::Auto,
                 theme.disabled_text().into(),
                 theme.sub_text().into(),
@@ -574,17 +601,11 @@ impl WorkspaceView {
                     Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(8.0)
-                        .with_child(Container::new(render_icon(
-                            AppIcon::FolderOpen,
-                            theme.accent,
-                            14.0,
-                        )).finish())
-                        .with_child(mui::text(
-                            ui,
-                            browser.path.clone(),
-                            12.5,
-                            theme.main_text(),
-                        ))
+                        .with_child(
+                            Container::new(render_icon(AppIcon::FolderOpen, theme.accent, 14.0))
+                                .finish(),
+                        )
+                        .with_child(mui::text(ui, browser.path.clone(), 12.5, theme.main_text()))
                         .finish(),
                 )
                 .with_child(list)
@@ -625,15 +646,18 @@ impl WorkspaceView {
                     Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(9.0)
-                        .with_child(Container::new(render_icon(
-                            if is_up {
-                                AppIcon::ArrowUp
-                            } else {
-                                AppIcon::Folder
-                            },
-                            theme_owned.accent,
-                            14.0,
-                        )).finish())
+                        .with_child(
+                            Container::new(render_icon(
+                                if is_up {
+                                    AppIcon::ArrowUp
+                                } else {
+                                    AppIcon::Folder
+                                },
+                                theme_owned.accent,
+                                14.0,
+                            ))
+                            .finish(),
+                        )
                         .with_child(mui::text(ui, name.clone(), 12.5, theme_owned.main_text()))
                         .finish(),
                 )
@@ -672,7 +696,13 @@ impl WorkspaceView {
                 Some(self.move_footer(
                     theme,
                     None,
-                    vec![("cancel", "Cancel", Variant::Secondary, true, WorkspaceMoveAction::Close)],
+                    vec![(
+                        "cancel",
+                        "Cancel",
+                        Variant::Secondary,
+                        true,
+                        WorkspaceMoveAction::Close,
+                    )],
                 )),
             );
         };
@@ -693,37 +723,25 @@ impl WorkspaceView {
                 13.0,
                 theme.main_text(),
             ))
-            .with_child(
-                mui::sunken(
-                    theme,
-                    Flex::column()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                        .with_spacing(8.0)
-                        .with_child(mui::detail_row(
-                            ui,
-                            theme,
-                            "Branch",
-                            source.branch.clone(),
-                        ))
-                        .with_child(mui::detail_row(
-                            ui,
-                            theme,
-                            "Project there",
-                            project_display,
-                        ))
-                        .with_child(mui::detail_row(
-                            ui,
-                            theme,
-                            "Uncommitted changes",
-                            if source.dirty {
-                                "Will be carried over".into()
-                            } else {
-                                "None".into()
-                            },
-                        ))
-                        .finish(),
-                ),
-            )
+            .with_child(mui::sunken(
+                theme,
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_spacing(8.0)
+                    .with_child(mui::detail_row(ui, theme, "Branch", source.branch.clone()))
+                    .with_child(mui::detail_row(ui, theme, "Project there", project_display))
+                    .with_child(mui::detail_row(
+                        ui,
+                        theme,
+                        "Uncommitted changes",
+                        if source.dirty {
+                            "Will be carried over".into()
+                        } else {
+                            "None".into()
+                        },
+                    ))
+                    .finish(),
+            ))
             .with_child(self.delete_source_checkbox(theme, dialog));
         if source.dirty {
             let detail = if dialog.delete_source {
@@ -756,8 +774,20 @@ impl WorkspaceView {
                 theme,
                 None,
                 vec![
-                    ("cancel", "Cancel", Variant::Secondary, true, WorkspaceMoveAction::Close),
-                    ("move", "Move workspace", Variant::Primary, true, WorkspaceMoveAction::StartMove),
+                    (
+                        "cancel",
+                        "Cancel",
+                        Variant::Secondary,
+                        true,
+                        WorkspaceMoveAction::Close,
+                    ),
+                    (
+                        "move",
+                        "Move workspace",
+                        Variant::Primary,
+                        true,
+                        WorkspaceMoveAction::StartMove,
+                    ),
                 ],
             )),
         )
@@ -799,7 +829,12 @@ impl WorkspaceView {
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
-                .with_child(ConstrainedBox::new(bx).with_width(15.0).with_height(15.0).finish())
+                .with_child(
+                    ConstrainedBox::new(bx)
+                        .with_width(15.0)
+                        .with_height(15.0)
+                        .finish(),
+                )
                 .with_child(mui::text(ui, label.clone(), 13.0, theme_owned.main_text()))
                 .finish()
         })

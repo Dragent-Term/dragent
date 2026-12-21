@@ -169,7 +169,12 @@ fn dump_snapshot(label: &str, client: &dragent_host::HostClient, ws: &str, sid: 
             let lines: Vec<String> = screen
                 .lines
                 .iter()
-                .map(|row| row.spans.iter().map(|sp| sp.text.as_str()).collect::<String>())
+                .map(|row| {
+                    row.spans
+                        .iter()
+                        .map(|sp| sp.text.as_str())
+                        .collect::<String>()
+                })
                 .filter(|l| !l.trim().is_empty())
                 .take(4)
                 .collect();
@@ -221,20 +226,31 @@ impl Drop for CloseOnDrop {
 #[ignore = "live probe: needs SSH to the test machine; creates and closes its own terminals"]
 fn probe_resume_frames_idle_and_htop() {
     let client = dragent_host::HostClient::connect_remote(ssh_host()).unwrap();
-    println!("[probe] connected, endpoint token len={}", client.endpoint().token.len());
+    println!(
+        "[probe] connected, endpoint token len={}",
+        client.endpoint().token.len()
+    );
 
     // ── A: idle prompt, then reattach at the current offset ──────────────
-    let (ws, _home, session) =
-        client.create_tab_terminal(&remote_home(), &remote_home(), None, None, 80, 24).unwrap();
+    let (ws, _home, session) = client
+        .create_tab_terminal(&remote_home(), &remote_home(), None, None, 80, 24)
+        .unwrap();
     let sid = session.id.clone();
-    let _guard = CloseOnDrop { client: client.clone(), workspace: ws.clone(), session: sid.clone() };
+    let _guard = CloseOnDrop {
+        client: client.clone(),
+        workspace: ws.clone(),
+        session: sid.clone(),
+    };
     let c1 = spawn_stream(client.clone(), ws.clone(), sid.clone(), 0);
     c1.wait_for("first resume", Duration::from_secs(20), |s| {
         s.iter().any(|c| c.resume.is_some())
     });
-    client.send_terminal_input(&ws, &sid, b"echo probe-a\n").unwrap();
+    client
+        .send_terminal_input(&ws, &sid, b"echo probe-a\n")
+        .unwrap();
     c1.wait_for("echo precmd", Duration::from_secs(20), |s| {
-        s.iter().any(|c| c.markers.iter().any(|m| m.starts_with("7979;precmd")))
+        s.iter()
+            .any(|c| c.markers.iter().any(|m| m.starts_with("7979;precmd")))
     });
     dump_snapshot("A idle before detach", &client, &ws, &sid);
     std::thread::sleep(Duration::from_millis(500));
@@ -250,17 +266,23 @@ fn probe_resume_frames_idle_and_htop() {
     println!("[probe] A terminal closed");
 
     // ── B/C: htop running, reattach; then htop quits while detached ──────
-    let (ws, _home, session) =
-        client.create_tab_terminal(&remote_home(), &remote_home(), None, None, 80, 24).unwrap();
+    let (ws, _home, session) = client
+        .create_tab_terminal(&remote_home(), &remote_home(), None, None, 80, 24)
+        .unwrap();
     let sid = session.id.clone();
-    let _guard = CloseOnDrop { client: client.clone(), workspace: ws.clone(), session: sid.clone() };
+    let _guard = CloseOnDrop {
+        client: client.clone(),
+        workspace: ws.clone(),
+        session: sid.clone(),
+    };
     let c1 = spawn_stream(client.clone(), ws.clone(), sid.clone(), 0);
     c1.wait_for("first resume", Duration::from_secs(20), |s| {
         s.iter().any(|c| c.resume.is_some())
     });
     client.send_terminal_input(&ws, &sid, b"htop\n").unwrap();
     c1.wait_for("htop preexec", Duration::from_secs(20), |s| {
-        s.iter().any(|c| c.markers.iter().any(|m| m.contains("preexec")))
+        s.iter()
+            .any(|c| c.markers.iter().any(|m| m.contains("preexec")))
     });
     std::thread::sleep(Duration::from_secs(2));
     dump_snapshot("B htop before detach", &client, &ws, &sid);
@@ -277,8 +299,13 @@ fn probe_resume_frames_idle_and_htop() {
     client.send_terminal_input(&ws, &sid, b"q").unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
-        let alt = client.read_terminal_screen(&ws, &sid).map(|s| s.alternate_screen).unwrap_or(false);
-        if !alt { break; }
+        let alt = client
+            .read_terminal_screen(&ws, &sid)
+            .map(|s| s.alternate_screen)
+            .unwrap_or(false);
+        if !alt {
+            break;
+        }
         assert!(Instant::now() < deadline, "htop did not exit");
         std::thread::sleep(Duration::from_millis(200));
     }

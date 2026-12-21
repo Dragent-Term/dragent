@@ -105,7 +105,10 @@ mod tests {
         let trace = "   0: std::backtrace::Backtrace::create\n   1: dragent_host::ui_thread::BlockingGuard::drop\n   2: dragent_host::discovery::rpc_with_timeout\n             at src/discovery.rs:1\n   3: dragent::remote_fs::read\n";
         assert_eq!(
             app_frames(trace),
-            vec!["dragent_host::discovery::rpc_with_timeout", "dragent::remote_fs::read"]
+            vec![
+                "dragent_host::discovery::rpc_with_timeout",
+                "dragent::remote_fs::read"
+            ]
         );
     }
 }

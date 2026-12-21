@@ -273,10 +273,7 @@ impl WorkspaceView {
                     // UI thread); the background rename refuses an
                     // existing destination. Local: resolve as before.
                     let destination_result = if crate::remote_fs::is_remote(&root) {
-                        super::documents_remote::rename_destination_path(
-                            &relative_path,
-                            &name,
-                        )
+                        super::documents_remote::rename_destination_path(&relative_path, &name)
                     } else {
                         super::project_documents::rename_entry_destination(
                             &root,
@@ -438,7 +435,10 @@ impl WorkspaceView {
                     editor_ctx.focus_self();
                 });
                 ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
-                    for ancestor in relative_parent.ancestors().filter(|path| !path.as_os_str().is_empty()) {
+                    for ancestor in relative_parent
+                        .ancestors()
+                        .filter(|path| !path.as_os_str().is_empty())
+                    {
                         model.expanded_directories.insert(ancestor.to_path_buf());
                     }
                     model_ctx.emit(super::project_sidebar::SidebarEvent::Changed);

@@ -160,7 +160,10 @@ impl TerminalView {
                         // refresh just silently reverted the click. Say so instead.
                         if let Err(err) = result {
                             log::warn!("[git] stage/unstage failed: {err}");
-                            view.show_error_notice(("Git index failed".to_string(), err.to_string()), vctx);
+                            view.show_error_notice(
+                                ("Git index failed".to_string(), err.to_string()),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
@@ -197,7 +200,13 @@ impl TerminalView {
                     move |view, result, vctx| {
                         if let Err(err) = result {
                             log::warn!("[git] stage all failed: {err}");
-                            view.show_error_notice(("Git operation failed".to_string(), format!("Could not stage all files: {err}")), vctx);
+                            view.show_error_notice(
+                                (
+                                    "Git operation failed".to_string(),
+                                    format!("Could not stage all files: {err}"),
+                                ),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
@@ -223,7 +232,13 @@ impl TerminalView {
                     move |view, result, vctx| {
                         if let Err(err) = result {
                             log::warn!("[git] unstage all failed: {err}");
-                            view.show_error_notice(("Git operation failed".to_string(), format!("Could not unstage all files: {err}")), vctx);
+                            view.show_error_notice(
+                                (
+                                    "Git operation failed".to_string(),
+                                    format!("Could not unstage all files: {err}"),
+                                ),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
@@ -273,7 +288,13 @@ impl TerminalView {
                     move |view, result, vctx| {
                         if let Err(err) = result {
                             log::warn!("[git] discard file failed: {err}");
-                            view.show_error_notice(("Git operation failed".to_string(), format!("Could not discard file: {err}")), vctx);
+                            view.show_error_notice(
+                                (
+                                    "Git operation failed".to_string(),
+                                    format!("Could not discard file: {err}"),
+                                ),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
@@ -348,7 +369,13 @@ impl TerminalView {
                     move |view, result, vctx| {
                         if let Err(err) = result {
                             log::warn!("[git] discard staged failed: {err}");
-                            view.show_error_notice(("Git operation failed".to_string(), format!("Could not discard staged changes: {err}")), vctx);
+                            view.show_error_notice(
+                                (
+                                    "Git operation failed".to_string(),
+                                    format!("Could not discard staged changes: {err}"),
+                                ),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
@@ -377,7 +404,13 @@ impl TerminalView {
                     move |view, result, vctx| {
                         if let Err(err) = result {
                             log::warn!("[git] discard all failed: {err}");
-                            view.show_error_notice(("Git operation failed".to_string(), format!("Could not discard all changes: {err}")), vctx);
+                            view.show_error_notice(
+                                (
+                                    "Git operation failed".to_string(),
+                                    format!("Could not discard all changes: {err}"),
+                                ),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
@@ -404,7 +437,9 @@ impl TerminalView {
                 }
                 let cwd = self.git_repo_status.read(ctx, |m, _| m.cwd.clone());
                 let agent_api = self.agent_api.clone();
-                let selected = crate::settings::AppSettings::global().selected_model.clone();
+                let selected = crate::settings::AppSettings::global()
+                    .selected_model
+                    .clone();
                 let model = crate::settings::git_consumers::commit_ai_model(&selected);
                 let editor = self.branch_diff_commit_editor.clone();
 
@@ -508,7 +543,10 @@ impl TerminalView {
                             vctx.update_view(&editor, |e, ectx| e.set_text("", ectx));
                         } else {
                             log::error!("[commit] git commit failed: {}", err.trim());
-                            view.show_error_notice(("Commit failed".to_string(), err.trim().to_string()), vctx);
+                            view.show_error_notice(
+                                ("Commit failed".to_string(), err.trim().to_string()),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
@@ -717,7 +755,10 @@ impl TerminalView {
                         if !err.is_empty() {
                             // Surfaced in the branch panel's error line (e.g. a
                             // merge conflict needs the user's hands anyway).
-                            view.show_error_notice(("Branch operation failed".to_string(), err), vctx);
+                            view.show_error_notice(
+                                ("Branch operation failed".to_string(), err),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {
@@ -777,7 +818,10 @@ impl TerminalView {
                             );
                         });
                         if !err.is_empty() {
-                            view.show_error_notice(("Branch operation failed".to_string(), err), vctx);
+                            view.show_error_notice(
+                                ("Branch operation failed".to_string(), err),
+                                vctx,
+                            );
                         }
                         let refresh_cwd = view.git_repo_status.read(vctx, |m, _| m.cwd.clone());
                         vctx.update_model(&git_status_handle, |model, mctx| {

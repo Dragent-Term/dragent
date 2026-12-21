@@ -182,13 +182,17 @@ fn fix_button(
     };
 
     let btn_inner = Container::new(
-        Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-            .with_color(text_color)
-            .with_style(Properties {
-                weight: Weight::Medium,
-                ..Default::default()
-            })
-            .finish(),
+        Text::new(
+            label.to_string(),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
+        )
+        .with_color(text_color)
+        .with_style(Properties {
+            weight: Weight::Medium,
+            ..Default::default()
+        })
+        .finish(),
     )
     .with_padding_left(10.0)
     .with_padding_right(10.0)

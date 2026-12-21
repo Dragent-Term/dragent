@@ -2,8 +2,10 @@
 //! 1500-line limit; private items raised to `pub(super)`, `super::`
 //! paths repointed one level up). No behaviour change.
 
+use super::{
+    auto_init::*, card::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*, trust::*,
+};
 use std::path::{Path, PathBuf};
-use super::{auto_init::*, card::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*, trust::*};
 
 // ── Detected setups ──────────────────────────────────────────────────
 
@@ -50,7 +52,9 @@ pub(super) fn detect_devcontainer_candidate(worktree: &Path) -> Option<SetupCand
                     }
                     serde_json::Value::Array(items) => {
                         for item in items {
-                            if let Some(part) = item.as_str().map(str::trim).filter(|p| !p.is_empty()) {
+                            if let Some(part) =
+                                item.as_str().map(str::trim).filter(|p| !p.is_empty())
+                            {
                                 parts.push(part.to_string());
                             }
                         }

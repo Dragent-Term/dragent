@@ -1,25 +1,44 @@
 use super::*;
 
 impl E2eeHost {
-    pub(super) fn dispatch_request(&mut self, chan: ChannelId, phone: Id, req: &Value) -> Vec<Vec<u8>> {
+    pub(super) fn dispatch_request(
+        &mut self,
+        chan: ChannelId,
+        phone: Id,
+        req: &Value,
+    ) -> Vec<Vec<u8>> {
         let id = Self::reply_id(req);
         let method = req.get("method").and_then(|x| x.as_str()).unwrap_or("");
         if req.get("v").and_then(|x| x.as_u64()) != Some(1) {
-            let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad envelope"));
+            let _ = self
+                .endpoint
+                .protocol_error(chan, ProtocolFault::Host("bad envelope"));
             return Vec::new();
         }
-        if method.is_empty() || method.len() > 128 || !method.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-') {
-            let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad method"));
+        if method.is_empty()
+            || method.len() > 128
+            || !method
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
+        {
+            let _ = self
+                .endpoint
+                .protocol_error(chan, ProtocolFault::Host("bad method"));
             return Vec::new();
         }
         let params = req.get("params").cloned().unwrap_or(json!({}));
         if !params.is_object() {
-            let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad params"));
+            let _ = self
+                .endpoint
+                .protocol_error(chan, ProtocolFault::Host("bad params"));
             return Vec::new();
         }
         // Owner + lease checks before any PTY/disk/network I/O.
         let (owner, phone_ok) = match self.chans.get(&chan) {
-            Some(ctx) => (ctx.owner.clone(), ctx.phone == phone && self.core.is_current(&ctx.owner)),
+            Some(ctx) => (
+                ctx.owner.clone(),
+                ctx.phone == phone && self.core.is_current(&ctx.owner),
+            ),
             None => return Vec::new(),
         };
         if !phone_ok {
@@ -116,7 +135,11 @@ impl E2eeHost {
         }
         // Changes to a team: message the lead, stop, configure.
         if super::super::companion_coordination::WRITE_METHODS.contains(&method) {
-            return match super::super::companion_coordination::write_job(&owner.account, method, &params) {
+            return match super::super::companion_coordination::write_job(
+                &owner.account,
+                method,
+                &params,
+            ) {
                 Ok(work) => self.start_job(chan, id, method, work),
                 Err(failure) => self.send_reply(chan, id, Err(failure)),
             };
@@ -145,7 +168,11 @@ impl E2eeHost {
         if o.keys().any(|k| k != "tab_id") {
             return Err(Failure::Invalid);
         }
-        let tab_id = o.get("tab_id").and_then(|x| x.as_u64()).filter(|t| *t <= MAX_SAFE).ok_or(Failure::Invalid)?;
+        let tab_id = o
+            .get("tab_id")
+            .and_then(|x| x.as_u64())
+            .filter(|t| *t <= MAX_SAFE)
+            .ok_or(Failure::Invalid)?;
         let route = self
             .core
             .registry
@@ -157,13 +184,19 @@ impl E2eeHost {
         Ok(Box::new(move || {
             use dragent_host::{agent_sessions, agent_transcript};
             let unsupported = || Ok(json!({"supported": false, "provider": null, "rows": []}));
-            let Some(pane) = agent_sessions::pane_for_terminal(&terminal) else { return unsupported() };
-            let Some(record) = agent_sessions::load(pane) else { return unsupported() };
+            let Some(pane) = agent_sessions::pane_for_terminal(&terminal) else {
+                return unsupported();
+            };
+            let Some(record) = agent_sessions::load(pane) else {
+                return unsupported();
+            };
             if !agent_transcript::supported(&record.provider) {
                 return unsupported();
             }
             let rows = match agent_transcript::locate(&record) {
-                Some(path) => agent_transcript::read(&path, &record).map_err(|_| Failure::Unavailable)?,
+                Some(path) => {
+                    agent_transcript::read(&path, &record).map_err(|_| Failure::Unavailable)?
+                }
                 // Not written yet (nothing asked so far).
                 None => Vec::new(),
             };
@@ -187,16 +220,32 @@ impl E2eeHost {
     ) -> Result<Box<dyn FnOnce() -> Result<Value, Failure> + Send>, Failure> {
         use super::super::phone_agent::{self, Command, Reply};
         let o = params.as_object().ok_or(Failure::Invalid)?;
-        let allowed: &[&str] = if method == "chat.models" { &["tab_id"] } else { &["tab_id", "id", "effort"] };
+        let allowed: &[&str] = if method == "chat.models" {
+            &["tab_id"]
+        } else {
+            &["tab_id", "id", "effort"]
+        };
         if o.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(Failure::Invalid);
         }
-        let tab_id = o.get("tab_id").and_then(|x| x.as_u64()).filter(|t| *t <= MAX_SAFE).ok_or(Failure::Invalid)?;
+        let tab_id = o
+            .get("tab_id")
+            .and_then(|x| x.as_u64())
+            .filter(|t| *t <= MAX_SAFE)
+            .ok_or(Failure::Invalid)?;
         let pick = if method == "chat.set_model" {
-            let id = o.get("id").and_then(|x| x.as_str()).filter(|id| !id.is_empty() && id.len() <= 200).ok_or(Failure::Invalid)?;
+            let id = o
+                .get("id")
+                .and_then(|x| x.as_str())
+                .filter(|id| !id.is_empty() && id.len() <= 200)
+                .ok_or(Failure::Invalid)?;
             let effort = match o.get("effort") {
                 None | Some(Value::Null) => None,
-                Some(Value::String(level)) if ["low", "medium", "high"].contains(&level.as_str()) => Some(level.clone()),
+                Some(Value::String(level))
+                    if ["low", "medium", "high"].contains(&level.as_str()) =>
+                {
+                    Some(level.clone())
+                }
                 _ => return Err(Failure::Invalid),
             };
             Some((id.to_string(), effort))
@@ -214,7 +263,11 @@ impl E2eeHost {
         }
         Ok(Box::new(move || {
             let pane = agent
-                .or_else(|| route.and_then(|r| dragent_host::agent_sessions::pane_for_terminal(&r.terminal_session_id)))
+                .or_else(|| {
+                    route.and_then(|r| {
+                        dragent_host::agent_sessions::pane_for_terminal(&r.terminal_session_id)
+                    })
+                })
                 .ok_or(Failure::Unavailable)?;
             let (reply, answer) = Reply::new();
             let command = match pick {
@@ -224,7 +277,9 @@ impl E2eeHost {
             if !phone_agent::send(pane, command) {
                 return Err(Failure::Unavailable);
             }
-            answer.recv_timeout(Duration::from_secs(5)).map_err(|_| Failure::Unavailable)
+            answer
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|_| Failure::Unavailable)
         }))
     }
 
@@ -237,9 +292,20 @@ impl E2eeHost {
         if o.keys().any(|k| k != "tab_id" && k != "text") {
             return Err(Failure::Invalid);
         }
-        let tab_id = o.get("tab_id").and_then(|x| x.as_u64()).filter(|t| *t <= MAX_SAFE).ok_or(Failure::Invalid)?;
-        let text = o.get("text").and_then(|x| x.as_str()).ok_or(Failure::Invalid)?;
-        if text.trim().is_empty() || text.len() > super::SEND_TEXT_MAX || text.contains('\0') || text.contains('\x1b') {
+        let tab_id = o
+            .get("tab_id")
+            .and_then(|x| x.as_u64())
+            .filter(|t| *t <= MAX_SAFE)
+            .ok_or(Failure::Invalid)?;
+        let text = o
+            .get("text")
+            .and_then(|x| x.as_str())
+            .ok_or(Failure::Invalid)?;
+        if text.trim().is_empty()
+            || text.len() > super::SEND_TEXT_MAX
+            || text.contains('\0')
+            || text.contains('\x1b')
+        {
             return Err(Failure::Invalid);
         }
         let route = self
@@ -251,11 +317,25 @@ impl E2eeHost {
         let route = route.ok_or_else(|| self.core.wake_or(owner, tab_id, Failure::Unavailable))?;
         let text = text.replace("\r\n", "\n");
         Ok(Box::new(move || {
-            let bracketed = route.authority.screen().map(|screen| screen.bracketed_paste).unwrap_or(false);
-            let body = if bracketed { format!("\x1b[200~{text}\x1b[201~") } else { text };
-            route.authority.input(&body).map_err(|_| Failure::Unavailable)?;
+            let bracketed = route
+                .authority
+                .screen()
+                .map(|screen| screen.bracketed_paste)
+                .unwrap_or(false);
+            let body = if bracketed {
+                format!("\x1b[200~{text}\x1b[201~")
+            } else {
+                text
+            };
+            route
+                .authority
+                .input(&body)
+                .map_err(|_| Failure::Unavailable)?;
             std::thread::sleep(Duration::from_millis(super::SEND_SUBMIT_GAP_MS));
-            route.authority.input("\r").map_err(|_| Failure::Unavailable)?;
+            route
+                .authority
+                .input("\r")
+                .map_err(|_| Failure::Unavailable)?;
             Ok(json!({"sent": true}))
         }))
     }
@@ -275,7 +355,11 @@ impl E2eeHost {
         if o.keys().any(|k| k != "pane" && k != "answer") {
             return Err(Failure::Invalid);
         }
-        let pane: uuid::Uuid = o.get("pane").and_then(|x| x.as_str()).and_then(|x| x.parse().ok()).ok_or(Failure::Invalid)?;
+        let pane: uuid::Uuid = o
+            .get("pane")
+            .and_then(|x| x.as_str())
+            .and_then(|x| x.parse().ok())
+            .ok_or(Failure::Invalid)?;
         let keys = match o.get("answer").and_then(|x| x.as_str()) {
             Some("allow") => "\r",
             Some("deny") => "\x1b",
@@ -283,10 +367,14 @@ impl E2eeHost {
         };
         let refused = |reason: &str| Ok(json!({"answered": false, "reason": reason}));
         let Some(record) = dragent_host::agent_sessions::load(pane) else {
-            return Ok(Box::new(move || refused("That agent's terminal isn't on the desktop any more.")));
+            return Ok(Box::new(move || {
+                refused("That agent's terminal isn't on the desktop any more.")
+            }));
         };
         if !ANSWERABLE.contains(&record.provider.as_str()) {
-            return Ok(Box::new(move || refused("Answer this agent in its terminal.")));
+            return Ok(Box::new(move || {
+                refused("Answer this agent in its terminal.")
+            }));
         }
         let route = self
             .core
@@ -295,7 +383,9 @@ impl E2eeHost {
             .unwrap_or_else(|e| e.into_inner())
             .route_for_terminal(owner, &record.terminal_id);
         let Some(route) = route else {
-            return Ok(Box::new(move || refused("Open the desktop to answer: that terminal isn't shared with this phone right now.")));
+            return Ok(Box::new(move || {
+                refused("Open the desktop to answer: that terminal isn't shared with this phone right now.")
+            }));
         };
         Ok(Box::new(move || {
             let waiting = dragent_host::agent_sessions::load_activity(pane)
@@ -303,7 +393,10 @@ impl E2eeHost {
             if !waiting {
                 return refused("It isn't waiting for an answer any more.");
             }
-            route.authority.input(keys).map_err(|_| Failure::Unavailable)?;
+            route
+                .authority
+                .input(keys)
+                .map_err(|_| Failure::Unavailable)?;
             Ok(json!({"answered": true}))
         }))
     }
@@ -331,63 +424,110 @@ impl E2eeHost {
         if o.keys().any(|k| !allowed.contains(&k.as_str())) {
             return Err(Failure::Invalid);
         }
-        let path = o.get("path").and_then(|x| x.as_str()).ok_or(Failure::Invalid)?;
+        let path = o
+            .get("path")
+            .and_then(|x| x.as_str())
+            .ok_or(Failure::Invalid)?;
         let root = crate::remote_fs::e2ee::check_absolute(path).map_err(|_| Failure::Invalid)?;
         self.check_allowed(owner, &root)?;
-        let failure = |error: &'static str| if error == "unavailable" { Failure::Unavailable } else { Failure::Invalid };
+        let failure = |error: &'static str| {
+            if error == "unavailable" {
+                Failure::Unavailable
+            } else {
+                Failure::Invalid
+            }
+        };
         let text = |key: &str| o.get(key).and_then(|x| x.as_str()).map(str::to_string);
         let files = || -> Result<Vec<String>, Failure> {
-            let list = o.get("files").and_then(|x| x.as_array()).ok_or(Failure::Invalid)?;
-            let names: Option<Vec<String>> = list.iter().map(|f| f.as_str().map(str::to_string)).collect();
+            let list = o
+                .get("files")
+                .and_then(|x| x.as_array())
+                .ok_or(Failure::Invalid)?;
+            let names: Option<Vec<String>> = list
+                .iter()
+                .map(|f| f.as_str().map(str::to_string))
+                .collect();
             phone_git::check_files(&names.ok_or(Failure::Invalid)?).map_err(|_| Failure::Invalid)
         };
         match method {
             "git.status" => return Ok(Box::new(move || phone_git::status(&root).map_err(failure))),
             "git.stage" => {
                 let files = files()?;
-                return Ok(Box::new(move || phone_git::stage(&root, &files).map_err(failure)));
+                return Ok(Box::new(move || {
+                    phone_git::stage(&root, &files).map_err(failure)
+                }));
             }
             "git.unstage" => {
                 let files = files()?;
-                return Ok(Box::new(move || phone_git::unstage(&root, &files).map_err(failure)));
+                return Ok(Box::new(move || {
+                    phone_git::unstage(&root, &files).map_err(failure)
+                }));
             }
             "git.discard" => {
                 let files = files()?;
-                let untracked = o.get("untracked").and_then(|x| x.as_bool()).unwrap_or(false);
-                return Ok(Box::new(move || phone_git::discard(&root, &files, untracked).map_err(failure)));
+                let untracked = o
+                    .get("untracked")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false);
+                return Ok(Box::new(move || {
+                    phone_git::discard(&root, &files, untracked).map_err(failure)
+                }));
             }
             "git.commit" => {
                 let message = text("message").ok_or(Failure::Invalid)?;
-                return Ok(Box::new(move || phone_git::commit(&root, &message).map_err(failure)));
+                return Ok(Box::new(move || {
+                    phone_git::commit(&root, &message).map_err(failure)
+                }));
             }
             "git.push" => return Ok(Box::new(move || phone_git::push(&root).map_err(failure))),
-            "git.pr_status" => return Ok(Box::new(move || phone_git::pr_status(&root).map_err(failure))),
+            "git.pr_status" => {
+                return Ok(Box::new(move || {
+                    phone_git::pr_status(&root).map_err(failure)
+                }))
+            }
             "git.log" => {
                 let limit = o.get("limit").and_then(|x| x.as_u64()).unwrap_or(50) as usize;
-                return Ok(Box::new(move || phone_git::log(&root, limit).map_err(failure)));
+                return Ok(Box::new(move || {
+                    phone_git::log(&root, limit).map_err(failure)
+                }));
             }
-            "git.branches" => return Ok(Box::new(move || phone_git::branches(&root).map_err(failure))),
+            "git.branches" => {
+                return Ok(Box::new(move || {
+                    phone_git::branches(&root).map_err(failure)
+                }))
+            }
             "git.switch" => {
                 let branch = text("branch").ok_or(Failure::Invalid)?;
                 phone_git::check_branch(&branch).map_err(|_| Failure::Invalid)?;
-                return Ok(Box::new(move || phone_git::switch(&root, &branch).map_err(failure)));
+                return Ok(Box::new(move || {
+                    phone_git::switch(&root, &branch).map_err(failure)
+                }));
             }
             "git.pr_create" => {
                 let title = text("title").ok_or(Failure::Invalid)?;
                 let body = text("body").unwrap_or_default();
                 let draft = o.get("draft").and_then(|x| x.as_bool()).unwrap_or(false);
-                return Ok(Box::new(move || phone_git::create_pr(&root, &title, &body, draft).map_err(failure)));
+                return Ok(Box::new(move || {
+                    phone_git::create_pr(&root, &title, &body, draft).map_err(failure)
+                }));
             }
             _ => {}
         }
-        let file = o.get("file").and_then(|x| x.as_str()).ok_or(Failure::Invalid)?;
-        let file = phone_git::check_relative(file).map_err(|_| Failure::Invalid)?.to_string();
+        let file = o
+            .get("file")
+            .and_then(|x| x.as_str())
+            .ok_or(Failure::Invalid)?;
+        let file = phone_git::check_relative(file)
+            .map_err(|_| Failure::Invalid)?
+            .to_string();
         let side = o
             .get("side")
             .and_then(|x| x.as_str())
             .and_then(phone_git::Side::parse)
             .ok_or(Failure::Invalid)?;
-        Ok(Box::new(move || phone_git::diff(&root, &file, side).map_err(failure)))
+        Ok(Box::new(move || {
+            phone_git::diff(&root, &file, side).map_err(failure)
+        }))
     }
 
     /// `browser.act {tab_id, action, …}`: check the request, find the
@@ -402,11 +542,23 @@ impl E2eeHost {
     ) -> Result<Box<dyn FnOnce() -> Result<Value, Failure> + Send>, Failure> {
         use super::super::phone_browser::{self, Request};
         let o = params.as_object().ok_or(Failure::Invalid)?;
-        if o.keys().any(|k| !["tab_id", "action", "claim", "mobile", "url", "x", "y", "by", "top", "text", "key"].contains(&k.as_str())) {
+        if o.keys().any(|k| {
+            ![
+                "tab_id", "action", "claim", "mobile", "url", "x", "y", "by", "top", "text", "key",
+            ]
+            .contains(&k.as_str())
+        }) {
             return Err(Failure::Invalid);
         }
-        let tab = o.get("tab_id").and_then(|x| x.as_u64()).filter(|t| *t <= MAX_SAFE).ok_or(Failure::Invalid)?;
-        let action = o.get("action").and_then(|x| x.as_str()).ok_or(Failure::Invalid)?;
+        let tab = o
+            .get("tab_id")
+            .and_then(|x| x.as_u64())
+            .filter(|t| *t <= MAX_SAFE)
+            .ok_or(Failure::Invalid)?;
+        let action = o
+            .get("action")
+            .and_then(|x| x.as_str())
+            .ok_or(Failure::Invalid)?;
         let claim = match o.get("claim") {
             None => false,
             Some(v) => v.as_bool().ok_or(Failure::Invalid)?,
@@ -430,7 +582,10 @@ impl E2eeHost {
             .unwrap_or_else(|e| e.into_inner())
             .window_tab(owner, tab)
             .ok_or(Failure::Gone)?;
-        let requests = self.core.browser(&contributor).ok_or(Failure::Unavailable)?;
+        let requests = self
+            .core
+            .browser(&contributor)
+            .ok_or(Failure::Unavailable)?;
         let account = owner.account.clone();
         let phone_name = self
             .endpoint
@@ -446,7 +601,9 @@ impl E2eeHost {
             // `cleanup` steps put the page back as it was (pinned elements
             // shown, scroll restored): they run even after the desktop
             // took the tab back, so nothing is left hidden or moved.
-            let mut run_step = |step: phone_browser::Step, cleanup: bool| -> Result<Result<String, String>, Failure> {
+            let mut run_step = |step: phone_browser::Step,
+                                cleanup: bool|
+             -> Result<Result<String, String>, Failure> {
                 let (reply, answered) = std::sync::mpsc::sync_channel(1);
                 requests
                     .try_send(super::BrowserRequest {
@@ -461,7 +618,9 @@ impl E2eeHost {
                         reply,
                     })
                     .map_err(|_| Failure::Unavailable)?;
-                let result = answered.recv_timeout(super::BROWSER_WAIT).map_err(|_| Failure::Unavailable)?;
+                let result = answered
+                    .recv_timeout(super::BROWSER_WAIT)
+                    .map_err(|_| Failure::Unavailable)?;
                 if result.as_ref().err().map(String::as_str) == Some(phone_browser::TAKEN_BACK) {
                     return Err(Failure::DesktopInControl);
                 }
@@ -469,7 +628,13 @@ impl E2eeHost {
             };
             match request {
                 Request::Release => {
-                    let _ = run_step(phone_browser::Step { tool: "release", arguments: json!({}) }, false)?;
+                    let _ = run_step(
+                        phone_browser::Step {
+                            tool: "release",
+                            arguments: json!({}),
+                        },
+                        false,
+                    )?;
                     return Ok(json!({"done": true}));
                 }
                 Request::View => {}
@@ -618,16 +783,26 @@ impl E2eeHost {
         sends
     }
 
-    pub(super) fn dispatch_subscribe(&mut self, chan: ChannelId, phone: Id, req: &Value) -> Vec<Vec<u8>> {
+    pub(super) fn dispatch_subscribe(
+        &mut self,
+        chan: ChannelId,
+        phone: Id,
+        req: &Value,
+    ) -> Vec<Vec<u8>> {
         let id = Self::reply_id(req);
         if req.get("v").and_then(|x| x.as_u64()) != Some(1) {
-            let _ = self.endpoint.protocol_error(chan, ProtocolFault::Host("bad envelope"));
+            let _ = self
+                .endpoint
+                .protocol_error(chan, ProtocolFault::Host("bad envelope"));
             return Vec::new();
         }
         let stream = req.get("stream").and_then(|x| x.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or(json!({}));
         let (owner, ok) = match self.chans.get(&chan) {
-            Some(ctx) => (ctx.owner.clone(), ctx.phone == phone && self.core.is_current(&ctx.owner)),
+            Some(ctx) => (
+                ctx.owner.clone(),
+                ctx.phone == phone && self.core.is_current(&ctx.owner),
+            ),
             None => return Vec::new(),
         };
         if !ok {
@@ -656,12 +831,24 @@ impl E2eeHost {
         if let Some(handle_str) = stream.strip_prefix("terminal.") {
             let handle: u32 = match handle_str.parse() {
                 Ok(h) => h,
-                Err(_) => return self.send_reply_for(chan, id, "terminal.subscribe", Err(Failure::Invalid)),
+                Err(_) => {
+                    return self.send_reply_for(
+                        chan,
+                        id,
+                        "terminal.subscribe",
+                        Err(Failure::Invalid),
+                    )
+                }
             };
             let offset = params.get("offset").and_then(|x| x.as_u64());
             if let Some(o) = offset {
                 if o > MAX_SAFE {
-                    return self.send_reply_for(chan, id, "terminal.subscribe", Err(Failure::Invalid));
+                    return self.send_reply_for(
+                        chan,
+                        id,
+                        "terminal.subscribe",
+                        Err(Failure::Invalid),
+                    );
                 }
             }
             return self.subscribe_term(chan, phone, owner, handle, offset, id);
@@ -690,7 +877,13 @@ impl E2eeHost {
     /// Like the catalog: success is the stream itself, starting at seq 1.
     /// A pane that hasn't projected its conversation yet (no phone was
     /// watching) starts with a "not ready" frame; the rows follow.
-    fn subscribe_agent(&mut self, chan: ChannelId, owner: &Owner, tab: u64, id: Value) -> Vec<Vec<u8>> {
+    fn subscribe_agent(
+        &mut self,
+        chan: ChannelId,
+        owner: &Owner,
+        tab: u64,
+        id: Value,
+    ) -> Vec<Vec<u8>> {
         use super::super::phone_agent;
         let Some(pane) = self.agent_pane(owner, tab) else {
             return self.send_reply(chan, id, Err(Failure::Unavailable));
@@ -701,12 +894,14 @@ impl E2eeHost {
         // as seen (hook activity file and stop-state instant alike).
         let now = phone_agent::mark_seen(pane);
         dragent_host::agent_sessions::mark_activity_seen(pane, now);
-        self.core.tell_seen(crate::realtime::companion_host::PhoneSaw::Pane(pane));
+        self.core
+            .tell_seen(crate::realtime::companion_host::PhoneSaw::Pane(pane));
         let mut sent = phone_agent::Sent::default();
         let first = phone_agent::snapshot(pane)
             .and_then(|snapshot| sent.update(&snapshot))
             .unwrap_or_else(phone_agent::waiting_message);
-        self.agent_subs.insert((chan, tab), AgentSub { pane, seq: 1, sent });
+        self.agent_subs
+            .insert((chan, tab), AgentSub { pane, seq: 1, sent });
         self.send_stream(chan, &format!("agent.{tab}"), 1, first)
     }
 
@@ -738,13 +933,16 @@ impl E2eeHost {
             }
             // The tab closed, or it is another pane's now: the stream ends.
             let pane = self.agent_pane(&owner, tab);
-            let Some(sub) = self.agent_subs.get_mut(&key) else { continue };
+            let Some(sub) = self.agent_subs.get_mut(&key) else {
+                continue;
+            };
             if pane != Some(sub.pane) {
                 self.agent_subs.remove(&key);
                 continue;
             }
             phone_agent::watch(sub.pane);
-            let Some(message) = phone_agent::snapshot(sub.pane).and_then(|s| sub.sent.update(&s)) else {
+            let Some(message) = phone_agent::snapshot(sub.pane).and_then(|s| sub.sent.update(&s))
+            else {
                 continue;
             };
             sub.seq += 1;
@@ -768,7 +966,9 @@ impl E2eeHost {
         if p.text.trim().is_empty() || p.text.len() > phone_agent::MAX_PROMPT_BYTES {
             return Err(Failure::Invalid);
         }
-        let pane = self.agent_pane(owner, p.tab_id).ok_or(Failure::Unavailable)?;
+        let pane = self
+            .agent_pane(owner, p.tab_id)
+            .ok_or(Failure::Unavailable)?;
         if !phone_agent::send(pane, phone_agent::Command::Submit(p.text)) {
             return Err(Failure::Unavailable);
         }
@@ -801,7 +1001,9 @@ impl E2eeHost {
         };
         let bounded = |text: &Option<String>| -> Result<String, Failure> {
             match text {
-                Some(t) if !t.trim().is_empty() && t.len() <= phone_agent::MAX_PROMPT_BYTES => Ok(t.clone()),
+                Some(t) if !t.trim().is_empty() && t.len() <= phone_agent::MAX_PROMPT_BYTES => {
+                    Ok(t.clone())
+                }
                 _ => Err(Failure::Invalid),
             }
         };
@@ -810,15 +1012,23 @@ impl E2eeHost {
             "approve" => Command::Approve(reference()?),
             "approve_always" => Command::ApproveAlways(reference()?),
             "reject" => Command::Reject(reference()?),
-            "answer" => Command::Answer { id: reference()?, option: bounded(&p.option)? },
+            "answer" => Command::Answer {
+                id: reference()?,
+                option: bounded(&p.option)?,
+            },
             "confirm_answer" => Command::ConfirmAnswer(reference()?),
-            "answer_text" => Command::AnswerText { id: reference()?, text: bounded(&p.text)? },
+            "answer_text" => Command::AnswerText {
+                id: reference()?,
+                text: bounded(&p.text)?,
+            },
             "approve_plan" => Command::ApprovePlan(reference()?),
             "refine_plan" => Command::RefinePlan(reference()?),
             "cancel_queued" => Command::CancelQueued(reference()?),
             _ => return Err(Failure::Invalid),
         };
-        let pane = self.agent_pane(owner, p.tab_id).ok_or(Failure::Unavailable)?;
+        let pane = self
+            .agent_pane(owner, p.tab_id)
+            .ok_or(Failure::Unavailable)?;
         if !phone_agent::send(pane, command) {
             return Err(Failure::Unavailable);
         }
@@ -839,14 +1049,22 @@ impl E2eeHost {
         Some((snap, h.finish()))
     }
 
-    fn send_stream(&mut self, chan: ChannelId, stream: &str, seq: u64, payload: Value) -> Vec<Vec<u8>> {
+    fn send_stream(
+        &mut self,
+        chan: ChannelId,
+        stream: &str,
+        seq: u64,
+        payload: Value,
+    ) -> Vec<Vec<u8>> {
         let body = json!({"type":"rpc-stream","v":1,"stream":stream,"seq":seq,"payload":payload});
         let Ok(bytes) = serde_json::to_vec(&body) else {
             return Vec::new();
         };
         // One message is at most 1 MiB (§4.4); the catalog's own caps keep
         // it far below that. Anything larger is not sent, never cut.
-        self.endpoint.send(chan, MsgType::Json, &bytes).unwrap_or_default()
+        self.endpoint
+            .send(chan, MsgType::Json, &bytes)
+            .unwrap_or_default()
     }
 
     /// Re-read the catalog for live `catalog` streams every
@@ -888,7 +1106,12 @@ impl E2eeHost {
         sends
     }
 
-    pub(super) fn dispatch_unsubscribe(&mut self, chan: ChannelId, phone: Id, req: &Value) -> Vec<Vec<u8>> {
+    pub(super) fn dispatch_unsubscribe(
+        &mut self,
+        chan: ChannelId,
+        phone: Id,
+        req: &Value,
+    ) -> Vec<Vec<u8>> {
         let id = Self::reply_id(req);
         let stream = req.get("stream").and_then(|x| x.as_str()).unwrap_or("");
         let _ = phone;
@@ -959,8 +1182,12 @@ impl E2eeHost {
             "tabs.input" | "terminal.input" => self.e2ee_input(owner, phone, params),
             "tabs.resize" | "terminal.resize" => self.e2ee_resize(owner, phone, params),
             "tabs.detach" | "terminal.detach" => self.e2ee_detach(owner, phone, params),
-            "tabs.subscribe" | "terminal.subscribe" => self.e2ee_subscribe_rpc(owner, phone, params),
-            "tabs.unsubscribe" | "terminal.unsubscribe" => self.e2ee_unsubscribe_rpc(owner, phone, params),
+            "tabs.subscribe" | "terminal.subscribe" => {
+                self.e2ee_subscribe_rpc(owner, phone, params)
+            }
+            "tabs.unsubscribe" | "terminal.unsubscribe" => {
+                self.e2ee_unsubscribe_rpc(owner, phone, params)
+            }
             // The built-in agent's conversation (its stream is `agent.<tab>`).
             "agent.send" => self.e2ee_agent_send(owner, params),
             "agent.act" => self.e2ee_agent_act(owner, params),
@@ -980,7 +1207,9 @@ impl E2eeHost {
             "github.listWorkItems" => self.e2ee_github(params),
             "gitlab.listWorkItems" => self.e2ee_gitlab(params),
             // §8 step 6: handled notifications, reconciled on app open (E9a).
-            "notifications.done" => super::super::e2e_notify::serve_done(phone, &params).map_err(|_| Failure::Invalid),
+            "notifications.done" => {
+                super::super::e2e_notify::serve_done(phone, &params).map_err(|_| Failure::Invalid)
+            }
             _ => Err(Failure::Invalid),
         }
     }

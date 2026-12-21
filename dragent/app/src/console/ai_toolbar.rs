@@ -89,8 +89,12 @@ fn static_image_chip(
 
     if !label.is_empty() {
         inner = inner.with_spacing(4.0).with_child(Box::new(
-            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                .with_color(text_color),
+            Text::new(
+                label.to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
+            )
+            .with_color(text_color),
         ));
     }
 
@@ -119,8 +123,12 @@ fn static_chip(
 
     if !label.is_empty() {
         inner = inner.with_spacing(4.0).with_child(Box::new(
-            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                .with_color(text_color),
+            Text::new(
+                label.to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
+            )
+            .with_color(text_color),
         ));
     }
 
@@ -301,8 +309,12 @@ fn interactive_chip<A: Clone + std::fmt::Debug + Send + Sync + 'static>(
 
     if !label.is_empty() {
         inner = inner.with_spacing(4.0).with_child(Box::new(
-            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                .with_color(text_color),
+            Text::new(
+                label.to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
+            )
+            .with_color(text_color),
         ));
     }
 

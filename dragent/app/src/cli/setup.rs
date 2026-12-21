@@ -245,7 +245,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
                         .and_then(|worktree| load_config(&worktree).ok().flatten())
                         .is_some_and(|config| config.launch.contains_key(one.as_str()));
                     let looks_like_path = !profile_here
-                        && (one.contains('/') || one.contains('\\') || Path::new(one.as_str()).exists());
+                        && (one.contains('/')
+                            || one.contains('\\')
+                            || Path::new(one.as_str()).exists());
                     if looks_like_path {
                         (None, Some(one.as_str()))
                     } else {

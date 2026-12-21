@@ -121,7 +121,9 @@ impl CheckOutcome {
     /// The notice is good news, bad news, or neither.
     pub fn tone(&self) -> NoticeTone {
         match self {
-            CheckOutcome::UpToDate(_) | CheckOutcome::Staged(_) | CheckOutcome::Found(_) => NoticeTone::Good,
+            CheckOutcome::UpToDate(_) | CheckOutcome::Staged(_) | CheckOutcome::Found(_) => {
+                NoticeTone::Good
+            }
             CheckOutcome::Offline | CheckOutcome::Failed(_) => NoticeTone::Bad,
             CheckOutcome::Disabled(_) | CheckOutcome::Busy => NoticeTone::Neutral,
         }
@@ -217,7 +219,9 @@ pub fn install() -> Option<futures::channel::oneshot::Receiver<bool>> {
     std::thread::spawn(move || {
         let superseded = manifest_url().and_then(|url| newer_than(&url, &staged));
         if let Some(newer) = &superseded {
-            log::info!("[autoupdate] {newer} is out, newer than the staged {staged}; getting it first");
+            log::info!(
+                "[autoupdate] {newer} is out, newer than the staged {staged}; getting it first"
+            );
             MACHINE.lock().install_stopped();
             request_check();
         } else {
@@ -268,7 +272,9 @@ fn run_check(
     #[cfg(not(any(target_os = "macos", windows)))]
     let result: Result<Option<String>, CheckError> = {
         let _ = (url, on_found);
-        Err(CheckError::other("Updates install on macOS and Windows only for now"))
+        Err(CheckError::other(
+            "Updates install on macOS and Windows only for now",
+        ))
     };
     match &result {
         Ok(_) => {}
@@ -458,7 +464,11 @@ pub fn start_background() {
     let Some(url) = manifest_url() else {
         return;
     };
-    std::thread::sleep(if just_updated { FIRST_CHECK_DELAY_AFTER_UPDATE } else { FIRST_CHECK_DELAY });
+    std::thread::sleep(if just_updated {
+        FIRST_CHECK_DELAY_AFTER_UPDATE
+    } else {
+        FIRST_CHECK_DELAY
+    });
     loop {
         if !CHECK_IN_PROGRESS.swap(true, Ordering::AcqRel) {
             let _ = run_check(&url, false, &mut |_| {});
@@ -478,7 +488,9 @@ fn last_run_file() -> PathBuf {
 fn note_launch() -> bool {
     let path = last_run_file();
     let current = env!("CARGO_PKG_VERSION");
-    let previous = std::fs::read_to_string(&path).ok().map(|text| text.trim().to_string());
+    let previous = std::fs::read_to_string(&path)
+        .ok()
+        .map(|text| text.trim().to_string());
     if previous.as_deref() != Some(current) {
         if let Err(error) = std::fs::write(&path, current) {
             log::warn!("[autoupdate] couldn't record the running version: {error}");
@@ -520,7 +532,11 @@ fn request_error(words: &str, error: ureq::Error) -> CheckError {
                         | ureq::ErrorKind::Io
                         | ureq::ErrorKind::ProxyConnect
                 );
-            CheckError { message: words.to_string(), offline, server: false }
+            CheckError {
+                message: words.to_string(),
+                offline,
+                server: false,
+            }
         }
     }
 }
@@ -535,7 +551,10 @@ fn failure(words: &str, detail: impl std::fmt::Display) -> CheckError {
 /// `Ok(Some(version))` once a newer version is staged, `Ok(None)` when up
 /// to date.
 #[cfg(any(target_os = "macos", windows))]
-fn check_once(manifest_url: &str, on_found: &mut dyn FnMut(&str)) -> Result<Option<String>, CheckError> {
+fn check_once(
+    manifest_url: &str,
+    on_found: &mut dyn FnMut(&str),
+) -> Result<Option<String>, CheckError> {
     let current = env!("CARGO_PKG_VERSION");
     let body = ureq::get(manifest_url)
         .timeout(Duration::from_secs(30))
@@ -543,12 +562,14 @@ fn check_once(manifest_url: &str, on_found: &mut dyn FnMut(&str)) -> Result<Opti
         .call()
         .map_err(|e| request_error("Couldn't check for updates", e))?
         .into_string()
-        .map_err(|e| CheckError {
-            message: "Couldn't check for updates".to_string(),
-            offline: true,
-            server: false,
-        }
-        .logged(&e))?;
+        .map_err(|e| {
+            CheckError {
+                message: "Couldn't check for updates".to_string(),
+                offline: true,
+                server: false,
+            }
+            .logged(&e)
+        })?;
     let release = signature::verify_manifest(&body)
         .map_err(|e| failure("The update list didn't pass verification", e))?;
 
@@ -575,7 +596,10 @@ fn check_once(manifest_url: &str, on_found: &mut dyn FnMut(&str)) -> Result<Opti
 
     let key = platform_key();
     let Some(asset) = release.platforms.get(key) else {
-        return Err(failure("This release has no download for this computer", key));
+        return Err(failure(
+            "This release has no download for this computer",
+            key,
+        ));
     };
     if !asset.url.starts_with("https://") {
         return Err(failure("The update's address isn't secure", &asset.url));
@@ -636,7 +660,8 @@ fn download(url: &str, version: &str) -> Result<PathBuf, CheckError> {
     let words = "Couldn't download the update";
     let file_name = url.rsplit('/').next().unwrap_or("update.bin");
     let dir = updates_dir().join(version);
-    std::fs::create_dir_all(&dir).map_err(|e| failure(words, format!("create {}: {e}", dir.display())))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| failure(words, format!("create {}: {e}", dir.display())))?;
     let dest = dir.join(file_name);
 
     let resp = ureq::get(url)
@@ -655,18 +680,25 @@ fn download(url: &str, version: &str) -> Result<PathBuf, CheckError> {
     let tmp = dest.with_extension("part");
     {
         let mut reader = resp.into_reader();
-        let mut file = std::fs::File::create(&tmp).map_err(|e| failure(words, format!("create tmp: {e}")))?;
+        let mut file =
+            std::fs::File::create(&tmp).map_err(|e| failure(words, format!("create tmp: {e}")))?;
         let mut buffer = vec![0u8; 64 * 1024];
         let mut transferred = 0u64;
         loop {
             let read = reader.read(&mut buffer).map_err(|e| {
                 let _ = std::fs::remove_file(&tmp);
-                CheckError { message: words.to_string(), offline: true, server: false }.logged(&e)
+                CheckError {
+                    message: words.to_string(),
+                    offline: true,
+                    server: false,
+                }
+                .logged(&e)
             })?;
             if read == 0 {
                 break;
             }
-            file.write_all(&buffer[..read]).map_err(|e| failure(words, format!("write: {e}")))?;
+            file.write_all(&buffer[..read])
+                .map_err(|e| failure(words, format!("write: {e}")))?;
             transferred += read as u64;
             if let Some(total) = expected {
                 MACHINE.lock().progress(transferred, total, Instant::now());
@@ -676,8 +708,15 @@ fn download(url: &str, version: &str) -> Result<PathBuf, CheckError> {
     if let (Some(len), Ok(meta)) = (expected, std::fs::metadata(&tmp)) {
         if meta.len() != len {
             let _ = std::fs::remove_file(&tmp);
-            return Err(CheckError { message: words.to_string(), offline: true, server: false }
-                .logged(&format!("truncated download: {} of {len} bytes", meta.len())));
+            return Err(CheckError {
+                message: words.to_string(),
+                offline: true,
+                server: false,
+            }
+            .logged(&format!(
+                "truncated download: {} of {len} bytes",
+                meta.len()
+            )));
         }
     }
     std::fs::rename(&tmp, &dest).map_err(|e| failure(words, format!("finalize download: {e}")))?;

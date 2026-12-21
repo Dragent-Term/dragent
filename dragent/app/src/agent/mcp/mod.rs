@@ -92,9 +92,12 @@ fn plugin_block_reason(sanitized_server_id: &str) -> Option<String> {
             "Plugin '{sanitized_server_id}' is disabled in Settings → MCP Servers → Tool access in Dragent."
         ));
     }
-    if !settings.plugin.consents.keys().any(|id| {
-        id == sanitized_server_id || id.replace('-', "_") == sanitized_server_id
-    }) {
+    if !settings
+        .plugin
+        .consents
+        .keys()
+        .any(|id| id == sanitized_server_id || id.replace('-', "_") == sanitized_server_id)
+    {
         return Some(format!(
             "Plugin '{sanitized_server_id}' needs approval before its first run — approve it in Settings → MCP Servers → Tool access in Dragent."
         ));
@@ -737,11 +740,7 @@ pub fn search_tool_defs(
 }
 
 /// Search the live, enabled tool inventory.
-pub fn search_tools(
-    query: &str,
-    server: Option<&str>,
-    max: usize,
-) -> Vec<McpToolSearchHit> {
+pub fn search_tools(query: &str, server: Option<&str>, max: usize) -> Vec<McpToolSearchHit> {
     search_tool_defs(&all_tool_defs(), query, server, max)
 }
 
@@ -751,7 +750,9 @@ pub fn tool_info(name: &str) -> Option<McpToolSearchHit> {
         .into_iter()
         .find(|(tool_name, _, _)| tool_name == name)
         .map(|(name, description, schema_json)| McpToolSearchHit {
-            server: prefixed_server_id(&name, "mcp__").unwrap_or_default().to_string(),
+            server: prefixed_server_id(&name, "mcp__")
+                .unwrap_or_default()
+                .to_string(),
             name,
             description,
             schema_json,
@@ -911,13 +912,28 @@ mod tests {
             disabled_tools: disabled.iter().map(|t| t.to_string()).collect(),
         };
         let defs = vec![
-            ("mcp__linear__search_issues".to_string(), String::new(), "{}".to_string()),
-            ("mcp__linear__get_or_create_issue".to_string(), String::new(), "{}".to_string()),
-            ("mcp__notes__list_pages".to_string(), String::new(), "{}".to_string()),
+            (
+                "mcp__linear__search_issues".to_string(),
+                String::new(),
+                "{}".to_string(),
+            ),
+            (
+                "mcp__linear__get_or_create_issue".to_string(),
+                String::new(),
+                "{}".to_string(),
+            ),
+            (
+                "mcp__notes__list_pages".to_string(),
+                String::new(),
+                "{}".to_string(),
+            ),
         ];
         let kept = retain_enabled_tools(
             defs,
-            &[entry("linear", &["get_or_create_issue"]), entry("notes", &[])],
+            &[
+                entry("linear", &["get_or_create_issue"]),
+                entry("notes", &[]),
+            ],
         );
         let names: Vec<_> = kept.into_iter().map(|(n, _, _)| n).collect();
         assert_eq!(
@@ -932,9 +948,7 @@ mod tests {
     #[test]
     fn mcp_oauth_callback_matches_only_this_editions_scheme() {
         let scheme = dragent_paths::url_scheme();
-        let own = format!(
-            "{scheme}://anysphere.dragent-mcp/oauth/callback?code=c&state=s"
-        );
+        let own = format!("{scheme}://anysphere.dragent-mcp/oauth/callback?code=c&state=s");
         assert!(is_mcp_oauth_callback(&own), "{own}");
         let other = if scheme == "dragent" {
             "dragent-dev://anysphere.dragent-mcp/oauth/callback?code=c&state=s"
@@ -985,7 +999,9 @@ mod tests {
         let hits = search_tool_defs(&defs(), "create issue", None, 8);
         assert_eq!(hits[0].name, "mcp__linear__create_issue");
         assert_eq!(hits[0].server, "linear");
-        assert!(hits.iter().any(|hit| hit.name == "mcp__linear__search_issues"));
+        assert!(hits
+            .iter()
+            .any(|hit| hit.name == "mcp__linear__search_issues"));
         assert!(hits.len() <= 8);
     }
 
@@ -1014,7 +1030,9 @@ mod tests {
         };
         let enabled = retain_enabled_tools(defs(), &[entry]);
         let hits = search_tool_defs(&enabled, "create issue", None, 8);
-        assert!(hits.iter().all(|hit| hit.name != "mcp__linear__create_issue"));
+        assert!(hits
+            .iter()
+            .all(|hit| hit.name != "mcp__linear__create_issue"));
     }
 
     #[test]

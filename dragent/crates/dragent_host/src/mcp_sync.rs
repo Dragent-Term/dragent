@@ -25,7 +25,7 @@ use std::time::SystemTime;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use serde_json::{Map, Value, json};
+use serde_json::{json, Map, Value};
 
 use crate::mcp_config::{McpServerEntry, McpTransport};
 
@@ -816,11 +816,9 @@ mod tests {
         let paths = [("codex".into(), path.clone())].into_iter().collect();
         let report = sync_paths(&[entry], &home, &record, &[SyncAgent::Codex], &paths);
         assert!(report.problems.is_empty(), "{:?}", report.problems);
-        assert!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .contains("mcp_servers.dragent")
-        );
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("mcp_servers.dragent"));
         assert!(std::fs::read_to_string(&path).unwrap().contains("chosen"));
         assert_eq!(
             std::fs::read_to_string(profile.join("auth.json")).unwrap(),
@@ -829,11 +827,9 @@ mod tests {
         assert!(!home.join(".codex/config.toml").exists());
         let report = sync_paths(&[], &home, &record, &[SyncAgent::Codex], &paths);
         assert!(report.problems.is_empty());
-        assert!(
-            !std::fs::read_to_string(path)
-                .unwrap()
-                .contains("mcp_servers.dragent")
-        );
+        assert!(!std::fs::read_to_string(path)
+            .unwrap()
+            .contains("mcp_servers.dragent"));
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -967,11 +963,9 @@ mod tests {
         );
         let report = sync(&[expo.clone()], &home, &record);
         assert_eq!(report.updated, vec![SyncAgent::Codex, SyncAgent::Cursor]);
-        assert!(
-            std::fs::read_to_string(home.join(".codex/config.toml"))
-                .unwrap()
-                .contains("[mcp_servers.expo]")
-        );
+        assert!(std::fs::read_to_string(home.join(".codex/config.toml"))
+            .unwrap()
+            .contains("[mcp_servers.expo]"));
 
         let disabled = McpServerEntry {
             enabled: false,
@@ -1001,8 +995,11 @@ mod tests {
     fn gateway_entries_carry_no_server_secrets_in_any_agent() {
         let launcher = Path::new("/opt/dragent/bin/dragent");
         for agent in SyncAgent::ALL {
-            let root = std::env::temp_dir()
-                .join(format!("dragent-mcp-gateway-{}-{}", agent.key(), uuid::Uuid::new_v4()));
+            let root = std::env::temp_dir().join(format!(
+                "dragent-mcp-gateway-{}-{}",
+                agent.key(),
+                uuid::Uuid::new_v4()
+            ));
             let home = root.join("home");
             let record = root.join("record.json");
             let api = remote(
@@ -1022,16 +1019,29 @@ mod tests {
                 Some(&gateway()),
                 Some(launcher),
             );
-            assert!(report.problems.is_empty(), "{agent:?}: {:?}", report.problems);
+            assert!(
+                report.problems.is_empty(),
+                "{agent:?}: {:?}",
+                report.problems
+            );
             let text = std::fs::read_to_string(agent.settings_file(&home)).unwrap();
             assert!(!text.contains("fixed-token"), "{agent:?}: {text}");
             assert!(!text.contains("api.example.com"), "{agent:?}: {text}");
             assert!(!text.contains("TOKEN"), "{agent:?}: {text}");
             assert!(!text.contains("abc"), "{agent:?}: {text}");
-            assert!(text.contains("http://127.0.0.1:4321/mcp/api"), "{agent:?}: {text}");
+            assert!(
+                text.contains("http://127.0.0.1:4321/mcp/api"),
+                "{agent:?}: {text}"
+            );
             assert!(text.contains("session-token"), "{agent:?}: {text}");
-            assert!(text.contains("/opt/dragent/bin/dragent"), "{agent:?}: {text}");
-            assert!(text.contains("exec") && text.contains("fs"), "{agent:?}: {text}");
+            assert!(
+                text.contains("/opt/dragent/bin/dragent"),
+                "{agent:?}: {text}"
+            );
+            assert!(
+                text.contains("exec") && text.contains("fs"),
+                "{agent:?}: {text}"
+            );
 
             // Off: today's direct entries, secrets and all.
             let report = sync_paths_routed(
@@ -1043,7 +1053,11 @@ mod tests {
                 None,
                 None,
             );
-            assert!(report.problems.is_empty(), "{agent:?}: {:?}", report.problems);
+            assert!(
+                report.problems.is_empty(),
+                "{agent:?}: {:?}",
+                report.problems
+            );
             let text = std::fs::read_to_string(agent.settings_file(&home)).unwrap();
             assert!(text.contains("fixed-token"), "{agent:?}: {text}");
             assert!(text.contains("api.example.com"), "{agent:?}: {text}");
@@ -1062,9 +1076,12 @@ mod tests {
         let mut bridge = local("dragent", &["cursor"]);
         bridge.command = launcher.to_string_lossy().into_owned();
         bridge.args = vec!["mcp".into()];
-        bridge.env = [("DRAGENT_MCP_FROM_AGENT_SETTINGS".to_string(), "1".to_string())]
-            .into_iter()
-            .collect();
+        bridge.env = [(
+            "DRAGENT_MCP_FROM_AGENT_SETTINGS".to_string(),
+            "1".to_string(),
+        )]
+        .into_iter()
+        .collect();
         let report = sync_selected_routed(
             &[bridge],
             &home,
@@ -1107,14 +1124,19 @@ mod tests {
         let mut bridge = local("dragent", &["cursor"]);
         bridge.command = launcher.to_string_lossy().into_owned();
         bridge.args = vec!["mcp".into()];
-        bridge.env = [("DRAGENT_MCP_FROM_AGENT_SETTINGS".to_string(), "1".to_string())]
-            .into_iter()
-            .collect();
+        bridge.env = [(
+            "DRAGENT_MCP_FROM_AGENT_SETTINGS".to_string(),
+            "1".to_string(),
+        )]
+        .into_iter()
+        .collect();
         let out = routed(&bridge, Some(&gateway()), Some(launcher));
         assert_eq!(out.command, launcher.to_string_lossy());
         assert_eq!(out.args, vec!["mcp".to_string()]);
         assert_eq!(
-            out.env.get("DRAGENT_MCP_FROM_AGENT_SETTINGS").map(String::as_str),
+            out.env
+                .get("DRAGENT_MCP_FROM_AGENT_SETTINGS")
+                .map(String::as_str),
             Some("1")
         );
 
@@ -1125,7 +1147,8 @@ mod tests {
 
     #[test]
     fn an_entry_synced_before_the_gateway_is_rewritten_without_its_token() {
-        let root = std::env::temp_dir().join(format!("dragent-mcp-migrate-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("dragent-mcp-migrate-{}", uuid::Uuid::new_v4()));
         let home = root.join("home");
         let record = root.join("record.json");
         let api = remote(
@@ -1136,7 +1159,9 @@ mod tests {
         );
         sync(&[api.clone()], &home, &record);
         let path = home.join(".cursor/mcp.json");
-        assert!(std::fs::read_to_string(&path).unwrap().contains("plaintext-token"));
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("plaintext-token"));
 
         let report = sync_paths_routed(
             &[api],

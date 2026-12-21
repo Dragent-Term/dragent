@@ -23,10 +23,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::agent_usage::{Usage, UsageLine, Window, now, window_label};
+use crate::agent_usage::{now, window_label, Usage, UsageLine, Window};
 
 /// A reading this fresh is served from memory.
 const FRESH: i64 = 5 * 60;
@@ -52,8 +52,10 @@ pub const NOTE_CANT_REPORT: &str = "This login can't report usage";
 pub const NOTE_API_KEY: &str = "API-key logins have no usage limits";
 pub const NOTE_CLAUDE_SIGN_IN: &str = "Sign in to Claude Code";
 pub const NOTE_CODEX_SIGN_IN: &str = "Sign in to Codex";
-pub(crate) const NOTE_RATE_LIMITED: &str = "Usage checks are rate-limited; showing the last reading";
-pub(crate) const NOTE_EDGE_BLOCKED: &str = "Usage check was briefly blocked; showing the last reading";
+pub(crate) const NOTE_RATE_LIMITED: &str =
+    "Usage checks are rate-limited; showing the last reading";
+pub(crate) const NOTE_EDGE_BLOCKED: &str =
+    "Usage check was briefly blocked; showing the last reading";
 pub(crate) const NOTE_UNREACHABLE: &str = "Couldn't check usage just now";
 
 /// What Dragent knows live about one account.
@@ -79,7 +81,11 @@ impl Live {
         if self.tried_at == 0 {
             return true;
         }
-        let wait = if self.failed { RETRY_AFTER_FAILURE } else { FRESH };
+        let wait = if self.failed {
+            RETRY_AFTER_FAILURE
+        } else {
+            FRESH
+        };
         now - self.tried_at >= wait
     }
 
@@ -119,9 +125,15 @@ pub(crate) enum Outcome {
     Reading(Usage),
     /// No limits can be read for this login; `note` says why (None when the
     /// account simply isn't used, e.g. a system login never signed in).
-    NoLimits { note: Option<String>, plan: Option<String> },
+    NoLimits {
+        note: Option<String>,
+        plan: Option<String>,
+    },
     /// Keep the last good reading, mark it stale, wait `backoff` seconds.
-    Stale { note: &'static str, backoff: i64 },
+    Stale {
+        note: &'static str,
+        backoff: i64,
+    },
 }
 
 type Key = (String, String);
@@ -148,7 +160,9 @@ pub fn refresh_due() {
     let mut claimed = Vec::new();
     if let Ok(mut state) = state().lock() {
         for (provider, account, _) in crate::agent_usage::account_list() {
-            let entry = state.entry((provider.clone(), account.clone())).or_default();
+            let entry = state
+                .entry((provider.clone(), account.clone()))
+                .or_default();
             if entry.due(now) {
                 entry.in_flight = true;
                 claimed.push((provider, account));
@@ -194,7 +208,11 @@ pub(crate) fn backoff_secs(status: u16, retry_after: Option<&str>, now: i64) -> 
             }
         }
     }
-    if status == 429 { RATE_LIMIT_BACKOFF } else { EDGE_BLOCK_BACKOFF }
+    if status == 429 {
+        RATE_LIMIT_BACKOFF
+    } else {
+        EDGE_BLOCK_BACKOFF
+    }
 }
 
 /// Run `command`, ending it after `timeout`. Its output, when it finished.
@@ -215,7 +233,9 @@ pub(crate) fn run_with_timeout(mut command: Command, timeout: Duration) -> Optio
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if started.elapsed() < timeout => std::thread::sleep(Duration::from_millis(25)),
+            Ok(None) if started.elapsed() < timeout => {
+                std::thread::sleep(Duration::from_millis(25))
+            }
             _ => break None,
         }
     };
@@ -253,7 +273,10 @@ pub(crate) fn decode_secret_json(value: &str) -> Option<Value> {
     if let Ok(json) = serde_json::from_str(trimmed) {
         return Some(json);
     }
-    let hex = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")).unwrap_or(trimmed);
+    let hex = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
     if hex.is_empty() || hex.len() % 2 != 0 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
@@ -293,7 +316,10 @@ fn profile_env(provider: &str, account: &str) -> Option<AccountEnv> {
         label: String::new(),
     };
     let env = crate::agent_accounts::launch_env(&binding).ok()?;
-    Some(AccountEnv { set: env.set, unset: env.unset })
+    Some(AccountEnv {
+        set: env.set,
+        unset: env.unset,
+    })
 }
 
 // ── Claude ───────────────────────────────────────────────────────────────────
@@ -322,7 +348,9 @@ struct ClaudeCreds {
 
 impl std::fmt::Debug for ClaudeCreds {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ClaudeCreds").field("plan", &self.plan).finish_non_exhaustive()
+        f.debug_struct("ClaudeCreds")
+            .field("plan", &self.plan)
+            .finish_non_exhaustive()
     }
 }
 
@@ -332,7 +360,8 @@ impl ClaudeCreds {
     }
 
     fn near_expiry(&self, now_ms: i64) -> bool {
-        self.expires_at_ms.is_some_and(|at| at <= now_ms + EXPIRY_MARGIN_MS)
+        self.expires_at_ms
+            .is_some_and(|at| at <= now_ms + EXPIRY_MARGIN_MS)
     }
 }
 
@@ -343,8 +372,11 @@ pub(crate) fn claude_plan(subscription: Option<&str>, tier: Option<&str>) -> Opt
     }
     // "default_claude_max_20x" → "20x".
     if let Some(multiple) = tier.and_then(|tier| {
-        tier.split(['_', '-'])
-            .find(|part| part.len() > 1 && part.ends_with(['x', 'X']) && part[..part.len() - 1].bytes().all(|b| b.is_ascii_digit()))
+        tier.split(['_', '-']).find(|part| {
+            part.len() > 1
+                && part.ends_with(['x', 'X'])
+                && part[..part.len() - 1].bytes().all(|b| b.is_ascii_digit())
+        })
     }) {
         name.push(' ');
         name.push_str(&multiple.to_lowercase());
@@ -359,7 +391,11 @@ fn claude_creds(document: &Value) -> Option<ClaudeCreds> {
         return None;
     }
     let scopes = match oauth.get("scopes") {
-        Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
         _ => oauth
             .get("scope")
             .and_then(Value::as_str)
@@ -368,7 +404,10 @@ fn claude_creds(document: &Value) -> Option<ClaudeCreds> {
     };
     Some(ClaudeCreds {
         access_token,
-        expires_at_ms: oauth.get("expiresAt").and_then(Value::as_f64).map(|ms| ms as i64),
+        expires_at_ms: oauth
+            .get("expiresAt")
+            .and_then(Value::as_f64)
+            .map(|ms| ms as i64),
         scopes,
         plan: claude_plan(
             oauth.get("subscriptionType").and_then(Value::as_str),
@@ -387,7 +426,11 @@ struct ClaudeAccount {
 }
 
 fn env_value(env: &AccountEnv, key: &str) -> Option<String> {
-    env.set.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).filter(|v| !v.trim().is_empty())
+    env.set
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.clone())
+        .filter(|v| !v.trim().is_empty())
 }
 
 fn claude_account(account: &str) -> Option<ClaudeAccount> {
@@ -399,12 +442,21 @@ fn claude_account(account: &str) -> Option<ClaudeAccount> {
             None => dirs::home_dir()?.join(".claude"),
         };
         let secure_dir = var("CLAUDE_SECURESTORAGE_CONFIG_DIR").or(custom);
-        return Some(ClaudeAccount { config_dir, secure_dir, env: AccountEnv::default() });
+        return Some(ClaudeAccount {
+            config_dir,
+            secure_dir,
+            env: AccountEnv::default(),
+        });
     }
     let env = profile_env("claude", account)?;
     let dir = env_value(&env, "CLAUDE_CONFIG_DIR")?;
-    let secure_dir = env_value(&env, "CLAUDE_SECURESTORAGE_CONFIG_DIR").or_else(|| Some(dir.clone()));
-    Some(ClaudeAccount { config_dir: PathBuf::from(&dir), secure_dir, env })
+    let secure_dir =
+        env_value(&env, "CLAUDE_SECURESTORAGE_CONFIG_DIR").or_else(|| Some(dir.clone()));
+    Some(ClaudeAccount {
+        config_dir: PathBuf::from(&dir),
+        secure_dir,
+        env,
+    })
 }
 
 impl ClaudeAccount {
@@ -456,11 +508,16 @@ fn claude_item_creds(account: &ClaudeAccount) -> Option<ClaudeCreds> {
         return None;
     }
     let service = account.keychain_service();
-    let cached = items().lock().ok().and_then(|items| items.get(&service).cloned());
+    let cached = items()
+        .lock()
+        .ok()
+        .and_then(|items| items.get(&service).cloned());
     let secret = match cached {
         Some(secret) => secret,
         None => {
-            let user = std::env::var("USER").or_else(|_| std::env::var("LOGNAME")).ok();
+            let user = std::env::var("USER")
+                .or_else(|_| std::env::var("LOGNAME"))
+                .ok();
             let secret = user
                 .as_deref()
                 .and_then(|user| crate::secrets::read_cli_owned_item(&service, Some(user)))
@@ -471,7 +528,9 @@ fn claude_item_creds(account: &ClaudeAccount) -> Option<ClaudeCreds> {
             secret
         }
     };
-    secret.and_then(|secret| decode_secret_json(&secret)).and_then(|doc| claude_creds(&doc))
+    secret
+        .and_then(|secret| decode_secret_json(&secret))
+        .and_then(|doc| claude_creds(&doc))
 }
 
 /// The account's sign-in: its files first, then its Keychain item.
@@ -530,7 +589,10 @@ struct Answer {
 }
 
 fn claude_request(token: &str) -> Result<Answer, ()> {
-    let agent = ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).redirects(0).build();
+    let agent = ureq::AgentBuilder::new()
+        .timeout(REQUEST_TIMEOUT)
+        .redirects(0)
+        .build();
     let response = agent
         .get(CLAUDE_USAGE_URL)
         .set("Authorization", &format!("Bearer {token}"))
@@ -546,17 +608,32 @@ fn claude_request(token: &str) -> Result<Answer, ()> {
     };
     let status = response.status();
     let retry_after = response.header("retry-after").map(str::to_string);
-    let html = response.header("content-type").is_some_and(|kind| kind.contains("text/html"));
-    let cloudflare = response.header("server").is_some_and(|server| server.to_lowercase().contains("cloudflare"));
+    let html = response
+        .header("content-type")
+        .is_some_and(|kind| kind.contains("text/html"));
+    let cloudflare = response
+        .header("server")
+        .is_some_and(|server| server.to_lowercase().contains("cloudflare"));
     let mitigated = response.header("cf-mitigated").is_some();
-    let body = response.into_string().ok().and_then(|text| serde_json::from_str(&text).ok());
+    let body = response
+        .into_string()
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok());
     let edge_blocked = status == 403 && (mitigated || html || (body.is_none() && cloudflare));
-    Ok(Answer { status, body, retry_after, edge_blocked })
+    Ok(Answer {
+        status,
+        body,
+        retry_after,
+        edge_blocked,
+    })
 }
 
 fn claude_fetch(account: &str) -> Outcome {
     let Some(place) = claude_account(account) else {
-        return Outcome::NoLimits { note: None, plan: None };
+        return Outcome::NoLimits {
+            note: None,
+            plan: None,
+        };
     };
     let Some(mut creds) = read_claude_creds(&place) else {
         let note = if place.config_dir.join("api-key").is_file() {
@@ -570,7 +647,10 @@ fn claude_fetch(account: &str) -> Outcome {
         return Outcome::NoLimits { note, plan: None };
     };
     if !creds.can_report() {
-        return Outcome::NoLimits { note: Some(NOTE_CANT_REPORT.into()), plan: creds.plan };
+        return Outcome::NoLimits {
+            note: Some(NOTE_CANT_REPORT.into()),
+            plan: creds.plan,
+        };
     }
     let mut nudged = false;
     if creds.near_expiry(now() * 1000) {
@@ -581,19 +661,34 @@ fn claude_fetch(account: &str) -> Outcome {
             }
         }
         if creds.expires_at_ms.is_some_and(|at| at <= now() * 1000) {
-            return Outcome::NoLimits { note: Some(NOTE_CLAUDE_SIGN_IN.into()), plan: creds.plan };
+            return Outcome::NoLimits {
+                note: Some(NOTE_CLAUDE_SIGN_IN.into()),
+                plan: creds.plan,
+            };
         }
     }
     let Ok(mut answer) = claude_request(&creds.access_token) else {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     };
-    if !answer.edge_blocked && matches!(answer.status, 401 | 403) && !nudged && nudge_claude(account, &place.env) {
+    if !answer.edge_blocked
+        && matches!(answer.status, 401 | 403)
+        && !nudged
+        && nudge_claude(account, &place.env)
+    {
         if let Some(fresh) = reread_claude_creds(&place) {
             if fresh.access_token != creds.access_token {
                 creds = fresh;
                 match claude_request(&creds.access_token) {
                     Ok(retry) => answer = retry,
-                    Err(()) => return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 },
+                    Err(()) => {
+                        return Outcome::Stale {
+                            note: NOTE_UNREACHABLE,
+                            backoff: 0,
+                        }
+                    }
                 }
             }
         }
@@ -610,7 +705,10 @@ fn claude_fetch(account: &str) -> Outcome {
             note: NOTE_RATE_LIMITED,
             backoff: backoff_secs(429, answer.retry_after.as_deref(), now),
         },
-        401 | 403 => Outcome::NoLimits { note: Some(NOTE_CLAUDE_SIGN_IN.into()), plan: creds.plan },
+        401 | 403 => Outcome::NoLimits {
+            note: Some(NOTE_CLAUDE_SIGN_IN.into()),
+            plan: creds.plan,
+        },
         200..=299 => match answer.body {
             Some(body) => {
                 let (windows, lines) = parse_claude_usage(&body);
@@ -624,11 +722,17 @@ fn claude_fetch(account: &str) -> Outcome {
                     lines,
                 })
             }
-            None => Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 },
+            None => Outcome::Stale {
+                note: NOTE_UNREACHABLE,
+                backoff: 0,
+            },
         },
         status => {
             log::warn!("claude usage check failed with HTTP {status}");
-            Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 }
+            Outcome::Stale {
+                note: NOTE_UNREACHABLE,
+                backoff: 0,
+            }
         }
     }
 }
@@ -640,7 +744,9 @@ pub(crate) fn percent(value: Option<&Value>) -> Option<f64> {
 
 pub(crate) fn iso_seconds(value: Option<&Value>) -> Option<i64> {
     let text = value?.as_str()?;
-    chrono::DateTime::parse_from_rfc3339(text.trim()).ok().map(|at| at.timestamp())
+    chrono::DateTime::parse_from_rfc3339(text.trim())
+        .ok()
+        .map(|at| at.timestamp())
 }
 
 fn usd(cents: f64) -> String {
@@ -652,16 +758,29 @@ pub(crate) fn parse_claude_usage(root: &Value) -> (Vec<Window>, Vec<UsageLine>) 
     let mut windows = Vec::new();
     let mut push = |label: String, used: Option<f64>, resets: Option<i64>| {
         if let Some(used) = used {
-            windows.push(Window { label, used_percent: used, resets_at: resets });
+            windows.push(Window {
+                label,
+                used_percent: used,
+                resets_at: resets,
+            });
         }
     };
     for (key, label) in [("five_hour", "5-hour"), ("seven_day", "Weekly")] {
         if let Some(window) = root.get(key).filter(|w| w.is_object()) {
-            push(label.into(), percent(window.get("utilization")), iso_seconds(window.get("resets_at")));
+            push(
+                label.into(),
+                percent(window.get("utilization")),
+                iso_seconds(window.get("resets_at")),
+            );
         }
     }
     let mut models = Vec::new();
-    for entry in root.get("limits").and_then(Value::as_array).into_iter().flatten() {
+    for entry in root
+        .get("limits")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         if entry.get("kind").and_then(Value::as_str) != Some("weekly_scoped") {
             continue;
         }
@@ -677,14 +796,26 @@ pub(crate) fn parse_claude_usage(root: &Value) -> (Vec<Window>, Vec<UsageLine>) 
             continue;
         }
         models.push(model.to_string());
-        push(format!("Weekly · {model}"), percent(entry.get("percent")), iso_seconds(entry.get("resets_at")));
+        push(
+            format!("Weekly · {model}"),
+            percent(entry.get("percent")),
+            iso_seconds(entry.get("resets_at")),
+        );
     }
-    for (model, key) in [("Fable", "seven_day_fable"), ("Sonnet", "seven_day_sonnet"), ("Opus", "seven_day_opus")] {
+    for (model, key) in [
+        ("Fable", "seven_day_fable"),
+        ("Sonnet", "seven_day_sonnet"),
+        ("Opus", "seven_day_opus"),
+    ] {
         if models.iter().any(|seen| seen == model) {
             continue;
         }
         if let Some(window) = root.get(key).filter(|w| w.is_object()) {
-            push(format!("Weekly · {model}"), percent(window.get("utilization")), iso_seconds(window.get("resets_at")));
+            push(
+                format!("Weekly · {model}"),
+                percent(window.get("utilization")),
+                iso_seconds(window.get("resets_at")),
+            );
         }
     }
     let mut lines = Vec::new();
@@ -695,7 +826,10 @@ pub(crate) fn parse_claude_usage(root: &Value) -> (Vec<Window>, Vec<UsageLine>) 
                     Some(limit) if limit > 0.0 => format!("{} of {}", usd(used), usd(limit)),
                     _ => format!("{} spent", usd(used)),
                 };
-                lines.push(UsageLine { label: "Extra usage".into(), value });
+                lines.push(UsageLine {
+                    label: "Extra usage".into(),
+                    value,
+                });
             }
         }
     }
@@ -713,14 +847,27 @@ pub(crate) enum CodexLogin {
 }
 
 pub(crate) fn codex_login(auth: Option<&Value>) -> CodexLogin {
-    let Some(auth) = auth else { return CodexLogin::None };
+    let Some(auth) = auth else {
+        return CodexLogin::None;
+    };
     let tokens = auth.get("tokens");
-    if tokens.and_then(|t| t.get("access_token")).and_then(Value::as_str).is_some_and(|t| !t.is_empty()) {
+    if tokens
+        .and_then(|t| t.get("access_token"))
+        .and_then(Value::as_str)
+        .is_some_and(|t| !t.is_empty())
+    {
         return CodexLogin::ChatGpt {
-            account_id: tokens.and_then(|t| t.get("account_id")).and_then(Value::as_str).map(str::to_string),
+            account_id: tokens
+                .and_then(|t| t.get("account_id"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
         };
     }
-    if auth.get("OPENAI_API_KEY").and_then(Value::as_str).is_some_and(|k| !k.is_empty()) {
+    if auth
+        .get("OPENAI_API_KEY")
+        .and_then(Value::as_str)
+        .is_some_and(|k| !k.is_empty())
+    {
         return CodexLogin::ApiKey;
     }
     CodexLogin::None
@@ -732,17 +879,25 @@ pub(crate) fn parse_codex_limits(root: &Value) -> (Vec<Window>, Option<String>, 
         .pointer("/rateLimitsByLimitId/codex")
         .filter(|v| v.is_object())
         .or_else(|| root.get("rateLimits").filter(|v| v.is_object()));
-    let Some(limits) = limits else { return (Vec::new(), None, Vec::new()) };
+    let Some(limits) = limits else {
+        return (Vec::new(), None, Vec::new());
+    };
     let windows = [("primary", 300), ("secondary", 10_080)]
         .iter()
         .filter_map(|(key, default_minutes)| {
             let window = limits.get(*key).filter(|w| w.is_object())?;
             let used = percent(window.get("usedPercent"))?;
-            let minutes = window.get("windowDurationMins").and_then(Value::as_i64).unwrap_or(*default_minutes);
+            let minutes = window
+                .get("windowDurationMins")
+                .and_then(Value::as_i64)
+                .unwrap_or(*default_minutes);
             Some(Window {
                 label: window_label(minutes),
                 used_percent: used,
-                resets_at: window.get("resetsAt").and_then(Value::as_i64).filter(|at| *at > 0),
+                resets_at: window
+                    .get("resetsAt")
+                    .and_then(Value::as_i64)
+                    .filter(|at| *at > 0),
             })
         })
         .collect();
@@ -753,12 +908,21 @@ pub(crate) fn parse_codex_limits(root: &Value) -> (Vec<Window>, Option<String>, 
         .map(title_case);
     let mut lines = Vec::new();
     if let Some(credits) = limits.get("credits").filter(|c| c.is_object()) {
-        let balance = credits.get("balance").and_then(|b| b.as_f64().or_else(|| b.as_str()?.parse().ok()));
+        let balance = credits
+            .get("balance")
+            .and_then(|b| b.as_f64().or_else(|| b.as_str()?.parse().ok()));
         let unlimited = credits.get("unlimited").and_then(Value::as_bool) == Some(true);
         let has = credits.get("hasCredits").and_then(Value::as_bool) != Some(false);
         if let Some(balance) = balance.filter(|b| !unlimited && (has || *b > 0.0)) {
-            let count = if balance.fract() == 0.0 { format!("{balance:.0}") } else { format!("{balance:.2}") };
-            lines.push(UsageLine { label: "Credits".into(), value: format!("{count} remaining") });
+            let count = if balance.fract() == 0.0 {
+                format!("{balance:.0}")
+            } else {
+                format!("{balance:.2}")
+            };
+            lines.push(UsageLine {
+                label: "Credits".into(),
+                value: format!("{count} remaining"),
+            });
         }
     }
     (windows, plan, lines)
@@ -793,7 +957,12 @@ impl AppServer {
                 }
             }
         });
-        Some(Self { child, lines, next_id: 0, deadline: Instant::now() + REQUEST_TIMEOUT })
+        Some(Self {
+            child,
+            lines,
+            next_id: 0,
+            deadline: Instant::now() + REQUEST_TIMEOUT,
+        })
     }
 
     fn send(&mut self, message: &Value) -> Option<()> {
@@ -811,7 +980,9 @@ impl AppServer {
         loop {
             let left = self.deadline.checked_duration_since(Instant::now())?;
             let line = self.lines.recv_timeout(left).ok()?;
-            let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
             if message.get("method").is_some() {
                 // The server asking us something (approvals, sign-in): a
                 // usage probe answers none of them.
@@ -862,13 +1033,27 @@ fn codex_read(env: &AccountEnv, cwd: &Path) -> Option<(Value, Option<Value>)> {
 }
 
 fn codex_fetch(account: &str) -> Outcome {
-    let env = if account == "system" { Some(AccountEnv::default()) } else { profile_env("codex", account) };
-    let (Some(env), Some(home)) = (env, crate::agent_usage::codex_home(account)) else {
-        return Outcome::NoLimits { note: None, plan: None };
+    let env = if account == "system" {
+        Some(AccountEnv::default())
+    } else {
+        profile_env("codex", account)
     };
-    let auth = std::fs::read(home.join("auth.json")).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let (Some(env), Some(home)) = (env, crate::agent_usage::codex_home(account)) else {
+        return Outcome::NoLimits {
+            note: None,
+            plan: None,
+        };
+    };
+    let auth = std::fs::read(home.join("auth.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
     let expected = match codex_login(auth.as_ref()) {
-        CodexLogin::ApiKey => return Outcome::NoLimits { note: Some(NOTE_API_KEY.into()), plan: None },
+        CodexLogin::ApiKey => {
+            return Outcome::NoLimits {
+                note: Some(NOTE_API_KEY.into()),
+                plan: None,
+            }
+        }
         CodexLogin::None => {
             let note = (account != "system").then(|| NOTE_CODEX_SIGN_IN.to_string());
             return Outcome::NoLimits { note, plan: None };
@@ -878,26 +1063,38 @@ fn codex_fetch(account: &str) -> Outcome {
     drop(auth);
     let cwd = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
     let Some((reply, limits)) = codex_read(&env, &cwd) else {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     };
     let Some(limits) = limits else {
         let note = match reply.pointer("/account/type").and_then(Value::as_str) {
             Some(_) => NOTE_API_KEY,
             None => NOTE_CODEX_SIGN_IN,
         };
-        return Outcome::NoLimits { note: Some(note.into()), plan: None };
+        return Outcome::NoLimits {
+            note: Some(note.into()),
+            plan: None,
+        };
     };
     let reported = limits.get("accountId").and_then(Value::as_str);
     if let (Some(expected), Some(reported)) = (expected.as_deref(), reported) {
         if expected != reported {
             // The login changed mid-check: never file another account's
             // limits under this one.
-            return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+            return Outcome::Stale {
+                note: NOTE_UNREACHABLE,
+                backoff: 0,
+            };
         }
     }
     let (windows, plan, lines) = parse_codex_limits(&limits);
     if windows.is_empty() {
-        return Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 };
+        return Outcome::Stale {
+            note: NOTE_UNREACHABLE,
+            backoff: 0,
+        };
     }
     Outcome::Reading(Usage {
         provider: "codex".into(),
@@ -918,12 +1115,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dragent-usage-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        ClaudeAccount { config_dir: dir.clone(), secure_dir: Some(dir.display().to_string()), env: AccountEnv::default() }
+        ClaudeAccount {
+            config_dir: dir.clone(),
+            secure_dir: Some(dir.display().to_string()),
+            env: AccountEnv::default(),
+        }
     }
 
     #[test]
     fn claude_sign_ins_come_from_files_then_the_item_once() {
-        let audited = || crate::secrets::audit_log().iter().filter(|a| a.op == crate::secrets::Op::OtherAppRead).count();
+        let audited = || {
+            crate::secrets::audit_log()
+                .iter()
+                .filter(|a| a.op == crate::secrets::Op::OtherAppRead)
+                .count()
+        };
         // A credentials file wins; no Keychain read.
         let filed = temp_account("file");
         std::fs::write(
@@ -933,19 +1139,32 @@ mod tests {
         .unwrap();
         let before = audited();
         assert!(read_claude_creds(&filed).is_some());
-        assert_eq!(audited(), before, "a file sign-in must not touch the Keychain");
+        assert_eq!(
+            audited(),
+            before,
+            "a file sign-in must not touch the Keychain"
+        );
         // No file: the account's own item, read once (tests never get a value).
         let item = temp_account("item");
         let service = item.keychain_service();
         assert!(service.starts_with("Claude Code-credentials-"));
-        let count = |s: &str| crate::secrets::audit_log().iter().filter(|a| a.service == s).count();
+        let count = |s: &str| {
+            crate::secrets::audit_log()
+                .iter()
+                .filter(|a| a.service == s)
+                .count()
+        };
         assert!(read_claude_creds(&item).is_none());
         let once = count(&service);
         if cfg!(target_os = "macos") {
             assert!(once >= 1);
         }
         assert!(read_claude_creds(&item).is_none());
-        assert_eq!(count(&service), once, "the item is read at most once until refused");
+        assert_eq!(
+            count(&service),
+            once,
+            "the item is read at most once until refused"
+        );
         let _ = reread_claude_creds(&item);
         if cfg!(target_os = "macos") {
             assert!(count(&service) > once, "a refusal reads it again");
@@ -956,7 +1175,10 @@ mod tests {
     fn keychain_names_follow_the_config_folder() {
         assert_eq!(claude_keychain_service(None), "Claude Code-credentials");
         // sha256("/tmp/profiles/abc") starts ee03649f.
-        assert_eq!(claude_keychain_service(Some("/tmp/profiles/abc")), "Claude Code-credentials-ee03649f");
+        assert_eq!(
+            claude_keychain_service(Some("/tmp/profiles/abc")),
+            "Claude Code-credentials-ee03649f"
+        );
     }
 
     #[test]
@@ -964,7 +1186,10 @@ mod tests {
         let plain = r#"{"claudeAiOauth":{"accessToken":"t"}}"#;
         let hex: String = plain.bytes().map(|b| format!("{b:02x}")).collect();
         assert_eq!(decode_secret_json(plain), decode_secret_json(&hex));
-        assert_eq!(decode_secret_json(&format!("0x{hex}\n")).unwrap()["claudeAiOauth"]["accessToken"], "t");
+        assert_eq!(
+            decode_secret_json(&format!("0x{hex}\n")).unwrap()["claudeAiOauth"]["accessToken"],
+            "t"
+        );
         assert_eq!(decode_secret_json("abc"), None);
         assert_eq!(decode_secret_json("zz"), None);
     }
@@ -981,7 +1206,8 @@ mod tests {
         assert_eq!(creds.plan.as_deref(), Some("Max 20x"));
         assert!(creds.near_expiry(1_000_000 - 60_000));
         assert!(!creds.near_expiry(0));
-        let inference_only = json!({ "claudeAiOauth": { "accessToken": "a", "scope": "user:inference" }});
+        let inference_only =
+            json!({ "claudeAiOauth": { "accessToken": "a", "scope": "user:inference" }});
         assert!(!claude_creds(&inference_only).unwrap().can_report());
         assert!(claude_creds(&json!({})).is_none());
         assert_eq!(claude_plan(Some("pro"), None).as_deref(), Some("Pro"));
@@ -1008,7 +1234,13 @@ mod tests {
         assert_eq!(windows[1].used_percent, 64.5);
         // The scoped row wins over the legacy key for the same model.
         assert_eq!(windows[2].used_percent, 40.0);
-        assert_eq!(lines, [UsageLine { label: "Extra usage".into(), value: "$12.50 of $50.00".into() }]);
+        assert_eq!(
+            lines,
+            [UsageLine {
+                label: "Extra usage".into(),
+                value: "$12.50 of $50.00".into()
+            }]
+        );
         assert_eq!(parse_claude_usage(&json!({})).0, []);
     }
 
@@ -1025,14 +1257,24 @@ mod tests {
         });
         let (windows, plan, lines) = parse_codex_limits(&reply);
         assert_eq!(plan.as_deref(), Some("Plus"));
-        assert_eq!(windows[0], Window { label: "5-hour".into(), used_percent: 22.0, resets_at: Some(1_765_400_000) });
+        assert_eq!(
+            windows[0],
+            Window {
+                label: "5-hour".into(),
+                used_percent: 22.0,
+                resets_at: Some(1_765_400_000)
+            }
+        );
         assert_eq!(windows[1].label, "Weekly");
         assert_eq!(lines[0].value, "120 remaining");
         // A weekly-only plan reports its week in the primary slot.
         let weekly_only = json!({ "rateLimits": {
             "primary": { "usedPercent": 5, "windowDurationMins": 10080 }, "planType": "free" } });
         let (windows, plan, _) = parse_codex_limits(&weekly_only);
-        assert_eq!(windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), ["Weekly"]);
+        assert_eq!(
+            windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            ["Weekly"]
+        );
         assert_eq!(plan.as_deref(), Some("Free"));
         // The ordinary Codex bucket is preferred over other quotas.
         let buckets = json!({ "rateLimitsByLimitId": { "codex": { "primary": { "usedPercent": 9, "windowDurationMins": 300 } } },
@@ -1043,10 +1285,17 @@ mod tests {
     #[test]
     fn codex_logins_tell_chatgpt_from_api_keys() {
         assert_eq!(
-            codex_login(Some(&json!({ "tokens": { "access_token": "x", "account_id": "a" } }))),
-            CodexLogin::ChatGpt { account_id: Some("a".into()) }
+            codex_login(Some(
+                &json!({ "tokens": { "access_token": "x", "account_id": "a" } })
+            )),
+            CodexLogin::ChatGpt {
+                account_id: Some("a".into())
+            }
         );
-        assert_eq!(codex_login(Some(&json!({ "OPENAI_API_KEY": "sk" }))), CodexLogin::ApiKey);
+        assert_eq!(
+            codex_login(Some(&json!({ "OPENAI_API_KEY": "sk" }))),
+            CodexLogin::ApiKey
+        );
         assert_eq!(codex_login(Some(&json!({}))), CodexLogin::None);
         assert_eq!(codex_login(None), CodexLogin::None);
     }
@@ -1058,8 +1307,13 @@ mod tests {
         assert_eq!(backoff_secs(429, Some("120"), 0), 120);
         assert_eq!(backoff_secs(429, Some("0"), 0), 300);
         assert_eq!(backoff_secs(429, Some("junk"), 0), 300);
-        let at = chrono::DateTime::parse_from_rfc2822("Thu, 10 Dec 2026 12:10:00 +0000").unwrap().timestamp();
-        assert_eq!(backoff_secs(429, Some("Thu, 10 Dec 2026 12:10:00 GMT"), at - 90), 90);
+        let at = chrono::DateTime::parse_from_rfc2822("Thu, 10 Dec 2026 12:10:00 +0000")
+            .unwrap()
+            .timestamp();
+        assert_eq!(
+            backoff_secs(429, Some("Thu, 10 Dec 2026 12:10:00 GMT"), at - 90),
+            90
+        );
     }
 
     #[test]
@@ -1069,7 +1323,11 @@ mod tests {
         let reading = Usage {
             provider: "claude".into(),
             account: "system".into(),
-            windows: vec![Window { label: "5-hour".into(), used_percent: 10.0, resets_at: None }],
+            windows: vec![Window {
+                label: "5-hour".into(),
+                used_percent: 10.0,
+                resets_at: None,
+            }],
             plan: Some("Pro".into()),
             updated_at: 1_000,
             note: None,
@@ -1078,14 +1336,32 @@ mod tests {
         live.apply(Outcome::Reading(reading.clone()), 1_000);
         assert!(!live.due(1_000 + FRESH - 1));
         assert!(live.due(1_000 + FRESH));
-        live.apply(Outcome::Stale { note: NOTE_RATE_LIMITED, backoff: 300 }, 2_000);
+        live.apply(
+            Outcome::Stale {
+                note: NOTE_RATE_LIMITED,
+                backoff: 300,
+            },
+            2_000,
+        );
         assert_eq!(live.last_good, Some(reading));
         assert_eq!(live.note.as_deref(), Some(NOTE_RATE_LIMITED));
         assert!(!live.due(2_000 + RETRY_AFTER_FAILURE));
         assert!(live.due(2_300));
-        live.apply(Outcome::Stale { note: NOTE_UNREACHABLE, backoff: 0 }, 3_000);
+        live.apply(
+            Outcome::Stale {
+                note: NOTE_UNREACHABLE,
+                backoff: 0,
+            },
+            3_000,
+        );
         assert!(live.due(3_000 + RETRY_AFTER_FAILURE));
-        live.apply(Outcome::NoLimits { note: Some(NOTE_CLAUDE_SIGN_IN.into()), plan: None }, 4_000);
+        live.apply(
+            Outcome::NoLimits {
+                note: Some(NOTE_CLAUDE_SIGN_IN.into()),
+                plan: None,
+            },
+            4_000,
+        );
         assert_eq!(live.last_good, None);
         live.in_flight = true;
         assert!(!live.due(100_000));
@@ -1109,7 +1385,10 @@ mod tests {
                 usage.and_then(|u| u.note.clone()),
             );
             for window in usage.map(|u| u.windows.as_slice()).unwrap_or_default() {
-                println!("    {}: {:.0}% used, resets {:?}", window.label, window.used_percent, window.resets_at);
+                println!(
+                    "    {}: {:.0}% used, resets {:?}",
+                    window.label, window.used_percent, window.resets_at
+                );
             }
             for line in usage.map(|u| u.lines.as_slice()).unwrap_or_default() {
                 println!("    {}: {}", line.label, line.value);

@@ -195,7 +195,8 @@ impl View for InputEditor {
         // (commit) and Escape (cancel) are handled by this editor itself in
         // handle_keydown, not by an enclosing view.
         let is_plain = matches!(self.mode, InputMode::Plain { .. });
-        let is_list_filter = matches!(&self.mode, InputMode::Plain { key } if key.starts_with("list:"));
+        let is_list_filter =
+            matches!(&self.mode, InputMode::Plain { key } if key.starts_with("list:"));
         let is_explorer_name = matches!(
             &self.mode,
             InputMode::Plain { key } if key == "explorer_entry_name"
@@ -272,7 +273,9 @@ impl View for InputEditor {
                 // Native slash commands belong to the wrapped CLI, including
                 // the initial slash. Do not also insert them into this buffer.
                 if native_slash_trigger
-                    && !chat_shown.as_ref().is_some_and(|f| f.load(Ordering::Relaxed))
+                    && !chat_shown
+                        .as_ref()
+                        .is_some_and(|f| f.load(Ordering::Relaxed))
                     && keystroke.key == "/"
                     && !keystroke.cmd
                     && !keystroke.ctrl
@@ -348,12 +351,17 @@ impl View for InputEditor {
                 // (once). Handling the key here too moved the highlight two
                 // rows per press, and picked and sent on one Enter.
                 if mention_active
-                    && chat_shown.as_ref().is_some_and(|f| f.load(Ordering::Relaxed))
+                    && chat_shown
+                        .as_ref()
+                        .is_some_and(|f| f.load(Ordering::Relaxed))
                     && !keystroke.cmd
                     && !keystroke.ctrl
                     && !keystroke.alt
                     && !keystroke.meta
-                    && matches!(keystroke.key.as_str(), "up" | "down" | "escape" | "enter" | "tab")
+                    && matches!(
+                        keystroke.key.as_str(),
+                        "up" | "down" | "escape" | "enter" | "tab"
+                    )
                 {
                     return DispatchEventResult::PropagateToParent;
                 }
@@ -418,7 +426,8 @@ impl View for InputEditor {
                     // Explorer naming handles commit/cancel in handle_keydown;
                     // forwarding these keys to the parent bypasses that logic.
                     if is_explorer_name {
-                        event_ctx.dispatch_typed_action(InputEditorAction::KeyDown(keystroke.clone()));
+                        event_ctx
+                            .dispatch_typed_action(InputEditorAction::KeyDown(keystroke.clone()));
                         return DispatchEventResult::StopPropagation;
                     }
                     return DispatchEventResult::PropagateToParent;
@@ -443,9 +452,16 @@ impl View for InputEditor {
                         }
                         return DispatchEventResult::PropagateToParent;
                     }
-                    if keystroke.key == "escape" || (keystroke.key == "tab" && !is_source_editor)
-                        || (is_review_instructions && keystroke.key=="enter" && (keystroke.cmd || keystroke.ctrl))
-                        || (enter_sends && keystroke.key == "enter" && !keystroke.shift && !keystroke.alt) {
+                    if keystroke.key == "escape"
+                        || (keystroke.key == "tab" && !is_source_editor)
+                        || (is_review_instructions
+                            && keystroke.key == "enter"
+                            && (keystroke.cmd || keystroke.ctrl))
+                        || (enter_sends
+                            && keystroke.key == "enter"
+                            && !keystroke.shift
+                            && !keystroke.alt)
+                    {
                         return DispatchEventResult::PropagateToParent;
                     }
                     // enter (with or without shift) → insert newline handled in handle_keydown

@@ -27,9 +27,7 @@ use super::terminal_helpers::prompt_line_count;
 use super::TerminalView;
 use crate::console::dir_listing::DirView;
 use crate::terminal::model::block::Block;
-use crate::terminal::model::block_height_cache::{
-    CompletedHeightCache, HeightCacheEpoch,
-};
+use crate::terminal::model::block_height_cache::{CompletedHeightCache, HeightCacheEpoch};
 use crate::terminal::model::block_height_tree::{
     estimate_block_height, estimate_dir_listing_height, BLOCK_HEADER_HEIGHT_PX,
 };
@@ -210,10 +208,7 @@ impl TerminalView {
     /// by the last structural rebuild. `None` means the document
     /// changed structurally (or no structural rebuild has run yet) and
     /// the caller must fall back to `rebuild_height_index`.
-    fn height_sync_snapshot(
-        &self,
-        ctx: &ViewContext<Self>,
-    ) -> Option<HeightSyncSnapshot> {
+    fn height_sync_snapshot(&self, ctx: &ViewContext<Self>) -> Option<HeightSyncSnapshot> {
         let guard = self.height_sync.guard.as_ref()?;
         let cell_h = self.cell_metrics.height;
         let theme = self.theme;
@@ -224,33 +219,36 @@ impl TerminalView {
             return None;
         }
 
-        let (shell_count, shell_first_id, shell_last_id, running, prompt_height_px, bootstrap_len, gap) =
-            self.model.read(ctx, |m, _| {
-                m.with_core(|core| {
-                    let blocks = core.blocks().blocks();
-                    // The last block still holding an emulator, matching
-                    // `rebuild_height_index`'s running-block rule.
-                    let running = blocks
-                        .iter()
-                        .rev()
-                        .find(|b| b.emulator.is_some())
-                        .map(|b| {
-                            (
-                                b.id,
-                                view_block_estimate(b, cell_h, &theme, dir_view, viewport_width),
-                            )
-                        });
+        let (
+            shell_count,
+            shell_first_id,
+            shell_last_id,
+            running,
+            prompt_height_px,
+            bootstrap_len,
+            gap,
+        ) = self.model.read(ctx, |m, _| {
+            m.with_core(|core| {
+                let blocks = core.blocks().blocks();
+                // The last block still holding an emulator, matching
+                // `rebuild_height_index`'s running-block rule.
+                let running = blocks.iter().rev().find(|b| b.emulator.is_some()).map(|b| {
                     (
-                        blocks.len(),
-                        blocks.first().map(|b| b.id),
-                        blocks.last().map(|b| b.id),
-                        running,
-                        prompt_line_count(core) as f32 * cell_h,
-                        core.blocks().bootstrap_lines.len(),
-                        core.active_clear_gap().cloned(),
+                        b.id,
+                        view_block_estimate(b, cell_h, &theme, dir_view, viewport_width),
                     )
-                })
-            });
+                });
+                (
+                    blocks.len(),
+                    blocks.first().map(|b| b.id),
+                    blocks.last().map(|b| b.id),
+                    running,
+                    prompt_line_count(core) as f32 * cell_h,
+                    core.blocks().bootstrap_lines.len(),
+                    core.active_clear_gap().cloned(),
+                )
+            })
+        });
         let (agent_count, agent_last_id) = self.agent_controller.read(ctx, |c, _| {
             let blocks = c.agent_blocks();
             (blocks.len(), blocks.last().map(|b| b.id))
@@ -333,31 +331,24 @@ impl TerminalView {
             );
             let prompt_height_px = snapshot.prompt_height_px;
             self.model.update(ctx, |m, mctx| {
-                m.shrink_active_clear_gap_totals(
-                    after_sum,
-                    after_count,
-                    prompt_height_px,
-                    mctx,
-                );
+                m.shrink_active_clear_gap_totals(after_sum, after_count, prompt_height_px, mctx);
             });
-            let gap_after = self
-                .model
-                .read(ctx, |m, _| m.with_core(|core| core.active_clear_gap().cloned()));
+            let gap_after = self.model.read(ctx, |m, _| {
+                m.with_core(|core| core.active_clear_gap().cloned())
+            });
             match gap_after {
                 // The gap expired under the shrink (or vanished): the
                 // hidden trigger block re-enters the index, which only
                 // a structural rebuild can express.
                 None => self.rebuild_height_index(ctx),
-                Some(gap) => {
-                    match self.block_height_index.viewport_clear_gap() {
-                        Some((_, current)) if current != gap.current_height_px => {
-                            self.block_height_index
-                                .set_clear_gap_height(gap.current_height_px);
-                        }
-                        Some(_) => {}
-                        None => self.rebuild_height_index(ctx),
+                Some(gap) => match self.block_height_index.viewport_clear_gap() {
+                    Some((_, current)) if current != gap.current_height_px => {
+                        self.block_height_index
+                            .set_clear_gap_height(gap.current_height_px);
                     }
-                }
+                    Some(_) => {}
+                    None => self.rebuild_height_index(ctx),
+                },
             }
         }
     }
@@ -371,7 +362,8 @@ impl TerminalView {
         if old_height == height_px {
             return;
         }
-        self.block_height_index.set_block_height(block_id, height_px);
+        self.block_height_index
+            .set_block_height(block_id, height_px);
         if self.height_sync.gap_active && self.shell_height_is_after_gap(block_id) {
             self.height_sync.gap_after_sum += height_px - old_height;
         }
@@ -401,9 +393,7 @@ impl TerminalView {
             None => true,
             Some(anchor_time) => match self.height_sync.shell_created.get(&block_id) {
                 Some(&created) => created > anchor_time,
-                None => {
-                    block_id > self.height_sync.gap_before_block_id.unwrap_or(usize::MAX)
-                }
+                None => block_id > self.height_sync.gap_before_block_id.unwrap_or(usize::MAX),
             },
         }
     }

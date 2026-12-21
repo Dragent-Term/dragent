@@ -11,8 +11,8 @@ use super::action_enums::*;
 use super::sidebar::SidebarViewMode;
 
 pub use super::action_enums::{
-    CreationRepoAction, DropSide, LanguageNavigationKind, LinkAccess, PaneDropZone, PromptAgent,
-    PromptMenu, PromptWorktree, ProjectFolderIntent, PublishAction, ShapePlanTaskMove,
+    CreationRepoAction, DropSide, LanguageNavigationKind, LinkAccess, PaneDropZone,
+    ProjectFolderIntent, PromptAgent, PromptMenu, PromptWorktree, PublishAction, ShapePlanTaskMove,
     ShapeRecordEditTarget, ShareDropdown, WorkItemView, WorkspaceAgentTabId,
 };
 
@@ -1403,9 +1403,15 @@ pub enum WorkspaceAction {
     /// The Environment overlay's Local servers list.
     LocalServers(super::local_servers::ServersAction),
     /// Open a server listening on a remote machine (forward, then browse).
-    OpenRemoteServer { machine_id: String, port: u16 },
+    OpenRemoteServer {
+        machine_id: String,
+        port: u16,
+    },
     /// Stop forwarding a remote machine's port.
-    StopRemoteServerForward { machine_id: String, port: u16 },
+    StopRemoteServerForward {
+        machine_id: String,
+        port: u16,
+    },
     /// The status bar's Disk space panel.
     ToggleDiskMenu,
     CloseDiskMenu,
@@ -1473,7 +1479,9 @@ pub enum WorkspaceAction {
     ToggleHelpMenu,
     /// Make `id` the user's active organisation. The app then switches its
     /// local data to that organisation.
-    SwitchOrganisation { id: String },
+    SwitchOrganisation {
+        id: String,
+    },
     /// Settings → Members with the new-organisation form open.
     CreateOrganisation,
     /// Open Settings on a specific page.
@@ -1486,7 +1494,9 @@ pub enum WorkspaceAction {
     SubmitFeedback,
     ToggleFeedbackDiagnostics,
     AttachFeedbackImages,
-    RemoveFeedbackAttachment { index: usize },
+    RemoveFeedbackAttachment {
+        index: usize,
+    },
     /// The app update control (or the Help menu's update row) clicked:
     /// restart into a ready update, retry after an error, or check now.
     UpdateAppFromHeader,
@@ -1502,7 +1512,12 @@ pub enum WorkspaceAction {
         staged: bool,
     },
     /// Request discard of a single hunk — shows confirmation sheet.
-    RequestDiscardGitHunk { rel_path: String, hunk_index: usize, old_start: usize, new_start: usize },
+    RequestDiscardGitHunk {
+        rel_path: String,
+        hunk_index: usize,
+        old_start: usize,
+        new_start: usize,
+    },
     ConfirmDiscardGitHunk,
     CancelDiscardGitHunk,
 }

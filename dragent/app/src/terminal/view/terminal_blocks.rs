@@ -472,14 +472,18 @@ impl TerminalView {
                 _ => "·",
             };
             let icon_el = Container::new(
-                Text::new(icon_label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::tiny())
-                    .with_color(warpui_core::color::ColorU {
-                        r: 255,
-                        g: 255,
-                        b: 255,
-                        a: 255,
-                    })
-                    .finish(),
+                Text::new(
+                    icon_label.to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::tiny(),
+                )
+                .with_color(warpui_core::color::ColorU {
+                    r: 255,
+                    g: 255,
+                    b: 255,
+                    a: 255,
+                })
+                .finish(),
             )
             .with_padding_left(3.0)
             .with_padding_right(3.0)
@@ -519,9 +523,13 @@ impl TerminalView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new(format!("-{deleted}"), mono, crate::theme::type_scale::small())
-                        .with_color(theme.ui_red())
-                        .finish(),
+                    Text::new(
+                        format!("-{deleted}"),
+                        mono,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.ui_red())
+                    .finish(),
                 )
                 .finish();
 
@@ -576,9 +584,13 @@ impl TerminalView {
                         warpui::color::ColorU::transparent_black()
                     };
                     Container::new(
-                        Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                            .with_color(color)
-                            .finish(),
+                        Text::new(
+                            label.clone(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(color)
+                        .finish(),
                     )
                     .with_padding_left(12.0)
                     .with_padding_right(12.0)
@@ -632,9 +644,13 @@ impl TerminalView {
                         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                         .with_spacing(2.0)
                         .with_children(summary_lines.iter().map(|l| {
-                            Text::new(format!("• {l}"), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                                .with_color(theme.sub_text())
-                                .finish()
+                            Text::new(
+                                format!("• {l}"),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::type_scale::body(),
+                            )
+                            .with_color(theme.sub_text())
+                            .finish()
                         }))
                         .finish(),
                 )

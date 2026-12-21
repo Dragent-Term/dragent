@@ -59,20 +59,22 @@ impl LinkKind {
     /// are code, not tasks.
     pub fn items() -> impl Iterator<Item = LinkKind> {
         // Read once per call; the global snapshot is cheap (RwLock + Arc).
-        let visible: std::collections::HashSet<String> = crate::settings::AppSettings::global()
-            .tasks
-            .visible_set();
-        Provider::ALL.into_iter().filter(move |provider| {
-            if !provider.offered() {
-                return false;
-            }
-            match provider.key() {
-                // Task providers honor their visibility setting.
-                "github" | "linear" | "jira" | "gitlab" | "plane" | "youtrack" | "asana"
-                | "trello" | "monday" => visible.contains(provider.key()),
-                _ => true,
-            }
-        }).map(Self::Item)
+        let visible: std::collections::HashSet<String> =
+            crate::settings::AppSettings::global().tasks.visible_set();
+        Provider::ALL
+            .into_iter()
+            .filter(move |provider| {
+                if !provider.offered() {
+                    return false;
+                }
+                match provider.key() {
+                    // Task providers honor their visibility setting.
+                    "github" | "linear" | "jira" | "gitlab" | "plane" | "youtrack" | "asana"
+                    | "trello" | "monday" => visible.contains(provider.key()),
+                    _ => true,
+                }
+            })
+            .map(Self::Item)
     }
 
     /// Visible kinds ordered with the default source first (Tasks settings).
@@ -149,12 +151,12 @@ impl PromptLink {
             url: self.url.clone(),
             body: self.body.clone(),
             detail: self.detail.clone(),
-                branch: self.branch.clone().unwrap_or_default(),
-                reference: self.reference.clone(),
-                state: None,
-                assignee: None,
-                labels: Vec::new(),
-                updated_at_ms: None,
+            branch: self.branch.clone().unwrap_or_default(),
+            reference: self.reference.clone(),
+            state: None,
+            assignee: None,
+            labels: Vec::new(),
+            updated_at_ms: None,
         })
     }
 }

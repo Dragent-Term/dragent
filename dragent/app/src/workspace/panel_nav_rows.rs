@@ -3,6 +3,16 @@
 
 #![allow(unused_imports)]
 
+use super::left_panel::{
+    sidebar_mouse, tab_drag, LeftPanelAction, ProjectData, SidebarSortMode, TabData, FONT_MENU,
+    FONT_MENU_SECTION, MENU_ICON_SIZE, MENU_ICON_SLOT,
+};
+use super::panel_nav::*;
+use super::panel_tabs::render_tab_menu;
+use super::sidebar::{tab_color_options, SidebarFocus, SidebarViewMode};
+use super::{PaneDropZone, WorkspaceAction};
+use crate::icons::{render_icon, AppIcon, ICON_SIZE_SM};
+use crate::theme::Theme;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -25,16 +35,6 @@ use warpui_core::elements::{
 use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 use warpui_core::text_layout::ClipConfig;
-use crate::icons::{render_icon, AppIcon, ICON_SIZE_SM};
-use crate::theme::Theme;
-use super::left_panel::{
-    sidebar_mouse, tab_drag, LeftPanelAction, ProjectData, SidebarSortMode, TabData, FONT_MENU,
-    FONT_MENU_SECTION, MENU_ICON_SIZE, MENU_ICON_SLOT,
-};
-use super::panel_tabs::render_tab_menu;
-use super::sidebar::{tab_color_options, SidebarFocus, SidebarViewMode};
-use super::{PaneDropZone, WorkspaceAction};
-use super::panel_nav::*;
 
 /// Top of the panel: New Workspace. The app's screens (Tasks, Code reviews,
 /// Automations, Agent Coordination) live in the app rail beside the panel;
@@ -154,9 +154,13 @@ pub(crate) fn sidebar_nav_row(
             .with_child(label_el);
         if !enabled {
             row = row.with_child(
-                Text::new("Soon".to_string(), ui_font, crate::theme::type_scale::caption())
-                    .with_color(theme_owned.disabled_text())
-                    .finish(),
+                Text::new(
+                    "Soon".to_string(),
+                    ui_font,
+                    crate::theme::type_scale::caption(),
+                )
+                .with_color(theme_owned.disabled_text())
+                .finish(),
             );
         }
 

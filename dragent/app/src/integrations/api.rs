@@ -138,19 +138,20 @@ impl Call {
         match &args["query"] {
             Value::Object(map) => {
                 for (key, value) in map {
-                    let value =
-                        match value {
-                            Value::String(text) => text.clone(),
-                            Value::Number(number) => number.to_string(),
-                            Value::Bool(flag) => flag.to_string(),
-                            Value::Null => continue,
-                            _ => return Err(invalid(
+                    let value = match value {
+                        Value::String(text) => text.clone(),
+                        Value::Number(number) => number.to_string(),
+                        Value::Bool(flag) => flag.to_string(),
+                        Value::Null => continue,
+                        _ => {
+                            return Err(invalid(
                                 "invalid_query",
                                 format!(
                                     "query value for “{key}” must be text, a number or true/false"
                                 ),
-                            )),
-                        };
+                            ))
+                        }
+                    };
                     query.push((key.clone(), value));
                 }
             }
@@ -344,8 +345,9 @@ fn github(root: &Path, call: &Call) -> Result<Value, String> {
         call.body.as_ref(),
     ) {
         let text = result?;
-        return Ok(serde_json::from_str(&text)
-            .unwrap_or_else(|_| Value::String(text.trim().to_string())));
+        return Ok(
+            serde_json::from_str(&text).unwrap_or_else(|_| Value::String(text.trim().to_string()))
+        );
     }
     let mut command = crate::process_ext::gh_command();
     command.args([

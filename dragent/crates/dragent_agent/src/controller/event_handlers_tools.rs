@@ -282,7 +282,9 @@ impl super::core::AgentController {
                     });
                     self.reject_tool_call(
                         &call_id,
-                        format!("MCP tool '{real}' is not available (unknown, disabled or hidden)."),
+                        format!(
+                            "MCP tool '{real}' is not available (unknown, disabled or hidden)."
+                        ),
                     );
                     return true;
                 }

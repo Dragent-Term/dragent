@@ -254,12 +254,7 @@ impl TerminalInputPosition {
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        match s
-            .trim()
-            .to_ascii_lowercase()
-            .replace('-', "_")
-            .as_str()
-        {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
             "pin_to_bottom" | "bottom" => Some(Self::PinToBottom),
             "start_at_top" | "waterfall" | "classic" => Some(Self::StartAtTop),
             "pin_to_top" | "top" | "reverse" => Some(Self::PinToTop),
@@ -530,9 +525,7 @@ impl TerminalPrefs {
 
     /// Extra word-break chars from the word-separator setting, if set.
     pub fn extra_word_separators(&self) -> Option<&str> {
-        self.word_separator
-            .as_deref()
-            .filter(|s| !s.is_empty())
+        self.word_separator.as_deref().filter(|s| !s.is_empty())
     }
 
     /// Bottom padding inside every block for the current spacing mode.
@@ -716,7 +709,10 @@ impl EditorSettings {
     /// The prompt box's family; `None` follows the interface font.
     pub fn prompt_family(&self) -> Option<&str> {
         if self.typography.separate {
-            self.typography.prompt_family.as_deref().or(self.interface_family())
+            self.typography
+                .prompt_family
+                .as_deref()
+                .or(self.interface_family())
         } else {
             self.interface_family()
         }
@@ -736,7 +732,10 @@ impl EditorSettings {
     /// monospace font.
     pub fn code_family(&self) -> Option<&str> {
         if self.typography.separate {
-            self.editor.font_family.as_deref().or(self.terminal_family())
+            self.editor
+                .font_family
+                .as_deref()
+                .or(self.terminal_family())
         } else {
             self.terminal_family()
         }
@@ -744,7 +743,9 @@ impl EditorSettings {
 
     pub fn code_size(&self) -> f32 {
         if self.typography.separate {
-            self.typography.code_size.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX)
+            self.typography
+                .code_size
+                .clamp(FONT_SIZE_MIN, FONT_SIZE_MAX)
         } else {
             self.terminal.clamped_font_size()
         }
@@ -919,10 +920,13 @@ mod tests {
     #[test]
     fn the_terminal_cursor_is_a_block_until_one_is_picked() {
         // A file from before the block default says "bar", unchosen.
-        let s: EditorSettings = serde_json::from_str(r#"{"terminal":{"cursor_style":"bar"}}"#).unwrap();
-        assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Block);
         let s: EditorSettings =
-            serde_json::from_str(r#"{"terminal":{"cursor_style":"underline","cursor_style_chosen":true}}"#).unwrap();
+            serde_json::from_str(r#"{"terminal":{"cursor_style":"bar"}}"#).unwrap();
+        assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Block);
+        let s: EditorSettings = serde_json::from_str(
+            r#"{"terminal":{"cursor_style":"underline","cursor_style_chosen":true}}"#,
+        )
+        .unwrap();
         assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Underline);
     }
 
@@ -991,14 +995,19 @@ mod tests {
         for (mode, writes, reads) in matrix {
             assert_eq!(mode.allows_write(), writes, "{mode:?}");
             assert_eq!(mode.allows_read(), reads, "{mode:?}");
-            let p: TerminalPrefs =
-                serde_json::from_str(&format!(r#"{{"osc52_clipboard_access":"{}"}}"#, mode.as_str()))
-                    .unwrap();
+            let p: TerminalPrefs = serde_json::from_str(&format!(
+                r#"{{"osc52_clipboard_access":"{}"}}"#,
+                mode.as_str()
+            ))
+            .unwrap();
             assert_eq!(p.osc52_clipboard_access, mode);
             assert_eq!(Osc52ClipboardAccess::parse(mode.as_str()), Some(mode));
             assert!(!mode.label().is_empty());
         }
-        assert_eq!(Osc52ClipboardAccess::parse("deny"), Some(Osc52ClipboardAccess::Off));
+        assert_eq!(
+            Osc52ClipboardAccess::parse("deny"),
+            Some(Osc52ClipboardAccess::Off)
+        );
         assert_eq!(Osc52ClipboardAccess::parse("bogus"), None);
     }
 
@@ -1049,10 +1058,19 @@ mod tests {
         assert_eq!(back, p);
 
         // Spacing drives the padding inside each block.
-        assert_eq!(BlockSpacing::Normal.bottom_padding_px(), BLOCK_BOTTOM_PADDING_PX);
-        assert_eq!(BlockSpacing::Compact.bottom_padding_px(), BLOCK_BOTTOM_PADDING_COMPACT_PX);
+        assert_eq!(
+            BlockSpacing::Normal.bottom_padding_px(),
+            BLOCK_BOTTOM_PADDING_PX
+        );
+        assert_eq!(
+            BlockSpacing::Compact.bottom_padding_px(),
+            BLOCK_BOTTOM_PADDING_COMPACT_PX
+        );
         assert_eq!(p.block_bottom_padding_px(), BLOCK_BOTTOM_PADDING_COMPACT_PX);
-        assert_eq!(TerminalPrefs::default().block_bottom_padding_px(), BLOCK_BOTTOM_PADDING_PX);
+        assert_eq!(
+            TerminalPrefs::default().block_bottom_padding_px(),
+            BLOCK_BOTTOM_PADDING_PX
+        );
 
         // The multiplier clamps into 0.5–3 and rejects non-finite values.
         p.scroll_multiplier = 0.0;
@@ -1091,8 +1109,7 @@ mod tests {
         assert!(legacy.terminal.block_divider);
         assert!(TerminalPrefs::default().block_divider);
         // Off round-trips through JSON.
-        let off: TerminalPrefs =
-            serde_json::from_str(r#"{"block_divider":false}"#).unwrap();
+        let off: TerminalPrefs = serde_json::from_str(r#"{"block_divider":false}"#).unwrap();
         assert!(!off.block_divider);
         let mut p = TerminalPrefs::default();
         p.block_divider = false;
@@ -1127,8 +1144,7 @@ mod tests {
     #[test]
     fn terminal_input_legacy_json_and_helpers() {
         // Partial terminal JSON from older files still loads with new defaults.
-        let s: EditorSettings =
-            serde_json::from_str(r#"{"terminal":{"font_size":14.0}}"#).unwrap();
+        let s: EditorSettings = serde_json::from_str(r#"{"terminal":{"font_size":14.0}}"#).unwrap();
         assert_eq!(s.terminal.mac_option_as_alt, MacOptionAsAlt::Auto);
         assert!(s.terminal.copy_trims_gutter);
         assert!(s.terminal.word_separator.is_none());

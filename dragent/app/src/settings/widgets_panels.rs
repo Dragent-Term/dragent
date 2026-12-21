@@ -30,8 +30,12 @@ pub fn account_avatar(theme: &Theme, ui_font: FamilyId, initials: &str) -> Box<d
     Container::new(
         ConstrainedBox::new(
             Align::new(Box::new(
-                Text::new(initials.to_string(), ui_font, crate::theme::type_scale::title())
-                    .with_color(theme.main_text()),
+                Text::new(
+                    initials.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::title(),
+                )
+                .with_color(theme.main_text()),
             ))
             .finish(),
         )
@@ -168,8 +172,12 @@ pub fn alert_banner(theme: &Theme, ui_font: FamilyId, message: &str) -> Box<dyn 
                 Shrinkable::new(
                     1.0,
                     Box::new(
-                        Text::new(message.to_string(), ui_font, crate::theme::type_scale::body())
-                            .with_color(theme.main_text()),
+                        Text::new(
+                            message.to_string(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme.main_text()),
                     ),
                 )
                 .finish(),
@@ -192,9 +200,13 @@ pub fn empty_state(theme: &Theme, ui_font: FamilyId, title: &str, body: &str) ->
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_child(
-                Text::new(title.to_string(), ui_font, crate::theme::type_scale::heading())
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    title.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::heading(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .with_child(
                 Container::new(Box::new(
@@ -233,7 +245,12 @@ pub fn status_badge(
         (ColorU::new(c.r, c.g, c.b, 40), theme.ui_yellow())
     };
     Container::new(Box::new(
-        Text::new(label.to_string(), ui_font, crate::theme::type_scale::small()).with_color(color),
+        Text::new(
+            label.to_string(),
+            ui_font,
+            crate::theme::type_scale::small(),
+        )
+        .with_color(color),
     ))
     .with_background_color(bg)
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))

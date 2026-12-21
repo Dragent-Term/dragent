@@ -363,9 +363,15 @@ mod tests {
         // default icon and keep everything else as it was.
         let legacy = serde_json::json!({ "onboarding_completed": true });
         let loaded: UiSettings = serde_json::from_value(legacy).unwrap();
-        assert_eq!(loaded.app_icon_style, crate::app_icon::AppIconStyle::Default);
+        assert_eq!(
+            loaded.app_icon_style,
+            crate::app_icon::AppIconStyle::Default
+        );
 
-        assert_eq!(UiSettings::default().app_icon_style, crate::app_icon::AppIconStyle::Default);
+        assert_eq!(
+            UiSettings::default().app_icon_style,
+            crate::app_icon::AppIconStyle::Default
+        );
     }
 
     #[test]
@@ -378,7 +384,10 @@ mod tests {
             let mut settings = UiSettings::default();
             settings.app_icon_style = style;
             let json = serde_json::to_string(&settings).unwrap();
-            assert!(json.contains(&format!(r#""app_icon_style":"{wire}""#)), "got: {json}");
+            assert!(
+                json.contains(&format!(r#""app_icon_style":"{wire}""#)),
+                "got: {json}"
+            );
             let restored: UiSettings = serde_json::from_str(&json).unwrap();
             assert_eq!(restored.app_icon_style, style);
         }
@@ -415,14 +424,18 @@ mod tests {
         let loaded: UiSettings = serde_json::from_str(&json).unwrap();
         let saved = &loaded.agent_command_configs["claude"];
         assert_eq!(saved, &config);
-        let launch = saved.build_prompt_command("hello", "/bin/zsh", false).unwrap();
+        let launch = saved
+            .build_prompt_command("hello", "/bin/zsh", false)
+            .unwrap();
         assert!(launch.starts_with("capture --prompt --suffix <<'"));
         assert!(launch.contains("\nhello\n"));
         let mut argument = saved.clone();
         argument.prompt_stdin = false;
         argument.prompt_command.clear();
         assert_eq!(
-            argument.build_prompt_command("hello", "/bin/zsh", false).unwrap(),
+            argument
+                .build_prompt_command("hello", "/bin/zsh", false)
+                .unwrap(),
             "capture --plain 'hello' --suffix"
         );
     }

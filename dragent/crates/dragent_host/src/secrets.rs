@@ -81,7 +81,11 @@ enum Backend {
 }
 
 fn backend() -> Backend {
-    if dragent_paths::is_dev() { Backend::File } else { Backend::Keychain }
+    if dragent_paths::is_dev() {
+        Backend::File
+    } else {
+        Backend::Keychain
+    }
 }
 
 type Item = (String, String);
@@ -114,7 +118,9 @@ pub fn audit_log() -> Vec<Access> {
 }
 
 fn audit_file() -> PathBuf {
-    dragent_paths::home().join("logs").join("keychain-access.log")
+    dragent_paths::home()
+        .join("logs")
+        .join("keychain-access.log")
 }
 
 fn audit(op: Op, service: &str, account: &str, caller: &Location<'_>) {
@@ -132,11 +138,20 @@ fn audit(op: Op, service: &str, account: &str, caller: &Location<'_>) {
         let _ = std::fs::create_dir_all(parent);
     }
     use std::io::Write as _;
-    if let Ok(mut out) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+    if let Ok(mut out) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&file)
+    {
         let _ = out.write_all(line.as_bytes());
     }
     if let Ok(mut log) = recorded().lock() {
-        log.push(Access { op, service: service.into(), account: account.into(), caller });
+        log.push(Access {
+            op,
+            service: service.into(),
+            account: account.into(),
+            caller,
+        });
     }
 }
 
@@ -149,7 +164,11 @@ pub fn get(service: &str, account: &str) -> Result<Option<String>, SecretError> 
     match backend() {
         Backend::File => file_store::get(service, account),
         Backend::Keychain => {
-            if let Some(value) = cache().lock().ok().and_then(|c| c.get(&item(service, account)).cloned()) {
+            if let Some(value) = cache()
+                .lock()
+                .ok()
+                .and_then(|c| c.get(&item(service, account)).cloned())
+            {
                 return Ok(Some(value));
             }
             audit(Op::Read, service, account, caller);
@@ -169,7 +188,13 @@ pub fn set(service: &str, account: &str, value: &str) -> Result<(), SecretError>
     match backend() {
         Backend::File => file_store::set(service, account, value),
         Backend::Keychain => {
-            if cache().lock().ok().and_then(|c| c.get(&item(service, account)).cloned()).as_deref() == Some(value) {
+            if cache()
+                .lock()
+                .ok()
+                .and_then(|c| c.get(&item(service, account)).cloned())
+                .as_deref()
+                == Some(value)
+            {
                 return Ok(());
             }
             audit(Op::Write, service, account, caller);
@@ -205,7 +230,12 @@ pub fn delete(service: &str, account: &str) -> Result<(), SecretError> {
 /// in test builds (tests must not touch the person's real items).
 #[track_caller]
 pub fn read_other_app(service: &str, account: Option<&str>, _consent: Consent) -> Option<String> {
-    audit(Op::OtherAppRead, service, account.unwrap_or("*"), Location::caller());
+    audit(
+        Op::OtherAppRead,
+        service,
+        account.unwrap_or("*"),
+        Location::caller(),
+    );
     if cfg!(test) {
         return None;
     }
@@ -240,7 +270,8 @@ mod os_cli {
             command.args(["-a", account]);
         }
         command.arg("-w");
-        let (ok, output) = crate::agent_usage_live::run_with_timeout(command, Duration::from_secs(30))?;
+        let (ok, output) =
+            crate::agent_usage_live::run_with_timeout(command, Duration::from_secs(30))?;
         let text = String::from_utf8(output).ok()?;
         (ok && !text.trim().is_empty()).then(|| text.trim().to_string())
     }
@@ -376,12 +407,18 @@ mod file_store {
                 file.sync_all().ok();
                 Ok(key)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read(&path).ok_or_else(|| err("unreadable key")),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                read(&path).ok_or_else(|| err("unreadable key"))
+            }
             Err(_) => Err(err("can't create key")),
         }
     }
 
-    pub(super) fn get_in(dir: &Path, service: &str, account: &str) -> Result<Option<String>, SecretError> {
+    pub(super) fn get_in(
+        dir: &Path,
+        service: &str,
+        account: &str,
+    ) -> Result<Option<String>, SecretError> {
         let bytes = match std::fs::read(item_file(dir, service, account)) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -393,21 +430,34 @@ mod file_store {
         let key = key(dir)?;
         let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| err("bad key"))?;
         let (nonce, sealed) = bytes.split_at(NONCE);
-        let plain = cipher.decrypt(Nonce::from_slice(nonce), sealed).map_err(|_| err("damaged item"))?;
-        String::from_utf8(plain).map(Some).map_err(|_| err("damaged item"))
+        let plain = cipher
+            .decrypt(Nonce::from_slice(nonce), sealed)
+            .map_err(|_| err("damaged item"))?;
+        String::from_utf8(plain)
+            .map(Some)
+            .map_err(|_| err("damaged item"))
     }
 
-    pub(super) fn set_in(dir: &Path, service: &str, account: &str, value: &str) -> Result<(), SecretError> {
+    pub(super) fn set_in(
+        dir: &Path,
+        service: &str,
+        account: &str,
+        value: &str,
+    ) -> Result<(), SecretError> {
         private_dir(dir)?;
         let key = key(dir)?;
         let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| err("bad key"))?;
         let mut nonce = [0u8; NONCE];
         rand::thread_rng().fill_bytes(&mut nonce);
-        let sealed = cipher.encrypt(Nonce::from_slice(&nonce), value.as_bytes()).map_err(|_| err("can't seal"))?;
+        let sealed = cipher
+            .encrypt(Nonce::from_slice(&nonce), value.as_bytes())
+            .map_err(|_| err("can't seal"))?;
         let path = item_file(dir, service, account);
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
         let mut file = open_private(&tmp, false).map_err(|_| err("can't write item"))?;
-        file.write_all(&nonce).and_then(|()| file.write_all(&sealed)).map_err(|_| err("can't write item"))?;
+        file.write_all(&nonce)
+            .and_then(|()| file.write_all(&sealed))
+            .map_err(|_| err("can't write item"))?;
         file.sync_all().ok();
         drop(file);
         std::fs::rename(&tmp, &path).map_err(|_| {
@@ -445,12 +495,21 @@ mod tests {
     fn tests_never_use_the_keychain() {
         // Test binaries are Dev edition builds: the file store, no audit hits.
         assert!(dragent_paths::is_dev());
-        let before = audit_log().iter().filter(|a| a.op != Op::OtherAppRead).count();
+        let before = audit_log()
+            .iter()
+            .filter(|a| a.op != Op::OtherAppRead)
+            .count();
         set("com.dragent.test.secrets", "acct", "value-1").unwrap();
-        assert_eq!(get("com.dragent.test.secrets", "acct").unwrap().as_deref(), Some("value-1"));
+        assert_eq!(
+            get("com.dragent.test.secrets", "acct").unwrap().as_deref(),
+            Some("value-1")
+        );
         delete("com.dragent.test.secrets", "acct").unwrap();
         assert_eq!(get("com.dragent.test.secrets", "acct").unwrap(), None);
-        let after = audit_log().iter().filter(|a| a.op != Op::OtherAppRead).count();
+        let after = audit_log()
+            .iter()
+            .filter(|a| a.op != Op::OtherAppRead)
+            .count();
         assert_eq!(before, after);
     }
 
@@ -462,8 +521,18 @@ mod tests {
         file_store::set_in(&dir, "svc.test", "a", "first").unwrap();
         file_store::set_in(&dir, "svc.test", "a", "second").unwrap();
         file_store::set_in(&dir, "svc.test", "b", "other").unwrap();
-        assert_eq!(file_store::get_in(&dir, "svc.test", "a").unwrap().as_deref(), Some("second"));
-        assert_eq!(file_store::get_in(&dir, "svc.test", "b").unwrap().as_deref(), Some("other"));
+        assert_eq!(
+            file_store::get_in(&dir, "svc.test", "a")
+                .unwrap()
+                .as_deref(),
+            Some("second")
+        );
+        assert_eq!(
+            file_store::get_in(&dir, "svc.test", "b")
+                .unwrap()
+                .as_deref(),
+            Some("other")
+        );
         // Nothing in the folder holds the value in the clear.
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
@@ -472,7 +541,11 @@ mod tests {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt as _;
-                assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600, "{path:?}");
+                assert_eq!(
+                    std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                    0o600,
+                    "{path:?}"
+                );
             }
         }
         file_store::delete_in(&dir, "svc.test", "a").unwrap();
@@ -484,7 +557,16 @@ mod tests {
 
     #[test]
     fn other_app_reads_are_audited_and_never_real_in_tests() {
-        assert_eq!(read_other_app("com.dragent.test.other", Some("x"), Consent::person_clicked()), None);
-        assert!(audit_log().iter().any(|a| a.op == Op::OtherAppRead && a.service == "com.dragent.test.other"));
+        assert_eq!(
+            read_other_app(
+                "com.dragent.test.other",
+                Some("x"),
+                Consent::person_clicked()
+            ),
+            None
+        );
+        assert!(audit_log()
+            .iter()
+            .any(|a| a.op == Op::OtherAppRead && a.service == "com.dragent.test.other"));
     }
 }

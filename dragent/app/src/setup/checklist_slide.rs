@@ -288,7 +288,10 @@ fn provider_card(
             status_pill(theme, font, "Checking", false),
         ),
         GitCliState::Missing => (
-            format!("Install {} to connect your {name} repositories.", provider.cli()),
+            format!(
+                "Install {} to connect your {name} repositories.",
+                provider.cli()
+            ),
             action_button(
                 theme,
                 font,
@@ -368,7 +371,9 @@ fn provider_card(
     let section_head = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(12.0)
-        .with_child(Shrinkable::new(1.0, strong("Git provider", font, 13.0, theme.foreground)).finish())
+        .with_child(
+            Shrinkable::new(1.0, strong("Git provider", font, 13.0, theme.foreground)).finish(),
+        )
         .with_child(segmented)
         .finish();
     let cli = Flex::column()
@@ -394,14 +399,12 @@ fn provider_card(
         .with_child(section_head)
         .with_child(cli);
     if provider == GitProvider::Github && matches!(state.git, GitCliState::Missing) {
-        body = body
-            .with_child(divider(theme))
-            .with_child(label(
-                "Personal access token sign-in needs the GitHub CLI. Install it above first.",
-                font,
-                12.0,
-                theme.sub_text(),
-            ));
+        body = body.with_child(divider(theme)).with_child(label(
+            "Personal access token sign-in needs the GitHub CLI. Install it above first.",
+            font,
+            12.0,
+            theme.sub_text(),
+        ));
     } else if provider == GitProvider::Github {
         let token_status = if state.token_busy {
             Some(label("Connecting…", font, 12.0, theme.sub_text()))

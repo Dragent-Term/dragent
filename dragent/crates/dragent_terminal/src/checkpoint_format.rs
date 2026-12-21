@@ -37,7 +37,9 @@ pub(crate) fn strip_header(bytes: &[u8]) -> Result<&[u8], String> {
         .ok_or_else(|| format!("{FOREIGN_CHECKPOINT} (truncated header)"))?;
     let version = u16::from_le_bytes(*version);
     if version != FORMAT {
-        return Err(format!("{FOREIGN_CHECKPOINT} (format {version}, expected {FORMAT})"));
+        return Err(format!(
+            "{FOREIGN_CHECKPOINT} (format {version}, expected {FORMAT})"
+        ));
     }
     Ok(body)
 }
@@ -55,7 +57,9 @@ pub fn is_foreign(error: &str) -> bool {
 /// spending a decode attempt. A mangled body under this build's header reads
 /// as foreign only once decoding is tried.
 pub fn header_is_foreign(bytes: &[u8]) -> bool {
-    strip_header(bytes).err().is_some_and(|error| is_foreign(&error))
+    strip_header(bytes)
+        .err()
+        .is_some_and(|error| is_foreign(&error))
 }
 
 #[cfg(test)]

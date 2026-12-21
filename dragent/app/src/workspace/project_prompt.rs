@@ -454,4 +454,3 @@ fn title_block(theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
         )
         .finish()
 }
-

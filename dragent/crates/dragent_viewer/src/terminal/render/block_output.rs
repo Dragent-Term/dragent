@@ -7,7 +7,6 @@ use crate::console::escape_parse::ColoredLine;
 
 use super::block_render_context::sanitize_terminal_url;
 
-
 pub static URL_REGEX: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"https?://[^\s]+").expect("valid url regex"));
 
@@ -384,9 +383,7 @@ pub fn find_links_in_run(lines: &[ColoredLine], first: usize, last: usize) -> Ve
                     flush(&mut current, &mut osc8_links);
                     continue;
                 }
-                let continues = current
-                    .as_ref()
-                    .is_some_and(|(uri, _)| uri == &link.uri);
+                let continues = current.as_ref().is_some_and(|(uri, _)| uri == &link.uri);
                 if !continues {
                     flush(&mut current, &mut osc8_links);
                     current = Some((link.uri.clone(), Vec::new()));
@@ -401,8 +398,7 @@ pub fn find_links_in_run(lines: &[ColoredLine], first: usize, last: usize) -> Ve
                     _ => segments.push((first + index, seg_start, seg_end)),
                 }
                 let joined_start = line_starts[index] + seg_start.saturating_sub(skipped[index]);
-                let joined_end =
-                    line_starts[index] + seg_end.saturating_sub(skipped[index]);
+                let joined_end = line_starts[index] + seg_end.saturating_sub(skipped[index]);
                 if joined_end > joined_start {
                     claimed_joined.push((joined_start, joined_end));
                 }
@@ -423,29 +419,29 @@ pub fn find_links_in_run(lines: &[ColoredLine], first: usize, last: usize) -> Ve
                     .any(|&(s, e)| start_char < e && s < end_char)
             })
             .map(|found| {
-            let start_char = joined[..found.start].chars().count();
-            let end_char = start_char + joined[found.start..found.end].chars().count();
-            let (end_line, last_char) = locate(end_char - 1);
-            RunLink {
-                kind: found.kind,
-                start: locate(start_char),
-                end: (end_line, last_char + 1),
-                segments: line_starts
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, &start)| {
-                        let left = start_char.max(start);
-                        let right = end_char.min(start + lengths[index]);
-                        (left < right).then(|| {
-                            (
-                                first + index,
-                                skipped[index] + left - start,
-                                skipped[index] + right - start,
-                            )
+                let start_char = joined[..found.start].chars().count();
+                let end_char = start_char + joined[found.start..found.end].chars().count();
+                let (end_line, last_char) = locate(end_char - 1);
+                RunLink {
+                    kind: found.kind,
+                    start: locate(start_char),
+                    end: (end_line, last_char + 1),
+                    segments: line_starts
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, &start)| {
+                            let left = start_char.max(start);
+                            let right = end_char.min(start + lengths[index]);
+                            (left < right).then(|| {
+                                (
+                                    first + index,
+                                    skipped[index] + left - start,
+                                    skipped[index] + right - start,
+                                )
+                            })
                         })
-                    })
-                    .collect(),
-            }
+                        .collect(),
+                }
             })
             .collect::<Vec<_>>(),
     );

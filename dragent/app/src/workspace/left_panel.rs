@@ -37,7 +37,6 @@ mod view_impl;
 
 pub use panel::render_left_panel;
 
-
 pub(crate) const FONT_MENU: f32 = 13.0;
 
 /// SavePosition tag for the tab list — measured every frame so row text

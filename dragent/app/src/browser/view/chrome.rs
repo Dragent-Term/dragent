@@ -67,7 +67,9 @@ impl BrowserView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min);
         for (index, visit) in self.address_matches.iter().enumerate() {
-            let Ok(url) = BrowserUrl::parse(&visit.url) else { continue };
+            let Ok(url) = BrowserUrl::parse(&visit.url) else {
+                continue;
+            };
             list = list.with_child(self.suggestion_row(index, &visit.title, url));
         }
         let list = ConstrainedBox::new(
@@ -110,7 +112,11 @@ impl BrowserView {
             let mut row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
-                .with_child(render_icon(AppIcon::Asset("icons/history.svg"), theme.sub_text(), 12.0))
+                .with_child(render_icon(
+                    AppIcon::Asset("icons/history.svg"),
+                    theme.sub_text(),
+                    12.0,
+                ))
                 .with_child(
                     Shrinkable::new(
                         1.0,
@@ -210,9 +216,9 @@ impl BrowserView {
                     Container::new(
                         SavePosition::new(self.render_address(), &self.address_anchor()).finish(),
                     )
-                        .with_margin_left(6.0)
-                        .with_margin_right(6.0)
-                        .finish(),
+                    .with_margin_left(6.0)
+                    .with_margin_right(6.0)
+                    .finish(),
                 )
                 .finish(),
             )
@@ -245,7 +251,12 @@ impl BrowserView {
                     true,
                     BrowserAction::SplitPane,
                 ))
-                .with_child(self.icon_button("close", AppIcon::XClose, true, BrowserAction::ClosePane))
+                .with_child(self.icon_button(
+                    "close",
+                    AppIcon::XClose,
+                    true,
+                    BrowserAction::ClosePane,
+                ))
                 .finish()
         };
         let controls = SavePosition::new(
@@ -399,7 +410,11 @@ impl BrowserView {
         } else {
             format!("Send {count}")
         };
-        let shortcut = if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl↵" };
+        let shortcut = if cfg!(target_os = "macos") {
+            "⌘↵"
+        } else {
+            "Ctrl↵"
+        };
         let send = Hoverable::new(self.mouse("design-send"), move |state| {
             let foreground = theme.accent_text();
             Container::new(
@@ -412,9 +427,13 @@ impl BrowserView {
                             .finish(),
                     )
                     .with_child(
-                        Text::new(shortcut.to_string(), font, crate::theme::type_scale::caption())
-                            .with_color(ColorU::new(foreground.r, foreground.g, foreground.b, 180))
-                            .finish(),
+                        Text::new(
+                            shortcut.to_string(),
+                            font,
+                            crate::theme::type_scale::caption(),
+                        )
+                        .with_color(ColorU::new(foreground.r, foreground.g, foreground.b, 180))
+                        .finish(),
                     )
                     .finish(),
             )
@@ -429,7 +448,9 @@ impl BrowserView {
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, BrowserAction::SendDesign))
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(view_id, BrowserAction::SendDesign)
+        })
         .finish();
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -448,23 +469,24 @@ impl BrowserView {
             return None;
         }
         let view_id = self.view_id;
-        let menu = crate::workspace::render_agent_target_menu(crate::workspace::AgentTargetMenuProps {
-            theme: &self.theme,
-            ui: self.font,
-            states: &self.mouse,
-            scroll: &self.design_scroll,
-            search_editor: &self.design_search,
-            search: &self.design_search_text,
-            targets: &self.design.targets,
-            selected: self.design.target.as_deref(),
-            active: None,
-            pick: std::rc::Rc::new(move |ctx, key| {
-                ctx.dispatch_typed_action_for(view_id, BrowserAction::SelectDesignTarget(key))
-            }),
-            clear_search: std::rc::Rc::new(move |ctx| {
-                ctx.dispatch_typed_action_for(view_id, BrowserAction::ClearDesignSearch)
-            }),
-        });
+        let menu =
+            crate::workspace::render_agent_target_menu(crate::workspace::AgentTargetMenuProps {
+                theme: &self.theme,
+                ui: self.font,
+                states: &self.mouse,
+                scroll: &self.design_scroll,
+                search_editor: &self.design_search,
+                search: &self.design_search_text,
+                targets: &self.design.targets,
+                selected: self.design.target.as_deref(),
+                active: None,
+                pick: std::rc::Rc::new(move |ctx, key| {
+                    ctx.dispatch_typed_action_for(view_id, BrowserAction::SelectDesignTarget(key))
+                }),
+                clear_search: std::rc::Rc::new(move |ctx| {
+                    ctx.dispatch_typed_action_for(view_id, BrowserAction::ClearDesignSearch)
+                }),
+            });
         let catcher = EventHandler::new(Empty::new().finish())
             .on_left_mouse_down(move |ctx, _, _| {
                 ctx.dispatch_typed_action_for(view_id, BrowserAction::CloseDesignMenu);
@@ -684,7 +706,8 @@ impl BrowserView {
         separator: &dyn Fn() -> Box<dyn Element>,
     ) -> Box<dyn Element> {
         let mac = cfg!(target_os = "macos");
-        let keys = |mac_keys: &'static str, other: &'static str| Some(if mac { mac_keys } else { other });
+        let keys =
+            |mac_keys: &'static str, other: &'static str| Some(if mac { mac_keys } else { other });
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
@@ -818,9 +841,13 @@ impl BrowserView {
         if visits.is_empty() {
             column = column.with_child(
                 Container::new(
-                    Text::new("Pages you visit show up here.".to_string(), self.font, crate::theme::type_scale::body())
-                        .with_color(self.theme.disabled_text())
-                        .finish(),
+                    Text::new(
+                        "Pages you visit show up here.".to_string(),
+                        self.font,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(self.theme.disabled_text())
+                    .finish(),
                 )
                 .with_horizontal_padding(8.0)
                 .with_vertical_padding(6.0)
@@ -852,7 +879,11 @@ impl BrowserView {
         let font = self.font;
         let view_id = self.view_id;
         let site = url.host_label();
-        let title = if title.trim().is_empty() { site.clone() } else { title.trim().to_string() };
+        let title = if title.trim().is_empty() {
+            site.clone()
+        } else {
+            title.trim().to_string()
+        };
         Hoverable::new(self.mouse(&format!("history-{index}")), move |state| {
             Container::new(
                 Flex::column()
@@ -909,7 +940,8 @@ impl BrowserView {
         #[cfg(not(target_family = "wasm"))]
         {
             if self.import_sources.is_empty() {
-                column = column.with_child(self.menu_note("No other browsers with sign-ins were found."));
+                column = column
+                    .with_child(self.menu_note("No other browsers with sign-ins were found."));
             }
             for (index, source) in self.import_sources.iter().enumerate() {
                 column = column.with_child(self.menu_row(
@@ -931,9 +963,13 @@ impl BrowserView {
     /// A short line of explanation inside the menu.
     fn menu_note(&self, text: &str) -> Box<dyn Element> {
         Container::new(
-            Text::new(text.to_string(), self.font, crate::theme::type_scale::small())
-                .with_color(self.theme.disabled_text())
-                .finish(),
+            Text::new(
+                text.to_string(),
+                self.font,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(self.theme.disabled_text())
+            .finish(),
         )
         .with_horizontal_padding(8.0)
         .with_vertical_padding(4.0)
@@ -1024,10 +1060,16 @@ impl BrowserView {
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(8.0)
                         .with_child(render_icon(AppIcon::Search, theme.sub_text(), 12.0))
-                        .with_child(Expanded::new(1.0, ChildView::new(&self.find).finish()).finish())
+                        .with_child(
+                            Expanded::new(1.0, ChildView::new(&self.find).finish()).finish(),
+                        )
                         .with_children(found.map(|found| {
                             Text::new(found, font, crate::theme::type_scale::small())
-                                .with_color(if none { theme.ansi_red() } else { theme.sub_text() })
+                                .with_color(if none {
+                                    theme.ansi_red()
+                                } else {
+                                    theme.sub_text()
+                                })
                                 .soft_wrap(false)
                                 .finish()
                         }))
@@ -1075,7 +1117,12 @@ impl BrowserView {
                     has_matches,
                     BrowserAction::FindNext(1),
                 ))
-                .with_child(self.icon_button("find-close", AppIcon::XClose, true, BrowserAction::CloseFind))
+                .with_child(self.icon_button(
+                    "find-close",
+                    AppIcon::XClose,
+                    true,
+                    BrowserAction::CloseFind,
+                ))
                 .finish(),
         )
         .with_padding_left(8.0)
@@ -1128,9 +1175,13 @@ impl BrowserView {
                 );
             if let Some(shortcut) = shortcut {
                 row = row.with_child(
-                    Text::new(shortcut.to_string(), font, crate::theme::type_scale::small())
-                        .with_color(theme.disabled_text())
-                        .finish(),
+                    Text::new(
+                        shortcut.to_string(),
+                        font,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.disabled_text())
+                    .finish(),
                 );
             }
             Container::new(row.finish())
@@ -1385,7 +1436,9 @@ impl BrowserView {
                     chip.with_background_color(theme.surface_1())
                         .with_border(Border::all(1.0).with_border_color(theme.border()))
                 } else {
-                    chip.with_border(Border::all(1.0).with_border_color(ColorU::transparent_black()))
+                    chip.with_border(
+                        Border::all(1.0).with_border_color(ColorU::transparent_black()),
+                    )
                 };
                 // As wide as the title needs, up to a tab's width.
                 ConstrainedBox::new(chip.finish())
@@ -1398,19 +1451,31 @@ impl BrowserView {
             .finish();
             // Dragged along the strip and dropped on another tab, it moves
             // there — the same drag the header's tabs use.
-            let drag_state = self.dock_drag_states.borrow_mut().entry(id).or_default().clone();
+            let drag_state = self
+                .dock_drag_states
+                .borrow_mut()
+                .entry(id)
+                .or_default()
+                .clone();
             let draggable = Draggable::new(drag_state, chip)
                 .with_drag_axis(DragAxis::HorizontalOnly)
                 .with_keep_original_visible(true)
                 .with_drop_target_at_pointer()
-                .with_accepted_by_drop_target_fn(move |data, _| match data.as_any().downcast_ref::<DockTabDrop>() {
-                    Some(target) if target.id != id => AcceptedByDropTarget::Yes,
-                    _ => AcceptedByDropTarget::No,
+                .with_accepted_by_drop_target_fn(move |data, _| {
+                    match data.as_any().downcast_ref::<DockTabDrop>() {
+                        Some(target) if target.id != id => AcceptedByDropTarget::Yes,
+                        _ => AcceptedByDropTarget::No,
+                    }
                 })
                 .on_drop(move |ctx, _, _, data| {
-                    if let Some(target) = data.and_then(|data| data.as_any().downcast_ref::<DockTabDrop>()) {
+                    if let Some(target) =
+                        data.and_then(|data| data.as_any().downcast_ref::<DockTabDrop>())
+                    {
                         if target.id != id {
-                            ctx.dispatch_typed_action(BrowserAction::DockMove { source: id, target: target.id });
+                            ctx.dispatch_typed_action(BrowserAction::DockMove {
+                                source: id,
+                                target: target.id,
+                            });
                         }
                     }
                 })

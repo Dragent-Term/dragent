@@ -1,7 +1,7 @@
 //! OpenSSH control plane and encrypted forwarding for the host wire protocol.
 //! Runtime work always goes through HostClient, never desktop SSH shell commands;
 //! the one exception only reads (`follow`).
-use crate::protocol::{PROTOCOL_VERSION, ServiceEndpoint};
+use crate::protocol::{ServiceEndpoint, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -95,8 +95,12 @@ impl SshHost {
         if secret.is_empty() {
             return Ok(());
         }
-        crate::secrets::set(dragent_paths::remote_keychain_service(), &self.credential_account()?, secret)
-            .map_err(|e| e.to_string())
+        crate::secrets::set(
+            dragent_paths::remote_keychain_service(),
+            &self.credential_account()?,
+            secret,
+        )
+        .map_err(|e| e.to_string())
     }
     pub fn validate(&self) -> Result<(), String> {
         if self.host.is_empty()
@@ -129,7 +133,8 @@ impl SshHost {
         // Passed as single `-o Key=value` arguments, so spaces and `%h`/`%p`
         // tokens are fine; newlines would let one field forge extra options.
         if self.proxy_command.as_ref().is_some_and(|command| {
-            command.trim().is_empty() || command.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
+            command.trim().is_empty()
+                || command.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
         }) {
             return Err("Invalid proxy command".into());
         }
@@ -146,7 +151,11 @@ impl SshHost {
     fn command_with_secret(&self, secret: Option<&Secret>) -> Result<SshCommand, String> {
         self.ssh_command(secret, HostKeys::Strict)
     }
-    fn ssh_command(&self, secret: Option<&Secret>, host_keys: HostKeys) -> Result<SshCommand, String> {
+    fn ssh_command(
+        &self,
+        secret: Option<&Secret>,
+        host_keys: HostKeys,
+    ) -> Result<SshCommand, String> {
         self.validate()?;
         let mut command = Command::new("ssh");
         command
@@ -344,16 +353,21 @@ impl SshHost {
         })
     }
     pub fn forget_credentials(&self) -> Result<(), String> {
-        crate::secrets::delete(dragent_paths::remote_keychain_service(), &self.credential_account()?)
-            .map_err(|e| e.to_string())
+        crate::secrets::delete(
+            dragent_paths::remote_keychain_service(),
+            &self.credential_account()?,
+        )
+        .map_err(|e| e.to_string())
     }
     pub fn test(&self, secret: Option<String>) -> Result<String, String> {
         let secret = secret
             .filter(|s| !s.is_empty())
             .or_else(|| {
-                self.credential_account()
-                    .ok()
-                    .and_then(|a| crate::secrets::get(dragent_paths::remote_keychain_service(), &a).ok().flatten())
+                self.credential_account().ok().and_then(|a| {
+                    crate::secrets::get(dragent_paths::remote_keychain_service(), &a)
+                        .ok()
+                        .flatten()
+                })
             })
             .map(Secret);
         let out = self.exec(
@@ -419,7 +433,10 @@ impl SshHost {
                     return Ok(None);
                 }
                 return Err(if stderr.is_empty() {
-                    format!("SSH {}: could not read the machine's host key", self.label())
+                    format!(
+                        "SSH {}: could not read the machine's host key",
+                        self.label()
+                    )
                 } else {
                     format!("SSH {}: {stderr}", self.label())
                 });
@@ -461,7 +478,9 @@ impl SshHost {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let mut file = options.open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut file = options
+            .open(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let mut text = String::new();
         if existing.last().is_some_and(|byte| *byte != b'\n') {
             text.push('\n');
@@ -718,9 +737,19 @@ fn provision_script(cdn: &str, binary: &str, managed: bool, update: bool) -> Str
 /// The desktop mirrors remote agent state out of that folder.
 pub fn runtime_scope() -> String {
     let org = dragent_paths::organisation_id();
-    if org == "local" { String::new() } else { format!("/{}", dragent_paths::organisation_key(&org)) }
+    if org == "local" {
+        String::new()
+    } else {
+        format!("/{}", dragent_paths::organisation_key(&org))
+    }
 }
-fn provision_script_scoped(cdn: &str, binary: &str, managed: bool, update: bool, scope: &str) -> String {
+fn provision_script_scoped(
+    cdn: &str,
+    binary: &str,
+    managed: bool,
+    update: bool,
+    scope: &str,
+) -> String {
     format!(
         r#"set -eu
 login_umask=$(umask)
@@ -836,7 +865,11 @@ impl RemoteConnection {
         let account = host.credential_account()?;
         let secret = supplied
             .filter(|s| !s.is_empty())
-            .or_else(|| crate::secrets::get(dragent_paths::remote_keychain_service(), &account).ok().flatten())
+            .or_else(|| {
+                crate::secrets::get(dragent_paths::remote_keychain_service(), &account)
+                    .ok()
+                    .flatten()
+            })
             .map(Secret);
         let directory = private_directory("drssh")?;
         let connection = Self {
@@ -853,8 +886,12 @@ impl RemoteConnection {
         connection.endpoint()?;
         if remember {
             if let Some(secret) = &connection.secret {
-                crate::secrets::set(dragent_paths::remote_keychain_service(), &connection.credential_binding, &secret.0)
-                    .map_err(|e| format!("Connected, but OS credential storage failed: {e}"))?;
+                crate::secrets::set(
+                    dragent_paths::remote_keychain_service(),
+                    &connection.credential_binding,
+                    &secret.0,
+                )
+                .map_err(|e| format!("Connected, but OS credential storage failed: {e}"))?;
             }
         }
         Ok(connection)
@@ -913,104 +950,108 @@ impl RemoteConnection {
         }
         let mut recovered = false;
         'attempt: loop {
-        let local_socket = self.directory.join("wire.sock");
-        #[cfg(not(unix))]
-        let local_port = {
-            let listener =
-                std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
-            listener.local_addr().map_err(|e| e.to_string())?.port()
-        };
-        let _ = fs::remove_file(&local_socket);
-        let _ = fs::remove_file(self.directory.join("control"));
-        let target = match remote.socket.as_ref() {
-            Some(socket) if !socket.contains(['\n', '\0']) => socket.clone(),
-            Some(_) => return Err("Invalid remote socket".into()),
-            None if remote.port != 0 => format!("127.0.0.1:{}", remote.port),
-            None => return Err("Remote endpoint has no address".into()),
-        };
-        #[cfg(unix)]
-        let forwarding = format!("{}:{target}", local_socket.display());
-        #[cfg(not(unix))]
-        let forwarding = format!("127.0.0.1:{local_port}:{target}");
-        let mut command = self.host.command_with_secret(self.secret.as_ref())?;
-        command
-            .arg("-M")
-            .arg("-S")
-            .arg(self.directory.join("control"));
-        for (local, remote) in self.forwards.lock().map_err(|e| e.to_string())?.iter() {
+            let local_socket = self.directory.join("wire.sock");
+            #[cfg(not(unix))]
+            let local_port = {
+                let listener =
+                    std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+                listener.local_addr().map_err(|e| e.to_string())?.port()
+            };
+            let _ = fs::remove_file(&local_socket);
+            let _ = fs::remove_file(self.directory.join("control"));
+            let target = match remote.socket.as_ref() {
+                Some(socket) if !socket.contains(['\n', '\0']) => socket.clone(),
+                Some(_) => return Err("Invalid remote socket".into()),
+                None if remote.port != 0 => format!("127.0.0.1:{}", remote.port),
+                None => return Err("Remote endpoint has no address".into()),
+            };
+            #[cfg(unix)]
+            let forwarding = format!("{}:{target}", local_socket.display());
+            #[cfg(not(unix))]
+            let forwarding = format!("127.0.0.1:{local_port}:{target}");
+            let mut command = self.host.command_with_secret(self.secret.as_ref())?;
             command
-                .arg("-L")
-                .arg(format!("127.0.0.1:{local}:127.0.0.1:{remote}"));
-        }
-        command
-            .args([
-                "-N",
-                "-o",
-                "ExitOnForwardFailure=yes",
-                "-o",
-                "StreamLocalBindUnlink=yes",
-                "-L",
-            ])
-            .arg(forwarding)
-            .arg("--")
-            .arg(&self.host.host)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::from(
-                fs::File::create(self.directory.join("ssh.log")).map_err(|e| e.to_string())?,
-            ));
-        let mut child = command.spawn().map_err(|e| e.to_string())?;
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let mut endpoint = remote.clone();
-        #[cfg(unix)]
-        {
-            endpoint.socket = Some(local_socket.to_string_lossy().into_owned());
-            endpoint.port = 0;
-        }
-        #[cfg(not(unix))]
-        {
-            endpoint.socket = None;
-            endpoint.port = local_port;
-        }
-        let mut failure: Option<String> = None;
-        loop {
-            if crate::discovery::ping(&endpoint, "remote-probe") {
-                break;
+                .arg("-M")
+                .arg("-S")
+                .arg(self.directory.join("control"));
+            for (local, remote) in self.forwards.lock().map_err(|e| e.to_string())?.iter() {
+                command
+                    .arg("-L")
+                    .arg(format!("127.0.0.1:{local}:127.0.0.1:{remote}"));
             }
-            if child.try_wait().map_err(|e| e.to_string())?.is_some() || Instant::now() >= deadline
+            command
+                .args([
+                    "-N",
+                    "-o",
+                    "ExitOnForwardFailure=yes",
+                    "-o",
+                    "StreamLocalBindUnlink=yes",
+                    "-L",
+                ])
+                .arg(forwarding)
+                .arg("--")
+                .arg(&self.host.host)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::from(
+                    fs::File::create(self.directory.join("ssh.log")).map_err(|e| e.to_string())?,
+                ));
+            let mut child = command.spawn().map_err(|e| e.to_string())?;
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let mut endpoint = remote.clone();
+            #[cfg(unix)]
             {
-                failure = Some(
-                    fs::read_to_string(self.directory.join("ssh.log")).unwrap_or_default(),
-                );
-                break;
+                endpoint.socket = Some(local_socket.to_string_lossy().into_owned());
+                endpoint.port = 0;
             }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        if let Some(log) = failure {
-            let _ = child.kill();
-            let _ = child.wait();
-            // Tunnel up (or ssh itself fine) but the daemon never answered:
-            // the machine rebooted or the runtime was killed under a stale
-            // endpoint file. Provision replaces nothing live — a live
-            // daemon answers the ping above — and runs at most once here.
-            if had_marker && !recovered {
-                recovered = true;
-                let _ = fs::remove_file(self.directory.join("connected"));
-                remote = provision(&self.host, self.secret.as_ref(), false, &self.runtime_scope)?;
-                if remote.version != PROTOCOL_VERSION {
-                    return Err("Remote protocol changed; upgrade or reconnect explicitly".into());
+            #[cfg(not(unix))]
+            {
+                endpoint.socket = None;
+                endpoint.port = local_port;
+            }
+            let mut failure: Option<String> = None;
+            loop {
+                if crate::discovery::ping(&endpoint, "remote-probe") {
+                    break;
                 }
-                continue 'attempt;
+                if child.try_wait().map_err(|e| e.to_string())?.is_some()
+                    || Instant::now() >= deadline
+                {
+                    failure = Some(
+                        fs::read_to_string(self.directory.join("ssh.log")).unwrap_or_default(),
+                    );
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
-            return Err(format!("SSH forwarding failed: {log}"));
-        }
-        fs::write(self.directory.join("connected"), b"ready").map_err(|e| e.to_string())?;
-        *guard = Some(Tunnel {
-            _askpass: command._askpass.take(),
-            child,
-            endpoint: endpoint.clone(),
-        });
-        return Ok(endpoint);
+            if let Some(log) = failure {
+                let _ = child.kill();
+                let _ = child.wait();
+                // Tunnel up (or ssh itself fine) but the daemon never answered:
+                // the machine rebooted or the runtime was killed under a stale
+                // endpoint file. Provision replaces nothing live — a live
+                // daemon answers the ping above — and runs at most once here.
+                if had_marker && !recovered {
+                    recovered = true;
+                    let _ = fs::remove_file(self.directory.join("connected"));
+                    remote =
+                        provision(&self.host, self.secret.as_ref(), false, &self.runtime_scope)?;
+                    if remote.version != PROTOCOL_VERSION {
+                        return Err(
+                            "Remote protocol changed; upgrade or reconnect explicitly".into()
+                        );
+                    }
+                    continue 'attempt;
+                }
+                return Err(format!("SSH forwarding failed: {log}"));
+            }
+            fs::write(self.directory.join("connected"), b"ready").map_err(|e| e.to_string())?;
+            *guard = Some(Tunnel {
+                _askpass: command._askpass.take(),
+                child,
+                endpoint: endpoint.clone(),
+            });
+            return Ok(endpoint);
         }
     }
     pub fn disconnect(&self) {
@@ -1061,9 +1102,11 @@ impl RemoteConnection {
             Mutex<std::collections::HashMap<String, Weak<RemoteConnection>>>,
         > = OnceLock::new();
         let binding = host.credential_account()?;
-        let secret = supplied
-            .filter(|s| !s.is_empty())
-            .or_else(|| crate::secrets::get(dragent_paths::remote_keychain_service(), &binding).ok().flatten());
+        let secret = supplied.filter(|s| !s.is_empty()).or_else(|| {
+            crate::secrets::get(dragent_paths::remote_keychain_service(), &binding)
+                .ok()
+                .flatten()
+        });
         let key = format!(
             "{}:{}:{}:{:x}",
             runtime_scope(),
@@ -1190,8 +1233,10 @@ mod provision_tests {
 
     #[test]
     fn organisation_runtimes_have_separate_storage_and_endpoints() {
-        let a = provision_script_scoped("https://example.invalid", "binary", false, false, "/org-a");
-        let b = provision_script_scoped("https://example.invalid", "binary", false, false, "/org-b");
+        let a =
+            provision_script_scoped("https://example.invalid", "binary", false, false, "/org-a");
+        let b =
+            provision_script_scoped("https://example.invalid", "binary", false, false, "/org-b");
         assert!(a.contains(&format!("runtime-v{PROTOCOL_VERSION}/org-a")));
         assert!(b.contains(&format!("runtime-v{PROTOCOL_VERSION}/org-b")));
         assert_ne!(a, b);
@@ -1393,6 +1438,9 @@ mod provision_tests {
             .collect();
         assert!(args.iter().any(|arg| arg == "StrictHostKeyChecking=yes"));
         assert!(!args.iter().any(|arg| arg.contains("accept-new")));
-        assert_eq!(ssh_config_word("/tmp/a b/known_hosts"), "\"/tmp/a b/known_hosts\"");
+        assert_eq!(
+            ssh_config_word("/tmp/a b/known_hosts"),
+            "\"/tmp/a b/known_hosts\""
+        );
     }
 }

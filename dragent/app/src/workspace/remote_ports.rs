@@ -24,7 +24,9 @@ use warpui::r#async::Timer;
 use warpui::ViewContext;
 
 use super::action::WorkspaceAction;
-use super::listening_ports::{agent_role, dev_server_kind, program_label, servers_in, ListeningPort, Role};
+use super::listening_ports::{
+    agent_role, dev_server_kind, program_label, servers_in, ListeningPort, Role,
+};
 use super::local_servers::{Place, ServerRow};
 use super::view::WorkspaceView;
 
@@ -93,9 +95,7 @@ impl Cache {
         let roots: Vec<PathBuf> = self
             .by_root
             .keys()
-            .filter(|root| {
-                crate::remote_fs::resolve(root).is_some_and(|r| r.machine_id == machine)
-            })
+            .filter(|root| crate::remote_fs::resolve(root).is_some_and(|r| r.machine_id == machine))
             .cloned()
             .collect();
         for root in roots {
@@ -113,10 +113,7 @@ fn cache() -> &'static Mutex<Cache> {
 
 /// Bumped whenever a scan changes what the panel would show.
 pub(crate) fn remote_ports_generation() -> u64 {
-    cache()
-        .lock()
-        .map(|c| c.generation)
-        .unwrap_or_default()
+    cache().lock().map(|c| c.generation).unwrap_or_default()
 }
 
 /// Ask the machine behind a stand-in path which ports listen there.
@@ -144,8 +141,10 @@ fn as_listening(info: &ListeningPortInfo) -> ListeningPort {
     };
     let kind = (role == Role::Program)
         .then(|| {
-            let lineage: Vec<Vec<String>> =
-                std::iter::once(&info.command).chain(&info.parents).cloned().collect();
+            let lineage: Vec<Vec<String>> = std::iter::once(&info.command)
+                .chain(&info.parents)
+                .cloned()
+                .collect();
             dev_server_kind(&lineage).map(str::to_string)
         })
         .flatten();
@@ -192,7 +191,10 @@ fn in_root(info: &ListeningPortInfo, remote_root: &str) -> bool {
 /// The machine's development servers, wherever they run, as on this
 /// computer. A runtime too old to report parents can't always name the
 /// tool: there, any server in the workspace's folder counts too.
-fn servers_on_machine(remote_root: &str, ports: &[ListeningPortInfo]) -> Vec<super::listening_ports::DevServer> {
+fn servers_on_machine(
+    remote_root: &str,
+    ports: &[ListeningPortInfo],
+) -> Vec<super::listening_ports::DevServer> {
     let listening: Vec<ListeningPort> = ports
         .iter()
         .map(|info| {
@@ -364,8 +366,7 @@ fn drop_handles(handles: Vec<PortForward>) {
 
 /// A local port nothing binds right now. Off-thread only (it binds).
 fn free_local_port() -> Result<u16, String> {
-    let listener =
-        std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
     listener
         .local_addr()
         .map(|addr| addr.port())
@@ -450,8 +451,7 @@ impl WorkspaceView {
         let for_result = root.clone();
         ctx.spawn(
             async move {
-                match tokio::task::spawn_blocking(move || fetch_listening_ports(&for_scan)).await
-                {
+                match tokio::task::spawn_blocking(move || fetch_listening_ports(&for_scan)).await {
                     Ok(result) => result,
                     Err(_) => Err("port scan stopped".to_string()),
                 }
@@ -539,9 +539,9 @@ impl WorkspaceView {
         let Some(root) = self.open_root_for_machine(machine_id) else {
             return;
         };
-        let begin = forwards().lock().map(|mut book| {
-            book.begin(machine_id, remote, root.clone())
-        });
+        let begin = forwards()
+            .lock()
+            .map(|mut book| book.begin(machine_id, remote, root.clone()));
         match begin {
             Ok(Begin::Ready(local)) => self.open_forwarded_browser(root, local, ctx),
             Ok(Begin::Pending) => {}
@@ -582,12 +582,7 @@ impl WorkspaceView {
         }
     }
 
-    fn open_forwarded_browser(
-        &mut self,
-        root: PathBuf,
-        local: u16,
-        ctx: &mut ViewContext<Self>,
-    ) {
+    fn open_forwarded_browser(&mut self, root: PathBuf, local: u16, ctx: &mut ViewContext<Self>) {
         match dragent_workspace_model::BrowserUrl::parse(&format!("http://localhost:{local}")) {
             Ok(url) => {
                 self.open_dock_browser(Some(url), Some(root), true, ctx);
@@ -603,7 +598,10 @@ impl WorkspaceView {
         remote: u16,
         ctx: &mut ViewContext<Self>,
     ) {
-        let handle = forwards().lock().ok().and_then(|mut book| book.take(machine_id, remote));
+        let handle = forwards()
+            .lock()
+            .ok()
+            .and_then(|mut book| book.take(machine_id, remote));
         drop_handles(handle.into_iter().collect());
         ctx.notify();
     }
@@ -682,7 +680,10 @@ mod tests {
         };
         let servers = servers_on_machine("/srv/app", &[next, other]);
         assert_eq!(servers.len(), 1);
-        assert_eq!((servers[0].kind.as_str(), servers[0].ports[0]), ("Next.js", 3000));
+        assert_eq!(
+            (servers[0].kind.as_str(), servers[0].ports[0]),
+            ("Next.js", 3000)
+        );
     }
 
     #[test]

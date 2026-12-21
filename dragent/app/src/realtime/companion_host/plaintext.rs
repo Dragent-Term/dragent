@@ -244,7 +244,8 @@ impl Engine {
                     .unwrap_or_else(|e| e.into_inner())
                     .route(owner, args.tab_id);
                 // The registry's lock is let go first: waking takes it again.
-                let route = route.ok_or_else(|| self.core.wake_or(owner, args.tab_id, Failure::Unavailable))?;
+                let route = route
+                    .ok_or_else(|| self.core.wake_or(owner, args.tab_id, Failure::Unavailable))?;
                 {
                     let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                     state.handles.retain(|_, h| h.expires_at > now);
@@ -269,7 +270,8 @@ impl Engine {
                 }
                 // The window finds the tab by its terminal itself: an agent
                 // with no session record (a restored tab) is seen too.
-                self.core.tell_seen(PhoneSaw::Terminal(route.terminal_session_id.clone()));
+                self.core
+                    .tell_seen(PhoneSaw::Terminal(route.terminal_session_id.clone()));
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 check_attach(&state, connection, &args)?;
                 state.handles.insert(
@@ -473,8 +475,8 @@ impl Engine {
         if still.as_ref() != Some(&target) {
             return Err(Failure::Gone);
         }
-        let id = super::desktop_catalog::tab_wire_id(target.index, local)
-            .ok_or(Failure::Unavailable)?;
+        let id =
+            super::desktop_catalog::tab_wire_id(target.index, local).ok_or(Failure::Unavailable)?;
         Ok(json!({ "id": id }))
     }
     pub(super) fn stream_subscription(
@@ -686,7 +688,11 @@ impl Engine {
     }
 }
 #[cfg(not(feature = "e2ee"))]
-pub(super) fn check_attach(state: &EngineState, connection: u64, args: &AttachParams) -> Result<(), Failure> {
+pub(super) fn check_attach(
+    state: &EngineState,
+    connection: u64,
+    args: &AttachParams,
+) -> Result<(), Failure> {
     if state.connection != connection {
         return Err(Failure::Gone);
     }

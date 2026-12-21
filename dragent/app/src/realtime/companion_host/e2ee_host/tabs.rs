@@ -52,7 +52,12 @@ impl E2eeHost {
                 for handle in &handles {
                     self.stop_term((chan, *handle));
                 }
-                if let Ok(frames) = self.endpoint.send_ctrl(chan, &Ctrl::ControlTaken { handles: handles.clone() }) {
+                if let Ok(frames) = self.endpoint.send_ctrl(
+                    chan,
+                    &Ctrl::ControlTaken {
+                        handles: handles.clone(),
+                    },
+                ) {
                     sends.extend(frames);
                 }
             }
@@ -63,12 +68,20 @@ impl E2eeHost {
         sends
     }
 
-    pub(super) fn lookup_handle(&self, owner: &Owner, phone: Id, handle: u32) -> Result<TermHandle, Failure> {
-        let h = self.handles.get(&(phone, handle)).ok_or(if self.taken.contains(&(phone, handle)) {
-            Failure::DesktopInControl
-        } else {
-            Failure::Gone
-        })?;
+    pub(super) fn lookup_handle(
+        &self,
+        owner: &Owner,
+        phone: Id,
+        handle: u32,
+    ) -> Result<TermHandle, Failure> {
+        let h =
+            self.handles
+                .get(&(phone, handle))
+                .ok_or(if self.taken.contains(&(phone, handle)) {
+                    Failure::DesktopInControl
+                } else {
+                    Failure::Gone
+                })?;
         if h.expires_at <= self.wall() {
             return Err(Failure::Gone);
         }
@@ -93,7 +106,11 @@ impl E2eeHost {
     /// changed while it's up): what the tab's agent finished or failed
     /// is seen, as selecting it on the desktop does. Its terminal is
     /// told to the window, which clears the tab and tells the phone.
-    pub(super) fn e2ee_tabs_seen(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_tabs_seen(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -106,11 +123,16 @@ impl E2eeHost {
         if !self.core.is_current(owner) {
             return Err(Failure::Gone);
         }
-        let route = self.core.registry.lock().unwrap_or_else(|e| e.into_inner()).route(owner, p.tab_id);
+        let route = self
+            .core
+            .registry
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .route(owner, p.tab_id);
         let pane = self.agent_pane(owner, p.tab_id).or_else(|| {
-            route
-                .as_ref()
-                .and_then(|route| dragent_host::agent_sessions::pane_for_terminal(&route.terminal_session_id))
+            route.as_ref().and_then(|route| {
+                dragent_host::agent_sessions::pane_for_terminal(&route.terminal_session_id)
+            })
         });
         log::info!(
             "[phone-seen] tabs.seen tab {} (terminal: {}, agent pane: {})",
@@ -121,15 +143,24 @@ impl E2eeHost {
         if let Some(pane) = pane {
             let now = super::super::phone_agent::mark_seen(pane);
             dragent_host::agent_sessions::mark_activity_seen(pane, now);
-            self.core.tell_seen(crate::realtime::companion_host::PhoneSaw::Pane(pane));
+            self.core
+                .tell_seen(crate::realtime::companion_host::PhoneSaw::Pane(pane));
         }
         if let Some(route) = route {
-            self.core.tell_seen(crate::realtime::companion_host::PhoneSaw::Terminal(route.terminal_session_id.clone()));
+            self.core
+                .tell_seen(crate::realtime::companion_host::PhoneSaw::Terminal(
+                    route.terminal_session_id.clone(),
+                ));
         }
         Ok(serde_json::json!({ "seen": true }))
     }
 
-    pub(super) fn e2ee_attach(&mut self, owner: &Owner, phone: Id, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_attach(
+        &mut self,
+        owner: &Owner,
+        phone: Id,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -172,11 +203,16 @@ impl E2eeHost {
         // on the desktop is: what its agent finished or failed is seen.
         // The stores the sidebar reads, then the window itself, which
         // clears the tab and tells the phone.
-        if let Some(pane) = dragent_host::agent_sessions::pane_for_terminal(&route.terminal_session_id) {
+        if let Some(pane) =
+            dragent_host::agent_sessions::pane_for_terminal(&route.terminal_session_id)
+        {
             let now = super::super::phone_agent::mark_seen(pane);
             dragent_host::agent_sessions::mark_activity_seen(pane, now);
         }
-        self.core.tell_seen(crate::realtime::companion_host::PhoneSaw::Terminal(route.terminal_session_id.clone()));
+        self.core
+            .tell_seen(crate::realtime::companion_host::PhoneSaw::Terminal(
+                route.terminal_session_id.clone(),
+            ));
         let count = self.handles.keys().filter(|(pp, _)| *pp == phone).count();
         if count >= super::E2EE_MAX_HANDLES_PER_PHONE {
             return Err(Failure::Unavailable);
@@ -200,12 +236,19 @@ impl E2eeHost {
                 seq: 0,
             },
         );
-        Ok(json!({"handle": handle, "rows": screen.rows, "cols": screen.cols,
+        Ok(
+            json!({"handle": handle, "rows": screen.rows, "cols": screen.cols,
             "alternate_screen": screen.alternate_screen, "mouse_reporting": screen.mouse_reporting,
-            "sgr_mouse": screen.sgr_mouse, "bracketed_paste": screen.bracketed_paste}))
+            "sgr_mouse": screen.sgr_mouse, "bracketed_paste": screen.bracketed_paste}),
+        )
     }
 
-    pub(super) fn e2ee_read(&mut self, owner: &Owner, phone: Id, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_read(
+        &mut self,
+        owner: &Owner,
+        phone: Id,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -217,8 +260,15 @@ impl E2eeHost {
             return Err(Failure::Invalid);
         }
         let h = self.lookup_handle(owner, phone, p.handle)?;
-        let chunk = h.route.authority.read(p.offset).map_err(|_| Failure::Unavailable)?;
-        if chunk.base > chunk.total || chunk.total > MAX_SAFE || chunk.base.saturating_add(chunk.data.len() as u64) > chunk.total {
+        let chunk = h
+            .route
+            .authority
+            .read(p.offset)
+            .map_err(|_| Failure::Unavailable)?;
+        if chunk.base > chunk.total
+            || chunk.total > MAX_SAFE
+            || chunk.base.saturating_add(chunk.data.len() as u64) > chunk.total
+        {
             return Err(Failure::Unavailable);
         }
         if !self.core.is_current(owner) {
@@ -229,7 +279,12 @@ impl E2eeHost {
             "alive": chunk.exit_code.is_none(), "exit_code": chunk.exit_code}))
     }
 
-    pub(super) fn e2ee_screen(&mut self, owner: &Owner, phone: Id, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_screen(
+        &mut self,
+        owner: &Owner,
+        phone: Id,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -237,14 +292,23 @@ impl E2eeHost {
         }
         let p: P = serde_json::from_value(params).map_err(|_| Failure::Invalid)?;
         let h = self.lookup_handle(owner, phone, p.handle)?;
-        let screen = h.route.authority.screen().map_err(|_| Failure::Unavailable)?;
+        let screen = h
+            .route
+            .authority
+            .screen()
+            .map_err(|_| Failure::Unavailable)?;
         if !self.core.is_current(owner) {
             return Err(Failure::Gone);
         }
         super::screen_result(&screen, &h.route.theme)
     }
 
-    pub(super) fn e2ee_input(&mut self, owner: &Owner, phone: Id, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_input(
+        &mut self,
+        owner: &Owner,
+        phone: Id,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -256,14 +320,22 @@ impl E2eeHost {
             return Err(Failure::Invalid);
         }
         let h = self.lookup_handle(owner, phone, p.handle)?;
-        h.route.authority.input(&p.text).map_err(|_| Failure::Unavailable)?;
+        h.route
+            .authority
+            .input(&p.text)
+            .map_err(|_| Failure::Unavailable)?;
         if !self.core.is_current(owner) {
             return Err(Failure::Gone);
         }
         Ok(json!({"sent": true}))
     }
 
-    pub(super) fn e2ee_resize(&mut self, owner: &Owner, phone: Id, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_resize(
+        &mut self,
+        owner: &Owner,
+        phone: Id,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -272,7 +344,12 @@ impl E2eeHost {
             cols: u16,
         }
         let p: P = serde_json::from_value(params).map_err(|_| Failure::Invalid)?;
-        if p.rows == 0 || p.cols == 0 || p.rows > 240 || p.cols > 512 || (p.rows as u32) * (p.cols as u32) > 65_536 {
+        if p.rows == 0
+            || p.cols == 0
+            || p.rows > 240
+            || p.cols > 512
+            || (p.rows as u32) * (p.cols as u32) > 65_536
+        {
             return Err(Failure::Invalid);
         }
         let h = self.lookup_handle(owner, phone, p.handle)?;
@@ -285,17 +362,30 @@ impl E2eeHost {
             .map(|p| p.name)
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| "Your phone".to_string());
-        if !super::super::phone_control::phone_resize(&h.route.terminal_session_id, &phone_name, p.cols, p.rows) {
+        if !super::super::phone_control::phone_resize(
+            &h.route.terminal_session_id,
+            &phone_name,
+            p.cols,
+            p.rows,
+        ) {
             return Err(Failure::DesktopInControl);
         }
-        h.route.authority.resize(p.rows, p.cols).map_err(|_| Failure::Unavailable)?;
+        h.route
+            .authority
+            .resize(p.rows, p.cols)
+            .map_err(|_| Failure::Unavailable)?;
         if !self.core.is_current(owner) {
             return Err(Failure::Gone);
         }
         Ok(json!({"resized": true}))
     }
 
-    pub(super) fn e2ee_detach(&mut self, owner: &Owner, phone: Id, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_detach(
+        &mut self,
+        owner: &Owner,
+        phone: Id,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -319,7 +409,12 @@ impl E2eeHost {
         Ok(json!({"detached": true}))
     }
 
-    pub(super) fn e2ee_subscribe_rpc(&mut self, owner: &Owner, phone: Id, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_subscribe_rpc(
+        &mut self,
+        owner: &Owner,
+        phone: Id,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -337,7 +432,12 @@ impl E2eeHost {
         Ok(json!({"subscribed": true}))
     }
 
-    pub(super) fn e2ee_unsubscribe_rpc(&mut self, owner: &Owner, phone: Id, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_unsubscribe_rpc(
+        &mut self,
+        owner: &Owner,
+        phone: Id,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -348,7 +448,11 @@ impl E2eeHost {
         Ok(json!({"unsubscribed": true}))
     }
 
-    pub(super) fn e2ee_tabs_list(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_tabs_list(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         let limit = match params.get("limit") {
             None => LIST_DEFAULT,
             Some(v) => {
@@ -356,7 +460,10 @@ impl E2eeHost {
                 limit(Some(n))?
             }
         };
-        if !params.as_object().is_some_and(|o| o.keys().all(|k| k == "limit")) {
+        if !params
+            .as_object()
+            .is_some_and(|o| o.keys().all(|k| k == "limit"))
+        {
             // Unknown fields are invalid (same strictness as the host).
             if !params.as_object().unwrap().is_empty() && params.get("limit").is_none() {
                 return Err(Failure::Invalid);
@@ -389,7 +496,11 @@ impl E2eeHost {
         Ok(json!({"tabs": tabs}))
     }
 
-    pub(super) fn e2ee_create_terminal(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_create_terminal(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         if !params.as_object().is_some_and(|o| o.is_empty()) {
             return Err(Failure::Invalid);
         }
@@ -403,14 +514,18 @@ impl E2eeHost {
             .iter()
             .next()
             .and_then(|(contrib, w)| {
-                w.by_wire.iter().next().map(|(wire, id)| (contrib.clone(), w.index, *id, wire.clone()))
+                w.by_wire
+                    .iter()
+                    .next()
+                    .map(|(wire, id)| (contrib.clone(), w.index, *id, wire.clone()))
             });
         let Some((contrib, index, ws_id, _wire)) = target else {
             return Err(Failure::Unavailable);
         };
         let opener = self.core.opener(&contrib).ok_or(Failure::Unavailable)?;
         let local = opener.open(&owner.account, ws_id, super::NewTabKind::Terminal)?;
-        let id = super::super::desktop_catalog::tab_wire_id(index, local).ok_or(Failure::Unavailable)?;
+        let id =
+            super::super::desktop_catalog::tab_wire_id(index, local).ok_or(Failure::Unavailable)?;
         Ok(json!({"id": id}))
     }
 
@@ -422,7 +537,10 @@ impl E2eeHost {
             kind: String,
         }
         let p: P = serde_json::from_value(params).map_err(|_| Failure::Invalid)?;
-        if p.workspace_id.is_empty() || p.workspace_id.len() > MAX_WS_ID || !p.workspace_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        if p.workspace_id.is_empty()
+            || p.workspace_id.len() > MAX_WS_ID
+            || !p.workspace_id.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
             return Err(Failure::Invalid);
         }
         let kind = super::NewTabKind::parse(&p.kind).ok_or(Failure::Invalid)?;
@@ -433,7 +551,10 @@ impl E2eeHost {
             .unwrap_or_else(|e| e.into_inner())
             .workspace(owner, &p.workspace_id)
             .ok_or(Failure::Gone)?;
-        let opener = self.core.opener(&target.contributor).ok_or(Failure::Unavailable)?;
+        let opener = self
+            .core
+            .opener(&target.contributor)
+            .ok_or(Failure::Unavailable)?;
         let local = opener.open(&owner.account, target.workspace_id, kind)?;
         // The account or window may have changed while the UI thread worked.
         let still = self
@@ -445,7 +566,8 @@ impl E2eeHost {
         if still.as_ref() != Some(&target) {
             return Err(Failure::Gone);
         }
-        let id = super::super::desktop_catalog::tab_wire_id(target.index, local).ok_or(Failure::Unavailable)?;
+        let id = super::super::desktop_catalog::tab_wire_id(target.index, local)
+            .ok_or(Failure::Unavailable)?;
         // `tabs.create` answers `{id}`; `workspace.newTab` answers the same.
         Ok(json!({"id": id}))
     }
@@ -455,7 +577,11 @@ impl E2eeHost {
     /// uncommitted changes, and answers what stopped it, so the phone
     /// can ask the person first (the same checks as
     /// `dragent workspaces delete`).
-    pub(super) fn e2ee_workspace_delete(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_workspace_delete(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct P {
@@ -464,7 +590,10 @@ impl E2eeHost {
             force: bool,
         }
         let p: P = serde_json::from_value(params).map_err(|_| Failure::Invalid)?;
-        if p.workspace_id.is_empty() || p.workspace_id.len() > MAX_WS_ID || !p.workspace_id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        if p.workspace_id.is_empty()
+            || p.workspace_id.len() > MAX_WS_ID
+            || !p.workspace_id.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
             return Err(Failure::Invalid);
         }
         let target = self
@@ -481,18 +610,25 @@ impl E2eeHost {
         let catalog = &snap["catalog"];
         let root = catalog["workspaces"]
             .as_array()
-            .and_then(|list| list.iter().find(|w| w["id"].as_str() == Some(p.workspace_id.as_str())))
+            .and_then(|list| {
+                list.iter()
+                    .find(|w| w["id"].as_str() == Some(p.workspace_id.as_str()))
+            })
             .and_then(|w| w["path"].as_str())
             .filter(|path| !path.is_empty())
             .map(std::path::PathBuf::from)
             .ok_or(Failure::Gone)?;
-        let main_checkout = catalog["projects"]
-            .as_array()
-            .is_some_and(|list| list.iter().any(|project| project["path"].as_str().map(std::path::Path::new) == Some(root.as_path())));
+        let main_checkout = catalog["projects"].as_array().is_some_and(|list| {
+            list.iter().any(|project| {
+                project["path"].as_str().map(std::path::Path::new) == Some(root.as_path())
+            })
+        });
         if !p.force {
             let blockers = crate::cli::delete_blockers(&root, main_checkout);
             if !blockers.agents.is_empty() || blockers.changes > 0 {
-                return Ok(json!({"deleted": false, "agents": blockers.agents, "changes": blockers.changes}));
+                return Ok(
+                    json!({"deleted": false, "agents": blockers.agents, "changes": blockers.changes}),
+                );
             }
         }
         let sender = self
@@ -512,11 +648,17 @@ impl E2eeHost {
                 reply,
             })
             .map_err(|_| Failure::Unavailable)?;
-        answer.recv_timeout(crate::realtime::companion_host::OPEN_WAIT).map_err(|_| Failure::Unavailable)??;
+        answer
+            .recv_timeout(crate::realtime::companion_host::OPEN_WAIT)
+            .map_err(|_| Failure::Unavailable)??;
         Ok(json!({"deleted": true, "kept_files": main_checkout}))
     }
 
-    pub(super) fn e2ee_worktree_list(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_worktree_list(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         let limit = match params.get("limit") {
             None => LIST_DEFAULT,
             Some(v) => {
@@ -524,8 +666,13 @@ impl E2eeHost {
                 limit(Some(n))?
             }
         };
-        if !params.as_object().is_some_and(|o| o.keys().all(|k| k == "limit")) {
-            if params.as_object().unwrap().len() > 1 || (params.as_object().unwrap().len() == 1 && params.get("limit").is_none()) {
+        if !params
+            .as_object()
+            .is_some_and(|o| o.keys().all(|k| k == "limit"))
+        {
+            if params.as_object().unwrap().len() > 1
+                || (params.as_object().unwrap().len() == 1 && params.get("limit").is_none())
+            {
                 return Err(Failure::Invalid);
             }
         }
@@ -546,14 +693,33 @@ impl E2eeHost {
         Ok(json!({"worktrees": out}))
     }
 
-    pub(super) fn e2ee_worktree_create(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_worktree_create(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         let o = params.as_object().ok_or(Failure::Invalid)?;
-        if o.keys().any(|k| !["path", "name", "branch", "project"].contains(&k.as_str())) {
+        if o.keys()
+            .any(|k| !["path", "name", "branch", "project"].contains(&k.as_str()))
+        {
             return Err(Failure::Invalid);
         }
-        let path = o.get("path").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        let name = o.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        let branch = o.get("branch").and_then(|x| x.as_str()).map(|s| s.trim().to_string());
+        let path = o
+            .get("path")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let name = o
+            .get("name")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let branch = o
+            .get("branch")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().to_string());
         if path.is_empty() {
             return Err(Failure::Invalid);
         }
@@ -604,17 +770,30 @@ impl E2eeHost {
             return Ok(());
         }
         match self.allowlist_for(owner) {
-            Some(allow) if !allow.is_empty() && crate::remote_fs::e2ee::under_allowlist(clean, &allow) => Ok(()),
+            Some(allow)
+                if !allow.is_empty() && crate::remote_fs::e2ee::under_allowlist(clean, &allow) =>
+            {
+                Ok(())
+            }
             _ => Err(Failure::Gone),
         }
     }
 
-    pub(super) fn e2ee_files_list(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_files_list(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         let o = params.as_object().ok_or(Failure::Invalid)?;
-        if o.keys().any(|k| !["path", "limit", "all"].contains(&k.as_str())) {
+        if o.keys()
+            .any(|k| !["path", "limit", "all"].contains(&k.as_str()))
+        {
             return Err(Failure::Invalid);
         }
-        let path = o.get("path").and_then(|x| x.as_str()).ok_or(Failure::Invalid)?;
+        let path = o
+            .get("path")
+            .and_then(|x| x.as_str())
+            .ok_or(Failure::Invalid)?;
         // `all`: the whole folder (bounded), for the phone's file browser.
         let all = match o.get("all") {
             None => false,
@@ -623,7 +802,10 @@ impl E2eeHost {
         let lim = if all {
             crate::remote_fs::e2ee::MAX_ENTRIES
         } else {
-            o.get("limit").map(parse_limit).transpose()?.unwrap_or(LIST_DEFAULT)
+            o.get("limit")
+                .map(parse_limit)
+                .transpose()?
+                .unwrap_or(LIST_DEFAULT)
         };
         // Hygiene first (no traversal), then allowlist, then disk.
         let clean = crate::remote_fs::e2ee::check_absolute(path).map_err(|_| Failure::Invalid)?;
@@ -650,9 +832,15 @@ impl E2eeHost {
         Ok(json!({"entries": entries}))
     }
 
-    pub(super) fn e2ee_files_search(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_files_search(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         let o = params.as_object().ok_or(Failure::Invalid)?;
-        if o.keys().any(|k| !["query", "limit", "base"].contains(&k.as_str())) {
+        if o.keys()
+            .any(|k| !["query", "limit", "base"].contains(&k.as_str()))
+        {
             return Err(Failure::Invalid);
         }
         // `base`: search one folder the phone may read (a workspace),
@@ -660,17 +848,25 @@ impl E2eeHost {
         let base = match o.get("base") {
             None => None,
             Some(v) => {
-                let clean = crate::remote_fs::e2ee::check_absolute(v.as_str().ok_or(Failure::Invalid)?)
-                    .map_err(|_| Failure::Invalid)?;
+                let clean =
+                    crate::remote_fs::e2ee::check_absolute(v.as_str().ok_or(Failure::Invalid)?)
+                        .map_err(|_| Failure::Invalid)?;
                 self.check_allowed(owner, &clean)?;
                 Some(clean)
             }
         };
-        let query = o.get("query").and_then(|x| x.as_str()).ok_or(Failure::Invalid)?;
+        let query = o
+            .get("query")
+            .and_then(|x| x.as_str())
+            .ok_or(Failure::Invalid)?;
         if query.trim().is_empty() || query.len() > 256 {
             return Err(Failure::Invalid);
         }
-        let lim = o.get("limit").map(parse_limit).transpose()?.unwrap_or(LIST_DEFAULT);
+        let lim = o
+            .get("limit")
+            .map(parse_limit)
+            .transpose()?
+            .unwrap_or(LIST_DEFAULT);
         let allow = self.allowlist_for(owner);
         // Search each allowlisted root (bounded); no allowlist → unavailable
         // (nothing shared), never a whole-disk walk.
@@ -703,16 +899,27 @@ impl E2eeHost {
         Ok(json!({"entries": hits}))
     }
 
-    pub(super) fn e2ee_files_open(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_files_open(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         let o = params.as_object().ok_or(Failure::Invalid)?;
         if o.keys().any(|k| k != "path" && k != "offset") {
             return Err(Failure::Invalid);
         }
-        let path = o.get("path").and_then(|x| x.as_str()).ok_or(Failure::Invalid)?;
+        let path = o
+            .get("path")
+            .and_then(|x| x.as_str())
+            .ok_or(Failure::Invalid)?;
         // With `offset` the file is read a page at a time (the editor).
         let offset = match o.get("offset") {
             None => None,
-            Some(v) => Some(v.as_u64().filter(|n| *n <= MAX_SAFE).ok_or(Failure::Invalid)?),
+            Some(v) => Some(
+                v.as_u64()
+                    .filter(|n| *n <= MAX_SAFE)
+                    .ok_or(Failure::Invalid)?,
+            ),
         };
         let clean = crate::remote_fs::e2ee::check_absolute(path).map_err(|_| Failure::Invalid)?;
         self.check_allowed(owner, &clean)?;
@@ -731,12 +938,19 @@ impl E2eeHost {
     }
 
     /// `files.image {path}`: an image in a folder the phone may read.
-    pub(super) fn e2ee_files_image(&mut self, owner: &Owner, params: Value) -> Result<Value, Failure> {
+    pub(super) fn e2ee_files_image(
+        &mut self,
+        owner: &Owner,
+        params: Value,
+    ) -> Result<Value, Failure> {
         let o = params.as_object().ok_or(Failure::Invalid)?;
         if o.keys().any(|k| k != "path") {
             return Err(Failure::Invalid);
         }
-        let path = o.get("path").and_then(|x| x.as_str()).ok_or(Failure::Invalid)?;
+        let path = o
+            .get("path")
+            .and_then(|x| x.as_str())
+            .ok_or(Failure::Invalid)?;
         let clean = crate::remote_fs::e2ee::check_absolute(path).map_err(|_| Failure::Invalid)?;
         self.check_allowed(owner, &clean)?;
         match crate::remote_fs::e2ee::image(&clean) {
@@ -751,20 +965,46 @@ impl E2eeHost {
         if o.keys().any(|k| !["query", "repo"].contains(&k.as_str())) {
             return Err(Failure::Invalid);
         }
-        let query = o.get("query").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        let repo = o.get("repo").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        let query = o
+            .get("query")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let repo = o
+            .get("repo")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let items = self.provider.list_github(&query, &repo)?;
-        Ok(json!({"items": items.into_iter().map(|w| json!({"id": w.id, "number": w.number, "title": w.title, "url": w.url, "state": w.state, "repo": w.repo})).collect::<Vec<_>>()}))
+        Ok(
+            json!({"items": items.into_iter().map(|w| json!({"id": w.id, "number": w.number, "title": w.title, "url": w.url, "state": w.state, "repo": w.repo})).collect::<Vec<_>>()}),
+        )
     }
 
     pub(super) fn e2ee_gitlab(&mut self, params: Value) -> Result<Value, Failure> {
         let o = params.as_object().ok_or(Failure::Invalid)?;
-        if o.keys().any(|k| !["query", "project"].contains(&k.as_str())) {
+        if o.keys()
+            .any(|k| !["query", "project"].contains(&k.as_str()))
+        {
             return Err(Failure::Invalid);
         }
-        let query = o.get("query").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-        let project = o.get("project").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        let query = o
+            .get("query")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let project = o
+            .get("project")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let items = self.provider.list_gitlab(&query, &project)?;
-        Ok(json!({"items": items.into_iter().map(|w| json!({"id": w.id, "number": w.number, "title": w.title, "url": w.url, "state": w.state, "repo": w.repo})).collect::<Vec<_>>()}))
+        Ok(
+            json!({"items": items.into_iter().map(|w| json!({"id": w.id, "number": w.number, "title": w.title, "url": w.url, "state": w.state, "repo": w.repo})).collect::<Vec<_>>()}),
+        )
     }
 }

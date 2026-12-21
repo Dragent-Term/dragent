@@ -33,7 +33,8 @@ pub fn file_manager_icon_path() -> Option<String> {
                 let spawned = std::thread::Builder::new()
                     .name("file-manager-icon".into())
                     .spawn(|| {
-                        let found = find_file_manager_icon().map(|p| p.to_string_lossy().into_owned());
+                        let found =
+                            find_file_manager_icon().map(|p| p.to_string_lossy().into_owned());
                         if let Ok(mut state) = FILE_MANAGER.lock() {
                             *state = Lookup::Done(found);
                         }
@@ -62,7 +63,9 @@ fn icon_cache_dir() -> PathBuf {
 /// A converted icon is kept only if it is a real, non-empty file.
 #[cfg(any(target_os = "macos", windows))]
 fn usable(path: &Path) -> bool {
-    std::fs::metadata(path).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
+    std::fs::metadata(path)
+        .map(|m| m.is_file() && m.len() > 0)
+        .unwrap_or(false)
 }
 
 /// Finder's icon, converted once from its `.icns` with the built-in `sips`.
@@ -129,7 +132,14 @@ fn find_file_manager_icon() -> Option<PathBuf> {
     } else {
         "powershell.exe".into()
     })
-    .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script])
+    .args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        script,
+    ])
     .env("DRAGENT_ICON_SOURCE", &explorer)
     .env("DRAGENT_ICON_OUT", &tmp)
     .stdin(std::process::Stdio::null())
@@ -193,8 +203,15 @@ mod linux {
     ];
 
     const THEMES: &[&str] = &[
-        "hicolor", "Adwaita", "breeze", "breeze-dark", "Papirus", "Yaru", "elementary",
-        "Mint-Y", "gnome",
+        "hicolor",
+        "Adwaita",
+        "breeze",
+        "breeze-dark",
+        "Papirus",
+        "Yaru",
+        "elementary",
+        "Mint-Y",
+        "gnome",
     ];
 
     const SIZES: &[&str] = &[
@@ -217,7 +234,12 @@ mod linux {
             .ok()
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| "/usr/local/share:/usr/share".to_string());
-        dirs.extend(system.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
+        dirs.extend(
+            system
+                .split(':')
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from),
+        );
         if let Some(home) = &home {
             dirs.push(home.join(".local/share/flatpak/exports/share"));
         }
@@ -283,7 +305,10 @@ mod linux {
                 for size in SIZES {
                     // `<size>/apps` (freedesktop, Papirus) and `apps/<n>` (breeze).
                     let short = size.split('x').next().unwrap_or(size);
-                    for dir in [theme_dir.join(size).join("apps"), theme_dir.join("apps").join(short)] {
+                    for dir in [
+                        theme_dir.join(size).join("apps"),
+                        theme_dir.join("apps").join(short),
+                    ] {
                         if let Some(found) = image_in(&dir, name) {
                             return Some(found);
                         }
@@ -319,11 +344,7 @@ mod linux {
     }
 }
 
-#[cfg(not(any(
-    target_os = "macos",
-    windows,
-    all(unix, not(target_family = "wasm"))
-)))]
+#[cfg(not(any(target_os = "macos", windows, all(unix, not(target_family = "wasm")))))]
 #[allow(dead_code)]
 fn find_file_manager_icon() -> Option<PathBuf> {
     None

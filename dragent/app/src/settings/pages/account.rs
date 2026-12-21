@@ -147,9 +147,13 @@ pub fn render_account(view: &SettingsView, theme: &Theme, app: &AppContext) -> B
         .finish();
 
     let plan_badge = Container::new(
-        Text::new(tier_label.to_string(), ui, crate::theme::type_scale::small())
-            .with_color(theme.accent)
-            .finish(),
+        Text::new(
+            tier_label.to_string(),
+            ui,
+            crate::theme::type_scale::small(),
+        )
+        .with_color(theme.accent)
+        .finish(),
     )
     .with_background_color(theme.accent_overlay())
     .with_border(Border::all(1.0).with_border_color(ColorU::new(

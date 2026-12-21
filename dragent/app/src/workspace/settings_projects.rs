@@ -80,7 +80,9 @@ impl WorkspaceView {
         // Per-project order/group overrides sort before name.
         projects.sort_by(|a, b| {
             let order_of = |root: &std::path::PathBuf| {
-                crate::settings::RepoSettingsStore::get(root).map(|r| r.order).unwrap_or(0)
+                crate::settings::RepoSettingsStore::get(root)
+                    .map(|r| r.order)
+                    .unwrap_or(0)
             };
             order_of(&a.root)
                 .cmp(&order_of(&b.root))
@@ -170,7 +172,10 @@ impl WorkspaceView {
             }
             ProjectSettingsAction::Archive(root) => {
                 self.close_settings(ctx);
-                self.handle_action(&WorkspaceAction::RequestArchiveProject { root: root.clone() }, ctx);
+                self.handle_action(
+                    &WorkspaceAction::RequestArchiveProject { root: root.clone() },
+                    ctx,
+                );
             }
             ProjectSettingsAction::OpenUrl(url) => {
                 self.handle_action(&WorkspaceAction::OpenExternalUrl { url: url.clone() }, ctx);

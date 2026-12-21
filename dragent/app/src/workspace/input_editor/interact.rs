@@ -645,9 +645,13 @@ impl InputEditor {
                                     .finish(),
                                 )
                                 .with_child(if submenu {
-                                    Text::new(">", self.menu_font, crate::theme::type_scale::title())
-                                        .with_color(self.theme.disabled_text())
-                                        .finish()
+                                    Text::new(
+                                        ">",
+                                        self.menu_font,
+                                        crate::theme::type_scale::title(),
+                                    )
+                                    .with_color(self.theme.disabled_text())
+                                    .finish()
                                 } else {
                                     Empty::new().finish()
                                 })
@@ -697,10 +701,14 @@ impl InputEditor {
                             .finish(),
                         )
                         .with_child(
-                            Text::new(shortcut_text, self.menu_font, crate::theme::type_scale::caption())
-                                .with_color(theme.sub_text())
-                                .soft_wrap(false)
-                                .finish(),
+                            Text::new(
+                                shortcut_text,
+                                self.menu_font,
+                                crate::theme::type_scale::caption(),
+                            )
+                            .with_color(theme.sub_text())
+                            .soft_wrap(false)
+                            .finish(),
                         )
                         .finish();
                     let row = Hoverable::new(mouse, move |state| {

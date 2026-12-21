@@ -12,8 +12,8 @@ use warpui::{TypedActionView, UpdateView, ViewContext};
 
 use super::view::WorkspaceView;
 use super::WorkspaceAction;
-use crate::integrations::Provider;
 use crate::integrations::tracker::TrackerItem;
+use crate::integrations::Provider;
 
 /// A Start that hit a project that isn't open locally, waiting for that
 /// project to open (usually via the prefilled clone form) to resume.
@@ -33,10 +33,14 @@ impl WorkspaceView {
         self.tasks_open = true;
         self.kanban_open = false;
         let theme = self.theme;
-        let root = self.selected_project_root().or_else(|| self.active_project_root());
+        let root = self
+            .selected_project_root()
+            .or_else(|| self.active_project_root());
         let projects = project_refs_for_roots(&self.sidebar_project_roots());
         let page = self.tasks_view.clone();
-        ctx.update_view(&page, |page, page_ctx| page.show(theme, root, projects, page_ctx));
+        ctx.update_view(&page, |page, page_ctx| {
+            page.show(theme, root, projects, page_ctx)
+        });
         ctx.focus(&page);
         self.sync_left_panel(ctx);
         ctx.notify();
@@ -83,7 +87,11 @@ impl WorkspaceView {
         ctx.notify();
     }
 
-    pub(crate) fn on_tasks_event(&mut self, event: &crate::tasks_page::TasksEvent, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn on_tasks_event(
+        &mut self,
+        event: &crate::tasks_page::TasksEvent,
+        ctx: &mut ViewContext<Self>,
+    ) {
         use crate::tasks_page::TasksEvent;
         match event {
             TasksEvent::Start(tasks) => {
@@ -100,7 +108,11 @@ impl WorkspaceView {
             }
             TasksEvent::OpenWorkspace(task) => {
                 if !self.open_task_workspace(task, ctx) {
-                    self.show_error_notice("Tasks", format!("{}'s workspace isn't on this computer.", task.key), ctx);
+                    self.show_error_notice(
+                        "Tasks",
+                        format!("{}'s workspace isn't on this computer.", task.key),
+                        ctx,
+                    );
                 }
             }
             TasksEvent::OpenUrl(url) => {
@@ -116,21 +128,29 @@ impl WorkspaceView {
     /// Show the workspace this machine has for `task`, if any.
     fn open_task_workspace(&mut self, task: &Task, ctx: &mut ViewContext<Self>) -> bool {
         let device = crate::settings::AppSettings::device_id();
-        let workspace_id = task.links.iter().rev().filter(|link| link.kind == LinkKind::Workspace).find_map(|link| {
-            let (machine, root) = dragent_tasks::parse_workspace_reference(&link.reference)?;
-            if machine != device {
-                return None;
-            }
-            self.workspaces
-                .iter()
-                .find(|workspace| workspace.root == Path::new(root))
-                .map(|workspace| workspace.id)
-        });
+        let workspace_id = task
+            .links
+            .iter()
+            .rev()
+            .filter(|link| link.kind == LinkKind::Workspace)
+            .find_map(|link| {
+                let (machine, root) = dragent_tasks::parse_workspace_reference(&link.reference)?;
+                if machine != device {
+                    return None;
+                }
+                self.workspaces
+                    .iter()
+                    .find(|workspace| workspace.root == Path::new(root))
+                    .map(|workspace| workspace.id)
+            });
         let Some(workspace_id) = workspace_id else {
             return false;
         };
         self.close_tasks(ctx);
-        self.handle_action(&WorkspaceAction::SelectProjectWorkspace { workspace_id }, ctx);
+        self.handle_action(
+            &WorkspaceAction::SelectProjectWorkspace { workspace_id },
+            ctx,
+        );
         true
     }
 
@@ -155,7 +175,14 @@ impl WorkspaceView {
                     let _ = self.begin_clone_from_url(format!("https://{}", project.key), ctx);
                 }
                 None => {
-                    self.show_error_notice("Tasks", format!("Open or select a project first, then start {} again.", task.key), ctx);
+                    self.show_error_notice(
+                        "Tasks",
+                        format!(
+                            "Open or select a project first, then start {} again.",
+                            task.key
+                        ),
+                        ctx,
+                    );
                 }
             }
             return;
@@ -165,7 +192,9 @@ impl WorkspaceView {
         let prompt = dragent_tasks::task_prompt(&task);
         self.prompt_text = prompt.clone();
         let editor = self.prompt_editor.clone();
-        ctx.update_view(&editor, |editor, editor_ctx| editor.set_text(&prompt, editor_ctx));
+        ctx.update_view(&editor, |editor, editor_ctx| {
+            editor.set_text(&prompt, editor_ctx)
+        });
         self.prompt_task = Some(task);
         ctx.notify();
     }
@@ -195,7 +224,14 @@ impl WorkspaceView {
                     let _ = self.begin_clone_from_url(format!("https://{key}"), ctx);
                 }
                 None => {
-                    self.show_error_notice("Tasks", format!("Open or select a project first, then start {} again.", item.key), ctx);
+                    self.show_error_notice(
+                        "Tasks",
+                        format!(
+                            "Open or select a project first, then start {} again.",
+                            item.key
+                        ),
+                        ctx,
+                    );
                 }
             }
             return;
@@ -242,8 +278,7 @@ impl WorkspaceView {
     /// The open checkout matching a tracker item's repository, if its
     /// address names one.
     fn root_for_tracker_item(&self, item: &TrackerItem) -> Option<PathBuf> {
-        dragent_tasks::item_project_key(&item.url)
-            .and_then(|key| self.root_for_project_key(&key))
+        dragent_tasks::item_project_key(&item.url).and_then(|key| self.root_for_project_key(&key))
     }
 
     /// Resume a Start that waited on a project: now that a project opened,
@@ -265,7 +300,13 @@ impl WorkspaceView {
 
     /// The workspace created from a task's prompt: link it to the task, and
     /// move a task not yet started to In progress.
-    pub(crate) fn link_started_task(&mut self, task: Task, root: &Path, branch: &str, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn link_started_task(
+        &mut self,
+        task: Task,
+        root: &Path,
+        branch: &str,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let (Some(org), _) = crate::tasks_page::signed_in(ctx) else {
             return;
         };
@@ -308,7 +349,11 @@ impl WorkspaceView {
             },
             move |view, result, ctx| {
                 if let Err(error) = result {
-                    view.show_error_notice("Tasks", format!("{} wasn't linked to its workspace: {error}", task.key), ctx);
+                    view.show_error_notice(
+                        "Tasks",
+                        format!("{} wasn't linked to its workspace: {error}", task.key),
+                        ctx,
+                    );
                 }
             },
         );
@@ -328,7 +373,9 @@ impl WorkspaceView {
         let Some(entry) = started.workspaces.get_mut(&root_key(root)) else {
             return;
         };
-        if entry.pr_url.as_deref() == Some(pr.url.as_str()) && entry.pr_state.as_deref() == Some(pr.state.as_str()) {
+        if entry.pr_url.as_deref() == Some(pr.url.as_str())
+            && entry.pr_state.as_deref() == Some(pr.state.as_str())
+        {
             return;
         }
         let (Some(org), _) = crate::tasks_page::signed_in(ctx) else {
@@ -399,11 +446,16 @@ struct Started {
 }
 
 fn started_path() -> PathBuf {
-    dragent_paths::organisation_dir().join("tasks").join("workspaces.json")
+    dragent_paths::organisation_dir()
+        .join("tasks")
+        .join("workspaces.json")
 }
 
 fn root_key(root: &Path) -> String {
-    root.canonicalize().unwrap_or_else(|_| root.to_path_buf()).to_string_lossy().into_owned()
+    root.canonicalize()
+        .unwrap_or_else(|_| root.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn load_started() -> StartedWorkspaces {
@@ -448,9 +500,7 @@ fn remember_started(root: &Path, task: &Task) {
 pub(crate) fn project_refs_for_roots(roots: &[PathBuf]) -> Vec<ProjectRef> {
     let mut out: Vec<ProjectRef> = Vec::new();
     for root in roots {
-        let Some(key) =
-            origin_url(root).and_then(|url| dragent_tasks::project_key(&url))
-        else {
+        let Some(key) = origin_url(root).and_then(|url| dragent_tasks::project_key(&url)) else {
             continue;
         };
         if out.iter().any(|known| known.key == key) {
@@ -463,11 +513,7 @@ pub(crate) fn project_refs_for_roots(roots: &[PathBuf]) -> Vec<ProjectRef> {
             .unwrap_or_else(|| key.clone());
         out.push(ProjectRef { key, label });
     }
-    out.sort_by(|a, b| {
-        a.label
-            .to_lowercase()
-            .cmp(&b.label.to_lowercase())
-    });
+    out.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
     out
 }
 
@@ -496,7 +542,11 @@ pub(crate) fn origin_url(root: &Path) -> Option<String> {
         if line.starts_with('[') {
             in_origin = line == "[remote \"origin\"]";
         } else if in_origin {
-            if let Some(url) = line.strip_prefix("url").map(str::trim).and_then(|rest| rest.strip_prefix('=')) {
+            if let Some(url) = line
+                .strip_prefix("url")
+                .map(str::trim)
+                .and_then(|rest| rest.strip_prefix('='))
+            {
                 return Some(url.trim().to_string());
             }
         }
@@ -544,7 +594,8 @@ mod tests {
 
     #[test]
     fn project_choices_sort_by_label() {
-        let base = std::env::temp_dir().join(format!("dragent-project-sort-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("dragent-project-sort-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let checkout = |name: &str| {
             let root = base.join(name);
@@ -559,19 +610,39 @@ mod tests {
         let roots = vec![checkout("zebra"), checkout("apple"), checkout("Mango")];
         let projects = project_refs_for_roots(&roots);
         let _ = std::fs::remove_dir_all(&base);
-        let labels: Vec<&str> = projects.iter().map(|project| project.label.as_str()).collect();
+        let labels: Vec<&str> = projects
+            .iter()
+            .map(|project| project.label.as_str())
+            .collect();
         assert_eq!(labels, vec!["apple", "Mango", "zebra"]);
     }
 
     #[test]
     fn a_pull_request_only_moves_its_task_forward() {
-        assert_eq!(status_after_pull_request(Status::InProgress, "open"), Some(Status::InReview));
-        assert_eq!(status_after_pull_request(Status::Todo, "merged"), Some(Status::Done));
-        assert_eq!(status_after_pull_request(Status::InReview, "open"), None, "already there");
-        assert_eq!(status_after_pull_request(Status::Done, "open"), None, "never reopened");
+        assert_eq!(
+            status_after_pull_request(Status::InProgress, "open"),
+            Some(Status::InReview)
+        );
+        assert_eq!(
+            status_after_pull_request(Status::Todo, "merged"),
+            Some(Status::Done)
+        );
+        assert_eq!(
+            status_after_pull_request(Status::InReview, "open"),
+            None,
+            "already there"
+        );
+        assert_eq!(
+            status_after_pull_request(Status::Done, "open"),
+            None,
+            "never reopened"
+        );
         assert_eq!(status_after_pull_request(Status::Canceled, "merged"), None);
         assert_eq!(status_after_pull_request(Status::InProgress, "draft"), None);
-        assert_eq!(status_after_pull_request(Status::InProgress, "closed"), None);
+        assert_eq!(
+            status_after_pull_request(Status::InProgress, "closed"),
+            None
+        );
     }
 
     #[test]
@@ -586,6 +657,9 @@ mod tests {
         let url = origin_url(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(url.as_deref(), Some("git@github.com:Acme/App.git"));
-        assert_eq!(dragent_tasks::project_key(url.as_deref().unwrap()).as_deref(), Some("github.com/acme/app"));
+        assert_eq!(
+            dragent_tasks::project_key(url.as_deref().unwrap()).as_deref(),
+            Some("github.com/acme/app")
+        );
     }
 }

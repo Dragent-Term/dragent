@@ -9,8 +9,8 @@ use crate::settings::AccountStore;
 // This module was the crate root (main.rs); bring the crate's modules into scope
 // so its bare `agent::`, `workspace::`, `root_view::`, … paths still resolve.
 use crate::{
-    agent, api, auth, automation, autoupdate, confirm, console, git_status,
-    process_ext, realtime, root_view, settings, terminal, theme, voice, workspace,
+    agent, api, auth, automation, autoupdate, confirm, console, git_status, process_ext, realtime,
+    root_view, settings, terminal, theme, voice, workspace,
 };
 
 // ── Big-allocation tracer ────────────────────────────────────────────────────
@@ -108,10 +108,9 @@ static GLOBAL: big_alloc_trace::TracingAlloc = big_alloc_trace::TracingAlloc;
 fn parse_join_url(url: &str) -> Option<(String, String)> {
     let parsed = url::Url::parse(url).ok()?;
     let scheme = parsed.scheme();
-    let is_deep_link =
-        parsed.host_str() == Some("join") && scheme == dragent_paths::url_scheme();
-    let is_web =
-        (scheme == "https" || scheme == "http") && parsed.path().trim_end_matches('/').ends_with("/join");
+    let is_deep_link = parsed.host_str() == Some("join") && scheme == dragent_paths::url_scheme();
+    let is_web = (scheme == "https" || scheme == "http")
+        && parsed.path().trim_end_matches('/').ends_with("/join");
     if !(is_deep_link || is_web) {
         return None;
     }
@@ -557,15 +556,21 @@ pub fn run() -> Result<()> {
     callbacks.on_notification_clicked = Some(Box::new(|response, ctx| {
         let Some(action) = response.data().and_then(|data| {
             crate::automations::run_id_from_alert(data)
-                .map(|run_id| crate::workspace::WorkspaceAction::OpenAutomationRun(run_id.to_string()))
+                .map(|run_id| {
+                    crate::workspace::WorkspaceAction::OpenAutomationRun(run_id.to_string())
+                })
                 .or_else(|| {
-                    crate::teams::team_from_alert(data).map(|team| crate::workspace::WorkspaceAction::OpenTeams {
-                        team: Some(team.to_string()),
+                    crate::teams::team_from_alert(data).map(|team| {
+                        crate::workspace::WorkspaceAction::OpenTeams {
+                            team: Some(team.to_string()),
+                        }
                     })
                 })
                 .or_else(|| {
                     crate::notifications::pane_from_alert(data).map(|pane| {
-                        crate::workspace::WorkspaceAction::OpenAgentPane { pane: pane.to_string() }
+                        crate::workspace::WorkspaceAction::OpenAgentPane {
+                            pane: pane.to_string(),
+                        }
                     })
                 })
         }) else {
@@ -714,8 +719,7 @@ mod tests {
     #[test]
     fn join_links_parse_per_edition_but_web_links_parse_for_both() {
         let scheme = dragent_paths::url_scheme();
-        let own =
-            format!("{scheme}://join?session=abc&secret=xyz");
+        let own = format!("{scheme}://join?session=abc&secret=xyz");
         assert_eq!(
             parse_join_url(&own),
             Some(("abc".to_string(), "xyz".to_string()))

@@ -159,9 +159,13 @@ pub(crate) fn render_project_search_file_header(
                     crate::theme::scaled(11.0),
                 ))
                 .with_child(
-                    Text::new("Open File".to_string(), ui, crate::theme::type_scale::caption())
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        "Open File".to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .finish(),
         )
@@ -185,8 +189,13 @@ pub(crate) fn render_project_search_file_header(
     })
     .finish();
 
-    let identity =
-        render_search_file_identity(filename, parent, mono, crate::theme::type_scale::body(), theme);
+    let identity = render_search_file_identity(
+        filename,
+        parent,
+        mono,
+        crate::theme::type_scale::body(),
+        theme,
+    );
     let header = Container::new(
         Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
@@ -204,9 +213,13 @@ pub(crate) fn render_project_search_file_header(
             .with_child(identity)
             .with_child(
                 Container::new(
-                    Text::new(hit_count.to_string(), ui, crate::theme::type_scale::caption())
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        hit_count.to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_padding_left(crate::theme::scaled(6.0))
                 .with_padding_right(crate::theme::scaled(6.0))

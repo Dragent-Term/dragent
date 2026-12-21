@@ -133,7 +133,11 @@ pub fn encode(keystroke: &Keystroke, mode: TermMode, info: &KittyKeyInfo) -> Kit
             }
             // Lock modifiers are reported for text keys only under
             // report-all-as-escape.
-            let report_bits = if all_as_escape { bits } else { bits & !LOCK_BITS };
+            let report_bits = if all_as_escape {
+                bits
+            } else {
+                bits & !LOCK_BITS
+            };
             let shifted_code = if alternate && keystroke.shift {
                 info.alternate_key.or_else(|| shifted.map(|c| c as u32))
             } else {
@@ -144,14 +148,12 @@ pub fn encode(keystroke: &Keystroke, mode: TermMode, info: &KittyKeyInfo) -> Kit
             } else {
                 None
             };
-            let text_codes = if associated_text
-                && all_as_escape
-                && info.event_type == KittyEventType::Press
-            {
-                associated_text_codes(info, text)
-            } else {
-                None
-            };
+            let text_codes =
+                if associated_text && all_as_escape && info.event_type == KittyEventType::Press {
+                    associated_text_codes(info, text)
+                } else {
+                    None
+                };
             KittyOutcome::Encoded(build_csi_u(
                 base as u32,
                 shifted_code,
@@ -168,7 +170,15 @@ pub fn encode(keystroke: &Keystroke, mode: TermMode, info: &KittyKeyInfo) -> Kit
             if !(all_as_escape || disambiguate || non_press) {
                 return KittyOutcome::Legacy;
             }
-            KittyOutcome::Encoded(build_csi_u(27, None, None, bits, bits != 0, event_field, None))
+            KittyOutcome::Encoded(build_csi_u(
+                27,
+                None,
+                None,
+                bits,
+                bits != 0,
+                event_field,
+                None,
+            ))
         }
         Class::Special(code) => {
             // Enter/Tab/Backspace keep their legacy bytes unmodified;
@@ -177,7 +187,15 @@ pub fn encode(keystroke: &Keystroke, mode: TermMode, info: &KittyKeyInfo) -> Kit
             if !(all_as_escape || non_press || (disambiguate && bits & !LOCK_BITS != 0)) {
                 return KittyOutcome::Legacy;
             }
-            KittyOutcome::Encoded(build_csi_u(code, None, None, bits, bits != 0, event_field, None))
+            KittyOutcome::Encoded(build_csi_u(
+                code,
+                None,
+                None,
+                bits,
+                bits != 0,
+                event_field,
+                None,
+            ))
         }
         Class::Letter(letter) => {
             if !(disambiguate || all_as_escape || event_field.is_some()) {
@@ -375,9 +393,7 @@ fn classify(key: &str, shift: bool) -> Option<Class> {
         "media_track_next" => return Some(Class::Functional(57435)),
         "media_track_previous" => return Some(Class::Functional(57436)),
         "media_record" => return Some(Class::Functional(57437)),
-        "lower_volume" | "volume_down" | "lowervolume" => {
-            return Some(Class::Functional(57438))
-        }
+        "lower_volume" | "volume_down" | "lowervolume" => return Some(Class::Functional(57438)),
         "raise_volume" | "volume_up" | "raisevolume" => return Some(Class::Functional(57439)),
         "mute_volume" | "mutevolume" | "mute" => return Some(Class::Functional(57440)),
         _ => {}

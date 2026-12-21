@@ -9,7 +9,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::agent_recovery::HookKind;
-use crate::agent_sessions::{directory, quote, write_atomic, AgentSession, HOOK_ARG, HOOK_TIMEOUT_SECS};
+use crate::agent_sessions::{
+    directory, quote, write_atomic, AgentSession, HOOK_ARG, HOOK_TIMEOUT_SECS,
+};
 use crate::agent_user_hooks;
 
 /// Claude Code's `--mcp-config` value adding Dragent's tools bridge.
@@ -187,9 +189,13 @@ const CODEX_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 /// unknown/invalid configuration field: the launch would die on it at once.
 pub(crate) fn config_rejection_in(output: &str) -> bool {
     let lower = output.to_ascii_lowercase();
-    ["unknown configuration field", "for -c/--config", "invalid configuration"]
-        .iter()
-        .any(|needle| lower.contains(needle))
+    [
+        "unknown configuration field",
+        "for -c/--config",
+        "invalid configuration",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
 }
 
 /// The probe invocation: Dragent's generated `-c` overrides against a Codex

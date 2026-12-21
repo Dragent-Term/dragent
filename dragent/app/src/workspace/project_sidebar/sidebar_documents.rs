@@ -102,11 +102,15 @@ pub(crate) fn render_document_breadcrumb(
                 crate::theme::scaled(12.0),
             ))
             .with_child(
-                Text::new(diff.title.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                    .with_color(theme.main_text())
-                    .with_clip(ClipConfig::ellipsis())
-                    .soft_wrap(false)
-                    .finish(),
+                Text::new(
+                    diff.title.clone(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.main_text())
+                .with_clip(ClipConfig::ellipsis())
+                .soft_wrap(false)
+                .finish(),
             )
             .finish();
     }
@@ -142,11 +146,15 @@ pub(crate) fn render_document_breadcrumb(
         .with_child(
             Shrinkable::new(
                 1.0,
-                Text::new(parent, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                    .with_color(theme.sub_text())
-                    .soft_wrap(false)
-                    .with_clip(ClipConfig::ellipsis())
-                    .finish(),
+                Text::new(
+                    parent,
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .soft_wrap(false)
+                .with_clip(ClipConfig::ellipsis())
+                .finish(),
             )
             .finish(),
         )
@@ -154,11 +162,15 @@ pub(crate) fn render_document_breadcrumb(
         .with_child(
             Shrinkable::new(
                 1.0,
-                Text::new(file_name, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                    .with_color(theme.main_text())
-                    .soft_wrap(false)
-                    .with_clip(ClipConfig::ellipsis())
-                    .finish(),
+                Text::new(
+                    file_name,
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.main_text())
+                .soft_wrap(false)
+                .with_clip(ClipConfig::ellipsis())
+                .finish(),
             )
             .finish(),
         )
@@ -238,14 +250,18 @@ pub(crate) fn render_buffer_search_bar(
         .with_child(
             ConstrainedBox::new(
                 Align::new(
-                    Text::new(status, crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
-                        .soft_wrap(false)
-                        .with_color(if view.buffer_search_error.is_some() {
-                            theme.ui_red()
-                        } else {
-                            theme.sub_text()
-                        })
-                        .finish(),
+                    Text::new(
+                        status,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::caption(),
+                    )
+                    .soft_wrap(false)
+                    .with_color(if view.buffer_search_error.is_some() {
+                        theme.ui_red()
+                    } else {
+                        theme.sub_text()
+                    })
+                    .finish(),
                 )
                 .finish(),
             )

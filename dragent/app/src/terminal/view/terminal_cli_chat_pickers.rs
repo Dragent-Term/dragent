@@ -6,12 +6,14 @@ use warpui::r#async::Timer;
 use warpui::{AppContext, ViewContext};
 
 impl TerminalView {
-
     /// The model selector's list for the CLI's own session: what it runs
     /// now and the models it can run. Claude Code switches live with its
     /// `/model`; every other agent is started again on the same
     /// conversation with its model flag (between turns).
-    pub(crate) fn cli_model_picker<C: warpui::ReadModel>(&self, ctx: &C) -> Option<dragent_acp::Picker> {
+    pub(crate) fn cli_model_picker<C: warpui::ReadModel>(
+        &self,
+        ctx: &C,
+    ) -> Option<dragent_acp::Picker> {
         if self.acp_chat.is_some() || !self.showing_cli_chat(ctx) {
             return None;
         }
@@ -21,9 +23,19 @@ impl TerminalView {
             let current = self
                 .cli_chat_model_pick
                 .clone()
-                .or_else(|| self.cli_chat.as_ref()?.model.as_deref().map(|m| claude_choice_for(&choices, m)))
+                .or_else(|| {
+                    self.cli_chat
+                        .as_ref()?
+                        .model
+                        .as_deref()
+                        .map(|m| claude_choice_for(&choices, m))
+                })
                 .unwrap_or_else(|| "default".into());
-            return Some(dragent_acp::Picker { current, choices, via: dragent_acp::SetVia::Model });
+            return Some(dragent_acp::Picker {
+                current,
+                choices,
+                via: dragent_acp::SetVia::Model,
+            });
         }
         if !super::agent_launch_choices::takes_model(&provider) {
             return None;
@@ -37,7 +49,11 @@ impl TerminalView {
             .clone()
             .or(launched)
             .unwrap_or_else(|| "default".into());
-        Some(dragent_acp::Picker { current, choices, via: dragent_acp::SetVia::Model })
+        Some(dragent_acp::Picker {
+            current,
+            choices,
+            via: dragent_acp::SetVia::Model,
+        })
     }
 
     /// The agent's screen as plain text (what it shows right now).
@@ -52,7 +68,11 @@ impl TerminalView {
                 } else {
                     core.active_emulator().grid().screen_styled_lines()
                 };
-                lines.iter().map(|line| line.plain_text()).collect::<Vec<_>>().join("\n")
+                lines
+                    .iter()
+                    .map(|line| line.plain_text())
+                    .collect::<Vec<_>>()
+                    .join("\n")
             })
         })
     }
@@ -63,7 +83,12 @@ impl TerminalView {
     /// a restart with `--model` can't change it.) Nothing is typed unless
     /// OpenCode's list is on screen: typed into its prompt instead, the name
     /// would be sent as a message.
-    pub(crate) fn switch_opencode_model(&mut self, id: String, name: String, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn switch_opencode_model(
+        &mut self,
+        id: String,
+        name: String,
+        ctx: &mut ViewContext<Self>,
+    ) {
         if self.cli_chat_busy(ctx) {
             self.show_chat_notice("Wait until it finishes, then pick again.".into(), ctx);
             return;
@@ -76,23 +101,34 @@ impl TerminalView {
             view.manager.writer().write(b"\r");
         });
         // Wait for the list (up to ~3 s), then filter it by name and pick.
-        fn when_open(view: &mut TerminalView, name: String, tries: u32, ctx: &mut ViewContext<TerminalView>) {
+        fn when_open(
+            view: &mut TerminalView,
+            name: String,
+            tries: u32,
+            ctx: &mut ViewContext<TerminalView>,
+        ) {
             if view.agent_screen_text(ctx).contains("Select model") {
                 view.manager.writer().write(name.as_bytes());
                 ctx.spawn(Timer::after(Duration::from_millis(450)), |view, _, ctx| {
                     view.manager.writer().write(b"\r");
                     // A model with variants opens a second list next.
-                    ctx.spawn(Timer::after(Duration::from_millis(300)), |view, _, ctx| settle(view, 10, ctx));
+                    ctx.spawn(Timer::after(Duration::from_millis(300)), |view, _, ctx| {
+                        settle(view, 10, ctx)
+                    });
                 });
                 return;
             }
             if tries == 0 {
-                view.show_chat_notice("OpenCode didn't open its model list; nothing was changed.".into(), ctx);
+                view.show_chat_notice(
+                    "OpenCode didn't open its model list; nothing was changed.".into(),
+                    ctx,
+                );
                 return;
             }
-            ctx.spawn(Timer::after(Duration::from_millis(200)), move |view, _, ctx| {
-                when_open(view, name, tries - 1, ctx)
-            });
+            ctx.spawn(
+                Timer::after(Duration::from_millis(200)),
+                move |view, _, ctx| when_open(view, name, tries - 1, ctx),
+            );
         }
         // After the pick: a model with variants asks which one in a second
         // list. Take its Default (typed as the filter, so the right row is
@@ -104,7 +140,9 @@ impl TerminalView {
                 view.manager.writer().write(b"Default");
                 ctx.spawn(Timer::after(Duration::from_millis(400)), |view, _, ctx| {
                     view.manager.writer().write(b"\r");
-                    ctx.spawn(Timer::after(Duration::from_millis(500)), |view, _, ctx| close_leftover(view, ctx));
+                    ctx.spawn(Timer::after(Duration::from_millis(500)), |view, _, ctx| {
+                        close_leftover(view, ctx)
+                    });
                 });
                 return;
             }
@@ -112,16 +150,25 @@ impl TerminalView {
                 close_leftover(view, ctx);
                 return;
             }
-            ctx.spawn(Timer::after(Duration::from_millis(200)), move |view, _, ctx| settle(view, tries - 1, ctx));
+            ctx.spawn(
+                Timer::after(Duration::from_millis(200)),
+                move |view, _, ctx| settle(view, tries - 1, ctx),
+            );
         }
         fn close_leftover(view: &mut TerminalView, ctx: &mut ViewContext<TerminalView>) {
             let screen = view.agent_screen_text(ctx);
             if screen.contains("Select model") || screen.contains("Select variant") {
                 view.manager.writer().write(b"\x1b");
-                view.show_chat_notice("OpenCode's list didn't take the pick; it was closed. Try again.".into(), ctx);
+                view.show_chat_notice(
+                    "OpenCode's list didn't take the pick; it was closed. Try again.".into(),
+                    ctx,
+                );
             }
         }
-        ctx.spawn(Timer::after(Duration::from_millis(400)), move |view, _, ctx| when_open(view, name, 14, ctx));
+        ctx.spawn(
+            Timer::after(Duration::from_millis(400)),
+            move |view, _, ctx| when_open(view, name, 14, ctx),
+        );
         ctx.notify();
     }
 
@@ -140,8 +187,17 @@ impl TerminalView {
             view.manager.writer().write(b"\r");
         });
         // OpenCode's list names its first row "Default".
-        let typed = if level == "default" { "Default".to_string() } else { level };
-        fn when_open(view: &mut TerminalView, typed: String, tries: u32, ctx: &mut ViewContext<TerminalView>) {
+        let typed = if level == "default" {
+            "Default".to_string()
+        } else {
+            level
+        };
+        fn when_open(
+            view: &mut TerminalView,
+            typed: String,
+            tries: u32,
+            ctx: &mut ViewContext<TerminalView>,
+        ) {
             if view.agent_screen_text(ctx).contains("Select variant") {
                 view.manager.writer().write(typed.as_bytes());
                 ctx.spawn(Timer::after(Duration::from_millis(400)), |view, _, ctx| {
@@ -149,7 +205,11 @@ impl TerminalView {
                     ctx.spawn(Timer::after(Duration::from_millis(600)), |view, _, ctx| {
                         if view.agent_screen_text(ctx).contains("Select variant") {
                             view.manager.writer().write(b"\x1b");
-                            view.show_chat_notice("OpenCode's list didn't take the pick; it was closed. Try again.".into(), ctx);
+                            view.show_chat_notice(
+                                "OpenCode's list didn't take the pick; it was closed. Try again."
+                                    .into(),
+                                ctx,
+                            );
                         }
                     });
                 });
@@ -157,14 +217,21 @@ impl TerminalView {
             }
             if tries == 0 {
                 view.cli_chat_effort_pick = None;
-                view.show_chat_notice("OpenCode didn't open its variant list; nothing was changed.".into(), ctx);
+                view.show_chat_notice(
+                    "OpenCode didn't open its variant list; nothing was changed.".into(),
+                    ctx,
+                );
                 return;
             }
-            ctx.spawn(Timer::after(Duration::from_millis(200)), move |view, _, ctx| {
-                when_open(view, typed, tries - 1, ctx)
-            });
+            ctx.spawn(
+                Timer::after(Duration::from_millis(200)),
+                move |view, _, ctx| when_open(view, typed, tries - 1, ctx),
+            );
         }
-        ctx.spawn(Timer::after(Duration::from_millis(400)), move |view, _, ctx| when_open(view, typed, 14, ctx));
+        ctx.spawn(
+            Timer::after(Duration::from_millis(400)),
+            move |view, _, ctx| when_open(view, typed, 14, ctx),
+        );
         ctx.notify();
     }
 
@@ -185,7 +252,10 @@ impl TerminalView {
                     .and_then(|record| record.resume_options);
                 *self.cli_launch_options.borrow_mut() = Some((std::time::Instant::now(), options));
             }
-            self.cli_launch_options.borrow().as_ref().and_then(|(_, options)| options.clone())
+            self.cli_launch_options
+                .borrow()
+                .as_ref()
+                .and_then(|(_, options)| options.clone())
         }
         #[cfg(target_family = "wasm")]
         None
@@ -196,7 +266,10 @@ impl TerminalView {
     pub(crate) fn chat_access<C: warpui::ReadModel>(
         &self,
         ctx: &C,
-    ) -> Option<(Vec<super::agent_launch_choices::Access>, super::agent_launch_choices::Access)> {
+    ) -> Option<(
+        Vec<super::agent_launch_choices::Access>,
+        super::agent_launch_choices::Access,
+    )> {
         use super::agent_launch_choices::{access_levels, current_access, Access};
         if self.acp_chat.is_some() || !self.showing_cli_chat(ctx) {
             return None;
@@ -235,12 +308,16 @@ impl TerminalView {
                 label: level.label().to_string(),
                 subtitle: level.subtitle().to_string(),
                 selected: *level == current,
-                action: TerminalAction::ChatAccessPicked { access: level.id().to_string() },
-                then: (*level != current).then(|| crate::workspace::WorkspaceAction::RelaunchAgentWith {
-                    pane_uuid: self.pane_uuid,
-                    access: Some(level.id().to_string()),
-                    model: None,
-                    effort: None,
+                action: TerminalAction::ChatAccessPicked {
+                    access: level.id().to_string(),
+                },
+                then: (*level != current).then(|| {
+                    crate::workspace::WorkspaceAction::RelaunchAgentWith {
+                        pane_uuid: self.pane_uuid,
+                        access: Some(level.id().to_string()),
+                        model: None,
+                        effort: None,
+                    }
                 }),
             })
             .collect();
@@ -253,41 +330,71 @@ impl TerminalView {
     /// effort (the agent restarted on the same conversation with its flag).
     /// `None` for an agent without one (Gemini, Qwen; Cursor's effort is in
     /// its model names).
-    pub(crate) fn cli_effort_picker<C: warpui::ReadModel>(&self, ctx: &C) -> Option<dragent_acp::Picker> {
+    pub(crate) fn cli_effort_picker<C: warpui::ReadModel>(
+        &self,
+        ctx: &C,
+    ) -> Option<dragent_acp::Picker> {
         let models = self.cli_model_picker(ctx)?;
         let provider = self.cli_chat_provider(ctx)?;
-        let choice = |id: &str| dragent_acp::Choice { id: id.into(), name: id.into(), description: None };
+        let choice = |id: &str| dragent_acp::Choice {
+            id: id.into(),
+            name: id.into(),
+            description: None,
+        };
         let (choices, current) = match provider.as_str() {
-            "claude" => (known_efforts("claude")?, self.cli_chat_effort_pick.clone().unwrap_or_default()),
+            "claude" => (
+                known_efforts("claude")?,
+                self.cli_chat_effort_pick.clone().unwrap_or_default(),
+            ),
             "opencode" => {
                 let variants = crate::teams::live_models::variants("opencode", &models.current)?;
                 let mut choices = vec![choice("default")];
                 choices.extend(variants.iter().map(|v| choice(v)));
-                (choices, self.cli_chat_effort_pick.clone().unwrap_or_else(|| "default".into()))
+                (
+                    choices,
+                    self.cli_chat_effort_pick
+                        .clone()
+                        .unwrap_or_else(|| "default".into()),
+                )
             }
             "codex" | "copilot" => {
                 let levels = super::agent_launch_choices::effort_levels(&provider)?;
-                let launched = self
-                    .cli_launch_options()
-                    .and_then(|options| super::agent_launch_choices::current_effort(&provider, &options));
+                let launched = self.cli_launch_options().and_then(|options| {
+                    super::agent_launch_choices::current_effort(&provider, &options)
+                });
                 let mut choices = vec![choice("default")];
                 choices.extend(levels.iter().map(|level| choice(level)));
-                let current = self.cli_chat_effort_pick.clone().or(launched).unwrap_or_else(|| "default".into());
+                let current = self
+                    .cli_chat_effort_pick
+                    .clone()
+                    .or(launched)
+                    .unwrap_or_else(|| "default".into());
                 (choices, current)
             }
             _ => return None,
         };
-        Some(dragent_acp::Picker { current, choices, via: dragent_acp::SetVia::ConfigOption("effort".into()) })
+        Some(dragent_acp::Picker {
+            current,
+            choices,
+            via: dragent_acp::SetVia::ConfigOption("effort".into()),
+        })
     }
 
     /// The effort picker in the chat, however the chat runs.
-    pub(crate) fn chat_effort_picker<C: warpui::ReadModel>(&self, ctx: &C) -> Option<dragent_acp::Picker> {
-        self.acp_effort_picker(ctx).or_else(|| self.cli_effort_picker(ctx))
+    pub(crate) fn chat_effort_picker<C: warpui::ReadModel>(
+        &self,
+        ctx: &C,
+    ) -> Option<dragent_acp::Picker> {
+        self.acp_effort_picker(ctx)
+            .or_else(|| self.cli_effort_picker(ctx))
     }
 
     /// Set the chat agent's effort, however the chat runs.
     pub(crate) fn set_chat_effort(&mut self, level: String, ctx: &mut ViewContext<Self>) {
-        if self.chat_effort_picker(ctx).is_some_and(|picker| picker.current == level) {
+        if self
+            .chat_effort_picker(ctx)
+            .is_some_and(|picker| picker.current == level)
+        {
             return;
         }
         if self.acp_effort_picker(ctx).is_some() {
@@ -300,12 +407,14 @@ impl TerminalView {
                     // Codex, Copilot: started again with the effort flag.
                     self.cli_chat_effort_pick = Some(level.clone());
                     self.model_menu_open = false;
-                    ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::RelaunchAgentWith {
-                        pane_uuid: self.pane_uuid,
-                        access: None,
-                        model: None,
-                        effort: Some(level),
-                    });
+                    ctx.dispatch_typed_action_deferred(
+                        crate::workspace::WorkspaceAction::RelaunchAgentWith {
+                            pane_uuid: self.pane_uuid,
+                            access: None,
+                            model: None,
+                            effort: Some(level),
+                        },
+                    );
                     ctx.notify();
                 }
                 None => {}
@@ -328,7 +437,9 @@ impl TerminalView {
         }
         // Each stop sits in the middle of an equal share of the track.
         let share = track.width() / stops as f32;
-        let index = ((x - track.min_x()) / share).floor().clamp(0.0, (stops - 1) as f32) as usize;
+        let index = ((x - track.min_x()) / share)
+            .floor()
+            .clamp(0.0, (stops - 1) as f32) as usize;
         Some(picker.choices[index].id.clone())
     }
 
@@ -336,8 +447,14 @@ impl TerminalView {
     /// `/effort <level>` at its prompt and press Enter.
     pub(crate) fn switch_cli_effort(&mut self, level: String, ctx: &mut ViewContext<Self>) {
         self.cli_chat_effort_pick = Some(level.clone());
-        self.manager.writer().write(format!("/effort {level}").as_bytes());
-        let delay = self.active_ai_tool(ctx).map(|t| t.submit_cr_delay_ms()).unwrap_or(160).max(300);
+        self.manager
+            .writer()
+            .write(format!("/effort {level}").as_bytes());
+        let delay = self
+            .active_ai_tool(ctx)
+            .map(|t| t.submit_cr_delay_ms())
+            .unwrap_or(160)
+            .max(300);
         ctx.spawn(Timer::after(Duration::from_millis(delay)), |view, _, _| {
             view.manager.writer().write(b"\r");
         });
@@ -345,8 +462,12 @@ impl TerminalView {
     }
 
     /// The model selector's list in the chat, however the chat runs.
-    pub(crate) fn chat_model_picker<C: warpui::ReadModel>(&self, ctx: &C) -> Option<dragent_acp::Picker> {
-        self.acp_model_picker(ctx).or_else(|| self.cli_model_picker(ctx))
+    pub(crate) fn chat_model_picker<C: warpui::ReadModel>(
+        &self,
+        ctx: &C,
+    ) -> Option<dragent_acp::Picker> {
+        self.acp_model_picker(ctx)
+            .or_else(|| self.cli_model_picker(ctx))
     }
 
     /// Switch the CLI's own session to model `id`, the way you would: type
@@ -354,8 +475,14 @@ impl TerminalView {
     /// it as the default for new sessions, as when you type it yourself.)
     pub(crate) fn switch_cli_model(&mut self, id: String, ctx: &mut ViewContext<Self>) {
         self.cli_chat_model_pick = Some(id.clone());
-        self.manager.writer().write(format!("/model {id}").as_bytes());
-        let delay = self.active_ai_tool(ctx).map(|t| t.submit_cr_delay_ms()).unwrap_or(160).max(300);
+        self.manager
+            .writer()
+            .write(format!("/model {id}").as_bytes());
+        let delay = self
+            .active_ai_tool(ctx)
+            .map(|t| t.submit_cr_delay_ms())
+            .unwrap_or(160)
+            .max(300);
         ctx.spawn(Timer::after(Duration::from_millis(delay)), |view, _, _| {
             view.manager.writer().write(b"\r");
         });
@@ -374,13 +501,18 @@ impl TerminalView {
                 return;
             }
             if tries > 0 {
-                ctx.spawn(Timer::after(Duration::from_millis(250)), move |view, _, ctx| confirm(view, tries - 1, ctx));
+                ctx.spawn(
+                    Timer::after(Duration::from_millis(250)),
+                    move |view, _, ctx| confirm(view, tries - 1, ctx),
+                );
             }
         }
-        ctx.spawn(Timer::after(Duration::from_millis(delay as u64 + 300)), |view, _, ctx| confirm(view, 16, ctx));
+        ctx.spawn(
+            Timer::after(Duration::from_millis(delay as u64 + 300)),
+            |view, _, ctx| confirm(view, 16, ctx),
+        );
         ctx.notify();
     }
-
 }
 
 /// Claude Code's models, listed once per run by asking a throwaway
@@ -411,7 +543,8 @@ pub(super) fn last_claude_model(path: &std::path::Path) -> Option<String> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(len.saturating_sub(512 * 1024))).ok()?;
+    file.seek(SeekFrom::Start(len.saturating_sub(512 * 1024)))
+        .ok()?;
     let mut tail = Vec::new();
     file.read_to_end(&mut tail).ok()?;
     let tail = String::from_utf8_lossy(&tail);
@@ -426,15 +559,33 @@ mod model_tests {
     use super::*;
 
     fn choices(ids: &[&str]) -> Vec<dragent_acp::Choice> {
-        ids.iter().map(|id| dragent_acp::Choice { id: id.to_string(), name: id.to_string(), description: None }).collect()
+        ids.iter()
+            .map(|id| dragent_acp::Choice {
+                id: id.to_string(),
+                name: id.to_string(),
+                description: None,
+            })
+            .collect()
     }
 
     #[test]
     fn a_replys_model_maps_to_its_listed_choice() {
         let list = choices(&["default", "opus", "sonnet", "haiku", "claude-sonnet-5"]);
-        assert_eq!(claude_choice_for(&list, "claude-opus-5-5"), "opus", "the family's alias");
-        assert_eq!(claude_choice_for(&list, "claude-sonnet-5"), "claude-sonnet-5", "listed as itself");
-        assert_eq!(claude_choice_for(&list, "claude-mystery-1"), "claude-mystery-1", "unknown: as it is");
+        assert_eq!(
+            claude_choice_for(&list, "claude-opus-5-5"),
+            "opus",
+            "the family's alias"
+        );
+        assert_eq!(
+            claude_choice_for(&list, "claude-sonnet-5"),
+            "claude-sonnet-5",
+            "listed as itself"
+        );
+        assert_eq!(
+            claude_choice_for(&list, "claude-mystery-1"),
+            "claude-mystery-1",
+            "unknown: as it is"
+        );
     }
 
     #[test]
@@ -445,7 +596,10 @@ mod model_tests {
             "{\"message\":{\"model\":\"claude-opus-5-5\"}}\n{\"type\":\"user\"}\n{\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"m\"}}\n",
         )
         .unwrap();
-        assert_eq!(last_claude_model(&path).as_deref(), Some("claude-haiku-5-5"));
+        assert_eq!(
+            last_claude_model(&path).as_deref(),
+            Some("claude-haiku-5-5")
+        );
         std::fs::remove_file(&path).ok();
     }
 }

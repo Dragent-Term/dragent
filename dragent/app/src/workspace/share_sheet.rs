@@ -317,9 +317,13 @@ fn stop_footer(theme: &Theme, ui: FamilyId, id: EntityId, states: &States) -> Bo
                     .with_spacing(7.0)
                     .with_child(render_icon(AppIcon::XClose, red, 14.0))
                     .with_child(
-                        Text::new("Stop sharing".to_string(), ui, crate::theme::type_scale::body())
-                            .with_color(red)
-                            .finish(),
+                        Text::new(
+                            "Stop sharing".to_string(),
+                            ui,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(red)
+                        .finish(),
                     )
                     .finish(),
             )
@@ -357,9 +361,13 @@ fn error_banner(err: &str, theme: &Theme, ui: FamilyId) -> Box<dyn Element> {
             .with_child(render_icon(AppIcon::Info, red, 15.0))
             .with_child(Box::new(Expanded::new(
                 1.0,
-                Text::new(format!("Couldn't start sharing — {err}"), ui, crate::theme::type_scale::body())
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    format!("Couldn't start sharing — {err}"),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )))
             .finish(),
     )
@@ -434,9 +442,13 @@ fn access_section(
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(14.0)
         .with_child(
-            Text::new("Who has access".to_string(), ui, crate::theme::type_scale::body())
-                .with_color(theme.disabled_text())
-                .finish(),
+            Text::new(
+                "Who has access".to_string(),
+                ui,
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.disabled_text())
+            .finish(),
         )
         .with_child(anyone_row(snap, theme, ui, id, states));
 
@@ -460,9 +472,13 @@ fn anyone_row(
         .with_child(icon_slot(AppIcon::Eye, theme.sub_text()))
         .with_child(Box::new(Expanded::new(
             1.0,
-            Text::new("Anyone with the link".to_string(), ui, crate::theme::type_scale::large())
-                .with_color(theme.main_text())
-                .finish(),
+            Text::new(
+                "Anyone with the link".to_string(),
+                ui,
+                crate::theme::type_scale::large(),
+            )
+            .with_color(theme.main_text())
+            .finish(),
         )))
         // Changing link access revokes the old link and issues a new one — two
         // round trips, the slowest control in this sheet. Show that it is working
@@ -626,9 +642,13 @@ fn participant_row(
 
     let access: Box<dyn Element> = if p.is_host {
         Container::new(
-            Text::new("Full access".to_string(), ui, crate::theme::type_scale::body())
-                .with_color(theme.disabled_text())
-                .finish(),
+            Text::new(
+                "Full access".to_string(),
+                ui,
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.disabled_text())
+            .finish(),
         )
         .with_padding_left(8.0)
         .with_padding_right(8.0)
@@ -1186,9 +1206,13 @@ pub fn render_qr_sheet(
         .with_child(Box::new(Expanded::new(
             1.0,
             Align::new(
-                Text::new("Share session QR code".to_string(), ui, crate::theme::type_scale::heading())
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    "Share session QR code".to_string(),
+                    ui,
+                    crate::theme::type_scale::heading(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .finish(),
         )))

@@ -109,7 +109,11 @@ pub(crate) struct RailUsage {
 impl RailUsage {
     /// SavePosition tag of this ring; its hover card anchors to it.
     pub(crate) fn tag(&self) -> String {
-        format!("app_rail_usage_{}_{}", self.agent.command_key(), self.account)
+        format!(
+            "app_rail_usage_{}_{}",
+            self.agent.command_key(),
+            self.account
+        )
     }
 
     fn double(&self) -> bool {
@@ -119,7 +123,11 @@ impl RailUsage {
 
 /// How far the ring sits inside its square button, on each side.
 pub(crate) fn ring_inset(ring: &RailUsage) -> f32 {
-    let diameter = if ring.double() { RING_DOUBLE } else { RING_SINGLE };
+    let diameter = if ring.double() {
+        RING_DOUBLE
+    } else {
+        RING_SINGLE
+    };
     (BOTTOM_BUTTON_SIZE - diameter) / 2.0
 }
 
@@ -169,13 +177,18 @@ pub(crate) struct RailUpdate {
 impl RailUpdate {
     /// Nothing to show.
     pub(crate) fn idle() -> Self {
-        Self { state: crate::autoupdate::UpdateState::Idle, clock_ms: 0, updated_elapsed: None }
+        Self {
+            state: crate::autoupdate::UpdateState::Idle,
+            clock_ms: 0,
+            updated_elapsed: None,
+        }
     }
 
     /// The live state, read from the updater.
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
     pub(crate) fn live() -> Self {
-        static START: once_cell::sync::Lazy<std::time::Instant> = once_cell::sync::Lazy::new(std::time::Instant::now);
+        static START: once_cell::sync::Lazy<std::time::Instant> =
+            once_cell::sync::Lazy::new(std::time::Instant::now);
         Self {
             state: crate::autoupdate::update_state(),
             clock_ms: START.elapsed().as_millis() as u64,
@@ -208,24 +221,25 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
         update,
     } = props;
     let enabled = cfg!(not(target_family = "wasm"));
-    let screen = |key: &str, icon: AppIcon, label: &str, action: WorkspaceAction, on: bool, count: usize| {
-        let glyph = move |color: ColorU| render_icon(icon, color, GLYPH_SIZE);
-        SavePosition::new(
-            rail_button(
-                theme,
-                ui,
-                workspace_id,
-                mouse(states, key),
-                Box::new(glyph),
-                label.to_string(),
-                on,
-                enabled.then_some(action),
-                count,
-            ),
-            key,
-        )
-        .finish()
-    };
+    let screen =
+        |key: &str, icon: AppIcon, label: &str, action: WorkspaceAction, on: bool, count: usize| {
+            let glyph = move |color: ColorU| render_icon(icon, color, GLYPH_SIZE);
+            SavePosition::new(
+                rail_button(
+                    theme,
+                    ui,
+                    workspace_id,
+                    mouse(states, key),
+                    Box::new(glyph),
+                    label.to_string(),
+                    on,
+                    enabled.then_some(action),
+                    count,
+                ),
+                key,
+            )
+            .finish()
+        };
     let top = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(BUTTON_GAP)
@@ -267,7 +281,11 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
             // has a task running; the needs-you count stays on top.
             let working_theme = *theme;
             let glyph: Box<dyn Fn(ColorU) -> Box<dyn Element>> = Box::new(move |color| {
-                let ink = if teams_working { working_theme.ui_orange() } else { color };
+                let ink = if teams_working {
+                    working_theme.ui_orange()
+                } else {
+                    color
+                };
                 let glyph = render_icon(AppIcon::Layers, ink, GLYPH_SIZE);
                 if teams_working {
                     Box::new(WorkingArc::new(
@@ -302,7 +320,14 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
         .with_spacing(BOTTOM_GAP);
     for agent in RAIL_USAGE_AGENTS {
         if let Some(ring) = usage.iter().find(|ring| ring.agent == agent) {
-            bottom = bottom.with_child(usage_button(theme, ui, workspace_id, states, ring, usage_open.as_deref()));
+            bottom = bottom.with_child(usage_button(
+                theme,
+                ui,
+                workspace_id,
+                states,
+                ring,
+                usage_open.as_deref(),
+            ));
         }
     }
     bottom = bottom.with_child(
@@ -312,7 +337,13 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
                 ui,
                 workspace_id,
                 mouse(states, RAIL_USAGE_TAG),
-                Box::new(|color| render_icon(AppIcon::Asset("icons/activity.svg"), color, BOTTOM_GLYPH_SIZE)),
+                Box::new(|color| {
+                    render_icon(
+                        AppIcon::Asset("icons/activity.svg"),
+                        color,
+                        BOTTOM_GLYPH_SIZE,
+                    )
+                }),
                 "Usage".to_string(),
                 usage_menu_open,
                 Some(WorkspaceAction::ToggleUsageMenu),
@@ -330,7 +361,13 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
                 ui,
                 workspace_id,
                 mouse(states, "rail-help"),
-                Box::new(|color| render_icon(AppIcon::Asset("icons/circle-help.svg"), color, BOTTOM_GLYPH_SIZE)),
+                Box::new(|color| {
+                    render_icon(
+                        AppIcon::Asset("icons/circle-help.svg"),
+                        color,
+                        BOTTOM_GLYPH_SIZE,
+                    )
+                }),
                 "Help".to_string(),
                 help_menu_open,
                 Some(WorkspaceAction::ToggleHelpMenu),
@@ -344,7 +381,11 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
     if let Some(button) = update_button(theme, ui, workspace_id, states, &update) {
         bottom = bottom.with_child(button);
     }
-    let org_label = if org.switching { "Switching…".to_string() } else { org.name.clone() };
+    let org_label = if org.switching {
+        "Switching…".to_string()
+    } else {
+        org.name.clone()
+    };
     let org_glyph: Box<dyn Fn(ColorU) -> Box<dyn Element>> = if org.signed_in && !org.switching {
         let theme = *theme;
         let (name, avatar_url) = org.person.clone();
@@ -352,7 +393,13 @@ pub(crate) fn render_app_rail(props: RailProps<'_>) -> Box<dyn Element> {
             super::share_sheet::avatar_sized(&name, "", &avatar_url, &theme, ui, BOTTOM_BADGE_SIZE)
         })
     } else if org.switching {
-        Box::new(|color| render_icon(AppIcon::Asset("icons/arrow-left-right.svg"), color, BOTTOM_GLYPH_SIZE))
+        Box::new(|color| {
+            render_icon(
+                AppIcon::Asset("icons/arrow-left-right.svg"),
+                color,
+                BOTTOM_GLYPH_SIZE,
+            )
+        })
     } else {
         Box::new(|color| render_icon(AppIcon::Asset("icons/user.svg"), color, BOTTOM_GLYPH_SIZE))
     };
@@ -419,7 +466,18 @@ fn rail_button(
     action: Option<WorkspaceAction>,
     count: usize,
 ) -> Box<dyn Element> {
-    rail_button_sized(theme, ui, workspace_id, mouse, glyph, label, active, action, count, BUTTON_SIZE)
+    rail_button_sized(
+        theme,
+        ui,
+        workspace_id,
+        mouse,
+        glyph,
+        label,
+        active,
+        action,
+        count,
+        BUTTON_SIZE,
+    )
 }
 
 /// [`rail_button`] at a smaller tile size (the bottom cluster).
@@ -436,7 +494,19 @@ fn rail_button_sized(
     count: usize,
     size: f32,
 ) -> Box<dyn Element> {
-    rail_button_with(theme, ui, workspace_id, mouse, glyph, label, active, action, count, None, size)
+    rail_button_with(
+        theme,
+        ui,
+        workspace_id,
+        mouse,
+        glyph,
+        label,
+        active,
+        action,
+        count,
+        None,
+        size,
+    )
 }
 
 /// [`rail_button`] that also reports hovering (and shows no name tooltip
@@ -459,7 +529,11 @@ fn rail_button_with(
     let enabled = action.is_some();
     let hoverable = Hoverable::new(mouse, move |state| {
         let lit = enabled && (state.is_hovered() || active);
-        let ink = if lit { theme.main_text() } else { theme.app_rail_icon() };
+        let ink = if lit {
+            theme.main_text()
+        } else {
+            theme.app_rail_icon()
+        };
         let tile = ConstrainedBox::new(
             Container::new(Align::new(glyph(ink)).finish())
                 .with_background_color(if lit {
@@ -488,11 +562,18 @@ fn rail_button_with(
         } else {
             tile
         };
-        rail_tooltip(tile, state.is_hovered() && !label.is_empty(), label.clone(), &theme, ui)
+        rail_tooltip(
+            tile,
+            state.is_hovered() && !label.is_empty(),
+            label.clone(),
+            &theme,
+            ui,
+        )
     });
     let hoverable = match on_hover {
-        Some(on_hover) => hoverable
-            .on_hover(move |hovered, ctx, _, _| ctx.dispatch_typed_action_for(workspace_id, on_hover(hovered))),
+        Some(on_hover) => hoverable.on_hover(move |hovered, ctx, _, _| {
+            ctx.dispatch_typed_action_for(workspace_id, on_hover(hovered))
+        }),
         None => hoverable,
     };
     match action {
@@ -527,14 +608,21 @@ fn usage_button(
         } else {
             (RING_SINGLE, RING_SINGLE_STROKE, RING_SINGLE_GLYPH)
         };
-        let image = super::project_prompt::agent_image(agent, &theme_owned, glyph_size, if failed { 0.5 } else { 1.0 });
+        let image = super::project_prompt::agent_image(
+            agent,
+            &theme_owned,
+            glyph_size,
+            if failed { 0.5 } else { 1.0 },
+        );
         let image = if alternate {
             let mut stack = Stack::new().with_child(image);
             stack.add_positioned_overlay_child(
                 ConstrainedBox::new(
                     Container::new(Empty::new().finish())
                         .with_background_color(theme_owned.accent)
-                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(ACCOUNT_DOT / 2.0)))
+                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                            ACCOUNT_DOT / 2.0,
+                        )))
                         .finish(),
                 )
                 .with_width(ACCOUNT_DOT)
@@ -551,13 +639,19 @@ fn usage_button(
         } else {
             image
         };
-        let mark = ConstrainedBox::new(Align::new(image).finish()).with_width(diameter).with_height(diameter).finish();
+        let mark = ConstrainedBox::new(Align::new(image).finish())
+            .with_width(diameter)
+            .with_height(diameter)
+            .finish();
         // Each ring shows what is LEFT of its window, in traffic-light
         // steps; a failed reading shows the bare track.
         let rings = if failed {
             vec![(0.0, theme_owned.app_rail_ring_track())]
         } else {
-            remaining.iter().map(|left| (*left, remaining_color(&theme_owned, *left))).collect()
+            remaining
+                .iter()
+                .map(|left| (*left, remaining_color(&theme_owned, *left)))
+                .collect()
         };
         Box::new(UsageRing {
             child: mark,
@@ -580,7 +674,10 @@ fn usage_button(
         open,
         Some(WorkspaceAction::OpenRailUsageSettings),
         0,
-        Some(Box::new(move |hovered| WorkspaceAction::RailUsageHover { tag: hover_tag.clone(), hovered })),
+        Some(Box::new(move |hovered| WorkspaceAction::RailUsageHover {
+            tag: hover_tag.clone(),
+            hovered,
+        })),
         BOTTOM_BUTTON_SIZE,
     );
     SavePosition::new(button, &tag).finish()
@@ -597,7 +694,12 @@ const RING_TURN_MS: u64 = 1_000;
 
 /// `color` with its alpha scaled by `alpha` (0..1).
 fn faded(color: ColorU, alpha: f32) -> ColorU {
-    ColorU::new(color.r, color.g, color.b, (color.a as f32 * alpha.clamp(0.0, 1.0)).round() as u8)
+    ColorU::new(
+        color.r,
+        color.g,
+        color.b,
+        (color.a as f32 * alpha.clamp(0.0, 1.0)).round() as u8,
+    )
 }
 
 /// A glyph with a small dot on its top-right corner.
@@ -625,7 +727,13 @@ fn with_dot(glyph: Box<dyn Element>, color: ColorU) -> Box<dyn Element> {
 
 /// A ring painted round `child` (`UPDATE_RING` across): `fraction` of it
 /// filled from `start` turns, over `track`.
-fn update_ring(child: Box<dyn Element>, fraction: f32, start: f32, color: ColorU, track: ColorU) -> Box<dyn Element> {
+fn update_ring(
+    child: Box<dyn Element>,
+    fraction: f32,
+    start: f32,
+    color: ColorU,
+    track: ColorU,
+) -> Box<dyn Element> {
     Box::new(UsageRing {
         child: ConstrainedBox::new(Align::new(child).finish())
             .with_width(UPDATE_RING)
@@ -642,33 +750,68 @@ fn update_ring(child: Box<dyn Element>, fraction: f32, start: f32, color: ColorU
 
 /// The update control's glyph for a state, in `ink` where it follows the
 /// rail's icon colour; `None` while there is nothing to show.
-pub(crate) fn update_glyph(theme: &Theme, _ui: FamilyId, update: &RailUpdate, ink: ColorU) -> Option<Box<dyn Element>> {
+pub(crate) fn update_glyph(
+    theme: &Theme,
+    _ui: FamilyId,
+    update: &RailUpdate,
+    ink: ColorU,
+) -> Option<Box<dyn Element>> {
     use crate::autoupdate::{UpdateState, UPDATED_FADE, UPDATED_SHOW};
-    let arrow = |color: ColorU| render_icon(AppIcon::Asset("icons/circle-arrow-up.svg"), color, BOTTOM_GLYPH_SIZE);
+    let arrow = |color: ColorU| {
+        render_icon(
+            AppIcon::Asset("icons/circle-arrow-up.svg"),
+            color,
+            BOTTOM_GLYPH_SIZE,
+        )
+    };
     Some(match &update.state {
         UpdateState::Idle | UpdateState::Checking => return None,
         UpdateState::Downloading { percent, .. } => match percent {
-            Some(percent) => update_ring(Empty::new().finish(), *percent as f32 / 100.0, 0.0, theme.main_text(), theme.app_rail_ring_track()),
+            Some(percent) => update_ring(
+                Empty::new().finish(),
+                *percent as f32 / 100.0,
+                0.0,
+                theme.main_text(),
+                theme.app_rail_ring_track(),
+            ),
             // No progress yet: a quarter ring turning.
             None => {
                 let turn = (update.clock_ms % RING_TURN_MS) as f32 / RING_TURN_MS as f32;
-                update_ring(Empty::new().finish(), 0.25, turn, theme.main_text(), theme.app_rail_ring_track())
+                update_ring(
+                    Empty::new().finish(),
+                    0.25,
+                    turn,
+                    theme.main_text(),
+                    theme.app_rail_ring_track(),
+                )
             }
         },
         UpdateState::Ready(_) => with_dot(arrow(ink), theme.ui_green()),
         // Restarting: an orange arc turning quickly (clicks do nothing).
         UpdateState::Installing(_) => {
             let turn = (update.clock_ms % SPIN_TURN_MS) as f32 / SPIN_TURN_MS as f32;
-            update_ring(Empty::new().finish(), 0.3, turn, theme.ui_orange(), theme.app_rail_ring_track())
+            update_ring(
+                Empty::new().finish(),
+                0.3,
+                turn,
+                theme.ui_orange(),
+                theme.app_rail_ring_track(),
+            )
         }
         UpdateState::Error(_) => arrow(theme.ui_red()),
         UpdateState::Updated(_) => {
             // A ring counts the confirmation down, then it all fades.
             let elapsed = update.updated_elapsed.unwrap_or_default();
             let left = 1.0 - (elapsed.as_secs_f32() / UPDATED_SHOW.as_secs_f32()).min(1.0);
-            let alpha = 1.0 - (elapsed.saturating_sub(UPDATED_SHOW).as_secs_f32() / UPDATED_FADE.as_secs_f32()).min(1.0);
+            let alpha = 1.0
+                - (elapsed.saturating_sub(UPDATED_SHOW).as_secs_f32() / UPDATED_FADE.as_secs_f32())
+                    .min(1.0);
             let green = faded(theme.ui_green(), alpha);
-            let check = render_icon(AppIcon::Asset("icons/circle-check.svg"), green, GLYPH_SIZE - 6.0);
+            let check = render_icon(
+                AppIcon::Asset("icons/circle-check.svg"),
+                green,
+                GLYPH_SIZE - 6.0,
+            );
             update_ring(check, left, 1.0 - left, green, ColorU::transparent_black())
         }
     })
@@ -735,9 +878,16 @@ pub(crate) fn remaining_color(theme: &Theme, remaining: f32) -> ColorU {
 /// The rail's tooltip card on its own, for showing beside a saved
 /// position (previews draw one without a hover).
 #[cfg_attr(target_family = "wasm", allow(dead_code))]
-pub(crate) fn rail_tooltip_beside(tag: &str, label: String, theme: &Theme, font: FamilyId) -> (Box<dyn Element>, OffsetPositioning) {
+pub(crate) fn rail_tooltip_beside(
+    tag: &str,
+    label: String,
+    theme: &Theme,
+    font: FamilyId,
+) -> (Box<dyn Element>, OffsetPositioning) {
     (
-        Tooltip::new(label, tooltip_styles(theme, font)).build().finish(),
+        Tooltip::new(label, tooltip_styles(theme, font))
+            .build()
+            .finish(),
         OffsetPositioning::offset_from_save_position_element(
             tag,
             vec2f(SIDE_OFFSET + 2.0, 0.0),
@@ -757,7 +907,12 @@ fn tooltip_styles(theme: &Theme, font: FamilyId) -> UiComponentStyles {
         border_color: Some(Fill::Solid(theme.border())),
         border_width: Some(1.0),
         border_radius: Some(CornerRadius::with_all(Radius::Pixels(6.0))),
-        padding: Some(Coords { top: 5.0, bottom: 5.0, left: 8.0, right: 8.0 }),
+        padding: Some(Coords {
+            top: 5.0,
+            bottom: 5.0,
+            left: 8.0,
+            right: 8.0,
+        }),
         ..Default::default()
     }
 }
@@ -870,7 +1025,10 @@ pub(crate) fn usage_rings_memo(
         memo.borrow_mut().insert(
             workspace,
             UsageRingsMemo {
-                inputs: UsageRingsInputs { accounts: accounts.to_vec(), installed: installed_bits },
+                inputs: UsageRingsInputs {
+                    accounts: accounts.to_vec(),
+                    installed: installed_bits,
+                },
                 valid_until,
                 rings: rings.clone(),
             },
@@ -889,8 +1047,14 @@ pub(crate) fn usage_rings(
     ordered
         .into_iter()
         .filter_map(|account| {
-            let agent = PromptAgent::ALL.into_iter().find(|agent| agent.command_key() == account.provider)?;
-            let several = accounts.iter().filter(|other| other.provider == account.provider).count() > 1;
+            let agent = PromptAgent::ALL
+                .into_iter()
+                .find(|agent| agent.command_key() == account.provider)?;
+            let several = accounts
+                .iter()
+                .filter(|other| other.provider == account.provider)
+                .count()
+                > 1;
             let windows: Vec<_> = account
                 .usage
                 .iter()
@@ -919,13 +1083,20 @@ pub(crate) fn usage_rings(
                 account: account.account.clone(),
                 label,
                 plan: account.usage.as_ref().and_then(|usage| usage.plan.clone()),
-                rings: shown.iter().map(|window| ((100.0 - window.used_percent) / 100.0).clamp(0.0, 1.0) as f32).collect(),
+                rings: shown
+                    .iter()
+                    .map(|window| ((100.0 - window.used_percent) / 100.0).clamp(0.0, 1.0) as f32)
+                    .collect(),
                 ring_labels: shown.iter().map(|window| window.label.clone()).collect(),
                 alternate: several && !account.default,
                 failed,
                 windows,
                 note,
-                lines: account.usage.as_ref().map(|usage| usage.lines.clone()).unwrap_or_default(),
+                lines: account
+                    .usage
+                    .as_ref()
+                    .map(|usage| usage.lines.clone())
+                    .unwrap_or_default(),
             })
         })
         .collect()
@@ -1026,7 +1197,12 @@ impl WorkingArc {
 
     /// The same loader at another diameter: the coordination heading in
     /// the panel reuses it, smaller, around its Layers mark.
-    pub(crate) fn new_sized(child: Box<dyn Element>, color: ColorU, track: ColorU, diameter: f32) -> Self {
+    pub(crate) fn new_sized(
+        child: Box<dyn Element>,
+        color: ColorU,
+        track: ColorU,
+        diameter: f32,
+    ) -> Self {
         Self {
             child: ConstrainedBox::new(Align::new(child).finish())
                 .with_width(diameter)
@@ -1041,7 +1217,12 @@ impl WorkingArc {
 }
 
 impl Element for WorkingArc {
-    fn layout(&mut self, constraint: SizeConstraint, ctx: &mut LayoutContext, app: &AppContext) -> Vector2F {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
         let size = self.child.layout(constraint, ctx, app);
         self.size = Some(size);
         size
@@ -1065,14 +1246,23 @@ impl Element for WorkingArc {
             for step in 0..samples {
                 let angle = -FRAC_PI_2 + TAU * (turn + step as f32 / samples as f32);
                 let at = centre + vec2f(radius * angle.cos(), radius * angle.sin());
-                let tone = if step < filled { self.color } else { self.track };
+                let tone = if step < filled {
+                    self.color
+                } else {
+                    self.track
+                };
                 if tone.a == 0 {
                     continue;
                 }
                 // Taper the tail so the arc reads as motion, not a block.
                 let tone = if step < filled {
                     let t = step as f32 / filled.max(1) as f32;
-                    ColorU::new(tone.r, tone.g, tone.b, (tone.a as f32 * (0.35 + 0.65 * t)) as u8)
+                    ColorU::new(
+                        tone.r,
+                        tone.g,
+                        tone.b,
+                        (tone.a as f32 * (0.35 + 0.65 * t)) as u8,
+                    )
                 } else {
                     tone
                 };
@@ -1082,14 +1272,21 @@ impl Element for WorkingArc {
                         vec2f(WORKING_ARC_STROKE, WORKING_ARC_STROKE),
                     ))
                     .with_background(tone)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(WORKING_ARC_STROKE / 2.0)));
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                        WORKING_ARC_STROKE / 2.0,
+                    )));
             }
             ctx.repaint_after(Duration::from_millis(33));
         }
         self.child.paint(origin, ctx, app);
     }
 
-    fn dispatch_event(&mut self, event: &DispatchedEvent, ctx: &mut EventContext, app: &AppContext) -> bool {
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
         self.child.dispatch_event(event, ctx, app)
     }
 
@@ -1117,7 +1314,12 @@ struct UsageRing {
 }
 
 impl Element for UsageRing {
-    fn layout(&mut self, constraint: SizeConstraint, ctx: &mut LayoutContext, app: &AppContext) -> Vector2F {
+    fn layout(
+        &mut self,
+        constraint: SizeConstraint,
+        ctx: &mut LayoutContext,
+        app: &AppContext,
+    ) -> Vector2F {
         let size = self.child.layout(constraint, ctx, app);
         self.size = Some(size);
         size
@@ -1133,7 +1335,8 @@ impl Element for UsageRing {
             let centre = origin + size * 0.5;
             let stroke = self.stroke;
             for (index, (fraction, color)) in self.rings.iter().enumerate() {
-                let radius = size.x().min(size.y()) / 2.0 - stroke / 2.0 - index as f32 * RING_SPACING;
+                let radius =
+                    size.x().min(size.y()) / 2.0 - stroke / 2.0 - index as f32 * RING_SPACING;
                 if radius <= stroke {
                     continue;
                 }
@@ -1160,7 +1363,12 @@ impl Element for UsageRing {
         self.child.paint(origin, ctx, app);
     }
 
-    fn dispatch_event(&mut self, event: &DispatchedEvent, ctx: &mut EventContext, app: &AppContext) -> bool {
+    fn dispatch_event(
+        &mut self,
+        event: &DispatchedEvent,
+        ctx: &mut EventContext,
+        app: &AppContext,
+    ) -> bool {
         self.child.dispatch_event(event, ctx, app)
     }
 
@@ -1224,7 +1432,9 @@ pub(crate) fn app_rail_preview_with(
         automation_failures: 2,
         teams_needing_you: 1,
         teams_working: true,
-        usage: std::rc::Rc::new(super::rail_usage_card::sample_rings(super::rail_usage_card::now())),
+        usage: std::rc::Rc::new(super::rail_usage_card::sample_rings(
+            super::rail_usage_card::now(),
+        )),
         usage_open: None,
         usage_menu_open: false,
         org: RailOrg {
@@ -1233,7 +1443,10 @@ pub(crate) fn app_rail_preview_with(
             switching: false,
             person: ("Ada Lovelace".into(), String::new()),
         },
-        org_menu_open: matches!(menu, RailPreviewMenu::Account | RailPreviewMenu::AccountSignedOut),
+        org_menu_open: matches!(
+            menu,
+            RailPreviewMenu::Account | RailPreviewMenu::AccountSignedOut
+        ),
         help_menu_open: menu == RailPreviewMenu::Help,
         update,
     });
@@ -1250,13 +1463,27 @@ pub(crate) fn app_rail_preview_with(
     let panel = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Max)
-        .with_child(super::header::render_left_segment(ui, theme, 8.0, view_id, super::header::NavState { can_back: true, can_forward: false }, |_| {
-            MouseStateHandle::default()
-        }))
+        .with_child(super::header::render_left_segment(
+            ui,
+            theme,
+            8.0,
+            view_id,
+            super::header::NavState {
+                can_back: true,
+                can_forward: false,
+            },
+            |_| MouseStateHandle::default(),
+        ))
         .with_child(
             Expanded::new(
                 1.0,
-                super::panel_coordination::marketing_sidebar(ui, theme, view_id, search, (PANEL_WIDTH, HEIGHT)),
+                super::panel_coordination::marketing_sidebar(
+                    ui,
+                    theme,
+                    view_id,
+                    search,
+                    (PANEL_WIDTH, HEIGHT),
+                ),
             )
             .finish(),
         )
@@ -1280,19 +1507,15 @@ pub(crate) fn app_rail_preview_with(
                 switching: false,
                 free_tier: true,
             };
-            let (_, menus) = super::org_menu::org_menu_overlays(&summary, None, theme, ui, view_id, &states);
+            let (_, menus) =
+                super::org_menu::org_menu_overlays(&summary, None, theme, ui, view_id, &states);
             for (element, offset) in menus {
                 stack.add_positioned_overlay_child(element, offset);
             }
         }
         RailPreviewMenu::Help => {
-            let (_, element, offset) = super::org_menu::help_menu_overlay(
-                help_state,
-                theme,
-                ui,
-                view_id,
-                &states,
-            );
+            let (_, element, offset) =
+                super::org_menu::help_menu_overlay(help_state, theme, ui, view_id, &states);
             stack.add_positioned_overlay_child(element, offset);
         }
     }
@@ -1300,9 +1523,9 @@ pub(crate) fn app_rail_preview_with(
         stack.add_positioned_overlay_child(element, offset);
     }
     ConstrainedBox::new(stack.finish())
-    .with_width(RAIL_WIDTH + PANEL_WIDTH)
-    .with_height(HEIGHT + crate::theme::HEADER_BAR_HEIGHT)
-    .finish()
+        .with_width(RAIL_WIDTH + PANEL_WIDTH)
+        .with_height(HEIGHT + crate::theme::HEADER_BAR_HEIGHT)
+        .finish()
 }
 
 /// Which screen the window preview shows.
@@ -1348,7 +1571,9 @@ pub(crate) fn window_screens_preview(
         automation_failures: 0,
         teams_needing_you: 1,
         teams_working: false,
-        usage: std::rc::Rc::new(super::rail_usage_card::sample_rings(super::rail_usage_card::now())),
+        usage: std::rc::Rc::new(super::rail_usage_card::sample_rings(
+            super::rail_usage_card::now(),
+        )),
         usage_open: None,
         usage_menu_open: false,
         org: RailOrg {
@@ -1378,13 +1603,27 @@ pub(crate) fn window_screens_preview(
         let panel = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Max)
-            .with_child(super::header::render_left_segment(ui, theme, 8.0, view_id, super::header::NavState { can_back: true, can_forward: false }, |_| {
-                MouseStateHandle::default()
-            }))
+            .with_child(super::header::render_left_segment(
+                ui,
+                theme,
+                8.0,
+                view_id,
+                super::header::NavState {
+                    can_back: true,
+                    can_forward: false,
+                },
+                |_| MouseStateHandle::default(),
+            ))
             .with_child(
                 Expanded::new(
                     1.0,
-                    super::panel_coordination::marketing_sidebar(ui, theme, view_id, search, (PANEL_WIDTH, HEIGHT)),
+                    super::panel_coordination::marketing_sidebar(
+                        ui,
+                        theme,
+                        view_id,
+                        search,
+                        (PANEL_WIDTH, HEIGHT),
+                    ),
                 )
                 .finish(),
             )
@@ -1396,7 +1635,10 @@ pub(crate) fn window_screens_preview(
         theme,
         view_id,
         home,
-        super::header::NavState { can_back: true, can_forward: false },
+        super::header::NavState {
+            can_back: true,
+            can_forward: false,
+        },
         8.0,
         home,
         |_| MouseStateHandle::default(),
@@ -1420,8 +1662,13 @@ pub(crate) fn window_screens_preview(
         .with_main_axis_size(MainAxisSize::Max)
         .with_child(header)
         .with_child(
-            Expanded::new(1.0, Container::new(content).with_background_color(theme.content_background()).finish())
-                .finish(),
+            Expanded::new(
+                1.0,
+                Container::new(content)
+                    .with_background_color(theme.content_background())
+                    .finish(),
+            )
+            .finish(),
         )
         .finish();
     row = row.with_child(Expanded::new(1.0, center).finish());
@@ -1448,7 +1695,11 @@ pub(crate) fn home_terminal_preview(ui: FamilyId, theme: &Theme) -> Box<dyn Elem
     ] {
         lines = lines.with_child(
             warpui::elements::Text::new(line.to_string(), ui, crate::theme::type_scale::body())
-                .with_color(if strong { theme.main_text() } else { theme.sub_text() })
+                .with_color(if strong {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                })
                 .finish(),
         );
     }

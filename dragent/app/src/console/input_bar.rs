@@ -84,8 +84,12 @@ pub fn render_input_bar(
             .finish(),
         )
         .with_child(Box::new(
-            Text::new(hint_text, crate::fonts::ui_role(mono), crate::theme::text_size(INPUT_FONT_SIZE))
-                .with_color(theme.sub_text()),
+            Text::new(
+                hint_text,
+                crate::fonts::ui_role(mono),
+                crate::theme::text_size(INPUT_FONT_SIZE),
+            )
+            .with_color(theme.sub_text()),
         ));
 
     let input_box = Container::new(
@@ -179,9 +183,7 @@ pub fn input_band(
     )
     .with_background_color(background);
     if let Some(color) = top_rule {
-        band = band.with_border(
-            warpui_core::scene::Border::top(1.0).with_border_color(color),
-        );
+        band = band.with_border(warpui_core::scene::Border::top(1.0).with_border_color(color));
     }
     band.finish()
 }
@@ -297,8 +299,12 @@ fn render_git_status_chips_inner(
             .with_spacing(4.0)
             .with_child(render_icon(AppIcon::Folder, theme.sub_text(), ICON_SIZE_MD))
             .with_child(Box::new(
-                Text::new(label, crate::fonts::ui_role(mono), crate::theme::text_size(CHIP_FONT))
-                    .with_color(theme.sub_text()),
+                Text::new(
+                    label,
+                    crate::fonts::ui_role(mono),
+                    crate::theme::text_size(CHIP_FONT),
+                )
+                .with_color(theme.sub_text()),
             ))
             .finish();
         row = row.with_child(make_chip(cwd_inner, theme));
@@ -519,7 +525,12 @@ pub fn render_vim_mode_badge(
     };
     Container::new(
         Container::new(Box::new(
-            Text::new(label, crate::fonts::ui_role(mono), crate::theme::text_size(CHIP_FONT)).with_color(theme.background),
+            Text::new(
+                label,
+                crate::fonts::ui_role(mono),
+                crate::theme::text_size(CHIP_FONT),
+            )
+            .with_color(theme.background),
         ))
         .with_background_color(theme.accent)
         .with_padding_left(6.0)
@@ -550,7 +561,12 @@ pub fn render_input_mode_indicator(
     };
     Container::new(
         Container::new(Box::new(
-            Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption()).with_color(color),
+            Text::new(
+                label.to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::caption(),
+            )
+            .with_color(color),
         ))
         .with_padding_left(5.0)
         .with_padding_right(5.0)
@@ -608,7 +624,12 @@ pub fn render_accent_hint_row(hint: &str, theme: &Theme, mono: FamilyId) -> Box<
 
 fn render_hint_row(hint: &str, color: ColorU, mono: FamilyId) -> Box<dyn Element> {
     Container::new(Box::new(
-        Text::new(hint.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::small()).with_color(color),
+        Text::new(
+            hint.to_string(),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
+        )
+        .with_color(color),
     ))
     .with_padding_top(4.0)
     .finish()

@@ -81,7 +81,13 @@ pub(crate) fn render_documents_section(
     if let Some((parent, directory, editor)) = &model.explorer_creation {
         if parent.as_os_str().is_empty() {
             rows = rows.with_child(render_inline_creation(
-                parent, *directory, editor, model.explorer_creation_error.as_deref(), ui, theme, view,
+                parent,
+                *directory,
+                editor,
+                model.explorer_creation_error.as_deref(),
+                ui,
+                theme,
+                view,
             ));
         }
     }
@@ -131,97 +137,97 @@ pub(crate) fn render_documents_section(
             }
         };
         let row = Hoverable::new(mouse, move |state| {
-                let disclosure = if is_directory {
-                    render_icon(
-                        if expanded {
-                            AppIcon::ChevronDown
-                        } else {
-                            AppIcon::ChevronRight
-                        },
-                        theme.sub_text(),
-                        10.0,
-                    )
-                } else {
-                    ConstrainedBox::new(Empty::new().finish())
-                        .with_width(10.0)
-                        .finish()
-                };
-                let row = Container::new(
-                    Flex::row()
-                        .with_main_axis_size(MainAxisSize::Max)
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(4.0)
-                        .with_child(disclosure)
-                        .with_child(if is_directory {
-                            render_icon(
-                                if expanded {
-                                    AppIcon::FolderOpen
-                                } else {
-                                    AppIcon::Folder
-                                },
-                                theme.sub_text(),
-                                14.0,
+            let disclosure = if is_directory {
+                render_icon(
+                    if expanded {
+                        AppIcon::ChevronDown
+                    } else {
+                        AppIcon::ChevronRight
+                    },
+                    theme.sub_text(),
+                    10.0,
+                )
+            } else {
+                ConstrainedBox::new(Empty::new().finish())
+                    .with_width(10.0)
+                    .finish()
+            };
+            let row = Container::new(
+                Flex::row()
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(4.0)
+                    .with_child(disclosure)
+                    .with_child(if is_directory {
+                        render_icon(
+                            if expanded {
+                                AppIcon::FolderOpen
+                            } else {
+                                AppIcon::Folder
+                            },
+                            theme.sub_text(),
+                            14.0,
+                        )
+                    } else {
+                        render_language_icon(&display_path, theme)
+                    })
+                    .with_child(
+                        Expanded::new(
+                            1.0,
+                            Text::new(
+                                label.clone(),
+                                file_font,
+                                crate::theme::text_size(FILE_TREE_SIZE),
                             )
-                        } else {
-                            render_language_icon(&display_path, theme)
-                        })
-                        .with_child(
-                            Expanded::new(
-                                1.0,
-                                Text::new(
-                                    label.clone(),
-                                    file_font,
-                                    crate::theme::text_size(FILE_TREE_SIZE),
-                                )
-                                .with_style(Properties::default().weight(Weight::Normal))
-                                .with_color(if has_git_changes {
-                                    theme.ui_yellow()
-                                } else if is_ignored {
-                                    theme.disabled_text()
-                                } else {
-                                    theme.main_text()
-                                })
-                                .soft_wrap(false)
-                                .with_clip(ClipConfig::ellipsis())
-                                .finish(),
-                            )
+                            .with_style(Properties::default().weight(Weight::Normal))
+                            .with_color(if has_git_changes {
+                                theme.ui_yellow()
+                            } else if is_ignored {
+                                theme.disabled_text()
+                            } else {
+                                theme.main_text()
+                            })
+                            .soft_wrap(false)
+                            .with_clip(ClipConfig::ellipsis())
                             .finish(),
                         )
                         .finish(),
-                )
-                .with_padding_left(8.0 + depth * 12.0)
-                .with_padding_right(8.0)
-                .with_padding_top(4.0)
-                .with_padding_bottom(4.0)
-                // The open file shows in the hover colour, not an accent
-                // tint; a change shows in the name's colour alone.
-                .with_background_color(if selected || state.is_hovered() {
-                    theme.surface_1()
-                } else {
-                    theme.content_background()
-                })
-                .finish();
-                row
+                    )
+                    .finish(),
+            )
+            .with_padding_left(8.0 + depth * 12.0)
+            .with_padding_right(8.0)
+            .with_padding_top(4.0)
+            .with_padding_bottom(4.0)
+            // The open file shows in the hover colour, not an accent
+            // tint; a change shows in the name's colour alone.
+            .with_background_color(if selected || state.is_hovered() {
+                theme.surface_1()
+            } else {
+                theme.content_background()
             })
-            .on_click(move |ctx, _app, _pos| {
-                ctx.dispatch_typed_action_for(workspace_view_id, action.clone());
-            })
-            .on_right_click({
-                let relative_path = relative_path.clone();
-                let view_id = view.view_id;
-                move |ctx, _app, position| {
-                    ctx.dispatch_typed_action_for(
-                        view_id,
-                        SidebarAction::OpenExplorerContextMenu {
-                            relative_path: relative_path.clone(),
-                            directory: is_directory,
-                            position,
-                        },
-                    );
-                }
-            })
-            .with_cursor(Cursor::PointingHand)
             .finish();
+            row
+        })
+        .on_click(move |ctx, _app, _pos| {
+            ctx.dispatch_typed_action_for(workspace_view_id, action.clone());
+        })
+        .on_right_click({
+            let relative_path = relative_path.clone();
+            let view_id = view.view_id;
+            move |ctx, _app, position| {
+                ctx.dispatch_typed_action_for(
+                    view_id,
+                    SidebarAction::OpenExplorerContextMenu {
+                        relative_path: relative_path.clone(),
+                        directory: is_directory,
+                        position,
+                    },
+                );
+            }
+        })
+        .with_cursor(Cursor::PointingHand)
+        .finish();
         let row = if is_directory {
             row
         } else {
@@ -238,7 +244,13 @@ pub(crate) fn render_documents_section(
         if let Some((parent, directory, editor)) = &model.explorer_creation {
             if is_directory && parent == &relative_path {
                 rows = rows.with_child(render_inline_creation(
-                    parent, *directory, editor, model.explorer_creation_error.as_deref(), ui, theme, view,
+                    parent,
+                    *directory,
+                    editor,
+                    model.explorer_creation_error.as_deref(),
+                    ui,
+                    theme,
+                    view,
                 ));
             }
         }

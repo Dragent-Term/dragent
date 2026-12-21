@@ -10,7 +10,6 @@ use crate::terminal::render::block_output::{find_links_in_run, link_target, wrap
 use crate::terminal::view::actions::{EntryHint, LinkHint, LinkOccurrence, TerminalAction};
 use crate::workspace::InputEditor;
 use dragent_terminal::StyledLine;
-use warpui::ViewHandle;
 use warpui::color::ColorU;
 use warpui::elements::{
     Align, ChildView, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded,
@@ -20,48 +19,48 @@ use warpui::elements::{
 use warpui::event::DispatchedEvent;
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::rect::RectF;
-use warpui::geometry::vector::{Vector2F, vec2f};
+use warpui::geometry::vector::{vec2f, Vector2F};
 use warpui::platform::Cursor;
 use warpui::string_offset::{ByteOffset, CharOffset};
 use warpui::text::{IsRect, SelectionDirection, SelectionType};
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::ui_components::tool_tip::Tooltip;
 use warpui::units::Pixels;
+use warpui::ViewHandle;
 use warpui::{
     AfterLayoutContext, AppContext, ClipBounds, EventContext, LayoutContext, PaintContext,
     SizeConstraint,
 };
 use warpui_core::scene::ZIndex;
 use warpui_core::scene::{Border, CornerRadius, Radius};
-use warpui_core::text::TextBuffer;
 use warpui_core::text::word_boundaries::WordBoundariesPolicy;
+use warpui_core::text::TextBuffer;
 use warpui_core::text_layout::ClipConfig;
 
-use crate::console::block_filter::{BlockFilterState, count_block_matches};
-use crate::console::dir_listing::{DirSort, DirView, entry_click_hint_label};
-use crate::console::escape_parse::{ColoredLine, TextSpan, styled_to_colored};
-use crate::icons::{AppIcon, render_icon};
-use crate::terminal::model::block::{Block, BlockStatus, live_primary_line_count};
+use crate::console::block_filter::{count_block_matches, BlockFilterState};
+use crate::console::dir_listing::{entry_click_hint_label, DirSort, DirView};
+use crate::console::escape_parse::{styled_to_colored, ColoredLine, TextSpan};
+use crate::icons::{render_icon, AppIcon};
+use crate::terminal::model::block::{live_primary_line_count, Block, BlockStatus};
 use crate::terminal::model::block_height_tree::{
-    BLOCK_HEADER_HEIGHT_PX, BlockHeightIndex, BlockListEntry, COMPLETED_BLOCK_MAX_LINES,
+    BlockHeightIndex, BlockListEntry, BLOCK_HEADER_HEIGHT_PX, COMPLETED_BLOCK_MAX_LINES,
 };
 use crate::terminal::model::is_signal_exit;
-use crate::terminal::render::BlockRenderContext;
-use crate::terminal::render::CellGlyphCache;
 use crate::terminal::render::block_card_element::header_command_line;
 use crate::terminal::render::dir_listing_paint::{
-    DIR_BODY_PAD_LEFT, DirBlockState, DirListingHit, DirListingLayout, DirListingPaintParams,
     dir_entry_char_width, dir_entry_name_origin_in_body, dir_listing_body_height,
     dir_listing_selection_lines, layout_dir_listing, paint_dir_listing, sort_dir_entries,
+    DirBlockState, DirListingHit, DirListingLayout, DirListingPaintParams, DIR_BODY_PAD_LEFT,
 };
 use crate::terminal::render::grid_metrics::{
-    CellMetrics, char_index_at_terminal_column, line_terminal_column_count,
-    slice_line_terminal_columns, terminal_column_at_char_index, terminal_column_center_x,
-    x_to_terminal_column,
+    char_index_at_terminal_column, line_terminal_column_count, slice_line_terminal_columns,
+    terminal_column_at_char_index, terminal_column_center_x, x_to_terminal_column, CellMetrics,
 };
-use crate::terminal::render::grid_renderer::{GridLineParams, build_alt_screen_column};
+use crate::terminal::render::grid_renderer::{build_alt_screen_column, GridLineParams};
+use crate::terminal::render::BlockRenderContext;
+use crate::terminal::render::CellGlyphCache;
 use crate::terminal::viewport::{ScrollPosition, VisibleEntry, VisibleEntryKind};
-use crate::theme::{TERMINAL_PADDING_LEFT, Theme, mono_font_size};
+use crate::theme::{mono_font_size, Theme, TERMINAL_PADDING_LEFT};
 
 /// Wrappable columns for block body text given the viewport width.
 /// Left padding is 14px; returns 1 as a floor so nothing divides by zero.
@@ -115,7 +114,7 @@ pub(crate) fn slice_colored_line_cols(
             let text = slice_line_terminal_columns(&span.text, local_start, local_end);
             if !text.is_empty() {
                 spans.push(TextSpan {
-                hyperlink: None,
+                    hyperlink: None,
                     text,
                     color: span.color,
                     bg: span.bg,

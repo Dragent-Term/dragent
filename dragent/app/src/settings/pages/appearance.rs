@@ -13,8 +13,8 @@ use warpui::elements::{
 use warpui_core::scene::{CornerRadius, Radius};
 
 use crate::console::editor_settings::{
-    CursorStyle, CURSOR_BLINK_RATE_MAX_MS, CURSOR_BLINK_RATE_MIN_MS,
-    LINE_HEIGHT_PCT_MAX, LINE_HEIGHT_PCT_MIN,
+    CursorStyle, CURSOR_BLINK_RATE_MAX_MS, CURSOR_BLINK_RATE_MIN_MS, LINE_HEIGHT_PCT_MAX,
+    LINE_HEIGHT_PCT_MIN,
 };
 use crate::theme::Theme;
 use warpui::fonts::Weight;
@@ -139,7 +139,9 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                        scroll: &warpui::elements::ClippedScrollStateHandle,
                        pick: fn(Option<String>) -> SettingsAction|
      -> Box<dyn Element> {
-        let label = current.unwrap_or(crate::fonts::DEFAULT_TERMINAL_FONT_LABEL).to_string();
+        let label = current
+            .unwrap_or(crate::fonts::DEFAULT_TERMINAL_FONT_LABEL)
+            .to_string();
         select_control_with_scroll(
             theme,
             ui_font,
@@ -188,10 +190,16 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         theme,
         ui_font,
         "Interface font",
-        Some("Menus, sidebars, settings and every other piece of text that isn't code or a prompt."),
+        Some(
+            "Menus, sidebars, settings and every other piece of text that isn't code or a prompt.",
+        ),
         font_control(
             ui_font_select,
-            stepper("interface_size", settings.interface_size(), SettingsAction::SetInterfaceFontSize),
+            stepper(
+                "interface_size",
+                settings.interface_size(),
+                SettingsAction::SetInterfaceFontSize,
+            ),
         ),
     );
     let mut rows = vec![interface_row];
@@ -249,7 +257,11 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             Some("Only the boxes you write prompts in. A monospace font works well here too."),
             font_control(
                 prompt_select,
-                stepper("prompt_size", settings.prompt_size(), SettingsAction::SetPromptFontSize),
+                stepper(
+                    "prompt_size",
+                    settings.prompt_size(),
+                    SettingsAction::SetPromptFontSize,
+                ),
             ),
         ));
         rows.push(setting_row(
@@ -259,7 +271,11 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             Some("Editors, diffs, code blocks, paths and commands."),
             font_control(
                 code_select,
-                stepper("code_size", settings.code_size(), SettingsAction::SetCodeFontSize),
+                stepper(
+                    "code_size",
+                    settings.code_size(),
+                    SettingsAction::SetCodeFontSize,
+                ),
             ),
         ));
         rows.push(setting_row(
@@ -317,7 +333,9 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 theme,
                 ui_font,
                 "Monospace weight",
-                Some("How heavy code and terminal text draws. Interface text keeps its own weights."),
+                Some(
+                    "How heavy code and terminal text draws. Interface text keeps its own weights.",
+                ),
                 weight_segmented,
             ),
             setting_row(
@@ -400,7 +418,9 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         theme,
         ui_font,
         "Window",
-        Some("Solid is fully opaque. Translucent lets the background image show through the shell."),
+        Some(
+            "Solid is fully opaque. Translucent lets the background image show through the shell.",
+        ),
         segmented_control(
             theme,
             ui_font,
@@ -479,7 +499,6 @@ pub fn render_appearance(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         .finish()
 }
 
-
 /// A size with − and + beside it, one pixel a step.
 fn size_stepper(
     view: &SettingsView,
@@ -549,57 +568,60 @@ fn app_icon_picker(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         .with_spacing(12.0);
     for style in crate::app_icon::AppIconStyle::ALL {
         let selected = style == current;
-        let tile = Hoverable::new(view.hover(&format!("app_icon_{}", style.as_cli())), move |state| {
-            let (border_width, border) = if selected {
-                (2.0, chrome.accent)
-            } else {
-                (1.0, chrome.outline())
-            };
-            let background = if selected || state.is_hovered() {
-                chrome.surface_1()
-            } else {
-                warpui::color::ColorU::transparent_black()
-            };
-            let image = ConstrainedBox::new(
-                Image::new(
-                    AssetSource::Bundled {
-                        path: style.asset_path(),
-                    },
-                    CacheOption::BySize,
-                )
-                .contain()
-                .finish(),
-            )
-            .with_width(64.0)
-            .with_height(64.0)
-            .finish();
-            Container::new(
-                Flex::column()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_main_axis_size(MainAxisSize::Min)
-                    .with_spacing(6.0)
-                    .with_child(image)
-                    .with_child(
-                        Text::new(
-                            style.label().to_string(),
-                            ui_font,
-                            crate::theme::type_scale::body(),
-                        )
-                        .with_color(if selected {
-                            chrome.main_text()
-                        } else {
-                            chrome.sub_text()
-                        })
-                        .finish(),
+        let tile = Hoverable::new(
+            view.hover(&format!("app_icon_{}", style.as_cli())),
+            move |state| {
+                let (border_width, border) = if selected {
+                    (2.0, chrome.accent)
+                } else {
+                    (1.0, chrome.outline())
+                };
+                let background = if selected || state.is_hovered() {
+                    chrome.surface_1()
+                } else {
+                    warpui::color::ColorU::transparent_black()
+                };
+                let image = ConstrainedBox::new(
+                    Image::new(
+                        AssetSource::Bundled {
+                            path: style.asset_path(),
+                        },
+                        CacheOption::BySize,
                     )
+                    .contain()
                     .finish(),
-            )
-            .with_background_color(background)
-            .with_border(Border::all(border_width).with_border_color(border))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
-            .with_uniform_padding(6.0)
-            .finish()
-        })
+                )
+                .with_width(64.0)
+                .with_height(64.0)
+                .finish();
+                Container::new(
+                    Flex::column()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_main_axis_size(MainAxisSize::Min)
+                        .with_spacing(6.0)
+                        .with_child(image)
+                        .with_child(
+                            Text::new(
+                                style.label().to_string(),
+                                ui_font,
+                                crate::theme::type_scale::body(),
+                            )
+                            .with_color(if selected {
+                                chrome.main_text()
+                            } else {
+                                chrome.sub_text()
+                            })
+                            .finish(),
+                        )
+                        .finish(),
+                )
+                .with_background_color(background)
+                .with_border(Border::all(border_width).with_border_color(border))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
+                .with_uniform_padding(6.0)
+                .finish()
+            },
+        )
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| {
             ctx.dispatch_typed_action_for(id, SettingsAction::SelectAppIcon(style));

@@ -9,7 +9,9 @@ use warpui::elements::{Element, Point};
 use warpui::event::DispatchedEvent;
 use warpui::geometry::rect::RectF;
 use warpui::geometry::vector::Vector2F;
-use warpui::{AfterLayoutContext, AppContext, EventContext, LayoutContext, PaintContext, SizeConstraint};
+use warpui::{
+    AfterLayoutContext, AppContext, EventContext, LayoutContext, PaintContext, SizeConstraint,
+};
 
 pub(super) struct ResponsivePaddingContainer {
     child: Box<dyn Element>,

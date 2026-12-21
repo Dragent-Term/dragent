@@ -71,7 +71,8 @@ impl LaunchEnvCache {
 
     /// Accounts on `machine_id` changed: everything resolved there is stale.
     pub(crate) fn clear_machine(&mut self, machine_id: &str) {
-        self.entries.retain(|entry, _| entry.machine_id != machine_id);
+        self.entries
+            .retain(|entry, _| entry.machine_id != machine_id);
     }
 
     /// A machine reconnected (or the connection set changed): drop it all.
@@ -123,7 +124,10 @@ mod tests {
         }
         cache.insert("m2", "claude", &Selection::Inherit, env("new"));
         assert_eq!(cache.entries.len(), 1);
-        assert_eq!(cache.get("m2", "claude", &Selection::Inherit), Some(env("new")));
+        assert_eq!(
+            cache.get("m2", "claude", &Selection::Inherit),
+            Some(env("new"))
+        );
     }
 
     #[test]
@@ -133,7 +137,10 @@ mod tests {
         cache.insert("m2", "claude", &Selection::Inherit, env("two"));
         cache.clear_machine("m1");
         assert_eq!(cache.get("m1", "claude", &Selection::Inherit), None);
-        assert_eq!(cache.get("m2", "claude", &Selection::Inherit), Some(env("two")));
+        assert_eq!(
+            cache.get("m2", "claude", &Selection::Inherit),
+            Some(env("two"))
+        );
         cache.clear();
         assert_eq!(cache.get("m2", "claude", &Selection::Inherit), None);
     }

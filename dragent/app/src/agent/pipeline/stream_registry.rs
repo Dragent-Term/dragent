@@ -294,7 +294,11 @@ mod tests {
     use super::compose_extra_defs;
 
     fn def(name: &str) -> (String, String, String) {
-        (name.to_string(), format!("{name} description"), "{}".to_string())
+        (
+            name.to_string(),
+            format!("{name} description"),
+            "{}".to_string(),
+        )
     }
 
     fn names(defs: Vec<(String, String, String)>) -> Vec<String> {

@@ -301,7 +301,6 @@ impl Entity for TeamsView {
     type Event = TeamsEvent;
 }
 
-
 /// Every team, the chosen one (else the most recently active) in full, and
 /// what its workers' agents are doing. The person's messages count as read
 /// once they're on screen.

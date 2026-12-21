@@ -11,11 +11,9 @@ pub mod auth;
 pub mod automation;
 #[cfg(not(target_family = "wasm"))]
 pub mod automations;
+pub mod autoupdate;
 #[cfg(not(target_family = "wasm"))]
 pub mod bench;
-#[cfg(not(target_family = "wasm"))]
-pub mod perf_overlay;
-pub mod autoupdate;
 pub mod bg;
 pub mod channel_ext;
 pub mod chat;
@@ -36,6 +34,8 @@ pub mod integrations;
 pub mod machine_ui;
 pub mod notifications;
 pub mod organisation_context;
+#[cfg(not(target_family = "wasm"))]
+pub mod perf_overlay;
 #[cfg(not(target_family = "wasm"))]
 pub mod pull_requests;
 #[cfg(not(target_family = "wasm"))]

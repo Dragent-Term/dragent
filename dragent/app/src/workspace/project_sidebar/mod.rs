@@ -41,7 +41,9 @@ use warpui::EntityId;
 /// primary dock, so it hosts both the file explorer and the source-control
 /// workspace behind one tab strip — the same information hierarchy VS Code
 /// uses for its explorer/scm switch, without a second dock column.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum SidebarTab {
     #[default]
     Files,
@@ -78,7 +80,11 @@ pub(crate) fn sidebar_tab_order(saved: &[SidebarTab]) -> Vec<SidebarTab> {
 
 /// `order` with `source` moved to where `target` is: dragged right it lands
 /// after the target, dragged left before it.
-pub(crate) fn move_sidebar_tab(order: &[SidebarTab], source: SidebarTab, target: SidebarTab) -> Vec<SidebarTab> {
+pub(crate) fn move_sidebar_tab(
+    order: &[SidebarTab],
+    source: SidebarTab,
+    target: SidebarTab,
+) -> Vec<SidebarTab> {
     let mut order = sidebar_tab_order(order);
     let (Some(from), Some(to)) = (
         order.iter().position(|tab| *tab == source),
@@ -117,13 +123,22 @@ mod tab_order_tests {
 
     #[test]
     fn a_partial_saved_order_keeps_every_tab_once() {
-        assert_eq!(sidebar_tab_order(&[Browser, Files, Browser]), vec![Browser, Files, Search, SourceControl, Review]);
+        assert_eq!(
+            sidebar_tab_order(&[Browser, Files, Browser]),
+            vec![Browser, Files, Search, SourceControl, Review]
+        );
     }
 
     #[test]
     fn a_dragged_tab_lands_where_it_was_dropped() {
         // Right: after the target. Left: before it.
-        assert_eq!(move_sidebar_tab(&[], Files, Review), vec![Search, SourceControl, Review, Files, Browser]);
-        assert_eq!(move_sidebar_tab(&[], Browser, Search), vec![Files, Browser, Search, SourceControl, Review]);
+        assert_eq!(
+            move_sidebar_tab(&[], Files, Review),
+            vec![Search, SourceControl, Review, Files, Browser]
+        );
+        assert_eq!(
+            move_sidebar_tab(&[], Browser, Search),
+            vec![Files, Browser, Search, SourceControl, Review]
+        );
     }
 }

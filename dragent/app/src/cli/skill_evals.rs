@@ -184,7 +184,9 @@ fn allowed_subcommands(family: &str) -> &'static [&'static str] {
         "panes" => &[
             "list", "open", "move", "unsplit", "swap", "resize", "equalize", "focus", "close",
         ],
-        "team" => &["create", "list", "show", "agents", "stop", "remove", "guide"],
+        "team" => &[
+            "create", "list", "show", "agents", "stop", "remove", "guide",
+        ],
         "tasks" => &[
             "list",
             "add",
@@ -206,7 +208,9 @@ fn allowed_subcommands(family: &str) -> &'static [&'static str] {
         "issues" => &[
             "list", "show", "create", "update", "comment", "link", "delete", "restore",
         ],
-        "integrations" => &["list", "describe", "search", "show", "comment", "status", "create", "api"],
+        "integrations" => &[
+            "list", "describe", "search", "show", "comment", "status", "create", "api",
+        ],
         "automations" => &[
             "list",
             "get",
@@ -240,7 +244,15 @@ fn allowed_subcommands(family: &str) -> &'static [&'static str] {
             "submit",
         ],
         "agents" => &[
-            "list", "running", "read", "send", "stop", "resume", "start-anyway", "start", "accounts",
+            "list",
+            "running",
+            "read",
+            "send",
+            "stop",
+            "resume",
+            "start-anyway",
+            "start",
+            "accounts",
         ],
         "workspaces" => &["list", "create", "delete"],
         "projects" => &["list", "add"],
@@ -377,7 +389,15 @@ fn allowed_flags(family: &str) -> &'static [&'static str] {
             "--pr",
             "--item",
         ],
-        "integrations" => &["--body", "--body-file", "--title", "--in", "--project", "--account", "--query"],
+        "integrations" => &[
+            "--body",
+            "--body-file",
+            "--title",
+            "--in",
+            "--project",
+            "--account",
+            "--query",
+        ],
         "automations" => &[
             "--name",
             "--prompt",
@@ -413,7 +433,14 @@ fn allowed_flags(family: &str) -> &'static [&'static str] {
             "--set",
         ],
         "doctor" => &["--check", "--project"],
-        "plugins" => &["--ref", "--tool", "--args", "--server", "--account", "--from"],
+        "plugins" => &[
+            "--ref",
+            "--tool",
+            "--args",
+            "--server",
+            "--account",
+            "--from",
+        ],
         "standup" => &[
             "--project",
             "--since",

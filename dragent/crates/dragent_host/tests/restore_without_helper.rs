@@ -101,7 +101,13 @@ fn restored_terminals_work_without_the_session_helper() {
 
     // The app stops retrying on exactly this error.
     let missing = h.dir.join("deleted-folder");
-    let error = restore(&h, &relaunched, "lost-terminal", missing.to_str().unwrap(), true)
-        .unwrap_err();
+    let error = restore(
+        &h,
+        &relaunched,
+        "lost-terminal",
+        missing.to_str().unwrap(),
+        true,
+    )
+    .unwrap_err();
     assert!(error.starts_with("project root unavailable"), "{error}");
 }

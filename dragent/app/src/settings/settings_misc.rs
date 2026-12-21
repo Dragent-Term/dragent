@@ -99,16 +99,23 @@ impl SettingsView {
                     _ => {
                         self.status_message = Some("Checking for updates…".to_string());
                         #[cfg(not(target_family = "wasm"))]
-                        ctx.spawn(crate::autoupdate::check_interactive(), |view, outcome, ctx| {
-                            view.status_message = outcome.ok().map(|outcome| match outcome {
-                                CheckOutcome::Found(version) => format!("Downloading version {version}…"),
-                                other => other
-                                    .words()
-                                    .map(|(title, detail)| format!("{title} {detail}").trim().to_string())
-                                    .unwrap_or_default(),
-                            });
-                            ctx.notify();
-                        });
+                        ctx.spawn(
+                            crate::autoupdate::check_interactive(),
+                            |view, outcome, ctx| {
+                                view.status_message = outcome.ok().map(|outcome| match outcome {
+                                    CheckOutcome::Found(version) => {
+                                        format!("Downloading version {version}…")
+                                    }
+                                    other => other
+                                        .words()
+                                        .map(|(title, detail)| {
+                                            format!("{title} {detail}").trim().to_string()
+                                        })
+                                        .unwrap_or_default(),
+                                });
+                                ctx.notify();
+                            },
+                        );
                     }
                 }
             }

@@ -87,12 +87,13 @@ impl SessionScreen {
     /// current offset; callers that publish live frames should use
     /// [`Self::feed_maybe`] and skip publishing `None`.
     pub(crate) fn feed(&mut self, bytes: &[u8]) -> crate::screen_protocol::OperationFrame {
-        self.feed_maybe(bytes).unwrap_or(crate::screen_protocol::OperationFrame {
-            base: self.offset,
-            resume: None,
-            data: Vec::new(),
-            operations: Default::default(),
-        })
+        self.feed_maybe(bytes)
+            .unwrap_or(crate::screen_protocol::OperationFrame {
+                base: self.offset,
+                resume: None,
+                data: Vec::new(),
+                operations: Default::default(),
+            })
     }
 
     /// Feed output, returning the publishable frame if one completed.
@@ -101,7 +102,10 @@ impl SessionScreen {
     /// by the emulator and release atomically), so mirrors apply the
     /// whole frame at once instead of tearing mid-frame. An empty
     /// `bytes` is the PTY loop's deadline tick.
-    pub(crate) fn feed_maybe(&mut self, bytes: &[u8]) -> Option<crate::screen_protocol::OperationFrame> {
+    pub(crate) fn feed_maybe(
+        &mut self,
+        bytes: &[u8],
+    ) -> Option<crate::screen_protocol::OperationFrame> {
         self.feed_maybe_at(bytes, std::time::Instant::now())
     }
 
@@ -600,7 +604,10 @@ mod tests {
         adopted.restore_operations(checkpoint).unwrap();
         assert!(adopted.complete);
         assert_eq!(adopted.command.as_deref(), Some("claude"));
-        assert!(adopted.take_repaint_needed(), "the program must be asked to redraw");
+        assert!(
+            adopted.take_repaint_needed(),
+            "the program must be asked to redraw"
+        );
         assert!(!adopted.take_repaint_needed());
         assert!(adopted.resume().is_ok(), "clients can attach to it");
     }
@@ -683,7 +690,10 @@ mod tests {
         assert!(screen.feed_maybe(b" \x1b[31mMID").is_none());
         let mid = screen.snapshot().unwrap();
         assert_eq!(mid.revision, revision_at_open, "no revision mid-frame");
-        assert!(!text(&mid).contains("FRAME"), "snapshot must not tear: {mid:?}");
+        assert!(
+            !text(&mid).contains("FRAME"),
+            "snapshot must not tear: {mid:?}"
+        );
         assert_eq!(screen.replay.len(), frames_before);
         assert_eq!(screen.sync_buffered_len(), Some("FRAME \x1b[31mMID".len()));
 
@@ -714,9 +724,7 @@ mod tests {
         use std::time::Duration;
         let mut screen = SessionScreen::new(4, 40, "/tmp".into(), 0);
         let t0 = std::time::Instant::now();
-        assert!(screen
-            .feed_maybe_at(b"\x1b[?2026hstuck", t0)
-            .is_none());
+        assert!(screen.feed_maybe_at(b"\x1b[?2026hstuck", t0).is_none());
         assert!(screen
             .feed_maybe_at(b"", t0 + Duration::from_millis(100))
             .is_none());

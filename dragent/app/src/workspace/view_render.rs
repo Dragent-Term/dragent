@@ -309,8 +309,10 @@ impl View for WorkspaceView {
         // explorer's and editor's room together and never shows the editor.
         let review_page = explorer_shown
             && self.sidebar_open_tabs.active == Some(super::project_sidebar::SidebarTab::Review);
-        let editor_open =
-            self.document_center_open && explorer_shown && !self.work_item_tab_active && !review_page;
+        let editor_open = self.document_center_open
+            && explorer_shown
+            && !self.work_item_tab_active
+            && !review_page;
         // The editor docks beside the Environment column; a layout that
         // still holds an editor pane (saved by an older build) must not draw
         // it a second time among the panes.
@@ -358,11 +360,20 @@ impl View for WorkspaceView {
                         let focused = if layout.contains(self.active_tab_id) {
                             Some(self.active_tab_id)
                         } else {
-                            layout.panes().into_iter().find(|id| *id != super::pane_layout::EDITOR_PANE_ID)
+                            layout
+                                .panes()
+                                .into_iter()
+                                .find(|id| *id != super::pane_layout::EDITOR_PANE_ID)
                         };
                         match focused {
                             Some(id) => self.render_split_tab_pane(id, &theme, ui, app),
-                            None => self.render_split_tree(layout.root(), &theme, ui, app, header_mouse_state),
+                            None => self.render_split_tree(
+                                layout.root(),
+                                &theme,
+                                ui,
+                                app,
+                                header_mouse_state,
+                            ),
                         }
                     }
                     _ => self.render_split_tree(layout.root(), &theme, ui, app, header_mouse_state),
@@ -651,7 +662,10 @@ impl View for WorkspaceView {
         // The sidebar column's full width (plus its two 1pt dividers): the
         // floating Environment card anchors just left of it.
         let environment_float_right_inset = if cards_page {
-            super::sidebar_cards_width::width(&self.sidebar_cards_state, dock_tree_width + dock_editor_width) + 2.0
+            super::sidebar_cards_width::width(
+                &self.sidebar_cards_state,
+                dock_tree_width + dock_editor_width,
+            ) + 2.0
         } else {
             dock_tree_width + dock_editor_width + 2.0
         };
@@ -682,8 +696,8 @@ impl View for WorkspaceView {
                 let repo_bar = (self.environment_page
                     == super::environment_panel::EnvironmentPage::Changes
                     && !self.sidebar_open_tabs.is_empty())
-                    .then(|| self.render_changes_repo_bar(&theme))
-                    .flatten();
+                .then(|| self.render_changes_repo_bar(&theme))
+                .flatten();
                 match repo_bar {
                     Some(bar) => Flex::column()
                         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -711,7 +725,10 @@ impl View for WorkspaceView {
             } else if cards_page {
                 let full = dock_tree_width + dock_editor_width;
                 ConstrainedBox::new(right_column)
-                    .with_width((super::sidebar_cards_width::width(&self.sidebar_cards_state, full) - 1.0).max(0.0))
+                    .with_width(
+                        (super::sidebar_cards_width::width(&self.sidebar_cards_state, full) - 1.0)
+                            .max(0.0),
+                    )
                     .finish()
             } else if wide_page {
                 // The page takes the explorer's and editor's room together.
@@ -837,7 +854,9 @@ impl View for WorkspaceView {
                 .with_background_color(theme.content_background())
                 .finish();
             work_row = work_row.with_child(divider).with_child(if reserve_main {
-                ConstrainedBox::new(editor).with_width(dock_editor_width).finish()
+                ConstrainedBox::new(editor)
+                    .with_width(dock_editor_width)
+                    .finish()
             } else {
                 Expanded::new(1.0, editor).finish()
             });
@@ -1036,8 +1055,7 @@ impl View for WorkspaceView {
                         self.project_start_visible
                             .then_some(self.prompt_environment_open),
                         false,
-                        self.environment_page
-                            == super::environment_panel::EnvironmentPage::Home,
+                        self.environment_page == super::environment_panel::EnvironmentPage::Home,
                         self.environment_float_visible(),
                     ),
                 )

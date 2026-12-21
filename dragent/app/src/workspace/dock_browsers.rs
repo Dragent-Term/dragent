@@ -12,8 +12,8 @@ use super::pane_layout::PaneLayout;
 use super::project_sidebar::SidebarTab;
 use super::view::{PaneTab, WorkspaceView};
 use super::WorkspaceAction;
-use crate::browser::DockTab;
 use crate::browser::BrowserView;
+use crate::browser::DockTab;
 
 /// The id agent commands see for the sidebar's browsers where they expect a
 /// workspace tab (`dragent browser list`). No real workspace tab has it.
@@ -155,7 +155,12 @@ impl WorkspaceView {
 
     /// A sidebar browser tab dragged onto another moves to its place:
     /// dragged right it lands after the target, dragged left before it.
-    pub(crate) fn move_dock_browser(&mut self, source: usize, target: usize, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn move_dock_browser(
+        &mut self,
+        source: usize,
+        target: usize,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let from = self.dock_browsers.iter().position(|tab| tab.id == source);
         let to = self.dock_browsers.iter().position(|tab| tab.id == target);
         let (Some(from), Some(to)) = (from, to) else {
@@ -165,7 +170,8 @@ impl WorkspaceView {
             return;
         }
         let tab = self.dock_browsers.remove(from);
-        self.dock_browsers.insert(to.min(self.dock_browsers.len()), tab);
+        self.dock_browsers
+            .insert(to.min(self.dock_browsers.len()), tab);
         self.sync_dock_browsers(ctx);
         // The order is part of the saved workspace.
         ctx.notify();
@@ -288,7 +294,10 @@ impl WorkspaceView {
     pub(crate) fn serialize_dock_browsers(
         &self,
         app: &warpui::AppContext,
-    ) -> (Vec<dragent_persistence::SerializedDockBrowser>, Option<uuid::Uuid>) {
+    ) -> (
+        Vec<dragent_persistence::SerializedDockBrowser>,
+        Option<uuid::Uuid>,
+    ) {
         let mut active = None;
         let browsers = self
             .dock_browsers
@@ -296,7 +305,10 @@ impl WorkspaceView {
             .filter_map(|tab| match &tab.pane {
                 WorkspacePane::Browser(browser) => {
                     let (uuid, url) = browser.read(app, |browser, _| {
-                        (browser.session().pane_id, browser.session().url.as_str().to_string())
+                        (
+                            browser.session().pane_id,
+                            browser.session().url.as_str().to_string(),
+                        )
                     });
                     if self.dock_browser_active == Some(tab.id) {
                         active = Some(uuid);

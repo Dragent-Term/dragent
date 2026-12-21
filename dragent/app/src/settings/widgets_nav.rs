@@ -24,9 +24,13 @@ use crate::settings::widgets::NAV_ITEM_RADIUS;
 
 pub fn nav_section_label(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_uppercase(), ui_font, crate::theme::type_scale::caption())
-            .with_color(theme.disabled_text())
-            .finish(),
+        Text::new(
+            label.to_uppercase(),
+            ui_font,
+            crate::theme::type_scale::caption(),
+        )
+        .with_color(theme.disabled_text())
+        .finish(),
     )
     .with_padding_left(20.0)
     .with_padding_right(12.0)
@@ -132,20 +136,28 @@ pub fn nav_umbrella_header(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                            .with_color(if child_active || hovered {
-                                theme.main_text()
-                            } else {
-                                theme.sub_text()
-                            })
-                            .finish(),
+                        Text::new(
+                            label_owned.clone(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(if child_active || hovered {
+                            theme.main_text()
+                        } else {
+                            theme.sub_text()
+                        })
+                        .finish(),
                     )
                     .finish(),
                 )
                 .with_child(
-                    Text::new(chevron.to_string(), ui_font, crate::theme::type_scale::caption())
-                        .with_color(theme.disabled_text())
-                        .finish(),
+                    Text::new(
+                        chevron.to_string(),
+                        ui_font,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.disabled_text())
+                    .finish(),
                 )
                 .finish();
 
@@ -206,9 +218,13 @@ fn nav_item_inner(
                 .with_spacing(10.0)
                 .with_child(render_icon(map_icon_str(&icon_owned), icon_color, 14.0))
                 .with_child(
-                    Text::new(label_owned.clone(), ui_font, crate::theme::text_size(font_size))
-                        .with_color(color)
-                        .finish(),
+                    Text::new(
+                        label_owned.clone(),
+                        ui_font,
+                        crate::theme::text_size(font_size),
+                    )
+                    .with_color(color)
+                    .finish(),
                 )
                 .finish();
 

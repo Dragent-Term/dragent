@@ -924,7 +924,8 @@ mod tests {
             hosts: Default::default(),
             usage_card_details: false,
             quick_commands: vec![crate::settings::quick_commands::TerminalQuickCommand::new(
-                "Git status", "git status",
+                "Git status",
+                "git status",
             )],
         };
         let json = serde_json::to_string(&settings).unwrap();
@@ -1008,9 +1009,10 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.plugin.system_enabled = true;
         settings.plugin.set_plugin_enabled("github", false);
-        settings
-            .plugin
-            .set_consent("linear", crate::settings::plugin_settings::PLUGIN_CONSENT_VERSION);
+        settings.plugin.set_consent(
+            "linear",
+            crate::settings::plugin_settings::PLUGIN_CONSENT_VERSION,
+        );
         settings.plugin.add_dev_path("/tmp/dev-plugins");
         settings.sharing.artifact_sharing_enabled = true;
         let json = serde_json::to_string(&settings).unwrap();
@@ -1383,7 +1385,10 @@ mod tests {
             root: std::path::PathBuf::from("/work/demo"),
         };
         scoped.action = QuickCommandAction::AgentPrompt;
-        s.quick_commands = vec![TerminalQuickCommand::new("Git status", "git status"), scoped];
+        s.quick_commands = vec![
+            TerminalQuickCommand::new("Git status", "git status"),
+            scoped,
+        ];
         let json = serde_json::to_string(&s).unwrap();
         let restored: AppSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(restored.quick_commands, s.quick_commands);

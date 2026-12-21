@@ -26,11 +26,11 @@ pub(crate) mod terminal_command;
 pub(crate) mod terminal_scan;
 pub(crate) mod terminal_voice;
 
+pub(crate) mod height_sync;
 pub(crate) mod terminal_input;
 pub(crate) mod terminal_input_position;
 pub(crate) mod terminal_input_position_agent;
 pub(crate) mod terminal_lifecycle;
-pub(crate) mod height_sync;
 pub(crate) mod terminal_viewport;
 
 pub(crate) mod terminal_session;
@@ -57,17 +57,17 @@ mod terminal_focus_tests;
 #[cfg(test)]
 mod terminal_host_alt_tests;
 
-pub use terminal_view::TerminalView;
 pub(crate) use terminal_panels_model::effort_slider_preview;
+pub use terminal_view::TerminalView;
 
-pub(crate) mod terminal_agent_transcript;
+pub(crate) mod acp_conversation;
 pub(crate) mod agent_launch_choices;
 pub(crate) mod chat_mentions;
 pub(crate) mod cli_question;
+pub(crate) mod terminal_acp_chat;
+pub(crate) mod terminal_agent_transcript;
 pub(crate) mod terminal_cli_chat;
 pub(crate) mod terminal_cli_chat_composer;
 pub(crate) mod terminal_cli_chat_conversation;
 pub(crate) mod terminal_cli_chat_pickers;
 pub(crate) mod terminal_cli_chat_prompt;
-pub(crate) mod acp_conversation;
-pub(crate) mod terminal_acp_chat;

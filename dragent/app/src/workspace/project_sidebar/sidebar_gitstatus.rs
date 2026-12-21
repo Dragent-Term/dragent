@@ -344,9 +344,9 @@ pub(crate) fn render_git_file_row(
                                 ConstrainedBox::new(
                                     Container::new(Empty::new().finish())
                                         .with_background_color(letter_color)
-                                        .with_corner_radius(CornerRadius::with_all(
-                                            Radius::Pixels(crate::theme::scaled(3.5)),
-                                        ))
+                                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                                            crate::theme::scaled(3.5),
+                                        )))
                                         .finish(),
                                 )
                                 .with_width(crate::theme::scaled(7.0))
@@ -366,14 +366,12 @@ pub(crate) fn render_git_file_row(
                     letter_color.b,
                     if state.is_hovered() { 22 } else { 12 },
                 ))
-                .with_border(
-                    Border::all(1.0).with_border_color(ColorU::new(
-                        letter_color.r,
-                        letter_color.g,
-                        letter_color.b,
-                        if state.is_hovered() { 220 } else { 150 },
-                    )),
-                )
+                .with_border(Border::all(1.0).with_border_color(ColorU::new(
+                    letter_color.r,
+                    letter_color.g,
+                    letter_color.b,
+                    if state.is_hovered() { 220 } else { 150 },
+                )))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
                     crate::theme::scaled(5.0),
                 )))
@@ -395,20 +393,28 @@ pub(crate) fn render_git_file_row(
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(crate::theme::scaled(1.5))
                 .with_child(
-                    Text::new(filename_for_file.clone(), ui, crate::theme::type_scale::body())
-                        .with_clip(ClipConfig::ellipsis())
-                        .with_color(theme.main_text())
-                        .with_style(Properties::default().weight(Weight::Medium))
-                        .soft_wrap(false)
-                        .finish(),
+                    Text::new(
+                        filename_for_file.clone(),
+                        ui,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_clip(ClipConfig::ellipsis())
+                    .with_color(theme.main_text())
+                    .with_style(Properties::default().weight(Weight::Medium))
+                    .soft_wrap(false)
+                    .finish(),
                 );
             if !parent_for_file.is_empty() {
                 content = content.with_child(
-                    Text::new(parent_for_file.clone(), ui, crate::theme::type_scale::small())
-                        .with_clip(ClipConfig::ellipsis())
-                        .with_color(theme.sub_text())
-                        .soft_wrap(false)
-                        .finish(),
+                    Text::new(
+                        parent_for_file.clone(),
+                        ui,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_clip(ClipConfig::ellipsis())
+                    .with_color(theme.sub_text())
+                    .soft_wrap(false)
+                    .finish(),
                 );
             }
             buffer_search_tooltip(

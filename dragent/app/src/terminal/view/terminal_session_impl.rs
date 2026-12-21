@@ -2,6 +2,7 @@
 
 use super::actions::TerminalAction;
 use super::terminal_helpers::*;
+use super::terminal_session::terminal_colors;
 use super::terminal_side_shell::*;
 use super::terminal_view::{BranchDiffOp, TerminalView, RESIZE_PADDING_X, RESIZE_PADDING_Y};
 use crate::agent::input_classifier::{
@@ -96,7 +97,6 @@ use warpui_core::scene::Border;
 use warpui_core::scene::{CornerRadius, Radius};
 use warpui_core::WindowId;
 use web_time::Instant;
-use super::terminal_session::terminal_colors;
 
 /// Most mirror bytes parsed in one turn of the UI thread.
 const REMOTE_FEED_SLICE: usize = 4 * 1024;
@@ -288,7 +288,9 @@ impl TerminalView {
             // must not lift the starting notice: submit stays blocked until the
             // shell's first prompt, or early input queues and runs later.
             None if self.shell_starting_notice
-                && self.model.read(ctx, |m, _| m.host_shell_starting().is_some()) =>
+                && self
+                    .model
+                    .read(ctx, |m, _| m.host_shell_starting().is_some()) =>
             {
                 return;
             }
@@ -852,7 +854,10 @@ fn shell_display_name(path: &str) -> String {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or(path);
-    let in_git = path.to_ascii_lowercase().replace('/', r"\").contains(r"\git\");
+    let in_git = path
+        .to_ascii_lowercase()
+        .replace('/', r"\")
+        .contains(r"\git\");
     match stem.to_ascii_lowercase().as_str() {
         "bash" if in_git => "Git Bash".into(),
         "pwsh" => "PowerShell".into(),

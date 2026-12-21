@@ -57,6 +57,7 @@ use warpui_core::units::Pixels;
 use web_time::Instant;
 
 use super::sidebar_explorer::buffer_search_tooltip;
+pub(crate) use super::sidebar_githistory_fetch::*;
 use super::sidebar_gitstatus::{
     git_changes_sticky_group, render_git_file_row, render_git_group_header, render_git_history,
     render_git_sticky_group_header,
@@ -67,7 +68,6 @@ use super::view::{
     ProjectSidebarView, SidebarAction,
 };
 use super::view::{META_SIZE, NAME_SIZE, PATH_SIZE, ROW_SIZE, SCRIPT_CMD_SIZE, SECTION_SIZE};
-pub(crate) use super::sidebar_githistory_fetch::*;
 
 /// The Files | Search (or Changes | Review) strip in its own navbar.
 pub(crate) fn render_sidebar_tab_header(
@@ -134,13 +134,25 @@ pub(crate) fn render_sidebar_tab_row(
     const DIVIDER_HEIGHT: f32 = 20.0;
     // Every tab the same width as the main tab strip's tabs.
     const CHIP_WIDTH: f32 = crate::workspace::ide_chrome::IdeMetrics::TAB_WIDTH;
-    let describe = |tab: super::SidebarTab| -> (&'static str, &'static str, AppIcon, super::SidebarTab, Option<u32>) {
+    let describe = |tab: super::SidebarTab| -> (
+        &'static str,
+        &'static str,
+        AppIcon,
+        super::SidebarTab,
+        Option<u32>,
+    ) {
         use super::sidebar_open_tabs::{sidebar_tab_icon, sidebar_tab_key, sidebar_tab_label};
         let count = match tab {
             super::SidebarTab::SourceControl => Some(changed_file_count),
             _ => None,
         };
-        (sidebar_tab_key(tab), sidebar_tab_label(tab), sidebar_tab_icon(tab), tab, count)
+        (
+            sidebar_tab_key(tab),
+            sidebar_tab_label(tab),
+            sidebar_tab_icon(tab),
+            tab,
+            count,
+        )
     };
     // Only the open tabs, in the order the person dragged them into.
     let tabs: Vec<_> = open_tabs.iter().copied().map(describe).collect();
@@ -151,7 +163,8 @@ pub(crate) fn render_sidebar_tab_row(
             .or_insert_with(MouseStateHandle::default)
             .clone()
     };
-    let hovered = |mouse: &MouseStateHandle| mouse.lock().ok().is_some_and(|state| state.is_hovered());
+    let hovered =
+        |mouse: &MouseStateHandle| mouse.lock().ok().is_some_and(|state| state.is_hovered());
     let mice: Vec<MouseStateHandle> = tabs.iter().map(|tab| mouse_for(tab.0)).collect();
     let lit: Vec<bool> = tabs
         .iter()
@@ -190,7 +203,11 @@ pub(crate) fn render_sidebar_tab_row(
         let is_active = Some(tab) == active;
         let chip = Hoverable::new(mouse, move |state| {
             let hot = is_active || state.is_hovered();
-            let text_color = if hot { theme.main_text() } else { theme.sub_text() };
+            let text_color = if hot {
+                theme.main_text()
+            } else {
+                theme.sub_text()
+            };
             // Same chip as the main tab strip: icon, label filling the
             // middle (ellipsised), then the trailing slot at the far right
             // where the close `x` shows on hover.
@@ -270,7 +287,9 @@ pub(crate) fn render_sidebar_tab_row(
                     )
                     .finish(),
             )
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(IdeMetrics::TAB_CHIP_RADIUS)));
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                IdeMetrics::TAB_CHIP_RADIUS,
+            )));
             let chip = if is_active {
                 chip.with_background_color(theme.content_background())
                     .with_border(Border::all(1.0).with_border_color(active_edge))
@@ -299,16 +318,23 @@ pub(crate) fn render_sidebar_tab_row(
             .with_drag_axis(DragAxis::HorizontalOnly)
             .with_keep_original_visible(true)
             .with_drop_target_at_pointer()
-            .with_accepted_by_drop_target_fn(move |data, _| match data.as_any().downcast_ref::<SidebarTabDrop>() {
-                Some(target) if target.tab != tab => AcceptedByDropTarget::Yes,
-                _ => AcceptedByDropTarget::No,
+            .with_accepted_by_drop_target_fn(move |data, _| {
+                match data.as_any().downcast_ref::<SidebarTabDrop>() {
+                    Some(target) if target.tab != tab => AcceptedByDropTarget::Yes,
+                    _ => AcceptedByDropTarget::No,
+                }
             })
             .on_drop(move |ctx, _, _, data| {
-                if let Some(target) = data.and_then(|data| data.as_any().downcast_ref::<SidebarTabDrop>()) {
+                if let Some(target) =
+                    data.and_then(|data| data.as_any().downcast_ref::<SidebarTabDrop>())
+                {
                     if target.tab != tab {
                         ctx.dispatch_typed_action_for(
                             workspace_view_id,
-                            WorkspaceAction::MoveSidebarTab { source: tab, target: target.tab },
+                            WorkspaceAction::MoveSidebarTab {
+                                source: tab,
+                                target: target.tab,
+                            },
                         );
                     }
                 }
@@ -931,14 +957,18 @@ pub(crate) fn render_git_panel_view(
     let commit_message_for_commit = commit_message.clone();
     let commit_btn = Hoverable::new(commit_mouse, move |state| {
         Container::new(
-            Text::new(commit_label.to_string(), ui, crate::theme::type_scale::small())
-                .with_color(if can_commit {
-                    theme.background
-                } else {
-                    theme.disabled_text()
-                })
-                .with_style(Properties::default().weight(Weight::Medium))
-                .finish(),
+            Text::new(
+                commit_label.to_string(),
+                ui,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(if can_commit {
+                theme.background
+            } else {
+                theme.disabled_text()
+            })
+            .with_style(Properties::default().weight(Weight::Medium))
+            .finish(),
         )
         .with_padding_left(14.0)
         .with_padding_right(14.0)
@@ -975,15 +1005,19 @@ pub(crate) fn render_git_panel_view(
     .finish();
     let push_btn = Hoverable::new(push_mouse, move |state| {
         Container::new(
-            Text::new(push_label.to_string(), ui, crate::theme::type_scale::small())
-                .with_color(if can_commit_and_push && state.is_hovered() {
-                    theme.main_text()
-                } else if can_commit_and_push {
-                    theme.sub_text()
-                } else {
-                    theme.disabled_text()
-                })
-                .finish(),
+            Text::new(
+                push_label.to_string(),
+                ui,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(if can_commit_and_push && state.is_hovered() {
+                theme.main_text()
+            } else if can_commit_and_push {
+                theme.sub_text()
+            } else {
+                theme.disabled_text()
+            })
+            .finish(),
         )
         .with_padding_left(10.0)
         .with_padding_right(10.0)
@@ -1369,7 +1403,8 @@ mod tab_row_tests {
     use std::collections::HashSet;
 
     use warpui::elements::{
-        ConstrainedBox, Empty, Expanded, Flex, MainAxisSize, ParentElement, SavePosition, Shrinkable,
+        ConstrainedBox, Empty, Expanded, Flex, MainAxisSize, ParentElement, SavePosition,
+        Shrinkable,
     };
     use warpui::fonts::FamilyId;
     use warpui::geometry::vector::Vector2F;
@@ -1380,7 +1415,9 @@ mod tab_row_tests {
     /// The tab row placed the way the sidebar's top bar places it: in a row,
     /// at least as wide as the explorer, offered unbounded width.
     struct Harness {
-        states: std::cell::RefCell<std::collections::HashMap<String, warpui::elements::MouseStateHandle>>,
+        states: std::cell::RefCell<
+            std::collections::HashMap<String, warpui::elements::MouseStateHandle>,
+        >,
         scroll: warpui::elements::ClippedScrollStateHandle,
     }
 
@@ -1471,7 +1508,10 @@ mod tab_row_tests {
             let buttons = app
                 .read(|ctx| ctx.element_position_by_id_at_last_frame(window_id, "dock_buttons"))
                 .expect("buttons painted");
-            assert!(buttons.max_x() <= 300.5, "buttons pushed out of view: {buttons:?}");
+            assert!(
+                buttons.max_x() <= 300.5,
+                "buttons pushed out of view: {buttons:?}"
+            );
         });
     }
 }

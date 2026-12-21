@@ -451,10 +451,12 @@ fn history_cd_target_exists(entry: &str, cwd: &Path) -> bool {
 
 fn best_candidate(candidates: Vec<CdCandidate>) -> Option<CdCandidate> {
     // Highest score; on a tie the first (alphabetical) one, not the last.
-    candidates.into_iter().fold(None, |best: Option<CdCandidate>, c| match best {
-        Some(b) if b.score >= c.score => Some(b),
-        _ => Some(c),
-    })
+    candidates
+        .into_iter()
+        .fold(None, |best: Option<CdCandidate>, c| match best {
+            Some(b) if b.score >= c.score => Some(b),
+            _ => Some(c),
+        })
 }
 
 // ─── Candidate helper ─────────────────────────────────────────────────────────
@@ -1028,9 +1030,15 @@ mod tests {
         std::fs::create_dir(dir.path().join("real")).unwrap();
         let engine = SuggestEngine::new();
         let history = vec!["cd real".to_string(), "cd gone-for-good".to_string()];
-        assert_eq!(engine.suggest("cd ", &history, dir.path()), Some("real".to_string()));
+        assert_eq!(
+            engine.suggest("cd ", &history, dir.path()),
+            Some("real".to_string())
+        );
         let history = vec!["echo hi".to_string(), "echo x\nb".to_string()];
-        assert_eq!(engine.suggest("echo ", &history, dir.path()), Some("hi".to_string()));
+        assert_eq!(
+            engine.suggest("echo ", &history, dir.path()),
+            Some("hi".to_string())
+        );
     }
 
     #[test]
@@ -1039,8 +1047,14 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("src/components")).unwrap();
         std::fs::write(dir.path().join("src/config.rs"), "").unwrap();
         let engine = SuggestEngine::new();
-        assert_eq!(engine.suggest("cd sr", &[], dir.path()), Some("c/".to_string()));
-        assert_eq!(engine.suggest("cd src/co", &[], dir.path()), Some("mponents/".to_string()));
+        assert_eq!(
+            engine.suggest("cd sr", &[], dir.path()),
+            Some("c/".to_string())
+        );
+        assert_eq!(
+            engine.suggest("cd src/co", &[], dir.path()),
+            Some("mponents/".to_string())
+        );
     }
 
     #[test]

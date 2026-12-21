@@ -313,8 +313,7 @@ impl InputEditor {
             }
         }
 
-        if self.remote_caret.is_some() || self.focus_handle.is_focused(app)
-        {
+        if self.remote_caret.is_some() || self.focus_handle.is_focused(app) {
             if let Some(cursor_col) = line_cursor_col {
                 let cursor_x = self.caret_x_on_line(line_text, cursor_col, app, syntax_highlighted);
                 // Centred on the line, as the line's text (and an empty
@@ -681,9 +680,13 @@ impl InputEditor {
     ) -> Box<dyn Element> {
         EventHandler::new(
             Container::new(
-                Text::new(label.into(), self.ui_font, crate::theme::type_scale::small())
-                    .with_color(self.theme.accent)
-                    .finish(),
+                Text::new(
+                    label.into(),
+                    self.ui_font,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(self.theme.accent)
+                .finish(),
             )
             .with_padding_left(8.0)
             .with_padding_right(8.0)
@@ -1032,7 +1035,11 @@ impl InputEditor {
         } else if self.mention_sources
             && self.slash_menu
             && c == '/'
-            && (edit_at == 0 || self.char_vec().get(edit_at - 1).is_some_and(|p| p.is_whitespace()))
+            && (edit_at == 0
+                || self
+                    .char_vec()
+                    .get(edit_at - 1)
+                    .is_some_and(|p| p.is_whitespace()))
         {
             // At the start of the message, or after a space mid-sentence
             // (where the view offers only the person's own commands and

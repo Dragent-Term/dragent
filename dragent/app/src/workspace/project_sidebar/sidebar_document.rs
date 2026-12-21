@@ -168,7 +168,10 @@ impl ProjectSidebarView {
         self.ui_font = ui_font;
         self.mono_font = mono_font;
         for editor in [&self.diff_comment_editor, &self.diff_comment_search] {
-            ctx.update_view(editor, |input, ec| { input.set_font(ui_font, crate::theme::type_scale::body(), ec); input.set_menu_font(ui_font, ec); });
+            ctx.update_view(editor, |input, ec| {
+                input.set_font(ui_font, crate::theme::type_scale::body(), ec);
+                input.set_menu_font(ui_font, ec);
+            });
         }
         let size = crate::theme::scaled(crate::workspace::SOURCE_EDITOR_FONT_SIZE);
         ctx.update_view(&self.document_editor, |editor, editor_ctx| {
@@ -582,7 +585,9 @@ impl ProjectSidebarView {
             let is_review_surface = is_git_diff || is_search_results;
             let is_markdown = is_markdown_path(&preview.relative_path);
             // Editor settings, read live so changes apply without reopening.
-            let editor_prefs = crate::console::editor_settings::EditorSettings::global().editor.clone();
+            let editor_prefs = crate::console::editor_settings::EditorSettings::global()
+                .editor
+                .clone();
             let review_tools = editor_prefs.markdown_review_tools;
             let spellcheck = editor_prefs.spellcheck_enabled;
             let word_wrap = editor_prefs.word_wrap;
@@ -730,7 +735,9 @@ impl ProjectSidebarView {
                 if diff.target == crate::git_status::diff_head::GitDiffTarget::Unstaged
                     && model.buffer.is_some()
                     && !diff.binary
-                    && self.comment_for_file(&diff.relative_path, diff.target).is_none()
+                    && self
+                        .comment_for_file(&diff.relative_path, diff.target)
+                        .is_none()
                 {
                     Container::new(ChildView::new(&self.document_editor).finish())
                         .with_padding_left(4.0)
@@ -906,15 +913,16 @@ impl ProjectSidebarView {
                     // source editor. No syntax sampling yet — a proportional
                     // rail that tracks scroll position would live here; the
                     // toggle is persisted and visibly adds/removes the rail.
-                    let editor_body = Container::new(ChildView::new(&self.document_editor).finish())
-                        .with_padding_left(4.0)
-                        // Keep the editor's overlay scrollbar directly against
-                        // the document wall instead of nesting it in panel padding.
-                        .with_padding_top(12.0)
-                        .with_padding_bottom(0.0)
-                        .with_padding_right(0.0)
-                        .with_background_color(theme.content_background())
-                        .finish();
+                    let editor_body =
+                        Container::new(ChildView::new(&self.document_editor).finish())
+                            .with_padding_left(4.0)
+                            // Keep the editor's overlay scrollbar directly against
+                            // the document wall instead of nesting it in panel padding.
+                            .with_padding_top(12.0)
+                            .with_padding_bottom(0.0)
+                            .with_padding_right(0.0)
+                            .with_background_color(theme.content_background())
+                            .finish();
                     if minimap {
                         Flex::row()
                             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -924,7 +932,9 @@ impl ProjectSidebarView {
                                 ConstrainedBox::new(
                                     Container::new(Empty::new().finish())
                                         .with_background_color(theme.surface_2())
-                                        .with_border(Border::left(1.0).with_border_color(theme.outline()))
+                                        .with_border(
+                                            Border::left(1.0).with_border_color(theme.outline()),
+                                        )
                                         .finish(),
                                 )
                                 .with_width(48.0)
@@ -1000,14 +1010,18 @@ impl ProjectSidebarView {
                     rows = rows.with_child(
                         Hoverable::new(mouse, move |state| {
                             Container::new(
-                                Text::new(label.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                                    .with_color(if enabled {
-                                        theme.main_text()
-                                    } else {
-                                        theme.disabled_text()
-                                    })
-                                    .soft_wrap(false)
-                                    .finish(),
+                                Text::new(
+                                    label.clone(),
+                                    crate::fonts::ui_role(mono),
+                                    crate::theme::type_scale::small(),
+                                )
+                                .with_color(if enabled {
+                                    theme.main_text()
+                                } else {
+                                    theme.disabled_text()
+                                })
+                                .soft_wrap(false)
+                                .finish(),
                             )
                             .with_padding_left(10.0)
                             .with_padding_right(10.0)

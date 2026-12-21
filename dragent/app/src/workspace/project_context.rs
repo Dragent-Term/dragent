@@ -44,7 +44,6 @@ mod menu;
 
 pub(crate) use menu::render_project_context_menu;
 
-
 /// A dev server started from the project menu, keyed by project root.
 /// `profile` is set for a recorded launch profile (stopped through the
 /// workspace-setup registry); otherwise `tab_id` is the visible terminal

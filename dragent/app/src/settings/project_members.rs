@@ -267,11 +267,13 @@ pub fn merge_members(
             member.kind = fresh.kind;
         }
     }
-    merged.sort_by(|a, b| match (a.source_path == anchor_key, b.source_path == anchor_key) {
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        _ => a.source_path.cmp(&b.source_path),
-    });
+    merged.sort_by(
+        |a, b| match (a.source_path == anchor_key, b.source_path == anchor_key) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a.source_path.cmp(&b.source_path),
+        },
+    );
     merged
 }
 
@@ -295,8 +297,7 @@ pub fn valid_remote(remote: &str) -> bool {
 /// whitespace and a leading dash.
 pub fn valid_base_branch(branch: &str) -> bool {
     let branch = branch.trim();
-    branch.is_empty()
-        || (!branch.starts_with('-') && !branch.chars().any(char::is_whitespace))
+    branch.is_empty() || (!branch.starts_with('-') && !branch.chars().any(char::is_whitespace))
 }
 
 #[cfg(test)]
@@ -346,7 +347,14 @@ mod tests {
 
         let members = scan_anchor(&anchor);
         let paths: Vec<&str> = members.iter().map(|m| m.source_path.as_str()).collect();
-        assert_eq!(paths, vec![api.display().to_string().as_str(), linked.display().to_string().as_str(), web.display().to_string().as_str()]);
+        assert_eq!(
+            paths,
+            vec![
+                api.display().to_string().as_str(),
+                linked.display().to_string().as_str(),
+                web.display().to_string().as_str()
+            ]
+        );
         assert!(members.iter().all(|m| m.kind == MemberKind::GitRepo));
         assert!(members.iter().all(|m| m.remote == "origin"));
         assert!(members.iter().all(|m| m.base_branch.is_none()));

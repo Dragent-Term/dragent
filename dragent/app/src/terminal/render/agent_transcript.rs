@@ -40,9 +40,13 @@ pub fn render(
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
                 .with_child(
-                    Text::new(label, crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        label,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_child(
                     super::agent_presentation::command_text(
@@ -150,23 +154,20 @@ fn message(
         let copy_text = text.to_string();
         let copy_key = format!("copy-response:{}", block.id);
         let copied = ctx.is_copied(&copy_key);
-        let copy = Hoverable::new(
-            ctx.mouse_state(&copy_key),
-            move |state| {
-                label(
-                    if copied { "Copied" } else { "Copy response" },
-                    ui,
-                    11.0,
-                    if copied {
-                        theme.ui_green()
-                    } else if state.is_hovered() {
-                        theme.main_text()
-                    } else {
-                        theme.sub_text()
-                    },
-                )
-            },
-        )
+        let copy = Hoverable::new(ctx.mouse_state(&copy_key), move |state| {
+            label(
+                if copied { "Copied" } else { "Copy response" },
+                ui,
+                11.0,
+                if copied {
+                    theme.ui_green()
+                } else if state.is_hovered() {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                },
+            )
+        })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |event, _, _| {
             event.dispatch_typed_action(TerminalAction::CopyWithConfirmation {

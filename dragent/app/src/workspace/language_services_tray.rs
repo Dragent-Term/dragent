@@ -124,9 +124,13 @@ fn render_button_inner(
                 .with_child(render_icon(AppIcon::Bolt, theme.sub_text(), 13.0));
             if editor_placement {
                 content = content.with_child(
-                    Text::new(format!("LSP {ready}/{total}"), ui, crate::theme::type_scale::tiny())
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        format!("LSP {ready}/{total}"),
+                        ui,
+                        crate::theme::type_scale::tiny(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 );
             }
             let button = Container::new(content.with_child(dot).finish())
@@ -312,28 +316,41 @@ fn service_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0)
         .with_child(dot)
-        .with_child(Expanded::new(1.0,
-            Flex::column()
-                .with_spacing(2.0)
-                .with_child(
-                    Text::new(service.label.clone(), ui, crate::theme::type_scale::caption())
+        .with_child(
+            Expanded::new(
+                1.0,
+                Flex::column()
+                    .with_spacing(2.0)
+                    .with_child(
+                        Text::new(
+                            service.label.clone(),
+                            ui,
+                            crate::theme::type_scale::caption(),
+                        )
                         .with_color(theme.main_text())
                         .finish(),
-                )
-                .with_child(
-                    Text::new(
-                        match service.memory {
-                            Some(bytes) => format!("{} · {} · {}", service.server_id, service.detail, memory_label(bytes)),
-                            None => format!("{} · {}", service.server_id, service.detail),
-                        },
-                        crate::fonts::ui_role(mono),
-                        crate::theme::type_scale::tiny(),
                     )
-                    .with_color(theme.disabled_text())
+                    .with_child(
+                        Text::new(
+                            match service.memory {
+                                Some(bytes) => format!(
+                                    "{} · {} · {}",
+                                    service.server_id,
+                                    service.detail,
+                                    memory_label(bytes)
+                                ),
+                                None => format!("{} · {}", service.server_id, service.detail),
+                            },
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::tiny(),
+                        )
+                        .with_color(theme.disabled_text())
+                        .finish(),
+                    )
                     .finish(),
-                )
-                .finish(),
-        ).finish());
+            )
+            .finish(),
+        );
     if let Some((action_label, action)) = action {
         row = row.with_child(text_action(
             &format!("language_server_restart_{server_id}"),

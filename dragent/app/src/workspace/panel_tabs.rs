@@ -36,9 +36,9 @@ use super::left_panel::{
     SidebarDropDestination, SidebarSortMode, TabData, FONT_MENU_SECTION,
 };
 use super::panel_nav::{menu_item, menu_separator, render_color_strip};
+pub(crate) use super::panel_tabs_preview::{hover_card_preview, project_menus_preview};
 use super::sidebar::{tab_color_options, SidebarFocus, SidebarViewMode};
 use super::WorkspaceAction;
-pub(crate) use super::panel_tabs_preview::{hover_card_preview, project_menus_preview};
 
 /// Compute a tab's accent bar / highlight color, mirroring PaneTab::accent_color.
 pub(crate) fn tab_accent_color(tab: &TabData, is_active: bool, theme_accent: ColorU) -> ColorU {
@@ -702,11 +702,15 @@ pub(crate) fn render_tab_row(
         // this row, while trailing status icons retain their fixed width.
         let title_text_el = Expanded::new(
             1.0,
-            Text::new(title_text.clone(), ui_font, crate::theme::type_scale::body())
-                .soft_wrap(false)
-                .with_clip(ClipConfig::ellipsis())
-                .with_color(text_color)
-                .finish(),
+            Text::new(
+                title_text.clone(),
+                ui_font,
+                crate::theme::type_scale::body(),
+            )
+            .soft_wrap(false)
+            .with_clip(ClipConfig::ellipsis())
+            .with_color(text_color)
+            .finish(),
         )
         .finish();
         let mut title_row = Flex::row()
@@ -1078,115 +1082,114 @@ pub(crate) fn render_tab_menu(
         )]
     };
     let is_workspace = tab.workspace_id.is_some();
-    let mut rest: Vec<(&str, AppIcon, bool, WorkspaceAction)> =
-        if let Some(workspace_id) = tab.workspace_id {
-            let root = std::path::PathBuf::from(&tab.cwd);
-            let mut items: Vec<(&str, AppIcon, bool, WorkspaceAction)> = vec![
-                (
-                    if pinned {
-                        "Unpin workspace"
-                    } else {
-                        "Pin workspace"
-                    },
-                    if pinned {
-                        AppIcon::PinFilled
-                    } else {
-                        AppIcon::Pin
-                    },
-                    false,
-                    WorkspaceAction::TogglePinWorkspace { root: root.clone() },
-                ),
-                (
-                    "Rename workspace",
-                    AppIcon::Edit,
-                    false,
-                    WorkspaceAction::StartRenameTab { tab_id },
-                ),
-                (
-                    "Sleep workspace",
-                    AppIcon::Asset("icons/moon.svg"),
-                    false,
-                    WorkspaceAction::SleepProjectWorkspace { workspace_id },
-                ),
-                (
-                    "Move to…",
-                    AppIcon::ArrowRight,
-                    false,
-                    WorkspaceAction::WorkspaceMove(
-                        super::workspace_move::WorkspaceMoveAction::Open {
-                            workspace_id,
-                            root: root.clone(),
-                        },
-                    ),
-                ),
-                (
-                    "Copy path",
-                    AppIcon::Copy,
-                    false,
-                    WorkspaceAction::CopyProjectPath { root: root.clone() },
-                ),
-            ];
-            if tab.branch.is_some() {
-                items.push((
-                    "Copy Branch Name",
-                    AppIcon::GitBranch,
-                    false,
-                    WorkspaceAction::CopyWorkspaceBranch { root: root.clone() },
-                ));
-            }
-            items.push((
-                super::project_context::finder_label(),
-                AppIcon::FileManager,
+    let mut rest: Vec<(&str, AppIcon, bool, WorkspaceAction)> = if let Some(workspace_id) =
+        tab.workspace_id
+    {
+        let root = std::path::PathBuf::from(&tab.cwd);
+        let mut items: Vec<(&str, AppIcon, bool, WorkspaceAction)> = vec![
+            (
+                if pinned {
+                    "Unpin workspace"
+                } else {
+                    "Pin workspace"
+                },
+                if pinned {
+                    AppIcon::PinFilled
+                } else {
+                    AppIcon::Pin
+                },
                 false,
-                WorkspaceAction::OpenProjectInFinder { root },
+                WorkspaceAction::TogglePinWorkspace { root: root.clone() },
+            ),
+            (
+                "Rename workspace",
+                AppIcon::Edit,
+                false,
+                WorkspaceAction::StartRenameTab { tab_id },
+            ),
+            (
+                "Sleep workspace",
+                AppIcon::Asset("icons/moon.svg"),
+                false,
+                WorkspaceAction::SleepProjectWorkspace { workspace_id },
+            ),
+            (
+                "Move to…",
+                AppIcon::ArrowRight,
+                false,
+                WorkspaceAction::WorkspaceMove(super::workspace_move::WorkspaceMoveAction::Open {
+                    workspace_id,
+                    root: root.clone(),
+                }),
+            ),
+            (
+                "Copy path",
+                AppIcon::Copy,
+                false,
+                WorkspaceAction::CopyProjectPath { root: root.clone() },
+            ),
+        ];
+        if tab.branch.is_some() {
+            items.push((
+                "Copy Branch Name",
+                AppIcon::GitBranch,
+                false,
+                WorkspaceAction::CopyWorkspaceBranch { root: root.clone() },
             ));
-            items
-        } else {
-            vec![
-                (
-                    "Copy pane title",
-                    AppIcon::Copy,
-                    false,
-                    WorkspaceAction::CopyTabTitle { tab_id },
-                ),
-                (
-                    "Copy working dir",
-                    AppIcon::Copy,
-                    false,
-                    WorkspaceAction::CopyTabCwd { tab_id },
-                ),
-                (
-                    "Rename tab",
-                    AppIcon::Edit,
-                    false,
-                    WorkspaceAction::StartRenameTab { tab_id },
-                ),
-                (
-                    "Move tab up",
-                    AppIcon::ArrowUp,
-                    false,
-                    WorkspaceAction::MoveTabUp { tab_id },
-                ),
-                (
-                    "Move tab down",
-                    AppIcon::ArrowDown,
-                    false,
-                    WorkspaceAction::MoveTabDown { tab_id },
-                ),
-                (
-                    "Close tab",
-                    AppIcon::XClose,
-                    true,
-                    WorkspaceAction::CloseTab { tab_id },
-                ),
-                (
-                    "Close other tabs",
-                    AppIcon::XClose,
-                    true,
-                    WorkspaceAction::CloseOtherTabs { tab_id },
-                ),
-            ]
-        };
+        }
+        items.push((
+            super::project_context::finder_label(),
+            AppIcon::FileManager,
+            false,
+            WorkspaceAction::OpenProjectInFinder { root },
+        ));
+        items
+    } else {
+        vec![
+            (
+                "Copy pane title",
+                AppIcon::Copy,
+                false,
+                WorkspaceAction::CopyTabTitle { tab_id },
+            ),
+            (
+                "Copy working dir",
+                AppIcon::Copy,
+                false,
+                WorkspaceAction::CopyTabCwd { tab_id },
+            ),
+            (
+                "Rename tab",
+                AppIcon::Edit,
+                false,
+                WorkspaceAction::StartRenameTab { tab_id },
+            ),
+            (
+                "Move tab up",
+                AppIcon::ArrowUp,
+                false,
+                WorkspaceAction::MoveTabUp { tab_id },
+            ),
+            (
+                "Move tab down",
+                AppIcon::ArrowDown,
+                false,
+                WorkspaceAction::MoveTabDown { tab_id },
+            ),
+            (
+                "Close tab",
+                AppIcon::XClose,
+                true,
+                WorkspaceAction::CloseTab { tab_id },
+            ),
+            (
+                "Close other tabs",
+                AppIcon::XClose,
+                true,
+                WorkspaceAction::CloseOtherTabs { tab_id },
+            ),
+        ]
+    };
 
     let sep_after_share = share_items.len();
     let mut items: Vec<(&str, AppIcon, bool, WorkspaceAction)> = share_items;

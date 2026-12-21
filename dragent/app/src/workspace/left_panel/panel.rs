@@ -1,7 +1,9 @@
 //! The left-panel body rendering (moved from `left_panel`).
 
+use super::render::{
+    render_launch_profiles, render_setup_card, render_status_lane_header, with_opacity,
+};
 use super::*;
-use super::render::{render_launch_profiles, render_setup_card, render_status_lane_header, with_opacity};
 
 pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn Element> {
     use warpui::SingletonEntity;
@@ -179,9 +181,9 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
             for (project_key, project_label, mut tabs) in groups {
                 // Offline machine: this project's rows dim, still clickable.
                 let dim_theme;
-                let row_theme = if project_key.is_some_and(|key| {
-                    crate::workspace::machine_sidebar::project_offline(app, key)
-                }) {
+                let row_theme = if project_key
+                    .is_some_and(|key| crate::workspace::machine_sidebar::project_offline(app, key))
+                {
                     dim_theme = crate::workspace::machine_sidebar::dimmed_theme(theme);
                     &dim_theme
                 } else {
@@ -355,8 +357,8 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                             if members.is_empty() {
                                 continue;
                             }
-                            project_column =
-                                project_column.with_child(super::super::panel_coordination::render_group(
+                            project_column = project_column.with_child(
+                                super::super::panel_coordination::render_group(
                                     &group,
                                     &super::super::panel_coordination::CoordinationRender {
                                         ui_font: ui,
@@ -382,7 +384,8 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                                         tab_drag_states: props.tab_drag_states,
                                         sidebar_mouse_states: props.sidebar_mouse_states,
                                     },
-                                ));
+                                ),
+                            );
                         }
                         ProjBlock::Ungrouped | ProjBlock::Folder(_) => {
                             let bucket: Option<&str> = match block {
@@ -414,33 +417,34 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch);
                             if let Some(name) = bucket {
                                 if let Some(project_key) = project_key {
-                                    let header = super::super::panel_nav::render_workspace_group_header(
-                                        workspace_id,
-                                        ui,
-                                        theme,
-                                        project_key,
-                                        name,
-                                        bucket_collapsed,
-                                        props.sidebar_mouse_states,
-                                        Some(project_drag(
-                                            props.workspace_group_drag_states,
-                                            &format!("{project_key}:{name}"),
-                                        )),
-                                        props
-                                            .projects
-                                            .iter()
-                                            .find(|p| p.key == project_key)
-                                            .and_then(|p| p.group_colors.get(name))
-                                            .and_then(|c| {
-                                                crate::settings::agent_accounts::accent_color(
-                                                    theme, c,
-                                                )
-                                            }),
-                                        (props
-                                            .renaming_group
-                                            .is_some_and(|(r, g)| r == project_key && g == name))
-                                        .then_some(props.rename_editor),
-                                    );
+                                    let header =
+                                        super::super::panel_nav::render_workspace_group_header(
+                                            workspace_id,
+                                            ui,
+                                            theme,
+                                            project_key,
+                                            name,
+                                            bucket_collapsed,
+                                            props.sidebar_mouse_states,
+                                            Some(project_drag(
+                                                props.workspace_group_drag_states,
+                                                &format!("{project_key}:{name}"),
+                                            )),
+                                            props
+                                                .projects
+                                                .iter()
+                                                .find(|p| p.key == project_key)
+                                                .and_then(|p| p.group_colors.get(name))
+                                                .and_then(|c| {
+                                                    crate::settings::agent_accounts::accent_color(
+                                                        theme, c,
+                                                    )
+                                                }),
+                                            (props.renaming_group.is_some_and(|(r, g)| {
+                                                r == project_key && g == name
+                                            }))
+                                            .then_some(props.rename_editor),
+                                        );
                                     bucket_column = bucket_column.with_child(
                                         DropTarget::new(
                                             header,
@@ -470,10 +474,13 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                             )> = match (props.status_lanes, bucket, project_key, props.drag_preview)
                             {
                                 (Some(options), None, Some(_), None) => {
-                                    super::super::sidebar_order::split_into_lanes(&bucket_tabs, options)
-                                        .into_iter()
-                                        .map(|(lane, rows)| (Some(lane), rows))
-                                        .collect()
+                                    super::super::sidebar_order::split_into_lanes(
+                                        &bucket_tabs,
+                                        options,
+                                    )
+                                    .into_iter()
+                                    .map(|(lane, rows)| (Some(lane), rows))
+                                    .collect()
                                 }
                                 _ => vec![(None, bucket_tabs)],
                             };
@@ -653,11 +660,15 @@ pub fn render_left_panel(props: LeftPanelProps<'_>, app: &AppContext) -> Box<dyn
                                 .with_child(
                                     Expanded::new(
                                         1.0,
-                                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
-                                            .with_color(theme.main_text())
-                                            .soft_wrap(false)
-                                            .with_clip(ClipConfig::ellipsis())
-                                            .finish(),
+                                        Text::new(
+                                            label.clone(),
+                                            ui,
+                                            crate::theme::type_scale::body(),
+                                        )
+                                        .with_color(theme.main_text())
+                                        .soft_wrap(false)
+                                        .with_clip(ClipConfig::ellipsis())
+                                        .finish(),
                                     )
                                     .finish(),
                                 )

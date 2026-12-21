@@ -11,9 +11,10 @@ use dragent_host::team::{
 };
 use warpui::color::ColorU;
 use warpui::elements::{
-    Align, ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty,
-    Expanded, Flex, MainAxisSize, ParentElement, ScrollbarWidth, Stack, SavePosition,
-    EventHandler, DispatchEventResult, OffsetPositioning, PositionedElementOffsetBounds, PositionedElementAnchor, ChildAnchor,
+    Align, ChildAnchor, ClippedScrollable, ConstrainedBox, Container, CrossAxisAlignment,
+    DispatchEventResult, Element, Empty, EventHandler, Expanded, Flex, MainAxisSize,
+    OffsetPositioning, ParentElement, PositionedElementAnchor, PositionedElementOffsetBounds,
+    SavePosition, ScrollbarWidth, Stack,
 };
 use warpui::fonts::FamilyId;
 use warpui::AppContext;
@@ -47,47 +48,94 @@ pub(super) fn render(view: &TeamsView, app: &AppContext) -> Box<dyn Element> {
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(
-                ConstrainedBox::new(if view.list_collapsed { list_rail(view, theme) } else { list_pane(view, theme) })
-                    .with_width(list_width(view))
-                    .finish(),
+                ConstrainedBox::new(if view.list_collapsed {
+                    list_rail(view, theme)
+                } else {
+                    list_pane(view, theme)
+                })
+                .with_width(list_width(view))
+                .finish(),
             )
             .with_child(rule(theme, true))
             .with_child(Expanded::new(1.0, detail_pane(view, theme)).finish())
             .finish()
     };
-    let body = if let Some(task) = view.model_task.as_ref().and_then(|id| view.team.as_ref()?.task(id)) {
-        let agent = task.agent.as_deref().and_then(crate::automations::executor::prompt_agent);
+    let body = if let Some(task) = view
+        .model_task
+        .as_ref()
+        .and_then(|id| view.team.as_ref()?.task(id))
+    {
+        let agent = task
+            .agent
+            .as_deref()
+            .and_then(crate::automations::executor::prompt_agent);
         if let Some(agent) = agent {
             let id = task.id.clone();
-            let selected = if task.model_locked { task.user_model.as_deref() } else { task.model.as_deref() };
+            let selected = if task.model_locked {
+                task.user_model.as_deref()
+            } else {
+                task.model.as_deref()
+            };
             let pick_id = id.clone();
             let model_panel = super::models::ModelPanel {
                 tab: view.model_tab,
                 agents: vec![(agent, super::models::choices(agent, app))],
                 on_tab: std::rc::Rc::new(TeamsAction::BrowseModelTab),
-                on_pick: std::rc::Rc::new(move |_, model| TeamsAction::SetTaskModel { task: pick_id.clone(), model }),
+                on_pick: std::rc::Rc::new(move |_, model| TeamsAction::SetTaskModel {
+                    task: pick_id.clone(),
+                    model,
+                }),
                 on_favorite: std::rc::Rc::new(TeamsAction::ToggleModelFavorite),
             };
-            let panel = super::models::picker(theme, view.ui_font, view.view_id, &view.mouse,
-                &view.model_scroll, &view.model_editor, &view.model_query, agent, selected,
+            let panel = super::models::picker(
+                theme,
+                view.ui_font,
+                view.view_id,
+                &view.mouse,
+                &view.model_scroll,
+                &view.model_editor,
+                &view.model_query,
+                agent,
+                selected,
                 &super::models::choices(agent, app),
-                move |model| TeamsAction::SetTaskModel { task: id.clone(), model },
-                TeamsAction::CloseModelPicker, TeamsAction::ClearModelSearch, Some(model_panel));
+                move |model| TeamsAction::SetTaskModel {
+                    task: id.clone(),
+                    model,
+                },
+                TeamsAction::CloseModelPicker,
+                TeamsAction::ClearModelSearch,
+                Some(model_panel),
+            );
             let view_id = view.view_id;
             let catcher = EventHandler::new(Container::new(Empty::new().finish()).finish())
                 .on_left_mouse_down(move |ctx, _, _| {
                     ctx.dispatch_typed_action_for(view_id, TeamsAction::CloseModelPicker);
                     DispatchEventResult::StopPropagation
-                }).finish();
+                })
+                .finish();
             let panel = EventHandler::new(panel)
-                .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation).finish();
+                .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
+                .finish();
             let mut stack = Stack::new().with_child(body);
             stack.add_overlay_child(catcher);
-            stack.with_positioned_overlay_child(panel, OffsetPositioning::offset_from_save_position_element(
-                    "team_task_model", warpui::geometry::vector::vec2f(0.0, -6.0),
-                    PositionedElementOffsetBounds::WindowByPosition, PositionedElementAnchor::TopLeft, ChildAnchor::BottomLeft)).finish()
-        } else { body }
-    } else { body };
+            stack
+                .with_positioned_overlay_child(
+                    panel,
+                    OffsetPositioning::offset_from_save_position_element(
+                        "team_task_model",
+                        warpui::geometry::vector::vec2f(0.0, -6.0),
+                        PositionedElementOffsetBounds::WindowByPosition,
+                        PositionedElementAnchor::TopLeft,
+                        ChildAnchor::BottomLeft,
+                    ),
+                )
+                .finish()
+        } else {
+            body
+        }
+    } else {
+        body
+    };
     // Deleting a coordination asks first, over the whole page.
     let body = match (&view.confirm_delete, &view.team) {
         (Some(plan), Some(team)) => {
@@ -119,18 +167,28 @@ pub(super) fn render(view: &TeamsView, app: &AppContext) -> Box<dyn Element> {
 
 /// "Delete <title>?": what goes (the workers' workspaces, tabs and
 /// worktrees, uncommitted work named), and that the lead stays.
-fn delete_dialog(view: &TeamsView, theme: &Theme, team: &Team, plan: &super::DeletePlan) -> Box<dyn Element> {
+fn delete_dialog(
+    view: &TeamsView,
+    theme: &Theme,
+    team: &Team,
+    plan: &super::DeletePlan,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let names = |ids: &[String]| ids.join(", ");
     let removed: Vec<String> = plan
         .remove
         .iter()
         .map(|(task, path)| {
-            let folder = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let folder = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
             format!("{task} ({folder})")
         })
         .collect();
-    let mut lines = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(10.0);
+    let mut lines = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_spacing(10.0);
     let what = match (removed.len(), plan.workers.len()) {
         (0, 0) => "Nothing of its work is open: it only leaves the list.".to_string(),
         (0, tabs) => format!(
@@ -140,7 +198,11 @@ fn delete_dialog(view: &TeamsView, theme: &Theme, team: &Team, plan: &super::Del
         (count, _) => format!(
             "Closes the workers' tabs and {count} workspace{}, and removes {}: {}.",
             if count == 1 { "" } else { "s" },
-            if count == 1 { "its worktree" } else { "their worktrees" },
+            if count == 1 {
+                "its worktree"
+            } else {
+                "their worktrees"
+            },
             removed.join(", ")
         ),
     };
@@ -163,8 +225,26 @@ fn delete_dialog(view: &TeamsView, theme: &Theme, team: &Team, plan: &super::Del
         .with_main_axis_size(MainAxisSize::Max)
         .with_spacing(8.0)
         .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
-        .with_child(button(theme, ui, view.view_id, view.mouse("delete-no"), None, "Cancel", ButtonKind::Secondary, Some(TeamsAction::CancelDelete)))
-        .with_child(button(theme, ui, view.view_id, view.mouse("delete-yes"), Some(AppIcon::Trash), "Delete coordination", ButtonKind::Danger, Some(TeamsAction::ConfirmDelete)))
+        .with_child(button(
+            theme,
+            ui,
+            view.view_id,
+            view.mouse("delete-no"),
+            None,
+            "Cancel",
+            ButtonKind::Secondary,
+            Some(TeamsAction::CancelDelete),
+        ))
+        .with_child(button(
+            theme,
+            ui,
+            view.view_id,
+            view.mouse("delete-yes"),
+            Some(AppIcon::Trash),
+            "Delete coordination",
+            ButtonKind::Danger,
+            Some(TeamsAction::ConfirmDelete),
+        ))
         .finish();
     let card = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -174,7 +254,12 @@ fn delete_dialog(view: &TeamsView, theme: &Theme, team: &Team, plan: &super::Del
                 .with_spacing(10.0)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(render_icon(AppIcon::Trash, theme.ui_red(), 16.0))
-                .with_child(semibold(ui, format!("Delete “{}”?", team.title), 15.0, theme.main_text()))
+                .with_child(semibold(
+                    ui,
+                    format!("Delete “{}”?", team.title),
+                    15.0,
+                    theme.main_text(),
+                ))
                 .finish(),
         )
         .with_child(lines.finish())
@@ -324,4 +409,3 @@ mod tests {
         );
     }
 }
-

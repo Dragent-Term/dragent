@@ -30,7 +30,8 @@ impl EditorPalette {
     /// theme ([`Theme::code_token_color`]), checked for contrast on the
     /// theme's own background so any theme stays readable.
     pub fn from_theme(theme: &Theme) -> Self {
-        let readable = |color| ensure_contrast(color, theme.content_background(), MIN_CODE_CONTRAST);
+        let readable =
+            |color| ensure_contrast(color, theme.content_background(), MIN_CODE_CONTRAST);
         let token = |kind| readable(theme.code_token_color(kind));
         Self {
             plain: readable(theme.main_text()),

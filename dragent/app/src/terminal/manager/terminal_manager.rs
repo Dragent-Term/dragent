@@ -50,8 +50,10 @@ impl TerminalManager {
             ..PtyConfig::default()
         };
 
-        let env_refs: Vec<(&str, String)> =
-            env.iter().map(|(key, value)| (key.as_str(), value.clone())).collect();
+        let env_refs: Vec<(&str, String)> = env
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.clone()))
+            .collect();
         let (handle, rx) =
             spawn_interactive_with_args(config, &[], &env_refs, feed, sync_buffer_len, on_wakeup)
                 .map_err(|e| TerminalManagerError::SpawnFailed(e.to_string()))?;

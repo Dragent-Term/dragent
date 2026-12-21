@@ -74,7 +74,10 @@ pub(crate) fn call_tool(tool: &str, mut arguments: Value) -> Result<String, Stri
     }
     // A wait answers when it's done or out of time: give it that long.
     let wait = match tool {
-        "wait" => Duration::from_secs_f64(arguments["timeout"].as_f64().unwrap_or(10.0)) + Duration::from_secs(15),
+        "wait" => {
+            Duration::from_secs_f64(arguments["timeout"].as_f64().unwrap_or(10.0))
+                + Duration::from_secs(15)
+        }
         _ => WAIT,
     };
     let request = requests::Request::BrowserTool {
@@ -105,9 +108,18 @@ fn invalid(code: &str, message: impl Into<String>) -> String {
 /// The tool and its arguments a command asks for; `None` for help.
 fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
     const SWITCHES: [&str; 9] = [
-        "--submit", "--clear", "--new", "--await", "--errors", "--idle", "--json", "--text", "--quiet",
+        "--submit", "--clear", "--new", "--await", "--errors", "--idle", "--json", "--text",
+        "--quiet",
     ];
-    const VALUES: [&str; 7] = ["--pane", "--timeout", "--for", "--gone", "--selector", "--url", "--ref-gone"];
+    const VALUES: [&str; 7] = [
+        "--pane",
+        "--timeout",
+        "--for",
+        "--gone",
+        "--selector",
+        "--url",
+        "--ref-gone",
+    ];
     let mut words: Vec<&str> = Vec::new();
     let mut switches: Vec<&str> = Vec::new();
     let mut values: Vec<(&str, String)> = Vec::new();
@@ -139,7 +151,10 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
     let required = |what: &str| -> Result<String, String> {
         let text = joined();
         if text.trim().is_empty() {
-            Err(invalid("missing_argument", format!("`dragent browser {command}` needs {what}")))
+            Err(invalid(
+                "missing_argument",
+                format!("`dragent browser {command}` needs {what}"),
+            ))
         } else {
             Ok(text)
         }
@@ -156,7 +171,12 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
             let mut arguments = json!({});
             if let Some(id) = rest.first() {
                 let id: u64 = id.parse().map_err(|_| {
-                    invalid("invalid_pane", format!("close takes a browser's id from `dragent browser list`, not “{id}”"))
+                    invalid(
+                        "invalid_pane",
+                        format!(
+                            "close takes a browser's id from `dragent browser list`, not “{id}”"
+                        ),
+                    )
                 })?;
                 arguments["pane"] = json!(id);
             }
@@ -179,14 +199,22 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
             let to = match to {
                 "down" | "up" | "top" | "bottom" => to.to_string(),
                 other => reference(Some(other)).map_err(|_| {
-                    invalid("invalid_scroll", "scroll takes down, up, top, bottom or an element (e3)")
+                    invalid(
+                        "invalid_scroll",
+                        "scroll takes down, up, top, bottom or an element (e3)",
+                    )
                 })?,
             };
             ("scroll", json!({ "to": to }))
         }
         "wait" => {
             let mut arguments = json!({ "idle": switch("--idle") });
-            for (flag, key) in [("--for", "text"), ("--gone", "gone"), ("--selector", "selector"), ("--url", "url")] {
+            for (flag, key) in [
+                ("--for", "text"),
+                ("--gone", "gone"),
+                ("--selector", "selector"),
+                ("--url", "url"),
+            ] {
                 if let Some(value) = value(flag) {
                     arguments[key] = json!(value);
                 }
@@ -195,9 +223,12 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
                 arguments["ref_gone"] = json!(reference(Some(&gone))?);
             }
             if let Some(seconds) = value("--timeout") {
-                let seconds: f64 = seconds
-                    .parse()
-                    .map_err(|_| invalid("invalid_timeout", format!("--timeout takes seconds, not “{seconds}”")))?;
+                let seconds: f64 = seconds.parse().map_err(|_| {
+                    invalid(
+                        "invalid_timeout",
+                        format!("--timeout takes seconds, not “{seconds}”"),
+                    )
+                })?;
                 arguments["timeout"] = json!(seconds);
             }
             ("wait", arguments)
@@ -208,7 +239,12 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
                 json!({ "answer": "accept", "text": (rest.len() > 1).then(|| rest[1..].join(" ")) }),
             ),
             Some("dismiss") => ("dialog", json!({ "answer": "dismiss" })),
-            _ => return Err(invalid("missing_argument", "dialog takes accept [TEXT] or dismiss")),
+            _ => {
+                return Err(invalid(
+                    "missing_argument",
+                    "dialog takes accept [TEXT] or dismiss",
+                ))
+            }
         },
         "eval" | "js" => (
             "eval",
@@ -239,9 +275,12 @@ fn parse(args: &[String]) -> Result<Option<(&'static str, Value)>, String> {
         }
     };
     if let Some(pane) = value("--pane") {
-        let pane: u64 = pane
-            .parse()
-            .map_err(|_| invalid("invalid_pane", format!("--pane takes a browser's id from `dragent browser list`, not “{pane}”")))?;
+        let pane: u64 = pane.parse().map_err(|_| {
+            invalid(
+                "invalid_pane",
+                format!("--pane takes a browser's id from `dragent browser list`, not “{pane}”"),
+            )
+        })?;
         arguments["pane"] = json!(pane);
     }
     Ok(Some((tool, arguments)))
@@ -252,7 +291,12 @@ fn reference(word: Option<&str>) -> Result<String, String> {
     let word = word
         .map(|word| word.trim_matches(|c| c == '[' || c == ']'))
         .filter(|word| !word.is_empty())
-        .ok_or_else(|| invalid("missing_ref", "name an element from `dragent browser snapshot`, such as e3"))?;
+        .ok_or_else(|| {
+            invalid(
+                "missing_ref",
+                "name an element from `dragent browser snapshot`, such as e3",
+            )
+        })?;
     let number = word.strip_prefix('e').unwrap_or(word);
     if number.chars().all(|c| c.is_ascii_digit()) {
         Ok(format!("e{number}"))
@@ -281,11 +325,25 @@ mod tests {
         );
         assert_eq!(
             parse(&args(&["open", "--new", "localhost:3000", "--pane", "7"])).unwrap(),
-            Some(("open", json!({ "url": "localhost:3000", "new": true, "pane": 7 })))
+            Some((
+                "open",
+                json!({ "url": "localhost:3000", "new": true, "pane": 7 })
+            ))
         );
         assert_eq!(
-            parse(&args(&["wait", "--for", "Welcome back", "--idle", "--timeout", "5"])).unwrap(),
-            Some(("wait", json!({ "text": "Welcome back", "idle": true, "timeout": 5.0 })))
+            parse(&args(&[
+                "wait",
+                "--for",
+                "Welcome back",
+                "--idle",
+                "--timeout",
+                "5"
+            ]))
+            .unwrap(),
+            Some((
+                "wait",
+                json!({ "text": "Welcome back", "idle": true, "timeout": 5.0 })
+            ))
         );
         assert_eq!(
             parse(&args(&["wait", "--ref-gone", "[e4]"])).unwrap(),
@@ -293,14 +351,20 @@ mod tests {
         );
         assert_eq!(
             parse(&args(&["dialog", "accept", "Ada", "Lovelace"])).unwrap(),
-            Some(("dialog", json!({ "answer": "accept", "text": "Ada Lovelace" })))
+            Some((
+                "dialog",
+                json!({ "answer": "accept", "text": "Ada Lovelace" })
+            ))
         );
         assert_eq!(
             parse(&args(&["scroll", "e9"])).unwrap(),
             Some(("scroll", json!({ "to": "e9" })))
         );
         assert_eq!(parse(&args(&["list"])).unwrap(), Some(("list", json!({}))));
-        assert_eq!(parse(&args(&["close"])).unwrap(), Some(("close", json!({}))));
+        assert_eq!(
+            parse(&args(&["close"])).unwrap(),
+            Some(("close", json!({})))
+        );
         assert_eq!(
             parse(&args(&["close", "--pane", "9"])).unwrap(),
             Some(("close", json!({ "pane": 9 })))
@@ -321,8 +385,16 @@ mod tests {
             ))
         );
         assert_eq!(
-            parse(&args(&["eval", "fetch('/health').then(r => r.status)", "--await"])).unwrap(),
-            Some(("eval", json!({ "script": "fetch('/health').then(r => r.status)", "await": true })))
+            parse(&args(&[
+                "eval",
+                "fetch('/health').then(r => r.status)",
+                "--await"
+            ]))
+            .unwrap(),
+            Some((
+                "eval",
+                json!({ "script": "fetch('/health').then(r => r.status)", "await": true })
+            ))
         );
         for bad in [
             &["click", "button"][..],

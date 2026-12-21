@@ -40,7 +40,9 @@ pub(crate) fn gh_command() -> std::process::Command {
             if host.eq_ignore_ascii_case("github.com") {
                 command.env("GH_TOKEN", token);
             } else {
-                command.env("GH_HOST", &host).env("GH_ENTERPRISE_TOKEN", token);
+                command
+                    .env("GH_HOST", &host)
+                    .env("GH_ENTERPRISE_TOKEN", token);
             }
         }
         command

@@ -38,7 +38,7 @@ use super::checkpoint_helpers::{append_resume_block, push_checkpoint_section};
 use super::core::AgentController;
 use super::event_helpers::unix_now_ms;
 use super::run::LaunchedTurn;
-use super::session_helpers::{QueryOrigin, RuntimeEvent, resume_error_to_stream_error};
+use super::session_helpers::{resume_error_to_stream_error, QueryOrigin, RuntimeEvent};
 use super::tools::is_checkpoint_write_tool;
 use crate::api::AgentError;
 use crate::api_types::{AgentAction, AgentActionKind, AgentQueryRequest, AgentQueryResponse};
@@ -49,7 +49,7 @@ use crate::block::{
     AgentAuthor, AgentBlock, AgentBlockKind, ApprovalStatus, BlockContextSnapshot, ErrorKind,
 };
 use crate::files::ToolResultKind;
-use crate::runtime::{AgentEvent, CoreEvent, EventSink, spawn_background};
+use crate::runtime::{spawn_background, AgentEvent, CoreEvent, EventSink};
 use crate::session::AgentSessionContext;
 use crate::state::ConversationState;
 use crate::types::QueuedMessage;
@@ -119,12 +119,32 @@ impl AgentController {
         }
     }
 
-    pub fn record_background_command_result(&mut self, action_id: Uuid, conversation_id: Option<Uuid>, command: String, output: String, failed: bool, sink: &mut dyn EventSink) {
-        if self.active_conversation_id != conversation_id { return; }
+    pub fn record_background_command_result(
+        &mut self,
+        action_id: Uuid,
+        conversation_id: Option<Uuid>,
+        command: String,
+        output: String,
+        failed: bool,
+        sink: &mut dyn EventSink,
+    ) {
+        if self.active_conversation_id != conversation_id {
+            return;
+        }
         let conv_id = conversation_id.unwrap_or_else(Uuid::new_v4);
-        self.push_block(AgentBlockKind::ActionResult {
-            action_id, command, exit_code: None, output_preview: if failed { format!("Command failed.\n{output}") } else { output },
-        }, conv_id);
+        self.push_block(
+            AgentBlockKind::ActionResult {
+                action_id,
+                command,
+                exit_code: None,
+                output_preview: if failed {
+                    format!("Command failed.\n{output}")
+                } else {
+                    output
+                },
+            },
+            conv_id,
+        );
         sink.push(CoreEvent::BlocksChanged);
     }
 
@@ -1118,7 +1138,9 @@ impl AgentController {
         }
 
         if granted && !external_read_roots.is_empty() {
-            self.deps.tools.grant_external_read_once(&call_id, external_read_roots);
+            self.deps
+                .tools
+                .grant_external_read_once(&call_id, external_read_roots);
         }
         // Approval controls permission, never presentation. Agent commands use
         // the isolated executor even for command-intent turns; borrowing the
@@ -1180,13 +1202,37 @@ mod tests {
         struct Reply(std::sync::mpsc::Sender<(String, bool)>);
         impl PipelineLauncher for Reply {
             fn launch_stream(&self, _: StreamLaunchRequest, _: StreamSender) {}
-            fn post_tool_result(&self, _: &str, _: &str, output: &str, error: bool) -> Result<(), crate::pipeline::StreamError> {
-                self.0.send((output.into(), error)).unwrap(); Ok(())
+            fn post_tool_result(
+                &self,
+                _: &str,
+                _: &str,
+                output: &str,
+                error: bool,
+            ) -> Result<(), crate::pipeline::StreamError> {
+                self.0.send((output.into(), error)).unwrap();
+                Ok(())
             }
-            fn cancel_task(&self, _: &str) -> bool { false }
+            fn cancel_task(&self, _: &str) -> bool {
+                false
+            }
             fn register_host_tools(&self, _: &str, _: Vec<crate::pipeline::HostToolDef>) {}
-            fn launch_recovered_run(&self, _: &str, _: StreamSender) -> Result<(), crate::pipeline::ResumeTaskError> { Ok(()) }
-            fn launch_recovered_tool(&self, _: &str, _: &str, _: &str, _: bool, _: StreamSender) -> Result<(), crate::pipeline::ResumeTaskError> { Ok(()) }
+            fn launch_recovered_run(
+                &self,
+                _: &str,
+                _: StreamSender,
+            ) -> Result<(), crate::pipeline::ResumeTaskError> {
+                Ok(())
+            }
+            fn launch_recovered_tool(
+                &self,
+                _: &str,
+                _: &str,
+                _: &str,
+                _: bool,
+                _: StreamSender,
+            ) -> Result<(), crate::pipeline::ResumeTaskError> {
+                Ok(())
+            }
         }
         for granted in [true, false] {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1196,18 +1242,26 @@ mod tests {
             c.streaming_task_id = Some("turn".into());
             c.force_command_approval = true;
             let action_id = Uuid::new_v4();
-            c.pending_tool_calls.insert(action_id, crate::types::PendingToolCall {
-                call_id: "command".into(), tool_name: "run_command".into(),
-                args_json: r#"{"command":"printf hello"}"#.into(),
-                // Even an old pending record must use the isolated executor.
-                run_in_terminal: true, allow_terminal_cwd_change: true,
-                external_read_roots: Vec::new(),
-            });
+            c.pending_tool_calls.insert(
+                action_id,
+                crate::types::PendingToolCall {
+                    call_id: "command".into(),
+                    tool_name: "run_command".into(),
+                    args_json: r#"{"command":"printf hello"}"#.into(),
+                    // Even an old pending record must use the isolated executor.
+                    run_in_terminal: true,
+                    allow_terminal_cwd_change: true,
+                    external_read_roots: Vec::new(),
+                },
+            );
             let mut sink = crate::runtime::VecSink::default();
             c.resolve_streaming_approval(action_id, granted, None, &mut sink);
             let (_, error) = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
             assert_eq!(error, !granted);
-            assert!(!sink.events.iter().any(|event| matches!(event, CoreEvent::RunCommandInTerminal { .. })));
+            assert!(!sink
+                .events
+                .iter()
+                .any(|event| matches!(event, CoreEvent::RunCommandInTerminal { .. })));
             assert!(!c.pending_tool_calls.contains_key(&action_id));
         }
     }
@@ -1370,11 +1424,10 @@ mod tests {
         c.state = ConversationState::Idle;
         c.continue_turn_below(&mut sink);
         assert!(open_turns(&c).is_empty());
-        assert!(
-            !c.blocks
-                .iter()
-                .any(|b| matches!(b.kind, AgentBlockKind::Loading { .. }))
-        );
+        assert!(!c
+            .blocks
+            .iter()
+            .any(|b| matches!(b.kind, AgentBlockKind::Loading { .. })));
     }
 
     #[test]
@@ -1414,11 +1467,9 @@ mod tests {
         assert!(
             matches!(kinds[n - 1], AgentBlockKind::QueuedMessage { text, .. } if text == "second")
         );
-        assert!(
-            kinds[..n - 2]
-                .iter()
-                .any(|k| matches!(k, AgentBlockKind::UserQuery { .. }))
-        );
+        assert!(kinds[..n - 2]
+            .iter()
+            .any(|k| matches!(k, AgentBlockKind::UserQuery { .. })));
     }
 
     /// Records the tool results the controller posts.
@@ -1558,11 +1609,10 @@ mod tests {
             c.state,
             ConversationState::AwaitingApproval { .. }
         ));
-        assert!(
-            !c.blocks
-                .iter()
-                .any(|b| matches!(b.kind, AgentBlockKind::ApprovalRequest { .. }))
-        );
+        assert!(!c
+            .blocks
+            .iter()
+            .any(|b| matches!(b.kind, AgentBlockKind::ApprovalRequest { .. })));
         let posted = posted(&pipeline);
         assert_eq!(posted.len(), 1);
         assert!(posted[0].1.contains("writes outside the task"));
@@ -1587,7 +1637,9 @@ mod tests {
         c.apply_tool_call_event(tool_call("c", "integrations_comment", comment), conv);
         let refused = posted(&pipeline);
         assert_eq!(refused.len(), 1);
-        assert!(refused[0].1.contains("can only read from connected services"));
+        assert!(refused[0]
+            .1
+            .contains("can only read from connected services"));
         assert!(refused[0].2, "refused as an error");
 
         // Allowed: it isn't refused (it runs through the tools instead).
@@ -1688,7 +1740,10 @@ mod tests {
             .find(|call| call.call_id == "proxy")
             .expect("the write asks before running");
         assert_eq!(pending.tool_name, "mcp__demo__create_page");
-        assert_eq!(c.turn_tool_calls.last().unwrap().name, "mcp__demo__create_page");
+        assert_eq!(
+            c.turn_tool_calls.last().unwrap().name,
+            "mcp__demo__create_page"
+        );
 
         // A read-only MCP tool runs through the proxy and shows under its own
         // label, with the server name.

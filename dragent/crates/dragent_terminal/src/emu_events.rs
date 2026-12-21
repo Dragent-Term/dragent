@@ -69,8 +69,7 @@ pub enum TermEvent {
 }
 
 /// Terminal cursor shape (DECSCUSR / `CSI n SP q`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CursorShape {
     /// No app-requested shape (DECSCUSR 0): the user's preference applies.
     #[default]

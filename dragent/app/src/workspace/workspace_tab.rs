@@ -537,7 +537,9 @@ mod restoration_tests {
             sidebar_tabs: super::super::project_sidebar::SidebarOpenTabs::default(),
             ..SurfaceUiState::default()
         };
-        state.sidebar_tabs.open_tab(super::super::project_sidebar::SidebarTab::Review);
+        state
+            .sidebar_tabs
+            .open_tab(super::super::project_sidebar::SidebarTab::Review);
         let decoded: SurfaceUiState =
             serde_json::from_str(&serde_json::to_string(&state).unwrap()).unwrap();
         assert_eq!(decoded.sidebar_tabs, state.sidebar_tabs);

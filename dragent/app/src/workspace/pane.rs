@@ -57,7 +57,12 @@ impl WorkspacePane {
         match self {
             WorkspacePane::Terminal(_) => {
                 let pane_id = self.pane_uuid(ctx);
-                let project_id = Project::new_for_organisation(&dragent_persistence::current_org(), self.cwd(ctx), 0).id;
+                let project_id = Project::new_for_organisation(
+                    &dragent_persistence::current_org(),
+                    self.cwd(ctx),
+                    0,
+                )
+                .id;
                 SurfaceDescriptor::migrated_terminal(project_id, pane_id)
             }
             WorkspacePane::Settings(_) => {
@@ -348,7 +353,8 @@ impl WorkspacePane {
     pub fn browser_icon<C: ReadView>(&self, ctx: &C) -> Option<String> {
         match self {
             WorkspacePane::Browser(pane) => pane.read(ctx, |p, _| {
-                p.favicon_path().map(|path| path.to_string_lossy().into_owned())
+                p.favicon_path()
+                    .map(|path| path.to_string_lossy().into_owned())
             }),
             _ => None,
         }

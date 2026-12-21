@@ -12,8 +12,7 @@ use warpui::elements::{
     AcceptedByDropTarget, Align, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
     Container, CrossAxisAlignment, DispatchEventResult, DragAxis, Draggable, DraggableState,
     DropTarget, DropTargetData, Element, EventHandler, Expanded, Flex, Image, MainAxisAlignment,
-    MainAxisSize,
-    ParentElement, SavePosition, ScrollbarWidth, Text,
+    MainAxisSize, ParentElement, SavePosition, ScrollbarWidth, Text,
 };
 use warpui::fonts::FamilyId;
 use warpui::EntityId;
@@ -224,9 +223,13 @@ pub fn render(
                 // keeps the shared 34px bar height instead of shrinking.
                 ConstrainedBox::new(
                     Align::new(
-                        Text::new("●".to_string(), editor_font, crate::theme::type_scale::caption())
-                            .with_color(theme.ui_yellow())
-                            .finish(),
+                        Text::new(
+                            "●".to_string(),
+                            editor_font,
+                            crate::theme::type_scale::caption(),
+                        )
+                        .with_color(theme.ui_yellow())
+                        .finish(),
                     )
                     .finish(),
                 )
@@ -289,8 +292,9 @@ pub fn render(
                         .finish(),
                 )
                 .finish();
-            let body = Container::new(centered)
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(IdeMetrics::TAB_CHIP_RADIUS)));
+            let body = Container::new(centered).with_corner_radius(CornerRadius::with_all(
+                Radius::Pixels(IdeMetrics::TAB_CHIP_RADIUS),
+            ));
             let body = if active {
                 body.with_background_color(theme.content_background())
                     .with_border(Border::all(1.0).with_border_color(theme.border()))
@@ -368,7 +372,9 @@ pub fn render(
             .with_padding_right(IdeMetrics::TAB_PAD_LEFT)
             .with_background_color(theme.surface_2())
             .with_border(Border::all(1.0).with_border_color(theme.accent))
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(IdeMetrics::TAB_CHIP_RADIUS)))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                IdeMetrics::TAB_CHIP_RADIUS,
+            )))
             .finish(),
         )
         .with_width(IdeMetrics::TAB_WIDTH)

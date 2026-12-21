@@ -343,7 +343,10 @@ impl Presenter {
             self.parents.remove(&view_id);
         }
         crate::frame_stats::record_rendered_views(rendered);
-        crate::frame_stats::record(crate::frame_stats::Stage::Render, started.elapsed().as_micros() as u64);
+        crate::frame_stats::record(
+            crate::frame_stats::Stage::Render,
+            started.elapsed().as_micros() as u64,
+        );
     }
 
     pub fn build_scene(
@@ -387,7 +390,10 @@ impl Presenter {
         if let Some(repaint_at) = repaint_at {
             ctx.manage_delayed_repaint_timers(self.window_id, repaint_at);
         }
-        crate::frame_stats::record(crate::frame_stats::Stage::Paint, paint_started.elapsed().as_micros() as u64);
+        crate::frame_stats::record(
+            crate::frame_stats::Stage::Paint,
+            paint_started.elapsed().as_micros() as u64,
+        );
         crate::frame_stats::record_scene();
         ctx.manage_pending_assets(self.window_id, pending_assets);
         self.place_native_surfaces(&scene, ctx.zoom_factor());
@@ -600,7 +606,10 @@ impl Presenter {
     }
 
     pub(crate) fn parents(&self) -> HashMap<EntityId, EntityId> {
-        self.parents.iter().map(|(view, parent)| (*view, *parent)).collect()
+        self.parents
+            .iter()
+            .map(|(view, parent)| (*view, *parent))
+            .collect()
     }
 
     pub fn set_highlighted_view(&mut self, view_id: EntityId) {

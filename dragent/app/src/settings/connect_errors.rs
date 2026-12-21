@@ -134,7 +134,8 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
             next_step,
         };
     }
-    if has("host key verification failed") || has("no such host key") || has("authenticity of host") {
+    if has("host key verification failed") || has("no such host key") || has("authenticity of host")
+    {
         return ConnectError {
             kind: ConnectErrorKind::HostKeyUnknown,
             title: "This machine's host key isn't trusted yet.".into(),
@@ -180,7 +181,11 @@ pub fn describe(raw: &str, username: Option<&str>, host_label: Option<&str>) -> 
                 .into(),
         };
     }
-    if has("network is unreachable") || has("no route to host") || has("host is unreachable") || has("unreachable") {
+    if has("network is unreachable")
+        || has("no route to host")
+        || has("host is unreachable")
+        || has("unreachable")
+    {
         return ConnectError {
             kind: ConnectErrorKind::Unreachable,
             title: "The machine couldn't be reached.".into(),
@@ -272,7 +277,11 @@ mod tests {
         );
         assert_eq!(error.kind, ConnectErrorKind::HostKeyChanged);
         assert!(!error.retryable());
-        assert!(error.next_step.contains("ssh-keygen -R [HOST]:2222"), "{}", error.next_step);
+        assert!(
+            error.next_step.contains("ssh-keygen -R [HOST]:2222"),
+            "{}",
+            error.next_step
+        );
         // The saved-machine message from the reachability probe classifies too.
         let saved = describe(
             "The machine's host key isn't the one you trusted before.",
@@ -287,15 +296,27 @@ mod tests {
         let error = describe("Host key verification failed.", None, None);
         assert_eq!(error.kind, ConnectErrorKind::HostKeyUnknown);
         assert!(!error.retryable());
-        assert!(error.next_step.contains("fingerprint"), "{}", error.next_step);
+        assert!(
+            error.next_step.contains("fingerprint"),
+            "{}",
+            error.next_step
+        );
     }
 
     #[test]
     fn too_many_auth_failures_suggests_identities_only() {
-        let error = describe("Too many authentication failures for ubuntu", Some("ubuntu"), None);
+        let error = describe(
+            "Too many authentication failures for ubuntu",
+            Some("ubuntu"),
+            None,
+        );
         assert_eq!(error.kind, ConnectErrorKind::TooManyAuthFailures);
         assert!(!error.retryable());
-        assert!(error.next_step.contains("IdentitiesOnly"), "{}", error.next_step);
+        assert!(
+            error.next_step.contains("IdentitiesOnly"),
+            "{}",
+            error.next_step
+        );
     }
 
     #[test]
@@ -313,7 +334,11 @@ mod tests {
 
     #[test]
     fn refused_names_sshd_and_port_and_retries() {
-        let error = describe("ssh: connect to host HOST port 22: Connection refused", None, None);
+        let error = describe(
+            "ssh: connect to host HOST port 22: Connection refused",
+            None,
+            None,
+        );
         assert_eq!(error.kind, ConnectErrorKind::ConnectionRefused);
         assert!(error.retryable());
         assert!(error.next_step.contains("sshd"), "{}", error.next_step);
@@ -322,11 +347,23 @@ mod tests {
 
     #[test]
     fn timeout_and_unreachable_name_firewall_vpn_and_address() {
-        let timed_out = describe("ssh: connect to host HOST port 22: Connection timed out", None, None);
+        let timed_out = describe(
+            "ssh: connect to host HOST port 22: Connection timed out",
+            None,
+            None,
+        );
         assert_eq!(timed_out.kind, ConnectErrorKind::TimedOut);
         assert!(timed_out.retryable());
-        assert!(timed_out.next_step.contains("firewall"), "{}", timed_out.next_step);
-        let unreachable = describe("ssh: connect to host HOST port 22: No route to host", None, None);
+        assert!(
+            timed_out.next_step.contains("firewall"),
+            "{}",
+            timed_out.next_step
+        );
+        let unreachable = describe(
+            "ssh: connect to host HOST port 22: No route to host",
+            None,
+            None,
+        );
         assert_eq!(unreachable.kind, ConnectErrorKind::Unreachable);
         assert!(unreachable.retryable());
         let unreachable2 = describe("connect: Network is unreachable", None, None);
@@ -354,7 +391,11 @@ mod tests {
         );
         assert_eq!(glibc.kind, ConnectErrorKind::RuntimeInstall);
         assert!(!glibc.retryable());
-        assert!(glibc.next_step.contains("glibc 2.31"), "{}", glibc.next_step);
+        assert!(
+            glibc.next_step.contains("glibc 2.31"),
+            "{}",
+            glibc.next_step
+        );
         let musl = describe(
             "Dragent needs a glibc-based Linux on this machine; musl distributions such as Alpine are not supported yet",
             None,
@@ -367,17 +408,29 @@ mod tests {
             None,
         );
         assert_eq!(curl.kind, ConnectErrorKind::RuntimeInstall);
-        assert!(curl.next_step.contains("curl or wget"), "{}", curl.next_step);
+        assert!(
+            curl.next_step.contains("curl or wget"),
+            "{}",
+            curl.next_step
+        );
         let disk = describe("cp: write error: No space left on device", None, None);
         assert_eq!(disk.kind, ConnectErrorKind::RuntimeInstall);
         assert!(disk.next_step.contains("disk space"), "{}", disk.next_step);
-        let checksum = describe("sha256sum: WARNING: 1 computed checksum did NOT match", None, None);
+        let checksum = describe(
+            "sha256sum: WARNING: 1 computed checksum did NOT match",
+            None,
+            None,
+        );
         assert_eq!(checksum.kind, ConnectErrorKind::RuntimeInstall);
     }
 
     #[test]
     fn unknown_errors_get_a_generic_retryable_message() {
-        let error = describe("kex_exchange_identification: Connection closed by remote host", None, None);
+        let error = describe(
+            "kex_exchange_identification: Connection closed by remote host",
+            None,
+            None,
+        );
         assert_eq!(error.kind, ConnectErrorKind::Other);
         assert!(error.retryable());
         assert!(!error.title.is_empty() && !error.next_step.is_empty());

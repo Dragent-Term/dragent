@@ -27,7 +27,9 @@ impl QuickCommandAction {
 pub enum QuickCommandScope {
     #[default]
     Global,
-    Project { root: PathBuf },
+    Project {
+        root: PathBuf,
+    },
 }
 
 impl QuickCommandScope {
@@ -36,7 +38,9 @@ impl QuickCommandScope {
     pub fn applies_to(&self, cwd: Option<&Path>) -> bool {
         match self {
             Self::Global => true,
-            Self::Project { root } => cwd.is_some_and(|cwd| cwd == root.as_path() || cwd.starts_with(root)),
+            Self::Project { root } => {
+                cwd.is_some_and(|cwd| cwd == root.as_path() || cwd.starts_with(root))
+            }
         }
     }
 
@@ -121,7 +125,9 @@ mod tests {
     fn round_trip_through_json() {
         let mut agent = sample();
         agent.action = QuickCommandAction::AgentPrompt;
-        agent.scope = QuickCommandScope::Project { root: PathBuf::from("/work/demo") };
+        agent.scope = QuickCommandScope::Project {
+            root: PathBuf::from("/work/demo"),
+        };
         let json = serde_json::to_string(&agent).unwrap();
         let restored: TerminalQuickCommand = serde_json::from_str(&json).unwrap();
         assert_eq!(restored, agent);
@@ -149,14 +155,18 @@ mod tests {
         c.command = String::new();
         assert!(!c.is_valid());
         c = sample();
-        c.scope = QuickCommandScope::Project { root: PathBuf::new() };
+        c.scope = QuickCommandScope::Project {
+            root: PathBuf::new(),
+        };
         assert!(!c.is_valid());
     }
 
     #[test]
     fn project_scope_matches_root_and_children_only() {
         let mut c = sample();
-        c.scope = QuickCommandScope::Project { root: PathBuf::from("/work/demo") };
+        c.scope = QuickCommandScope::Project {
+            root: PathBuf::from("/work/demo"),
+        };
         assert!(c.applies_to(Some(Path::new("/work/demo"))));
         assert!(c.applies_to(Some(Path::new("/work/demo/sub/dir"))));
         assert!(!c.applies_to(Some(Path::new("/work/other"))));
@@ -169,7 +179,9 @@ mod tests {
     fn commands_for_filters_by_scope() {
         let mut proj = sample();
         proj.id = "p".into();
-        proj.scope = QuickCommandScope::Project { root: PathBuf::from("/work/demo") };
+        proj.scope = QuickCommandScope::Project {
+            root: PathBuf::from("/work/demo"),
+        };
         let all = vec![sample(), proj];
         assert_eq!(commands_for(&all, Some(Path::new("/work/demo/x"))).len(), 2);
         assert_eq!(commands_for(&all, Some(Path::new("/elsewhere"))).len(), 1);

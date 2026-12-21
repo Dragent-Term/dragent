@@ -74,14 +74,22 @@ pub(crate) fn labelled_agent_chip(
                 .with_spacing(6.0)
                 .with_child(icon)
                 .with_child(
-                    Text::new(label, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                        .with_color(label_color.unwrap_or(theme.accent))
-                        .finish(),
+                    Text::new(
+                        label,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(label_color.unwrap_or(theme.accent))
+                    .finish(),
                 )
                 .with_children(suffix.into_iter().map(|level| {
-                    Text::new(level, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-                        .with_color(theme.sub_text())
-                        .finish()
+                    Text::new(
+                        level,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish()
                 }))
                 .with_child(render_icon(AppIcon::ChevronDown, theme.sub_text(), 12.0))
                 .finish(),
@@ -284,14 +292,22 @@ pub(crate) fn render_embedded_terminal_modal(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(5.0)
         .with_child(
-            Text::new(heading.to_string(), ui, crate::theme::type_scale::headline())
-                .with_color(theme.main_text())
-                .finish(),
+            Text::new(
+                heading.to_string(),
+                ui,
+                crate::theme::type_scale::headline(),
+            )
+            .with_color(theme.main_text())
+            .finish(),
         )
         .with_child(
-            Text::new(description.to_string(), ui, crate::theme::type_scale::body())
-                .with_color(theme.sub_text())
-                .finish(),
+            Text::new(
+                description.to_string(),
+                ui,
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.sub_text())
+            .finish(),
         );
     let heading: Box<dyn Element> = match sign_in {
         Some(agent) => Flex::row()
@@ -609,7 +625,9 @@ pub(super) fn project_menu_row(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
-                .with_child(crate::workspace::panel_nav::project_badge(&root, &label, ui, theme))
+                .with_child(crate::workspace::panel_nav::project_badge(
+                    &root, &label, ui, theme,
+                ))
                 .with_child(
                     Expanded::new(
                         1.0,
@@ -1050,7 +1068,9 @@ pub(crate) fn agent_target_image(
 ) -> Box<dyn Element> {
     let source = match target.and_then(|t| t.image.as_ref()) {
         Some(crate::workspace::AgentImage::Bundled(path)) => Some(AssetSource::Bundled { path }),
-        Some(crate::workspace::AgentImage::File(path)) => Some(AssetSource::LocalFile { path: path.clone() }),
+        Some(crate::workspace::AgentImage::File(path)) => {
+            Some(AssetSource::LocalFile { path: path.clone() })
+        }
         None => None,
     };
     let icon = match source {

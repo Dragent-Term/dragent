@@ -330,14 +330,33 @@ impl Theme {
     pub fn with_reference_ansi(mut self) -> Self {
         let mix = |from: ColorU, to: ColorU, amount: f32| {
             let channel = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * amount).round() as u8;
-            ColorU::new(channel(from.r, to.r), channel(from.g, to.g), channel(from.b, to.b), 255)
+            ColorU::new(
+                channel(from.r, to.r),
+                channel(from.g, to.g),
+                channel(from.b, to.b),
+                255,
+            )
         };
         let surface = ColorU::new(self.background.r, self.background.g, self.background.b, 255);
-        let (tertiary, secondary) = if self.is_dark { (0.33, 0.58) } else { (0.50, 0.60) };
-        let warning = if self.is_dark { c(0xf5, 0xb4, 0x4a) } else { c(0xd9, 0x77, 0x06) };
+        let (tertiary, secondary) = if self.is_dark {
+            (0.33, 0.58)
+        } else {
+            (0.50, 0.60)
+        };
+        let warning = if self.is_dark {
+            c(0xf5, 0xb4, 0x4a)
+        } else {
+            c(0xd9, 0x77, 0x06)
+        };
         for (slots, black) in [
-            (&mut self.ansi_normal, mix(surface, self.foreground, tertiary)),
-            (&mut self.ansi_bright, mix(surface, self.foreground, secondary)),
+            (
+                &mut self.ansi_normal,
+                mix(surface, self.foreground, tertiary),
+            ),
+            (
+                &mut self.ansi_bright,
+                mix(surface, self.foreground, secondary),
+            ),
         ] {
             slots[0] = black;
             slots[3] = warning;
@@ -353,7 +372,11 @@ impl Theme {
     /// The colour for a code token (before any contrast adjustment).
     pub fn code_token_color(&self, kind: dragent_editor::TokenKind) -> ColorU {
         use dragent_editor::TokenKind;
-        let palette = if self.is_dark { &GITHUB_DARK } else { &GITHUB_LIGHT };
+        let palette = if self.is_dark {
+            &GITHUB_DARK
+        } else {
+            &GITHUB_LIGHT
+        };
         let hex = |rgb: u32| ColorU::new((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255);
         match kind {
             TokenKind::Comment => hex(palette.comment),
@@ -476,8 +499,12 @@ impl Theme {
     /// Draw `theme` under [`PREVIEW_THEME_ID`] (the theme editor's live
     /// draft), or stop with `None`.
     pub fn set_preview(theme: Option<Theme>) {
-        *PREVIEW_THEME.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            theme.map(|theme| Theme { id: PREVIEW_THEME_ID, ..theme });
+        *PREVIEW_THEME
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = theme.map(|theme| Theme {
+            id: PREVIEW_THEME_ID,
+            ..theme
+        });
     }
 
     /// Read the themes folder again, after a theme file was saved, imported
@@ -522,7 +549,11 @@ impl Theme {
 
     /// The contrast a theme of this kind is drawn at when it sets none.
     pub fn baseline_contrast(is_dark: bool) -> f32 {
-        if is_dark { CONTRAST_BASELINE_DARK } else { CONTRAST_BASELINE_LIGHT }
+        if is_dark {
+            CONTRAST_BASELINE_DARK
+        } else {
+            CONTRAST_BASELINE_LIGHT
+        }
     }
 
     /// Resolve a theme by its id (filename stem, or `dark`/`light`).
@@ -624,7 +655,11 @@ impl Theme {
     }
 
     fn contrast_baseline(&self) -> f32 {
-        if self.is_dark { CONTRAST_BASELINE_DARK } else { CONTRAST_BASELINE_LIGHT }
+        if self.is_dark {
+            CONTRAST_BASELINE_DARK
+        } else {
+            CONTRAST_BASELINE_LIGHT
+        }
     }
 
     /// The theme's background, opaque: the "surface" every tone starts from.
@@ -664,9 +699,17 @@ impl Theme {
     /// Popover / menu surface: the most raised opaque tone.
     fn elevated_primary(&self) -> ColorU {
         if self.is_dark {
-            blend(self.surface(), self.ink(), self.by_kind((0.08, 0.08), (0.0, 0.0)))
+            blend(
+                self.surface(),
+                self.ink(),
+                self.by_kind((0.08, 0.08), (0.0, 0.0)),
+            )
         } else {
-            blend(self.surface(), WHITE, self.by_kind((0.0, 0.0), (0.16, 0.12)))
+            blend(
+                self.surface(),
+                WHITE,
+                self.by_kind((0.0, 0.0), (0.16, 0.12)),
+            )
         }
     }
 
@@ -730,9 +773,17 @@ impl Theme {
     /// Subtle raised fill (inputs, chips, code wells).
     pub fn surface_1(&self) -> ColorU {
         if self.is_dark {
-            blend(self.surface(), self.ink(), self.by_kind((0.06, 0.05), (0.0, 0.0)))
+            blend(
+                self.surface(),
+                self.ink(),
+                self.by_kind((0.06, 0.05), (0.0, 0.0)),
+            )
         } else {
-            blend(self.surface(), WHITE, self.by_kind((0.0, 0.0), (0.09, 0.04)))
+            blend(
+                self.surface(),
+                WHITE,
+                self.by_kind((0.0, 0.0), (0.09, 0.04)),
+            )
         }
     }
 
@@ -741,16 +792,28 @@ impl Theme {
         if self.is_dark {
             self.elevated_primary()
         } else {
-            blend(self.surface(), WHITE, self.by_kind((0.0, 0.0), (0.08, 0.08)))
+            blend(
+                self.surface(),
+                WHITE,
+                self.by_kind((0.0, 0.0), (0.08, 0.08)),
+            )
         }
     }
 
     /// Pressed / strongest raised fill.
     pub fn surface_3(&self) -> ColorU {
         if self.is_dark {
-            blend(self.surface_2(), self.ink(), self.by_kind((0.07, 0.05), (0.0, 0.0)))
+            blend(
+                self.surface_2(),
+                self.ink(),
+                self.by_kind((0.07, 0.05), (0.0, 0.0)),
+            )
         } else {
-            blend(self.surface(), WHITE, self.by_kind((0.0, 0.0), (0.16, 0.12)))
+            blend(
+                self.surface(),
+                WHITE,
+                self.by_kind((0.0, 0.0), (0.16, 0.12)),
+            )
         }
     }
 
@@ -769,7 +832,11 @@ impl Theme {
     /// A pane inside a menu card (the agent picker's model list and its
     /// options): a faint ink wash over the card, visible in light and dark.
     pub fn menu_pane(&self) -> ColorU {
-        blend(self.surface_1(), self.ink(), if self.is_dark { 0.05 } else { 0.035 })
+        blend(
+            self.surface_1(),
+            self.ink(),
+            if self.is_dark { 0.05 } else { 0.035 },
+        )
     }
 
     /// Unfilled slider track: the ink at 14 % over the surface.
@@ -781,13 +848,21 @@ impl Theme {
     /// a translucent overlay) so it stays visible over a background image
     /// and keeps one tone where lines meet.
     pub fn outline(&self) -> ColorU {
-        blend(self.surface(), self.ink(), self.by_kind((0.10, 0.04), (0.09, 0.04)))
+        blend(
+            self.surface(),
+            self.ink(),
+            self.by_kind((0.10, 0.04), (0.09, 0.04)),
+        )
     }
 
     /// Panel and region dividers (sidebar edges, header rules) — stronger than
     /// [`outline`], so panel separators read clearly even over a background image.
     pub fn border(&self) -> ColorU {
-        blend(self.surface(), self.ink(), self.by_kind((0.16, 0.06), (0.09, 0.06)))
+        blend(
+            self.surface(),
+            self.ink(),
+            self.by_kind((0.16, 0.06), (0.09, 0.06)),
+        )
     }
 
     /// The theme's background forced OPAQUE. Use for surfaces that must stay solid
@@ -845,7 +920,12 @@ impl Theme {
     /// windows are fully opaque; translucent ones carry `opacity` percent
     /// of glass fill (15–100). A background-image theme keeps its image
     /// show-through when solid — that translucency is the theme's own.
-    pub fn with_window_material(mut self, opaque: bool, opacity_percent: u8, sidebar_only: bool) -> Self {
+    pub fn with_window_material(
+        mut self,
+        opaque: bool,
+        opacity_percent: u8,
+        sidebar_only: bool,
+    ) -> Self {
         self.sidebar_only_glass = sidebar_only && !opaque;
         self.translucent = !opaque;
         if opaque {
@@ -966,9 +1046,17 @@ impl Theme {
     /// tone, matching the sidebar row recipes.
     pub fn app_rail_button_fill(&self, active: bool) -> ColorU {
         if active {
-            blend(self.app_rail_tone(), self.ink(), self.by_kind((0.04, 0.02), (0.03, 0.0)))
+            blend(
+                self.app_rail_tone(),
+                self.ink(),
+                self.by_kind((0.04, 0.02), (0.03, 0.0)),
+            )
         } else {
-            blend(self.app_rail_tone(), self.ink(), self.by_kind((0.06, 0.03), (0.03, 0.0)))
+            blend(
+                self.app_rail_tone(),
+                self.ink(),
+                self.by_kind((0.06, 0.03), (0.03, 0.0)),
+            )
         }
     }
 
@@ -997,7 +1085,11 @@ impl Theme {
     /// opaque (the ring is painted as overlapping dots, which would stack a
     /// translucent colour).
     pub fn app_rail_ring_track(&self) -> ColorU {
-        blend(self.surface_under(), self.ink(), self.rail_icon_alpha() * 0.15)
+        blend(
+            self.surface_under(),
+            self.ink(),
+            self.rail_icon_alpha() * 0.15,
+        )
     }
 
     /// Track of a usage bar on a raised menu surface: the border tone over
@@ -1033,16 +1125,28 @@ impl Theme {
         };
         let bg = ColorU::new(self.background.r, self.background.g, self.background.b, 255);
         let fg = ColorU::new(self.foreground.r, self.foreground.g, self.foreground.b, 255);
-        if contrast(fg) >= contrast(bg) { fg } else { bg }
+        if contrast(fg) >= contrast(bg) {
+            fg
+        } else {
+            bg
+        }
     }
 
     /// Panel / card tone: dark themes lift it a little toward the ink,
     /// light ones toward white.
     fn panel(&self) -> ColorU {
         if self.is_dark {
-            blend(self.surface(), self.ink(), self.by_kind((0.03, 0.03), (0.0, 0.0)))
+            blend(
+                self.surface(),
+                self.ink(),
+                self.by_kind((0.03, 0.03), (0.0, 0.0)),
+            )
         } else {
-            blend(self.surface(), WHITE, self.by_kind((0.0, 0.0), (0.18, 0.008)))
+            blend(
+                self.surface(),
+                WHITE,
+                self.by_kind((0.0, 0.0), (0.18, 0.008)),
+            )
         }
     }
 
@@ -1051,11 +1155,19 @@ impl Theme {
     }
 
     pub fn sidebar_row_active(&self) -> ColorU {
-        blend(self.sidebar_tone(), self.ink(), self.by_kind((0.04, 0.02), (0.03, 0.0)))
+        blend(
+            self.sidebar_tone(),
+            self.ink(),
+            self.by_kind((0.04, 0.02), (0.03, 0.0)),
+        )
     }
 
     pub fn sidebar_row_hover(&self) -> ColorU {
-        blend(self.sidebar_tone(), self.ink(), self.by_kind((0.06, 0.03), (0.03, 0.0)))
+        blend(
+            self.sidebar_tone(),
+            self.ink(),
+            self.by_kind((0.06, 0.03), (0.03, 0.0)),
+        )
     }
 
     /// Floating surface (menus, popovers): the elevated primary tone,
@@ -1085,7 +1197,11 @@ impl Theme {
     /// over the surface.
     pub fn muted_background(&self) -> ColorU {
         if self.is_dark {
-            blend(self.surface(), self.ink(), self.by_kind((0.02, 0.02), (0.0, 0.0)))
+            blend(
+                self.surface(),
+                self.ink(),
+                self.by_kind((0.02, 0.02), (0.0, 0.0)),
+            )
         } else {
             blend(self.surface(), self.ink(), 0.04)
         }
@@ -1166,7 +1282,10 @@ impl Theme {
         let alpha = if self.is_dark {
             0.42 + 0.13 * self.contrast_strength()
         } else {
-            0.45 + 0.10 * self.contrast_strength().max(CONTRAST_BASELINE_LIGHT / 100.0)
+            0.45 + 0.10
+                * self
+                    .contrast_strength()
+                    .max(CONTRAST_BASELINE_LIGHT / 100.0)
         };
         with_alpha(self.foreground, alpha)
     }
@@ -1223,7 +1342,11 @@ impl Theme {
         if self.is_dark {
             blend(BLACK, self.accent, self.by_kind((0.20, 0.08), (0.0, 0.0)))
         } else {
-            blend(self.surface(), self.accent, self.by_kind((0.0, 0.0), (0.11, 0.04)))
+            blend(
+                self.surface(),
+                self.accent,
+                self.by_kind((0.0, 0.0), (0.11, 0.04)),
+            )
         }
     }
 
@@ -1397,8 +1520,18 @@ const CONTRAST_BASELINE_LIGHT: f32 = 45.0;
 const CONTRAST_CURVE_BELOW: f32 = 0.7;
 const CONTRAST_CURVE_ABOVE: f32 = 2.0;
 /// Mix anchors, never painted on their own.
-const BLACK: ColorU = ColorU { r: 0, g: 0, b: 0, a: 255 };
-const WHITE: ColorU = ColorU { r: 255, g: 255, b: 255, a: 255 };
+const BLACK: ColorU = ColorU {
+    r: 0,
+    g: 0,
+    b: 0,
+    a: 255,
+};
+const WHITE: ColorU = ColorU {
+    r: 255,
+    g: 255,
+    b: 255,
+    a: 255,
+};
 
 /// WCAG AA contrast for normal-sized text.
 pub(crate) const MIN_TEXT_CONTRAST: f32 = 4.5;
@@ -1440,11 +1573,7 @@ pub(crate) fn contrast_ratio(a: ColorU, b: ColorU) -> f32 {
 /// blending rather than substituting, and the alpha is kept (callers fold
 /// dim/SGR opacity in afterwards). Returned unchanged when it already
 /// passes, so well-matched colours are never touched.
-pub(crate) fn ensure_text_contrast(
-    foreground: ColorU,
-    background: ColorU,
-    minimum: f32,
-) -> ColorU {
+pub(crate) fn ensure_text_contrast(foreground: ColorU, background: ColorU, minimum: f32) -> ColorU {
     let bg = ColorU::new(background.r, background.g, background.b, 255);
     if contrast_ratio(foreground, bg) >= minimum {
         return foreground;
@@ -1812,9 +1941,11 @@ mod registry {
             foreground: hex(&t.foreground)?,
             accent: hex(&t.accent)?,
             is_dark,
-            contrast_value: t
-                .contrast
-                .unwrap_or(if is_dark { CONTRAST_BASELINE_DARK } else { CONTRAST_BASELINE_LIGHT }),
+            contrast_value: t.contrast.unwrap_or(if is_dark {
+                CONTRAST_BASELINE_DARK
+            } else {
+                CONTRAST_BASELINE_LIGHT
+            }),
             ansi_normal: ansi_arr(&t.terminal_colors.normal)?,
             ansi_bright: ansi_arr(&t.terminal_colors.bright)?,
             sidebar_only_glass: false,
@@ -1941,13 +2072,17 @@ mod registry {
         Lazy::new(|| std::sync::RwLock::new(Box::leak(load().into_boxed_slice())));
 
     pub fn registry() -> &'static [ThemeInfo] {
-        *REGISTRY.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+        *REGISTRY
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Read the themes folder again (after a theme file changed).
     pub fn reload() {
         let fresh: &'static [ThemeInfo] = Box::leak(load().into_boxed_slice());
-        *REGISTRY.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = fresh;
+        *REGISTRY
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = fresh;
     }
 
     /// A theme file as the registry reads it back: the theme's name, its
@@ -2027,7 +2162,12 @@ pub fn parse_hex_color(text: &str) -> Option<ColorU> {
             let one = |i: usize| u8::from_str_radix(&text[i..i + 1], 16).ok().map(|v| v * 17);
             Some(ColorU::new(one(0)?, one(1)?, one(2)?, 255))
         }
-        6 | 8 => Some(ColorU::new(channel(0..2)?, channel(2..4)?, channel(4..6)?, 255)),
+        6 | 8 => Some(ColorU::new(
+            channel(0..2)?,
+            channel(2..4)?,
+            channel(4..6)?,
+            255,
+        )),
         _ => None,
     }
 }
@@ -2061,13 +2201,19 @@ mod theme_tests {
         assert_eq!(light.content_background().a, 0);
         let (fg, bg) = light.reported_colors();
         assert_eq!(bg.a, 255);
-        assert!(relative_luminance(bg) > 0.7, "light theme reports light bg, got {bg:?}");
+        assert!(
+            relative_luminance(bg) > 0.7,
+            "light theme reports light bg, got {bg:?}"
+        );
         assert!(contrast_ratio(fg, bg) >= MIN_TEXT_CONTRAST);
 
         let dark = Theme::dark().with_window_material(false, 100, false);
         let (fg, bg) = dark.reported_colors();
         assert_eq!(bg.a, 255);
-        assert!(relative_luminance(bg) < 0.2, "dark theme reports dark bg, got {bg:?}");
+        assert!(
+            relative_luminance(bg) < 0.2,
+            "dark theme reports dark bg, got {bg:?}"
+        );
         assert!(contrast_ratio(fg, bg) >= MIN_TEXT_CONTRAST);
     }
 
@@ -2250,7 +2396,11 @@ mod theme_tests {
         let luminance = |color: ColorU| {
             let channel = |value: u8| {
                 let value = f64::from(value) / 255.0;
-                if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+                if value <= 0.04045 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
             };
             0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
         };
@@ -2299,8 +2449,14 @@ mod theme_tests {
         assert_eq!(sidebar_only.sidebar_background().a, 0);
         // Sidebar-only: the shell wears the sidebar's coat, so rail,
         // header, tray and sidebar read as one glass piece.
-        assert_eq!(sidebar_only.app_rail_background(), sidebar_only.sidebar_background());
-        assert_eq!(sidebar_only.tray_background(), sidebar_only.window_background());
+        assert_eq!(
+            sidebar_only.app_rail_background(),
+            sidebar_only.sidebar_background()
+        );
+        assert_eq!(
+            sidebar_only.tray_background(),
+            sidebar_only.window_background()
+        );
         assert_eq!(sidebar_only.pane_surface().a, 255);
     }
 
@@ -2341,7 +2497,9 @@ mod theme_tests {
 
     #[test]
     fn text_sizes_snap_to_the_type_scale() {
-        let steps = [9.0, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0, 17.0];
+        let steps = [
+            9.0, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0, 17.0,
+        ];
         let snapped = steps.map(type_scale_step);
         assert_eq!(
             snapped,
@@ -2358,10 +2516,22 @@ mod theme_tests {
             assert_eq!(theme.content_background(), theme.solid_bg(), "{id}");
             assert_eq!(theme.pane_surface(), theme.content_background(), "{id}");
             assert_eq!(theme.solid_background(), theme.content_background(), "{id}");
-            assert!(relative_luminance(theme.sidebar_background()) > relative_luminance(theme.content_background()), "{id}");
-            assert!(relative_luminance(theme.window_background()) < relative_luminance(theme.content_background()), "{id}");
+            assert!(
+                relative_luminance(theme.sidebar_background())
+                    > relative_luminance(theme.content_background()),
+                "{id}"
+            );
+            assert!(
+                relative_luminance(theme.window_background())
+                    < relative_luminance(theme.content_background()),
+                "{id}"
+            );
             // Raised tones still read as raised on it.
-            assert!(relative_luminance(theme.surface_1()) > relative_luminance(theme.content_background()), "{id}");
+            assert!(
+                relative_luminance(theme.surface_1())
+                    > relative_luminance(theme.content_background()),
+                "{id}"
+            );
         }
         let gruvbox = Theme::from_id("gruvbox_dark");
         assert_eq!(gruvbox.content_background(), c(0x28, 0x28, 0x28));
@@ -2369,4 +2539,3 @@ mod theme_tests {
         assert_eq!(light.content_background(), light.solid_bg());
     }
 }
-

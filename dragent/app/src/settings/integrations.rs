@@ -286,8 +286,16 @@ impl SettingsView {
                     ctx.notify();
                 });
             }
-            IntegrationAction::OpenHelp(provider) => ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::OpenExternalUrl { url: provider.help().1.to_string() }),
-            IntegrationAction::OpenGithubCli => ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::OpenExternalUrl { url: "https://cli.github.com".to_string() }),
+            IntegrationAction::OpenHelp(provider) => ctx.dispatch_typed_action_deferred(
+                crate::workspace::WorkspaceAction::OpenExternalUrl {
+                    url: provider.help().1.to_string(),
+                },
+            ),
+            IntegrationAction::OpenGithubCli => ctx.dispatch_typed_action_deferred(
+                crate::workspace::WorkspaceAction::OpenExternalUrl {
+                    url: "https://cli.github.com".to_string(),
+                },
+            ),
             IntegrationAction::SetShared(shared) => {
                 self.integrations.shared = *shared && self.integrations.admin;
             }
@@ -301,7 +309,9 @@ impl SettingsView {
                     file: agent.settings_file(&home),
                 });
             }
-            IntegrationAction::RemoveAgentTools(agent) => self.change_agent_tools(*agent, false, ctx),
+            IntegrationAction::RemoveAgentTools(agent) => {
+                self.change_agent_tools(*agent, false, ctx)
+            }
         }
         ctx.notify();
     }

@@ -30,26 +30,39 @@ mod remote_card;
 mod setup_run;
 mod trust;
 
-pub(crate) use auto_init::{anchor_cleanup_trusted, init_at_creation, maybe_init_task_folder, maybe_init_worktree};
+pub(crate) use auto_init::{
+    anchor_cleanup_trusted, init_at_creation, maybe_init_task_folder, maybe_init_worktree,
+};
 pub(crate) use card::{setup_card_for, SetupCardState};
 pub(crate) use detected::{detect_setup_candidate, SetupCandidate};
-pub(crate) use lifecycle::{effective_config, effective_config_peek, effective_config_preview, effective_config_preview_peek, planned_default_tabs, PlannedDefaultTab};
+pub(crate) use lifecycle::{
+    effective_config, effective_config_peek, effective_config_preview,
+    effective_config_preview_peek, planned_default_tabs, PlannedDefaultTab,
+};
 pub(crate) use project_actions::{
     action_run_is_live, claim_settle, completed_block_is_agent, finish_action_run,
-    prune_stale_action_runs, settle_hook_plan, take_action_run, ProjectActionRow,
-    ProjectActionRun, ProjectActionState,
+    prune_stale_action_runs, settle_hook_plan, take_action_run, ProjectActionRow, ProjectActionRun,
+    ProjectActionState,
 };
 pub(crate) use recipes::run_recipe_mode_gated;
 pub(crate) use remote_card::RemoteSetupCache;
-pub(crate) use setup_run::{clear_setup_running_for_tab, launch_profiles_for, missing_setup_env, prune_setup_running, setup_running_alive, LaunchProfileRow, SetupReview};
-pub(crate) use trust::{cleanup_trusted, config_is_trusted, folder_config_trusted, folder_trust_key, state_dir};
+pub(crate) use setup_run::{
+    clear_setup_running_for_tab, launch_profiles_for, missing_setup_env, prune_setup_running,
+    setup_running_alive, LaunchProfileRow, SetupReview,
+};
+pub(crate) use trust::{
+    cleanup_trusted, config_is_trusted, folder_config_trusted, folder_trust_key, state_dir,
+};
 
 #[cfg(test)]
 mod tests {
-    use super::{auto_init::*, card::*, detected::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*, trust::*};
+    use super::{
+        auto_init::*, card::*, detected::*, lifecycle::*, project_actions::*, recipes::*,
+        setup_run::*, trust::*,
+    };
+    use dragent_workspace_setup::config::{cleanup_hash, config_hash, setup_hash, WorkspaceConfig};
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
-    use dragent_workspace_setup::config::{cleanup_hash, config_hash, setup_hash, WorkspaceConfig};
 
     #[test]
     fn trust_covers_current_and_approved_earlier_content() {
@@ -239,8 +252,18 @@ mod tests {
             action_run(8, "sleep 120", true),
         );
         let live = [8usize];
-        assert!(!action_run_is_live(&runs, Path::new("/repo"), "qa-manual", &live));
-        assert!(action_run_is_live(&runs, Path::new("/repo"), "qa-long", &live));
+        assert!(!action_run_is_live(
+            &runs,
+            Path::new("/repo"),
+            "qa-manual",
+            &live
+        ));
+        assert!(action_run_is_live(
+            &runs,
+            Path::new("/repo"),
+            "qa-long",
+            &live
+        ));
         assert!(prune_stale_action_runs(&mut runs, &live));
         assert!(!runs.contains_key(&(PathBuf::from("/repo"), "qa-manual".into())));
         assert!(runs.contains_key(&(PathBuf::from("/repo"), "qa-long".into())));
@@ -296,8 +319,14 @@ mod tests {
             take_action_run(&mut runs, Path::new("/repo"), "qa-long"),
             Some(action_run(3, "sleep 120", true))
         );
-        assert_eq!(take_action_run(&mut runs, Path::new("/repo"), "qa-long"), None);
-        assert_eq!(take_action_run(&mut runs, Path::new("/other"), "qa-long"), None);
+        assert_eq!(
+            take_action_run(&mut runs, Path::new("/repo"), "qa-long"),
+            None
+        );
+        assert_eq!(
+            take_action_run(&mut runs, Path::new("/other"), "qa-long"),
+            None
+        );
     }
 
     #[test]
@@ -319,22 +348,40 @@ mod tests {
         // environment, never as typed shell lines — so every shell
         // (bash/zsh/fish/PowerShell/cmd) sees them identically.
         let env = dragent_env("/work/main", "/work/tree");
-        assert_eq!(env.get("DRAGENT_ROOT_PATH").map(String::as_str), Some("/work/main"));
-        assert_eq!(env.get("DRAGENT_WORKSPACE_PATH").map(String::as_str), Some("/work/tree"));
-        assert_eq!(env.get("DRAGENT_WORKSPACE_NAME").map(String::as_str), Some("tree"));
+        assert_eq!(
+            env.get("DRAGENT_ROOT_PATH").map(String::as_str),
+            Some("/work/main")
+        );
+        assert_eq!(
+            env.get("DRAGENT_WORKSPACE_PATH").map(String::as_str),
+            Some("/work/tree")
+        );
+        assert_eq!(
+            env.get("DRAGENT_WORKSPACE_NAME").map(String::as_str),
+            Some("tree")
+        );
         // Windows-style separators split the same way.
         let env = dragent_env("C:\\work\\main", "C:\\work\\tree");
-        assert_eq!(env.get("DRAGENT_WORKSPACE_NAME").map(String::as_str), Some("tree"));
+        assert_eq!(
+            env.get("DRAGENT_WORKSPACE_NAME").map(String::as_str),
+            Some("tree")
+        );
         // Remote path strings (translated by the caller) pass through.
         let env = dragent_env("/home/dev/main", "/home/dev/tree");
-        assert_eq!(env.get("DRAGENT_ROOT_PATH").map(String::as_str), Some("/home/dev/main"));
+        assert_eq!(
+            env.get("DRAGENT_ROOT_PATH").map(String::as_str),
+            Some("/home/dev/main")
+        );
     }
 
     #[test]
     fn action_command_text_is_only_the_users_command() {
         // Multi-line commands are preserved verbatim; nothing internal
         // (no exports, no leading-space tricks) is prepended.
-        assert_eq!(action_command_text("make test\nmake lint\n"), "make test\nmake lint");
+        assert_eq!(
+            action_command_text("make test\nmake lint\n"),
+            "make test\nmake lint"
+        );
         assert_eq!(action_command_text("npm run dev"), "npm run dev");
         assert!(!action_command_text("echo $DRAGENT_ROOT_PATH").contains("export"));
     }
@@ -390,7 +437,9 @@ mod tests {
         assert!(!finish_action_run(&mut runs, 9, "make qa", Some(130)));
         assert_eq!(
             action_state_of(&runs, Path::new("/repo"), "qa", &[9]),
-            ProjectActionState::Finished { exit_code: Some(130) }
+            ProjectActionState::Finished {
+                exit_code: Some(130)
+            }
         );
     }
 
@@ -451,10 +500,7 @@ mod tests {
         assert_eq!(cmd_quote("say \"hi\""), "\"say \"^\"hi\"^\"\"");
         assert_eq!(cmd_quoted_content("100%\nnext"), "100%% next");
         // The unquoted echo header escapes every cmd special.
-        assert_eq!(
-            cmd_escape_echo("a%b^c&d|e<f>g"),
-            "a%%b^^c^&d^|e^<f^>g"
-        );
+        assert_eq!(cmd_escape_echo("a%b^c&d|e<f>g"), "a%%b^^c^&d^|e^<f^>g");
         // A step env value with specials lands escaped in the script,
         // and a `run` argv is double-quoted for cmd.
         let config: WorkspaceConfig = serde_json::from_str(
@@ -509,9 +555,18 @@ mod tests {
     fn setup_step_env_prefix_matches_the_shell() {
         use dragent_shell_hooks::ShellKind;
         let env = BTreeMap::from([("FOO".to_string(), "bar".to_string())]);
-        assert_eq!(setup_step_env_prefix(Some(&env), ShellKind::Bash), "FOO='bar' ");
-        assert_eq!(setup_step_env_prefix(Some(&env), ShellKind::Zsh), "FOO='bar' ");
-        assert_eq!(setup_step_env_prefix(Some(&env), ShellKind::Fish), "env FOO='bar' ");
+        assert_eq!(
+            setup_step_env_prefix(Some(&env), ShellKind::Bash),
+            "FOO='bar' "
+        );
+        assert_eq!(
+            setup_step_env_prefix(Some(&env), ShellKind::Zsh),
+            "FOO='bar' "
+        );
+        assert_eq!(
+            setup_step_env_prefix(Some(&env), ShellKind::Fish),
+            "env FOO='bar' "
+        );
         assert_eq!(setup_step_env_prefix(None, ShellKind::Bash), "");
         assert_eq!(setup_step_env_prefix(Some(&env), ShellKind::Cmd), "");
     }
@@ -555,7 +610,10 @@ mod tests {
         assert!(!store.is_folder_trusted(&key_a, "sha256:y", "sha256:y"));
         assert!(!store.is_folder_trusted(&key_b, "sha256:x", "sha256:x"));
         store.trust_folder(&key_a, "sha256:y");
-        assert!(store.is_folder_trusted(&key_a, "sha256:x", "sha256:x"), "earlier content stays approved");
+        assert!(
+            store.is_folder_trusted(&key_a, "sha256:x", "sha256:x"),
+            "earlier content stays approved"
+        );
         // Folder approvals never leak into repo approvals or vice versa.
         assert!(!store.is_trusted("/work/anchor-a", "sha256:y", "sha256:y"));
     }
@@ -686,11 +744,15 @@ mod tests {
         )
         .unwrap();
         write_detected_setup(dir.path(), "npm ci", Some("rm -rf node_modules"), None).unwrap();
-        let saved: WorkspaceConfig =
-            serde_json::from_str(&std::fs::read_to_string(dot.join("workspace.local.json")).unwrap())
-                .unwrap();
+        let saved: WorkspaceConfig = serde_json::from_str(
+            &std::fs::read_to_string(dot.join("workspace.local.json")).unwrap(),
+        )
+        .unwrap();
         assert_eq!(saved.init[0].shell.as_deref(), Some("npm ci"));
-        assert_eq!(saved.cleanup[0].shell.as_deref(), Some("rm -rf node_modules"));
+        assert_eq!(
+            saved.cleanup[0].shell.as_deref(),
+            Some("rm -rf node_modules")
+        );
         assert!(saved.launch.contains_key("dev"));
 
         // An existing local file that does not parse is never clobbered.
@@ -730,7 +792,11 @@ mod tests {
 
         // Live tab (active or parked): still running.
         assert!(setup_running_alive(running_tab, &[7, 8]));
-        assert!(!prune_setup_running(&mut running_root, &mut running_tab, &[7, 8]));
+        assert!(!prune_setup_running(
+            &mut running_root,
+            &mut running_tab,
+            &[7, 8]
+        ));
         assert_eq!(running_tab, Some(7));
 
         // Closing an unrelated tab does not end the run.
@@ -754,13 +820,21 @@ mod tests {
         // from a parked surface): pruning clears the stale state.
         running_root = Some(root.clone());
         running_tab = Some(7);
-        assert!(prune_setup_running(&mut running_root, &mut running_tab, &[8]));
+        assert!(prune_setup_running(
+            &mut running_root,
+            &mut running_tab,
+            &[8]
+        ));
         assert!(running_root.is_none() && running_tab.is_none());
 
         // Root-only tracking (tab never registered) is stale too.
         running_root = Some(root);
         running_tab = None;
-        assert!(prune_setup_running(&mut running_root, &mut running_tab, &[7]));
+        assert!(prune_setup_running(
+            &mut running_root,
+            &mut running_tab,
+            &[7]
+        ));
         assert!(running_root.is_none());
     }
 

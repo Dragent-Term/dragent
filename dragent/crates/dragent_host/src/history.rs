@@ -249,9 +249,7 @@ impl HistoryStore {
         let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
         {
             let map = self.meta.lock().unwrap_or_else(|p| p.into_inner());
-            let written = map
-                .get(&record.session_id)
-                .map_or(0, |state| state.written);
+            let written = map.get(&record.session_id).map_or(0, |state| state.written);
             if seq <= written {
                 return; // A later write already landed; never go backwards.
             }

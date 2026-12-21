@@ -154,12 +154,16 @@ pub(crate) fn render_workspace_group_header(
                             // A folder is a section label, not a row: small,
                             // muted and uppercased, so it never reads as one
                             // of the workspace cards under it.
-                            Text::new(label.to_uppercase(), ui_font, crate::theme::type_scale::small())
-                                .with_color(theme.main_text())
-                                .with_style(Properties::default().weight(Weight::Semibold))
-                                .soft_wrap(false)
-                                .with_clip(ClipConfig::ellipsis())
-                                .finish()
+                            Text::new(
+                                label.to_uppercase(),
+                                ui_font,
+                                crate::theme::type_scale::small(),
+                            )
+                            .with_color(theme.main_text())
+                            .with_style(Properties::default().weight(Weight::Semibold))
+                            .soft_wrap(false)
+                            .with_clip(ClipConfig::ellipsis())
+                            .finish()
                         },
                     )
                     .finish(),
@@ -330,10 +334,14 @@ fn project_thumbnail(
     // be read.
     let letter_tile = || -> Box<dyn Element> {
         Align::new(
-            Text::new(letter.to_string(), ui_font, crate::theme::type_scale::tiny())
-                .with_color(tint.unwrap_or(theme.sub_text()))
-                .with_style(Properties::default().weight(Weight::Semibold))
-                .finish(),
+            Text::new(
+                letter.to_string(),
+                ui_font,
+                crate::theme::type_scale::tiny(),
+            )
+            .with_color(tint.unwrap_or(theme.sub_text()))
+            .with_style(Properties::default().weight(Weight::Semibold))
+            .finish(),
         )
         .finish()
     };
@@ -500,7 +508,13 @@ pub(crate) fn render_project_group_header(
                 })
                 // The project's own picture (icon or letter) even when it
                 // lives on a machine; the machine shows after the name.
-                .with_child(project_thumbnail(icon.clone(), &letter, tint, ui_font, theme))
+                .with_child(project_thumbnail(
+                    icon.clone(),
+                    &letter,
+                    tint,
+                    ui_font,
+                    theme,
+                ))
                 .with_child(
                     Expanded::new(
                         1.0,
@@ -741,10 +755,14 @@ pub fn render_sort_menu_overlay(
     };
     let heading = |label: &str, top: f32| -> Box<dyn Element> {
         Container::new(
-            Text::new(label.to_string(), ui_font, crate::theme::type_scale::small())
-                .with_color(theme_owned.sub_text())
-                .with_style(Properties::default().weight(Weight::Medium))
-                .finish(),
+            Text::new(
+                label.to_string(),
+                ui_font,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(theme_owned.sub_text())
+            .with_style(Properties::default().weight(Weight::Medium))
+            .finish(),
         )
         .with_padding_left(9.0)
         .with_padding_right(9.0)

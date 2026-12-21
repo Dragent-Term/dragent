@@ -22,8 +22,9 @@ pub(crate) const ACCENT_KEY: &str = "theme_editor_accent";
 pub(crate) const ANSI_KEY_PREFIX: &str = "theme_editor_ansi_";
 
 /// The terminal colour names, in slot order.
-pub(crate) const ANSI_NAMES: [&str; 8] =
-    ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"];
+pub(crate) const ANSI_NAMES: [&str; 8] = [
+    "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",
+];
 
 /// One half of a theme being edited.
 #[derive(Clone, Debug)]
@@ -50,7 +51,12 @@ pub(crate) struct Palette {
 impl Palette {
     fn from_theme(theme: &Theme, included: bool, replaces: Option<String>) -> Self {
         Self {
-            background: ColorU::new(theme.background.r, theme.background.g, theme.background.b, 255),
+            background: ColorU::new(
+                theme.background.r,
+                theme.background.g,
+                theme.background.b,
+                255,
+            ),
             foreground: theme.foreground,
             accent: theme.accent,
             contrast: theme.contrast_value,
@@ -64,7 +70,11 @@ impl Palette {
     }
 
     fn fresh(appearance: Appearance) -> Self {
-        let base = if appearance.is_dark() { Theme::dark() } else { Theme::light() };
+        let base = if appearance.is_dark() {
+            Theme::dark()
+        } else {
+            Theme::light()
+        };
         Self {
             contrast: Theme::baseline_contrast(appearance.is_dark()),
             ansi_set: false,
@@ -113,7 +123,10 @@ impl Palette {
 }
 
 fn ansi_slot(key: &str) -> Option<usize> {
-    key.strip_prefix(ANSI_KEY_PREFIX)?.parse::<usize>().ok().filter(|slot| *slot < 16)
+    key.strip_prefix(ANSI_KEY_PREFIX)?
+        .parse::<usize>()
+        .ok()
+        .filter(|slot| *slot < 16)
 }
 
 /// The theme editor: a side panel in Settings whose draft is drawn across
@@ -148,12 +161,19 @@ impl ThemeEditor {
     }
 
     pub fn editor(&self, key: &str) -> Option<&ViewHandle<InputEditor>> {
-        self.color_editors.iter().find(|(k, _)| k == key).map(|(_, editor)| editor)
+        self.color_editors
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, editor)| editor)
     }
 
     /// Both halves are being saved.
     pub fn is_pair(&self) -> bool {
-        self.palettes.iter().filter(|palette| palette.included).count() > 1
+        self.palettes
+            .iter()
+            .filter(|palette| palette.included)
+            .count()
+            > 1
     }
 }
 
@@ -271,7 +291,11 @@ impl SettingsView {
             }
             SettingsAction::ThemeEditorAppearance(dark) => {
                 if let Some(editor) = self.theme_editor.as_mut() {
-                    editor.appearance = if *dark { Appearance::Dark } else { Appearance::Light };
+                    editor.appearance = if *dark {
+                        Appearance::Dark
+                    } else {
+                        Appearance::Light
+                    };
                     editor.palette_mut().included = true;
                     editor.invalid.clear();
                 }
@@ -287,7 +311,12 @@ impl SettingsView {
             SettingsAction::ThemeEditorSwatch { key, color } => {
                 let hex = crate::theme::hex_string(*color);
                 self.set_editor_color(key, *color, ctx);
-                if let Some(field) = self.theme_editor.as_ref().and_then(|e| e.editor(key)).cloned() {
+                if let Some(field) = self
+                    .theme_editor
+                    .as_ref()
+                    .and_then(|e| e.editor(key))
+                    .cloned()
+                {
                     ctx.update_view(&field, |e, ectx| e.set_text(&hex, ectx));
                 }
             }
@@ -396,8 +425,7 @@ impl SettingsView {
         }
         ui.save();
         if ui.sync_os {
-            let os_dark =
-                matches!(ctx.system_theme(), warpui_core::platform::SystemTheme::Dark);
+            let os_dark = matches!(ctx.system_theme(), warpui_core::platform::SystemTheme::Dark);
             if os_dark == dark {
                 self.apply_theme_id(id.to_string(), ctx);
             } else {
@@ -458,11 +486,9 @@ impl SettingsView {
             Some(family) => {
                 let editing = family.custom && !duplicate;
                 let palette = |half: Appearance| match family.get(half) {
-                    Some(info) => Palette::from_theme(
-                        &info.theme,
-                        true,
-                        editing.then(|| info.id.to_string()),
-                    ),
+                    Some(info) => {
+                        Palette::from_theme(&info.theme, true, editing.then(|| info.id.to_string()))
+                    }
                     None => Palette::fresh(half),
                 };
                 let name = if duplicate {
@@ -470,11 +496,18 @@ impl SettingsView {
                 } else {
                     family.label.clone()
                 };
-                (name, editing, [palette(Appearance::Light), palette(Appearance::Dark)])
+                (
+                    name,
+                    editing,
+                    [palette(Appearance::Light), palette(Appearance::Dark)],
+                )
             }
             None => {
                 // A new theme starts from the one on show.
-                let mut palettes = [Palette::fresh(Appearance::Light), Palette::fresh(Appearance::Dark)];
+                let mut palettes = [
+                    Palette::fresh(Appearance::Light),
+                    Palette::fresh(Appearance::Dark),
+                ];
                 palettes[appearance.is_dark() as usize] = Palette::from_theme(&current, true, None);
                 (String::new(), false, palettes)
             }
@@ -490,23 +523,24 @@ impl SettingsView {
 
         let ui = self.ui_font;
         let theme = self.theme();
-        let field = |key: String, placeholder: &'static str, text: String, ctx: &mut ViewContext<Self>| {
-            ctx.add_typed_action_view(move |inner| {
-                InputEditor::new_secure(
-                    placeholder,
-                    ui,
-                    crate::theme::type_scale::body(),
-                    theme.main_text(),
-                    theme.disabled_text(),
-                    theme.accent,
-                    theme,
-                    InputMode::Settings(key),
-                    inner.focus_handle(),
-                    false,
-                    &text,
-                )
-            })
-        };
+        let field =
+            |key: String, placeholder: &'static str, text: String, ctx: &mut ViewContext<Self>| {
+                ctx.add_typed_action_view(move |inner| {
+                    InputEditor::new_secure(
+                        placeholder,
+                        ui,
+                        crate::theme::type_scale::body(),
+                        theme.main_text(),
+                        theme.disabled_text(),
+                        theme.accent,
+                        theme,
+                        InputMode::Settings(key),
+                        inner.focus_handle(),
+                        false,
+                        &text,
+                    )
+                })
+            };
         let name_editor = field(NAME_KEY.to_string(), "e.g. Rosewood", name.clone(), ctx);
         let mut color_editors = Vec::new();
         let keys = [BACKGROUND_KEY, FOREGROUND_KEY, ACCENT_KEY]
@@ -554,7 +588,12 @@ impl SettingsView {
     }
 
     /// Text typed into one of the editor's fields.
-    pub(crate) fn theme_editor_text(&mut self, key: &str, value: &str, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn theme_editor_text(
+        &mut self,
+        key: &str,
+        value: &str,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let Some(editor) = self.theme_editor.as_mut() else {
             return;
         };
@@ -635,7 +674,8 @@ impl SettingsView {
                 .cloned()
                 .collect();
             let follows = |k: &str| {
-                (k == FOREGROUND_KEY && !palette.foreground_set) || (k != FOREGROUND_KEY && !palette.ansi_set)
+                (k == FOREGROUND_KEY && !palette.foreground_set)
+                    || (k != FOREGROUND_KEY && !palette.ansi_set)
             };
             for (k, field) in fields {
                 if follows(&k) {
@@ -677,7 +717,8 @@ impl SettingsView {
             return;
         }
         if !editor.invalid.is_empty() {
-            editor.error = Some("One of the colours isn’t a hex colour yet, like #1e1e2e.".to_string());
+            editor.error =
+                Some("One of the colours isn’t a hex colour yet, like #1e1e2e.".to_string());
             return;
         }
         let pair = editor.is_pair();
@@ -690,18 +731,25 @@ impl SettingsView {
                 (
                     half,
                     SavedPalette {
-                        name: if pair { format!("{name} {}", half.label()) } else { name.clone() },
+                        name: if pair {
+                            format!("{name} {}", half.label())
+                        } else {
+                            name.clone()
+                        },
                         theme: palette.theme(half),
                         replaces: palette.replaces.clone(),
                     },
                 )
             })
             .collect();
-        let palettes: Vec<SavedPalette> = halves.iter().map(|(_, p)| SavedPalette {
-            name: p.name.clone(),
-            theme: p.theme,
-            replaces: p.replaces.clone(),
-        }).collect();
+        let palettes: Vec<SavedPalette> = halves
+            .iter()
+            .map(|(_, p)| SavedPalette {
+                name: p.name.clone(),
+                theme: p.theme,
+                replaces: p.replaces.clone(),
+            })
+            .collect();
         let written = match library::save_palettes(&palettes) {
             Ok(written) => written,
             Err(error) => {
@@ -786,7 +834,11 @@ impl SettingsView {
         self.theme_status_message = Some(format!("Removed “{}”.", removal.label));
         let showing_removed = removal.ids.iter().any(|id| *id == self.theme_id);
         if showing_removed {
-            let id = if Theme::from_id(&self.theme_id).is_dark { ui.sync_dark_id } else { ui.sync_light_id };
+            let id = if Theme::from_id(&self.theme_id).is_dark {
+                ui.sync_dark_id
+            } else {
+                ui.sync_light_id
+            };
             self.apply_theme_id(id, ctx);
         } else {
             ctx.emit(SettingsEvent::ThemeChanged(self.theme_id.clone()));
@@ -798,17 +850,18 @@ impl SettingsView {
             move |result, ctx| match result {
                 Ok(paths) => {
                     if let Some(path) = paths.into_iter().next() {
-                        ctx.dispatch_typed_action_deferred(SettingsAction::ThemeFilePicked { path });
+                        ctx.dispatch_typed_action_deferred(SettingsAction::ThemeFilePicked {
+                            path,
+                        });
                     }
                 }
                 Err(error) => log::warn!("[settings] theme import picker: {error}"),
             },
-            warpui_core::platform::file_picker::FilePickerConfiguration::new().set_allowed_file_types(
-                vec![
+            warpui_core::platform::file_picker::FilePickerConfiguration::new()
+                .set_allowed_file_types(vec![
                     warpui_core::platform::file_picker::FileType::Yaml,
                     warpui_core::platform::file_picker::FileType::Json,
-                ],
-            ),
+                ]),
         );
     }
 
@@ -838,8 +891,16 @@ impl SettingsView {
         let Some(parsed) = import.parsed.clone() else {
             return;
         };
-        let replaces = if update { import.conflict.clone() } else { None };
-        let palette = SavedPalette { name: parsed.name.clone(), theme: parsed.theme, replaces };
+        let replaces = if update {
+            import.conflict.clone()
+        } else {
+            None
+        };
+        let palette = SavedPalette {
+            name: parsed.name.clone(),
+            theme: parsed.theme,
+            replaces,
+        };
         let written = match library::save_palettes(&[palette]) {
             Ok(written) => written,
             Err(error) => {

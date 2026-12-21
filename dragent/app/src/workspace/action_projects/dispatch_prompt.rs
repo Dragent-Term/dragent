@@ -116,8 +116,8 @@ use super::super::view::{
     FolderGitFileOp, LanguageDocumentSyncState, LanguageRequestPurpose,
 };
 use super::super::view_tabs::{apply_sidebar_visibility, refresh_sidebar_projects};
-use super::PromptStartFailure;
 use super::agent_commands::*;
+use super::PromptStartFailure;
 
 impl WorkspaceView {
     pub(super) fn handle_prompt_action(
@@ -465,8 +465,8 @@ impl WorkspaceView {
                         }
                     }
                 }
-                let check_local_agent =
-                    machine.is_none() && self.prompt_agent != super::super::action::PromptAgent::Dragent;
+                let check_local_agent = machine.is_none()
+                    && self.prompt_agent != super::super::action::PromptAgent::Dragent;
                 let prompt_text = self.prompt_text.trim().to_string();
                 if prompt_text.is_empty()
                     && self.prompt_attachments.is_empty()
@@ -506,7 +506,9 @@ impl WorkspaceView {
                             link.identifier, link.title
                         ))
                     })
-                    .or_else(|| super::super::project_naming::workspace_title_from_prompt(&prompt_text))
+                    .or_else(|| {
+                        super::super::project_naming::workspace_title_from_prompt(&prompt_text)
+                    })
                     .or_else(|| {
                         self.prompt_links.first().and_then(|link| {
                             super::super::project_naming::workspace_title_from_prompt(&format!(
@@ -515,8 +517,10 @@ impl WorkspaceView {
                             ))
                         })
                     });
-                let prompt =
-                    super::super::project_links::prompt_with_links(&prompt_text, &self.prompt_links);
+                let prompt = super::super::project_links::prompt_with_links(
+                    &prompt_text,
+                    &self.prompt_links,
+                );
                 let naming_prompt = self
                     .prompt_links
                     .first()
@@ -528,10 +532,9 @@ impl WorkspaceView {
                 // its key and title.
                 let issue_names = self.prompt_links.iter().find_map(|link| {
                     let branch = link.branch.clone()?;
-                    let title = super::super::project_naming::workspace_title_from_prompt(&format!(
-                        "{}: {}",
-                        link.identifier, link.title
-                    ))?;
+                    let title = super::super::project_naming::workspace_title_from_prompt(
+                        &format!("{}: {}", link.identifier, link.title),
+                    )?;
                     Some(super::super::project_workspace_creation::WorkspaceNames { title, branch })
                 });
                 // A task being started names it the same way: its key and
@@ -539,10 +542,9 @@ impl WorkspaceView {
                 let started_task = self.prompt_task.clone();
                 let issue_names = issue_names.or_else(|| {
                     let task = started_task.as_ref()?;
-                    let title = super::super::project_naming::workspace_title_from_prompt(&format!(
-                        "{}: {}",
-                        task.key, task.title
-                    ))?;
+                    let title = super::super::project_naming::workspace_title_from_prompt(
+                        &format!("{}: {}", task.key, task.title),
+                    )?;
                     Some(super::super::project_workspace_creation::WorkspaceNames {
                         title,
                         branch: dragent_tasks::branch_name(&task.key, &task.title),

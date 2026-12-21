@@ -245,9 +245,13 @@ impl TerminalView {
         let mono = self.mono_family;
 
         // ── Header: title  ·  live dot  ·  Stop  ·  ⟲  ·  × ───────────────────
-        let title = Text::new("Shell".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-            .with_color(theme.main_text())
-            .finish();
+        let title = Text::new(
+            "Shell".to_string(),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::body(),
+        )
+        .with_color(theme.main_text())
+        .finish();
 
         // The PTY streams as things happen, so a persistent "live" dot is enough
         // — the reappearing prompt in the body already signals idle vs. busy.
@@ -336,9 +340,13 @@ impl TerminalView {
                         theme.outline()
                     };
                     Container::new(
-                        Text::new("Stop".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
-                            .with_color(color)
-                            .finish(),
+                        Text::new(
+                            "Stop".to_string(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::caption(),
+                        )
+                        .with_color(color)
+                        .finish(),
                     )
                     .with_padding_left(6.0)
                     .with_padding_right(6.0)
@@ -468,8 +476,10 @@ impl TerminalView {
             self.side_selectable.clone(),
             move |args: SelectionUpdateArgs, event_ctx, _app| {
                 if let Some(text) = args.selection {
-                    event_ctx
-                        .dispatch_typed_action_for(pane_view_id, TerminalAction::CopyHighlighted { text });
+                    event_ctx.dispatch_typed_action_for(
+                        pane_view_id,
+                        TerminalAction::CopyHighlighted { text },
+                    );
                 }
             },
             text_row,

@@ -175,7 +175,9 @@ impl TerminalView {
 
     /// Always Shell when a process owns the terminal (running / alt-screen / ai-repl).
     pub(crate) fn effective_input_type(&self, ctx: &ViewContext<Self>) -> DetectedInputType {
-        if self.uses_agent_transcript() { return DetectedInputType::Agent; }
+        if self.uses_agent_transcript() {
+            return DetectedInputType::Agent;
+        }
         if !self.local_input_active(ctx) {
             return DetectedInputType::Shell;
         }
@@ -194,7 +196,9 @@ impl TerminalView {
         };
         let is_agent = input_type == DetectedInputType::Agent;
         // Dragent's own agent tab is a chat: its cursor is always a bar.
-        let bar = self.is_builtin_agent_tab().then_some(crate::console::editor_settings::CursorStyle::Bar);
+        let bar = self
+            .is_builtin_agent_tab()
+            .then_some(crate::console::editor_settings::CursorStyle::Bar);
         ctx.update_view(&self.command_editor, |editor, ectx| {
             editor.set_placeholder(placeholder, ectx);
             editor.set_agent_mode(is_agent, ectx);
@@ -308,13 +312,25 @@ impl TerminalView {
             InputEditorEvent::AcceptGhost => {
                 self.accept_rich_ghost(ctx);
             }
-            InputEditorEvent::MentionQueryChanged { anchor, query, trigger } => {
+            InputEditorEvent::MentionQueryChanged {
+                anchor,
+                query,
+                trigger,
+            } => {
                 if self.showing_cli_chat(ctx) {
-                    self.refresh_chat_mentions(self.rich_input_editor.clone(), *anchor, *trigger, query.clone(), ctx);
+                    self.refresh_chat_mentions(
+                        self.rich_input_editor.clone(),
+                        *anchor,
+                        *trigger,
+                        query.clone(),
+                        ctx,
+                    );
                 } else {
                     // The CLI view types `@` straight to the agent, which has
                     // its own menu: ours stays shut there.
-                    ctx.update_view(&self.rich_input_editor, |editor, ectx| editor.close_mention(ectx));
+                    ctx.update_view(&self.rich_input_editor, |editor, ectx| {
+                        editor.close_mention(ectx)
+                    });
                 }
             }
             InputEditorEvent::MentionAttach { path } => {
@@ -325,7 +341,9 @@ impl TerminalView {
                 self.mention_link_kind = None;
                 ctx.notify();
             }
-            InputEditorEvent::MentionPick { kind, payload } => self.handle_mention_pick(*kind, payload.clone(), ctx),
+            InputEditorEvent::MentionPick { kind, payload } => {
+                self.handle_mention_pick(*kind, payload.clone(), ctx)
+            }
             InputEditorEvent::MentionRun { command } => self.run_chat_command(command.clone(), ctx),
             _ => {}
         }
@@ -419,9 +437,19 @@ impl TerminalView {
             InputEditorEvent::HistoryNavigate { previous } => {
                 self.recall_command_history(*previous, ctx);
             }
-            InputEditorEvent::MentionQueryChanged { anchor, query, trigger } => {
+            InputEditorEvent::MentionQueryChanged {
+                anchor,
+                query,
+                trigger,
+            } => {
                 if self.is_builtin_agent_tab() {
-                    self.refresh_chat_mentions(self.command_editor.clone(), *anchor, *trigger, query.clone(), ctx);
+                    self.refresh_chat_mentions(
+                        self.command_editor.clone(),
+                        *anchor,
+                        *trigger,
+                        query.clone(),
+                        ctx,
+                    );
                 } else {
                     self.refresh_mention_candidates(*anchor, query.clone(), ctx);
                 }
@@ -432,7 +460,9 @@ impl TerminalView {
             InputEditorEvent::MentionAttach { path } => {
                 if path.is_dir() {
                     let text = format!("{} ", path.display());
-                    ctx.update_view(&self.command_editor, |editor, ectx| editor.insert_text_at_cursor(&text, ectx));
+                    ctx.update_view(&self.command_editor, |editor, ectx| {
+                        editor.insert_text_at_cursor(&text, ectx)
+                    });
                 } else {
                     self.recent_chat_files.retain(|p| p != path);
                     self.recent_chat_files.insert(0, path.clone());
@@ -446,7 +476,9 @@ impl TerminalView {
                 self.mention_link_kind = None;
                 ctx.notify();
             }
-            InputEditorEvent::MentionPick { kind, payload } => self.handle_mention_pick(*kind, payload.clone(), ctx),
+            InputEditorEvent::MentionPick { kind, payload } => {
+                self.handle_mention_pick(*kind, payload.clone(), ctx)
+            }
             InputEditorEvent::MentionRun { .. } => {}
             // The command editor can share the generic InputEditor surface,
             // but document-workspace context-menu actions are handled by the
@@ -455,7 +487,8 @@ impl TerminalView {
             InputEditorEvent::DefinitionHoverRequested { .. }
             | InputEditorEvent::DefinitionHoverClicked { .. } => {}
             InputEditorEvent::GitDiffProjectionRowsChanged { .. } => {}
-            InputEditorEvent::BreakpointsChanged { .. } | InputEditorEvent::DiffCommentSelection { .. } => {}
+            InputEditorEvent::BreakpointsChanged { .. }
+            | InputEditorEvent::DiffCommentSelection { .. } => {}
         }
     }
 
@@ -472,16 +505,19 @@ impl TerminalView {
         crate::bg::detach(move || {
             let _ = sender.send_blocking(crate::console::mention_popup::project_files(&cwd));
         });
-        ctx.spawn(async move { receiver.recv().await.ok() }, move |view, files, ctx| {
-            let Some((root, paths)) = files else {
-                return;
-            };
-            let entries =
-                crate::console::mention_popup::score_and_filter(&paths, &root, &query, 20);
-            ctx.update_view(&view.command_editor, |editor, ectx| {
-                editor.set_mention_candidates(anchor, entries, ectx);
-            });
-        });
+        ctx.spawn(
+            async move { receiver.recv().await.ok() },
+            move |view, files, ctx| {
+                let Some((root, paths)) = files else {
+                    return;
+                };
+                let entries =
+                    crate::console::mention_popup::score_and_filter(&paths, &root, &query, 20);
+                ctx.update_view(&view.command_editor, |editor, ectx| {
+                    editor.set_mention_candidates(anchor, entries, ectx);
+                });
+            },
+        );
     }
 
     /// React to edits in the embedded block-filter editor: sync the query into

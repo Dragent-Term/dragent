@@ -335,16 +335,20 @@ pub(crate) fn render_agent_menu(props: AgentMenuProps<'_>) -> Box<dyn Element> {
                         .with_child(
                             Expanded::new(
                                 1.0,
-                                Text::new(label_owned.clone(), ui, crate::theme::type_scale::body())
-                                    .with_color(theme.main_text())
-                                    .with_style(Properties::default().weight(if is_selected {
-                                        Weight::Semibold
-                                    } else {
-                                        Weight::Normal
-                                    }))
-                                    .soft_wrap(false)
-                                    .with_clip(ClipConfig::ellipsis())
-                                    .finish(),
+                                Text::new(
+                                    label_owned.clone(),
+                                    ui,
+                                    crate::theme::type_scale::body(),
+                                )
+                                .with_color(theme.main_text())
+                                .with_style(Properties::default().weight(if is_selected {
+                                    Weight::Semibold
+                                } else {
+                                    Weight::Normal
+                                }))
+                                .soft_wrap(false)
+                                .with_clip(ClipConfig::ellipsis())
+                                .finish(),
                             )
                             .finish(),
                         );
@@ -944,4 +948,3 @@ pub(crate) fn render_team_menu(props: TeamMenuProps<'_>) -> Box<dyn Element> {
         .finish();
     menu_card(theme, contents, 250.0)
 }
-

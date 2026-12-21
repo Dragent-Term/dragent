@@ -186,8 +186,9 @@ impl SettingsView {
                 use crate::console::editor_settings::{
                     INTERFACE_FONT_SIZE_MAX, INTERFACE_FONT_SIZE_MIN,
                 };
-                self.editor_settings.typography.interface_size =
-                    size.round().clamp(INTERFACE_FONT_SIZE_MIN, INTERFACE_FONT_SIZE_MAX);
+                self.editor_settings.typography.interface_size = size
+                    .round()
+                    .clamp(INTERFACE_FONT_SIZE_MIN, INTERFACE_FONT_SIZE_MAX);
                 self.editor_settings.save();
                 ctx.emit(SettingsEvent::EditorSettingsChanged);
             }
@@ -195,8 +196,9 @@ impl SettingsView {
                 use crate::console::editor_settings::{
                     INTERFACE_FONT_SIZE_MAX, INTERFACE_FONT_SIZE_MIN,
                 };
-                self.editor_settings.typography.prompt_size =
-                    size.round().clamp(INTERFACE_FONT_SIZE_MIN, INTERFACE_FONT_SIZE_MAX + 2.0);
+                self.editor_settings.typography.prompt_size = size
+                    .round()
+                    .clamp(INTERFACE_FONT_SIZE_MIN, INTERFACE_FONT_SIZE_MAX + 2.0);
                 self.editor_settings.save();
                 ctx.emit(SettingsEvent::EditorSettingsChanged);
             }

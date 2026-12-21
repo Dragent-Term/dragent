@@ -2,10 +2,12 @@
 //! 1500-line limit; private items raised to `pub(super)`, `super::`
 //! paths repointed one level up). No behaviour change.
 
-use std::path::{Path, PathBuf};
+use super::{
+    card::*, detected::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*, trust::*,
+};
 use dragent_workspace_setup::config::{cleanup_hash, config_hash, WorkspaceConfig};
 use dragent_workspace_setup::paths::main_checkout_of;
-use super::{card::*, detected::*, lifecycle::*, project_actions::*, recipes::*, setup_run::*, trust::*};
+use std::path::{Path, PathBuf};
 
 // ── Automatic init ───────────────────────────────────────────────────
 
@@ -151,7 +153,10 @@ pub(super) fn run_waited_create_action(worktree: &Path) {
     let Ok(Some(config)) = dragent_workspace_setup::config::load_merged(worktree) else {
         return;
     };
-    let Some(action) = config.create_action().filter(|action| action.wait_for_create) else {
+    let Some(action) = config
+        .create_action()
+        .filter(|action| action.wait_for_create)
+    else {
         return;
     };
     if !setup_auto_allowed(worktree, &config) {
@@ -163,12 +168,19 @@ pub(super) fn run_waited_create_action(worktree: &Path) {
     }
     lifecycle.save();
     let action = action.clone();
-    let results =
-        dragent_workspace_setup::orchestrate::run_project_action(&action, worktree, None);
+    let results = dragent_workspace_setup::orchestrate::run_project_action(&action, worktree, None);
     if results.iter().all(|step| step.ok) {
-        log::info!("[project-action] create action {} ran for {}", action.id, worktree.display());
+        log::info!(
+            "[project-action] create action {} ran for {}",
+            action.id,
+            worktree.display()
+        );
     } else {
-        log::warn!("[project-action] create action {} failed for {}", action.id, worktree.display());
+        log::warn!(
+            "[project-action] create action {} failed for {}",
+            action.id,
+            worktree.display()
+        );
     }
 }
 
@@ -186,7 +198,10 @@ pub(super) fn run_waited_create_action_task_folder(task_root: &Path) {
     let Ok(Some(config)) = dragent_workspace_setup::config::load_merged(&anchor) else {
         return;
     };
-    let Some(action) = config.create_action().filter(|action| action.wait_for_create) else {
+    let Some(action) = config
+        .create_action()
+        .filter(|action| action.wait_for_create)
+    else {
         return;
     };
     if !(policy_runs_by_default(&config) || folder_config_trusted(&anchor, &config)) {
@@ -198,15 +213,20 @@ pub(super) fn run_waited_create_action_task_folder(task_root: &Path) {
     }
     lifecycle.save();
     let action = action.clone();
-    let results = dragent_workspace_setup::orchestrate::run_project_action(
-        &action,
-        task_root,
-        Some(&anchor),
-    );
+    let results =
+        dragent_workspace_setup::orchestrate::run_project_action(&action, task_root, Some(&anchor));
     if results.iter().all(|step| step.ok) {
-        log::info!("[project-action] create action {} ran for {}", action.id, task_root.display());
+        log::info!(
+            "[project-action] create action {} ran for {}",
+            action.id,
+            task_root.display()
+        );
     } else {
-        log::warn!("[project-action] create action {} failed for {}", action.id, task_root.display());
+        log::warn!(
+            "[project-action] create action {} failed for {}",
+            action.id,
+            task_root.display()
+        );
     }
 }
 
@@ -293,7 +313,9 @@ pub(crate) fn maybe_init_task_folder(task_root: &Path) {
 pub(crate) fn anchor_cleanup_trusted(anchor: &Path, config: &WorkspaceConfig) -> bool {
     let (cleanup, whole) = (cleanup_hash(config), config_hash(config));
     let trusted = TrustedConfigs::load();
-    let canonical = anchor.canonicalize().unwrap_or_else(|_| anchor.to_path_buf());
+    let canonical = anchor
+        .canonicalize()
+        .unwrap_or_else(|_| anchor.to_path_buf());
     trusted.is_folder_cleanup_trusted(&folder_trust_key(anchor), &cleanup, &whole)
         || trusted.is_cleanup_trusted(&main_id(&canonical), &cleanup, &whole)
 }

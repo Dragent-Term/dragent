@@ -154,13 +154,19 @@ mod tests {
 
     #[test]
     fn dev_wins_over_start() {
-        assert_eq!(pick_dev_script(&names(&["start", "dev"])).as_deref(), Some("dev"));
+        assert_eq!(
+            pick_dev_script(&names(&["start", "dev"])).as_deref(),
+            Some("dev")
+        );
         assert_eq!(pick_dev_script(&names(&["dev"])).as_deref(), Some("dev"));
     }
 
     #[test]
     fn start_is_the_fallback_and_other_scripts_do_not_qualify() {
-        assert_eq!(pick_dev_script(&names(&["build", "start"])).as_deref(), Some("start"));
+        assert_eq!(
+            pick_dev_script(&names(&["build", "start"])).as_deref(),
+            Some("start")
+        );
         assert_eq!(pick_dev_script(&names(&["build", "test"])), None);
         assert_eq!(pick_dev_script(&names(&[])), None);
     }
@@ -205,9 +211,18 @@ mod tests {
         };
         assert!(entry.fresh_for(&key));
         assert!(!entry.fresh_for(&(PathBuf::from("/tmp/other"), 42, [1, 0, 0, 0])));
-        assert!(!entry.fresh_for(&(key.0.clone(), 43, [1, 0, 0, 0])), "package.json edit");
-        assert!(!entry.fresh_for(&(key.0.clone(), 42, [0, 0, 0, 0])), "lockfile gone");
-        assert!(!entry.fresh_for(&(key.0.clone(), 42, [2, 0, 0, 0])), "lockfile edit");
+        assert!(
+            !entry.fresh_for(&(key.0.clone(), 43, [1, 0, 0, 0])),
+            "package.json edit"
+        );
+        assert!(
+            !entry.fresh_for(&(key.0.clone(), 42, [0, 0, 0, 0])),
+            "lockfile gone"
+        );
+        assert!(
+            !entry.fresh_for(&(key.0.clone(), 42, [2, 0, 0, 0])),
+            "lockfile edit"
+        );
     }
 
     #[test]

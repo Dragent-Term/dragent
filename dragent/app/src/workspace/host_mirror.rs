@@ -153,10 +153,7 @@ mod tests {
             snapshot_trim(10, 10, 15),
             SnapshotTrim::Straddles { skip: 5 }
         );
-        assert_eq!(
-            snapshot_trim(0, 10, 3),
-            SnapshotTrim::Straddles { skip: 3 }
-        );
+        assert_eq!(snapshot_trim(0, 10, 3), SnapshotTrim::Straddles { skip: 3 });
     }
 
     #[test]

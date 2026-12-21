@@ -83,7 +83,6 @@ impl SecretStore for OsKeychain {
     }
 }
 
-
 /// An in-memory secret store for tests and harnesses. It can be switched to
 /// "unavailable" to exercise the fail-closed paths.
 #[derive(Default)]

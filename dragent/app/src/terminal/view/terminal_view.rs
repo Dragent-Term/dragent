@@ -831,9 +831,13 @@ impl TerminalView {
             "Input is off. Start a new session to keep working in this pane."
         };
         let line = |text: String, color| {
-            Text::new(text, crate::fonts::ui_role(self.mono_family), crate::theme::type_scale::body())
-                .with_color(color)
-                .finish()
+            Text::new(
+                text,
+                crate::fonts::ui_role(self.mono_family),
+                crate::theme::type_scale::body(),
+            )
+            .with_color(color)
+            .finish()
         };
         let mut col = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
@@ -1069,7 +1073,6 @@ impl TerminalView {
         None
     }
 }
-
 
 impl TerminalView {
     pub fn set_docked_backdrop_enabled(&mut self, enabled: bool) {

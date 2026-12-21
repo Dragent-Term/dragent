@@ -346,16 +346,24 @@ impl TerminalView {
                             .with_spacing(10.0)
                             .with_child(Box::new(Expanded::new(
                                 1.0,
-                                Text::new(title.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-                                    .with_color(theme_row.main_text())
-                                    .soft_wrap(false)
-                                    .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
-                                    .finish(),
+                                Text::new(
+                                    title.clone(),
+                                    crate::fonts::ui_role(mono),
+                                    crate::theme::type_scale::body(),
+                                )
+                                .with_color(theme_row.main_text())
+                                .soft_wrap(false)
+                                .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
+                                .finish(),
                             )))
                             .with_child(
-                                Text::new(ago.clone(), crate::fonts::ui_role(mono), crate::theme::type_scale::caption())
-                                    .with_color(theme_row.sub_text())
-                                    .finish(),
+                                Text::new(
+                                    ago.clone(),
+                                    crate::fonts::ui_role(mono),
+                                    crate::theme::type_scale::caption(),
+                                )
+                                .with_color(theme_row.sub_text())
+                                .finish(),
                             )
                             .finish(),
                     )

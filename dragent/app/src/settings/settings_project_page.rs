@@ -113,7 +113,9 @@ impl SettingsView {
             ctx.update_view(editor, |editor, ectx| editor.set_text(&text, ectx));
         }
         self.note_project_saved(root, "icon_path");
-        ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Changed));
+        ctx.emit(SettingsEvent::Project(
+            super::ProjectSettingsAction::Changed,
+        ));
     }
 
     pub(crate) fn note_project_saved(&mut self, root: &Path, field: &'static str) {
@@ -140,7 +142,10 @@ impl SettingsView {
                 theme.disabled_text(),
                 theme.accent,
                 theme,
-                InputMode::MultiLine { key, max_height: 150 },
+                InputMode::MultiLine {
+                    key,
+                    max_height: 150,
+                },
                 inner.focus_handle(),
                 false,
                 &initial,
@@ -196,7 +201,9 @@ impl SettingsView {
             let editor = self.make_multiline_editor(ctx, placeholder, &map_key, &initial);
             let owner = root.clone();
             ctx.subscribe_to_view(&editor, move |view, _, event, ctx| {
-                let InputEditorEvent::Changed { text, .. } = event else { return };
+                let InputEditorEvent::Changed { text, .. } = event else {
+                    return;
+                };
                 if view.project_page.root.as_ref() != Some(&owner) {
                     return;
                 }
@@ -218,7 +225,9 @@ impl SettingsView {
                 let editor = self.make_multiline_editor(ctx, "npm run build", &map_key, "");
                 let owner = root.clone();
                 ctx.subscribe_to_view(&editor, move |view, _, event, ctx| {
-                    let InputEditorEvent::Changed { text, .. } = event else { return };
+                    let InputEditorEvent::Changed { text, .. } = event else {
+                        return;
+                    };
                     if view.project_page.root.as_ref() != Some(&owner) {
                         return;
                     }
@@ -272,13 +281,20 @@ impl SettingsView {
             if member.kind.is_git() {
                 let remote_key = format!("member_remote:{root_key}:{index}");
                 if !self.repo_editors.contains_key(&remote_key) {
-                    let editor = self.make_text_editor(ctx, "origin", &remote_key, member.effective_remote(), false);
+                    let editor = self.make_text_editor(
+                        ctx,
+                        "origin",
+                        &remote_key,
+                        member.effective_remote(),
+                        false,
+                    );
                     self.repo_editors.insert(remote_key, editor);
                 }
                 let base_key = format!("member_base:{root_key}:{index}");
                 if !self.repo_editors.contains_key(&base_key) {
                     let initial = member.base_branch.clone().unwrap_or_default();
-                    let editor = self.make_text_editor(ctx, "Default branch", &base_key, &initial, false);
+                    let editor =
+                        self.make_text_editor(ctx, "Default branch", &base_key, &initial, false);
                     self.repo_editors.insert(base_key, editor);
                 }
             }
@@ -326,7 +342,9 @@ impl SettingsView {
         self.clear_draft_editor(ctx, "member");
         self.refresh_member_editors(ctx, root);
         self.note_project_saved(root, "member");
-        ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Changed));
+        ctx.emit(SettingsEvent::Project(
+            super::ProjectSettingsAction::Changed,
+        ));
     }
 
     fn reload_project_files(&mut self, ctx: &mut ViewContext<Self>, root: &PathBuf) {
@@ -342,9 +360,18 @@ impl SettingsView {
         self.fill_command_editors(ctx, root, &files);
     }
 
-    fn fill_command_editors(&mut self, ctx: &mut ViewContext<Self>, root: &Path, files: &ProjectFiles) {
+    fn fill_command_editors(
+        &mut self,
+        ctx: &mut ViewContext<Self>,
+        root: &Path,
+        files: &ProjectFiles,
+    ) {
         let key = root.display().to_string();
-        for (field, text) in [("setup", &files.setup), ("dev", &files.dev), ("cleanup", &files.cleanup)] {
+        for (field, text) in [
+            ("setup", &files.setup),
+            ("dev", &files.dev),
+            ("cleanup", &files.cleanup),
+        ] {
             if let Some(editor) = self.repo_editors.get(&format!("pcmd_{field}:{key}")) {
                 let text = text.clone();
                 ctx.update_view(editor, |editor, ectx| editor.set_text(&text, ectx));
@@ -359,7 +386,12 @@ impl SettingsView {
     }
 
     /// The text of a draft row, as typed.
-    pub(crate) fn handle_project_draft_text(&mut self, key: &str, value: &str, ctx: &mut ViewContext<Self>) -> bool {
+    pub(crate) fn handle_project_draft_text(
+        &mut self,
+        key: &str,
+        value: &str,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
         match key {
             "pdraft_env" => self.project_page.env_draft = value.to_string(),
             "pdraft_copy_from" => self.project_page.copy_from_draft = value.to_string(),
@@ -395,7 +427,8 @@ impl SettingsView {
             let anchor = root.to_path_buf();
             let found = scanned.len();
             RepoSettingsStore::mutate(root, |settings| {
-                if !project_members::is_explicit(settings.anchor_root.as_deref(), &settings.members) {
+                if !project_members::is_explicit(settings.anchor_root.as_deref(), &settings.members)
+                {
                     settings.members = settings.effective_members(&anchor);
                 }
                 if settings.anchor_root.is_none() {
@@ -404,18 +437,28 @@ impl SettingsView {
                 settings.members =
                     project_members::merge_members(&anchor, &settings.members, &scanned);
             });
-            let total = RepoSettingsStore::get(root).map(|s| s.members.len()).unwrap_or(found);
+            let total = RepoSettingsStore::get(root)
+                .map(|s| s.members.len())
+                .unwrap_or(found);
             self.project_page.member_note = Some(format!(
                 "Anchor scanned: {found} found, {total} members listed."
             ));
             self.refresh_member_editors(ctx, root);
             self.note_project_saved(root, "member");
-            ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Changed));
+            ctx.emit(SettingsEvent::Project(
+                super::ProjectSettingsAction::Changed,
+            ));
         }
     }
 
-    pub(crate) fn handle_project_page(&mut self, action: &ProjectPageAction, ctx: &mut ViewContext<Self>) {
-        let Some(root) = self.selected_repo_project.clone() else { return };
+    pub(crate) fn handle_project_page(
+        &mut self,
+        action: &ProjectPageAction,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let Some(root) = self.selected_repo_project.clone() else {
+            return;
+        };
         match action {
             ProjectPageAction::Section(section) => {
                 self.project_page.section = *section;
@@ -424,7 +467,9 @@ impl SettingsView {
             ProjectPageAction::Color(color) => {
                 RepoSettingsStore::mutate(&root, |settings| settings.color = color.clone());
                 self.note_project_saved(&root, "color");
-                ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Changed));
+                ctx.emit(SettingsEvent::Project(
+                    super::ProjectSettingsAction::Changed,
+                ));
             }
             ProjectPageAction::SetIconPath(rel) => {
                 self.apply_project_icon(ctx, &root, rel.clone());
@@ -462,10 +507,9 @@ impl SettingsView {
                         }
                     }
                     Err(_) => {
-                        self.project_page.field_errors.insert(
-                            "icon_path",
-                            "Choose an image inside this project.".into(),
-                        );
+                        self.project_page
+                            .field_errors
+                            .insert("icon_path", "Choose an image inside this project.".into());
                     }
                 }
             }
@@ -485,7 +529,8 @@ impl SettingsView {
                 match project_config::save(&root, &self.project_page.draft) {
                     Ok(()) => {
                         self.project_page.saved = self.project_page.draft.clone();
-                        self.project_page.loaded = Some(Loaded::Found(self.project_page.draft.clone()));
+                        self.project_page.loaded =
+                            Some(Loaded::Found(self.project_page.draft.clone()));
                         self.project_page.errors.clear();
                         self.project_page.file_saved = true;
                     }
@@ -531,9 +576,13 @@ impl SettingsView {
                 let from = self.project_page.copy_from_draft.trim().to_string();
                 let mut to = self.project_page.copy_to_draft.trim().to_string();
                 if to.is_empty() {
-                    to = from.trim_end_matches(".example").trim_end_matches(".sample").to_string();
+                    to = from
+                        .trim_end_matches(".example")
+                        .trim_end_matches(".sample")
+                        .to_string();
                 }
-                if !project_config::valid_repo_path(&from) || !project_config::valid_repo_path(&to) {
+                if !project_config::valid_repo_path(&from) || !project_config::valid_repo_path(&to)
+                {
                     self.project_page.field_errors.insert(
                         "draft",
                         "Use paths inside the repository, like .env.example.".into(),
@@ -597,7 +646,8 @@ impl SettingsView {
                             }
                         }
                     },
-                    warpui_core::platform::file_picker::FilePickerConfiguration::new().folders_only(),
+                    warpui_core::platform::file_picker::FilePickerConfiguration::new()
+                        .folders_only(),
                 );
             }
             ProjectPageAction::MemberPicked(path) => {
@@ -613,7 +663,10 @@ impl SettingsView {
                 RepoSettingsStore::mutate(&root, |settings| {
                     // Removing from the implicit single-member list makes
                     // it explicit and empty.
-                    if !project_members::is_explicit(settings.anchor_root.as_deref(), &settings.members) {
+                    if !project_members::is_explicit(
+                        settings.anchor_root.as_deref(),
+                        &settings.members,
+                    ) {
                         settings.members = settings.effective_members(&anchor);
                     }
                     if settings.anchor_root.is_none() {
@@ -626,7 +679,9 @@ impl SettingsView {
                 self.project_page.member_note = Some("Member removed.".into());
                 self.refresh_member_editors(ctx, &root);
                 self.note_project_saved(&root, "member");
-                ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Changed));
+                ctx.emit(SettingsEvent::Project(
+                    super::ProjectSettingsAction::Changed,
+                ));
             }
             ProjectPageAction::RescanMembers => {
                 use crate::settings::project_members;
@@ -680,9 +735,7 @@ impl SettingsView {
                         }
                         "run_on_settle" => draft.run_on_settle = !draft.run_on_settle,
                         "stop_on_settle" => draft.stop_on_settle = !draft.stop_on_settle,
-                        "auto_open_preview" => {
-                            draft.auto_open_preview = !draft.auto_open_preview
-                        }
+                        "auto_open_preview" => draft.auto_open_preview = !draft.auto_open_preview,
                         _ => {}
                     }
                 }
@@ -700,8 +753,12 @@ impl SettingsView {
                 self.project_page.action_draft = None;
             }
             ProjectPageAction::DeleteEditedAction => {
-                let Some(draft) = &self.project_page.action_draft else { return };
-                let Some(id) = draft.editing_id.clone() else { return };
+                let Some(draft) = &self.project_page.action_draft else {
+                    return;
+                };
+                let Some(id) = draft.editing_id.clone() else {
+                    return;
+                };
                 if !draft.confirm_delete {
                     if let Some(draft) = &mut self.project_page.action_draft {
                         draft.confirm_delete = true;
@@ -712,8 +769,7 @@ impl SettingsView {
                 match project_config::delete_local_action(&root, &id) {
                     Ok(()) => {
                         self.project_page.action_draft = None;
-                        self.project_page.project_actions =
-                            project_config::merged_actions(&root);
+                        self.project_page.project_actions = project_config::merged_actions(&root);
                         self.note_project_saved(&root, "action");
                         ctx.emit(SettingsEvent::Project(
                             super::ProjectSettingsAction::Changed,
@@ -770,7 +826,11 @@ impl SettingsView {
         self.project_page.action_draft = Some(match existing {
             Some(action) => ActionDraft {
                 editing_id: Some(action.id),
-                icon: if action.icon.is_empty() { "play".into() } else { action.icon },
+                icon: if action.icon.is_empty() {
+                    "play".into()
+                } else {
+                    action.icon
+                },
                 run_on_create: action.run_on_create,
                 wait_for_create: action.wait_for_create,
                 run_on_settle: action.run_on_settle,
@@ -785,18 +845,21 @@ impl SettingsView {
 
     /// Validate and save the action form into the local override.
     fn save_action_draft(&mut self, root: &Path, ctx: &mut ViewContext<Self>) {
-        let Some(draft) = self.project_page.action_draft.clone() else { return };
+        let Some(draft) = self.project_page.action_draft.clone() else {
+            return;
+        };
         let key = root.display().to_string();
         let name = self.repo_editor_text(ctx, "pdraft_act_name");
         let command = self.repo_editor_text(ctx, &format!("pcmd_action:{key}"));
         let preview = self.repo_editor_text(ctx, "pdraft_act_preview");
         let description = self.repo_editor_text(ctx, "pdraft_act_description");
-        let fail = |view: &mut SettingsView, message: String, ctx: &mut ViewContext<SettingsView>| {
-            if let Some(draft) = &mut view.project_page.action_draft {
-                draft.error = Some(message);
-            }
-            ctx.notify();
-        };
+        let fail =
+            |view: &mut SettingsView, message: String, ctx: &mut ViewContext<SettingsView>| {
+                if let Some(draft) = &mut view.project_page.action_draft {
+                    draft.error = Some(message);
+                }
+                ctx.notify();
+            };
         if name.trim().is_empty() {
             return fail(self, "Give the action a name.".into(), ctx);
         }
@@ -840,7 +903,9 @@ impl SettingsView {
                 self.project_page.action_draft = None;
                 self.project_page.project_actions = project_config::merged_actions(root);
                 self.note_project_saved(root, "action");
-                ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Changed));
+                ctx.emit(SettingsEvent::Project(
+                    super::ProjectSettingsAction::Changed,
+                ));
             }
             Err(error) => {
                 if let Some(draft) = &mut self.project_page.action_draft {

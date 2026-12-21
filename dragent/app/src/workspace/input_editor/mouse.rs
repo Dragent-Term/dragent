@@ -145,11 +145,10 @@ impl InputEditor {
         let idx = char_idx.min(len.saturating_sub(1));
         let ch = chars[idx];
         // Extra chars that break words.
-        let extra: Option<String> =
-            crate::console::editor_settings::EditorSettings::global()
-                .terminal
-                .extra_word_separators()
-                .map(str::to_string);
+        let extra: Option<String> = crate::console::editor_settings::EditorSettings::global()
+            .terminal
+            .extra_word_separators()
+            .map(str::to_string);
         let is_sep = |c: char| extra.as_deref().is_some_and(|s| s.contains(c));
         // A separator char selects its own run (it breaks neighboring words).
         if is_sep(ch) {
@@ -300,9 +299,14 @@ impl InputEditor {
         ctx.notify();
     }
 
-    pub(crate) fn diff_comment_line_at(&self, pos: Vector2F, ctx: &ViewContext<Self>) -> Option<(usize, bool)> {
+    pub(crate) fn diff_comment_line_at(
+        &self,
+        pos: Vector2F,
+        ctx: &ViewContext<Self>,
+    ) -> Option<(usize, bool)> {
         let projection = self.git_diff_projection.as_ref()?;
-        let bounds = ctx.element_position_by_id(&self.viewport_position_id())
+        let bounds = ctx
+            .element_position_by_id(&self.viewport_position_id())
             .or_else(|| ctx.element_position_by_id(&self.position_id()))?;
         let y = pos.y() - bounds.origin().y() + self.scroll_state.scroll_start().as_f32().max(0.0);
         let row = (y.max(0.0) / self.line_height()).floor() as usize;
@@ -387,7 +391,10 @@ impl InputEditor {
     }
 
     pub(crate) fn handle_drag_at(&mut self, drag_pos: Vector2F, ctx: &mut ViewContext<Self>) {
-        if self.diff_comment_drag.is_some() { ctx.notify(); return; }
+        if self.diff_comment_drag.is_some() {
+            ctx.notify();
+            return;
+        }
         if let Some(candidate) = self.definition_click_candidate.take() {
             // A completed click navigates; movement becomes an ordinary text
             // selection and must never trigger definition navigation.
@@ -408,8 +415,15 @@ impl InputEditor {
 
     pub(crate) fn handle_release_at(&mut self, release_pos: Vector2F, ctx: &mut ViewContext<Self>) {
         if let Some((start, start_deleted)) = self.diff_comment_drag.take() {
-            let (end, end_deleted) = self.diff_comment_line_at(release_pos, ctx).unwrap_or((start, start_deleted));
-            ctx.emit(InputEditorEvent::DiffCommentSelection { start, end, start_deleted, end_deleted });
+            let (end, end_deleted) = self
+                .diff_comment_line_at(release_pos, ctx)
+                .unwrap_or((start, start_deleted));
+            ctx.emit(InputEditorEvent::DiffCommentSelection {
+                start,
+                end,
+                start_deleted,
+                end_deleted,
+            });
             ctx.notify();
             return;
         }

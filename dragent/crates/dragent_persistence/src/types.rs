@@ -613,11 +613,15 @@ mod work_item_presentation_tests {
             decoded.workspace_tab_work_items[0].shaping,
             state.workspace_tab_work_items[0].shaping
         );
-        assert_eq!(decoded.workspace_tab_work_items[1].shaping, Default::default());
-        let older: super::SerializedWorkspaceTabWorkItem = serde_json::from_value(serde_json::json!({
-            "owner_tab_id": 1, "work_item_id": first, "open": true
-        }))
-        .unwrap();
+        assert_eq!(
+            decoded.workspace_tab_work_items[1].shaping,
+            Default::default()
+        );
+        let older: super::SerializedWorkspaceTabWorkItem =
+            serde_json::from_value(serde_json::json!({
+                "owner_tab_id": 1, "work_item_id": first, "open": true
+            }))
+            .unwrap();
         assert_eq!(older.shaping, Default::default());
     }
 
@@ -902,7 +906,10 @@ mod workspace_ownership_tests {
             session_id: "session-1".into(),
             agent: false,
             env: Some(std::collections::BTreeMap::from([
-                ("DRAGENT_WORKSPACE_PATH".to_string(), "/work/tree".to_string()),
+                (
+                    "DRAGENT_WORKSPACE_PATH".to_string(),
+                    "/work/tree".to_string(),
+                ),
                 ("DRAGENT_ROOT_PATH".to_string(), "/work/main".to_string()),
             ])),
         };
@@ -910,7 +917,12 @@ mod workspace_ownership_tests {
         let restored: SerializedHostTerminalBinding = serde_json::from_str(&json).unwrap();
         assert_eq!(restored.env, binding.env);
         assert_eq!(
-            restored.env.as_ref().unwrap().get("DRAGENT_WORKSPACE_PATH").map(String::as_str),
+            restored
+                .env
+                .as_ref()
+                .unwrap()
+                .get("DRAGENT_WORKSPACE_PATH")
+                .map(String::as_str),
             Some("/work/tree")
         );
 
@@ -920,8 +932,7 @@ mod workspace_ownership_tests {
             "home_id": "home",
             "session_id": "session-1",
         });
-        let restored: SerializedHostTerminalBinding =
-            serde_json::from_value(legacy).unwrap();
+        let restored: SerializedHostTerminalBinding = serde_json::from_value(legacy).unwrap();
         assert_eq!(restored.env, None);
         assert!(!restored.agent);
     }
@@ -974,12 +985,18 @@ mod persisted_span_tests {
         assert!(encoded.contains("hyperlink_uri"), "encoded: {encoded}");
         let decoded: PersistedColoredLine = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded.spans[0].semantic_fg, Some(PersistedColor::Named(1)));
-        assert_eq!(decoded.spans[0].semantic_bg, Some(PersistedColor::Indexed(42)));
+        assert_eq!(
+            decoded.spans[0].semantic_bg,
+            Some(PersistedColor::Indexed(42))
+        );
         assert_eq!(
             decoded.spans[0].semantic_underline,
             Some(PersistedColor::Rgb(9, 8, 7))
         );
-        assert_eq!(decoded.spans[0].hyperlink_uri.as_deref(), Some("https://example.com/docs"));
+        assert_eq!(
+            decoded.spans[0].hyperlink_uri.as_deref(),
+            Some("https://example.com/docs")
+        );
         assert!(decoded.semantic_fallback);
         // Unlinked spans omit the hyperlink fields entirely (compact saves,
         // and old readers simply never see them).

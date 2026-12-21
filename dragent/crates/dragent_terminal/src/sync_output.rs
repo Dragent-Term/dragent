@@ -359,7 +359,10 @@ mod tests {
         let spans = s.scan(b"pre\x1b[?2026h mid \x1b[?25;2026;1004lpost");
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].kind, SyncKind::Activate);
-        assert_eq!(&b"pre\x1b[?2026h mid \x1b[?25;2026;1004lpost"[spans[0].start..spans[0].end], b"\x1b[?2026h");
+        assert_eq!(
+            &b"pre\x1b[?2026h mid \x1b[?25;2026;1004lpost"[spans[0].start..spans[0].end],
+            b"\x1b[?2026h"
+        );
         assert_eq!(spans[1].kind, SyncKind::Deactivate);
         assert_eq!(spans[1].end, 32);
         // No private marker, wrong mode, or a query are not toggles.
@@ -374,7 +377,10 @@ mod tests {
         // Toggle-looking payload inside OSC/APC strings (no interior ESC,
         // which would abort the string just as it aborts the real parser's).
         let spans = s.scan(b"\x1b]0;title ?2026h\x07\x1b_Gdata ?2026l\x1b\\real");
-        assert!(spans.is_empty(), "string payloads must not toggle: {spans:?}");
+        assert!(
+            spans.is_empty(),
+            "string payloads must not toggle: {spans:?}"
+        );
         let spans = s.scan(b"\x1b[?2026h");
         assert_eq!(spans.len(), 1);
     }
@@ -416,7 +422,9 @@ mod tests {
         buf.push(b"\x1b[?2026h", t);
         buf.push(b"held", t + Duration::from_millis(100));
         // Re-activation at +100ms resets the 150ms deadline.
-        assert!(buf.push(b"\x1b[?2026h", t + Duration::from_millis(100)).is_empty());
+        assert!(buf
+            .push(b"\x1b[?2026h", t + Duration::from_millis(100))
+            .is_empty());
         assert!(buf.push(b"", t + Duration::from_millis(200)).is_empty());
         let out = buf.push(b"", t + Duration::from_millis(260));
         assert_eq!(out, b"held\x1b[?2026h");

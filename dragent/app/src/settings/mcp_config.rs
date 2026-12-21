@@ -192,8 +192,8 @@ mod tests {
 
     #[test]
     fn disabled_tools_survive_the_file_format_and_old_files_load() {
-        let old: McpFile = serde_json::from_str(r#"{"mcpServers":{"linear":{"command":"npx"}}}"#)
-            .unwrap();
+        let old: McpFile =
+            serde_json::from_str(r#"{"mcpServers":{"linear":{"command":"npx"}}}"#).unwrap();
         assert!(old.mcp_servers["linear"].disabled_tools.is_empty());
 
         let with: McpFile = serde_json::from_str(

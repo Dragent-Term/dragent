@@ -21,7 +21,7 @@ pub struct HostPtyBinding {
     /// fresh host session starts at the host's creation size, so without
     /// this the PTY and the pane grid drift apart until the next layout
     /// change happens to resize it.
-    last_size: Arc<Mutex<Option<(u16, u16)>>>
+    last_size: Arc<Mutex<Option<(u16, u16)>>>,
 }
 
 /// Whether a phone sized this session, so the desktop pane must not send its
@@ -72,7 +72,9 @@ impl HostPtyBinding {
         binding
     }
 
-    pub fn set_client(&self, client: dragent_host::HostClient) { self.op(HostPtyOp::SetClient(client)); }
+    pub fn set_client(&self, client: dragent_host::HostClient) {
+        self.op(HostPtyOp::SetClient(client));
+    }
 
     /// Queue bootstrap bytes ahead of everything (shell-hook source line).
     pub fn preload(&self, bytes: &[u8]) {
@@ -122,7 +124,16 @@ impl HostPtyBinding {
     }
 
     fn resize(&self, cols: u16, rows: u16) {
-        log::debug!("[resize-debug] host resize requested cols={cols} rows={rows} bt={}", std::backtrace::Backtrace::force_capture().to_string().lines().filter(|l| l.contains("dragent::")).take(8).collect::<Vec<_>>().join(" | "));
+        log::debug!(
+            "[resize-debug] host resize requested cols={cols} rows={rows} bt={}",
+            std::backtrace::Backtrace::force_capture()
+                .to_string()
+                .lines()
+                .filter(|l| l.contains("dragent::"))
+                .take(8)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        );
         *self.last_size.lock().unwrap() = Some((cols, rows));
         let mut pending = self.latest_resize.lock().unwrap();
         // One queued wakeup carries the latest dimensions, including while
@@ -151,7 +162,9 @@ impl HostPtyBinding {
         // A client is dropped after a failed write; the next one is the host
         // as it is now, since a local host may have restarted under a new
         // endpoint the bound client doesn't know.
-        let ensure_client = |authority: &Option<dragent_host::HostClient>, client: &mut Option<dragent_host::HostClient>| -> bool {
+        let ensure_client = |authority: &Option<dragent_host::HostClient>,
+                             client: &mut Option<dragent_host::HostClient>|
+         -> bool {
             if client.is_none() {
                 *client = match authority {
                     Some(bound) => bound.reconnected().ok(),
@@ -225,11 +238,10 @@ impl HostPtyBinding {
                         // The fast path (pooled connection on remote, no
                         // waited ack) — these bytes are already queued in
                         // order behind nothing else on this worker.
-                        let result = client.as_ref().expect("ensured above").send_terminal_input_fast(
-                            workspace_id,
-                            session_id,
-                            &pending_out,
-                        );
+                        let result = client
+                            .as_ref()
+                            .expect("ensured above")
+                            .send_terminal_input_fast(workspace_id, session_id, &pending_out);
                         match result {
                             Ok(()) => pending_out.clear(),
                             Err(error) => {
@@ -248,11 +260,12 @@ impl HostPtyBinding {
                 {
                     if phone_sized(session_id) {
                     } else if ensure_client(&authority, &mut client) {
-                        match client
-                            .as_ref()
-                            .expect("ensured above")
-                            .resize_terminal(workspace_id, session_id, cols, rows)
-                        {
+                        match client.as_ref().expect("ensured above").resize_terminal(
+                            workspace_id,
+                            session_id,
+                            cols,
+                            rows,
+                        ) {
                             Ok(_) => {
                                 pending_resize = None;
                                 resize_failure = None;
@@ -268,16 +281,31 @@ impl HostPtyBinding {
                     }
                 }
             }
-            send_colors(&authority, &mut client, &binding, &colors, &mut colors_unsent);
+            send_colors(
+                &authority,
+                &mut client,
+                &binding,
+                &colors,
+                &mut colors_unsent,
+            );
             let Some(op) = op else { continue };
             match op {
                 HostPtyOp::AwaitBind => accepting = true,
                 HostPtyOp::Colors(next) => {
                     colors = Some(next);
                     colors_unsent = true;
-                    send_colors(&authority, &mut client, &binding, &colors, &mut colors_unsent);
+                    send_colors(
+                        &authority,
+                        &mut client,
+                        &binding,
+                        &colors,
+                        &mut colors_unsent,
+                    );
                 }
-                HostPtyOp::SetClient(next) => { authority = Some(next.clone()); client = Some(next); }
+                HostPtyOp::SetClient(next) => {
+                    authority = Some(next.clone());
+                    client = Some(next);
+                }
                 HostPtyOp::Bind {
                     workspace_id,
                     session_id,
@@ -287,17 +315,22 @@ impl HostPtyBinding {
                     *bound_session.lock().unwrap() = Some(session_id.clone());
                     terminal_gone = false;
                     colors_unsent = true;
-                    send_colors(&authority, &mut client, &binding, &colors, &mut colors_unsent);
+                    send_colors(
+                        &authority,
+                        &mut client,
+                        &binding,
+                        &colors,
+                        &mut colors_unsent,
+                    );
                     if !pending_out.is_empty() && ensure_client(&authority, &mut client) {
                         // Bind flush on the fast path: a remote machine's
                         // pooled, already-open connection instead of a
                         // fresh waited round trip. The daemon holds the
                         // bytes until the first prompt either way.
-                        let result = client.as_ref().expect("ensured above").send_terminal_input_fast(
-                            &workspace_id,
-                            &session_id,
-                            &pending_out,
-                        );
+                        let result = client
+                            .as_ref()
+                            .expect("ensured above")
+                            .send_terminal_input_fast(&workspace_id, &session_id, &pending_out);
                         if let Err(e) = result {
                             log::warn!("[host-pty] bind flush failed: {e}");
                             client = None;
@@ -315,11 +348,12 @@ impl HostPtyBinding {
                         if phone_sized(&session_id) {
                             pending_resize = Some((cols, rows));
                         } else if ensure_client(&authority, &mut client) {
-                            match client
-                                .as_ref()
-                                .expect("ensured above")
-                                .resize_terminal(&workspace_id, &session_id, cols, rows)
-                            {
+                            match client.as_ref().expect("ensured above").resize_terminal(
+                                &workspace_id,
+                                &session_id,
+                                cols,
+                                rows,
+                            ) {
                                 Ok(_) => resize_failure = None,
                                 Err(error) => {
                                     client = None;
@@ -340,9 +374,17 @@ impl HostPtyBinding {
                         Err("Agent terminal is not ready. Try again after it reconnects.".into())
                     } else if let Some((workspace_id, session_id)) = &binding {
                         if ensure_client(&authority, &mut client) {
-                            client.as_ref().unwrap().send_terminal_input(workspace_id, session_id, &bytes)
-                        } else { Err("Couldn't connect to the terminal host".into()) }
-                    } else { Err("Agent terminal is not connected".into()) };
+                            client.as_ref().unwrap().send_terminal_input(
+                                workspace_id,
+                                session_id,
+                                &bytes,
+                            )
+                        } else {
+                            Err("Couldn't connect to the terminal host".into())
+                        }
+                    } else {
+                        Err("Agent terminal is not connected".into())
+                    };
                     let _ = reply.send(result);
                 }
                 HostPtyOp::Write(_, _) if !accepting || terminal_gone => {}
@@ -515,11 +557,17 @@ impl PtyWriter {
     pub(crate) fn write_confirmed(&self, bytes: &[u8]) -> Result<(), String> {
         match &self.inner {
             WriterInner::Local(handle) => handle.write(bytes).map_err(|error| error.to_string()),
-            WriterInner::Remote(_) => Err("Comment delivery requires a terminal on the workspace's machine".into()),
+            WriterInner::Remote(_) => {
+                Err("Comment delivery requires a terminal on the workspace's machine".into())
+            }
             WriterInner::Host(binding) => {
                 let (tx, rx) = std::sync::mpsc::channel();
-                binding.tx.send(HostPtyOp::WriteConfirmed(bytes.to_vec(), tx)).map_err(|_| "Terminal host disconnected".to_string())?;
-                rx.recv().map_err(|_| "Terminal host did not acknowledge the comment".to_string())?
+                binding
+                    .tx
+                    .send(HostPtyOp::WriteConfirmed(bytes.to_vec(), tx))
+                    .map_err(|_| "Terminal host disconnected".to_string())?;
+                rx.recv()
+                    .map_err(|_| "Terminal host did not acknowledge the comment".to_string())?
             }
         }
     }
@@ -538,7 +586,13 @@ impl PtyWriter {
             WriterInner::Host(binding) => {
                 // Covered on the desktop while a phone has it: nothing typed
                 // blind here may reach the terminal.
-                if binding.session.lock().unwrap().as_deref().is_some_and(phone_sized) {
+                if binding
+                    .session
+                    .lock()
+                    .unwrap()
+                    .as_deref()
+                    .is_some_and(phone_sized)
+                {
                     return;
                 }
                 *binding.last_input.lock().unwrap() = web_time::Instant::now();
@@ -618,7 +672,7 @@ impl PtyWriter {
             }
             WriterInner::Remote(_) => {}
             // Callers already wrote Ctrl-C. A second byte can exit a CLI agent.
-            WriterInner::Host(_) => {},
+            WriterInner::Host(_) => {}
         }
     }
 

@@ -86,13 +86,17 @@ pub(crate) fn build_plan_review(
             let refine_btn = {
                 let mouse_state = ctx.mouse_state(&format!("plan-{block_id}-refine"));
                 let btn_inner = Container::new(
-                    Text::new("Refine".to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::large())
-                        .with_color(theme.main_text())
-                        .with_style(warpui::fonts::Properties {
-                            weight: warpui::fonts::Weight::Medium,
-                            ..Default::default()
-                        })
-                        .finish(),
+                    Text::new(
+                        "Refine".to_string(),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::large(),
+                    )
+                    .with_color(theme.main_text())
+                    .with_style(warpui::fonts::Properties {
+                        weight: warpui::fonts::Weight::Medium,
+                        ..Default::default()
+                    })
+                    .finish(),
                 )
                 .with_padding_left(12.0)
                 .with_padding_right(12.0)
@@ -175,9 +179,24 @@ pub(crate) fn user_prompt_header(
         crate::workspace::share_sheet::avatar_sized(label, "", avatar_url, &theme, mono, 22.0);
 
     let ui = crate::fonts::ui_role(mono);
-    let prompt_el = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(2.0)
-        .with_child(Text::new(label.to_string(), ui, crate::theme::type_scale::small()).with_color(theme.sub_text()).with_style(Properties { weight: Weight::Semibold, ..Default::default() }).finish())
-        .with_child(Text::new(prompt.to_string(), ui, crate::theme::type_scale::large()).with_color(theme.main_text()).finish()).finish();
+    let prompt_el = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_spacing(2.0)
+        .with_child(
+            Text::new(label.to_string(), ui, crate::theme::type_scale::small())
+                .with_color(theme.sub_text())
+                .with_style(Properties {
+                    weight: Weight::Semibold,
+                    ..Default::default()
+                })
+                .finish(),
+        )
+        .with_child(
+            Text::new(prompt.to_string(), ui, crate::theme::type_scale::large())
+                .with_color(theme.main_text())
+                .finish(),
+        )
+        .finish();
 
     let row = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
@@ -208,13 +227,17 @@ pub(crate) fn agent_block_header(
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
     .finish();
 
-    let label_el = Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::large())
-        .with_color(accent)
-        .with_style(Properties {
-            weight: Weight::Semibold,
-            ..Default::default()
-        })
-        .finish();
+    let label_el = Text::new(
+        label.to_string(),
+        crate::fonts::ui_role(mono),
+        crate::theme::type_scale::large(),
+    )
+    .with_color(accent)
+    .with_style(Properties {
+        weight: Weight::Semibold,
+        ..Default::default()
+    })
+    .finish();
 
     let row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -228,12 +251,9 @@ pub(crate) fn agent_block_header(
         .with_padding_right(13.0)
         .with_padding_top(12.0)
         .with_padding_bottom(12.0)
-
         .finish();
 
-    Container::new(header_body)
-
-        .finish()
+    Container::new(header_body).finish()
 }
 
 pub(crate) fn agent_block_card(
@@ -262,13 +282,17 @@ pub(crate) fn status_badge(
     let bg = ColorU::new(color.r, color.g, color.b, 30);
     let border = ColorU::new(color.r, color.g, color.b, 60);
     Container::new(
-        Text::new(label.to_string(), crate::fonts::ui_role(mono), crate::theme::type_scale::body())
-            .with_color(color)
-            .with_style(Properties {
-                weight: Weight::Semibold,
-                ..Default::default()
-            })
-            .finish(),
+        Text::new(
+            label.to_string(),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::body(),
+        )
+        .with_color(color)
+        .with_style(Properties {
+            weight: Weight::Semibold,
+            ..Default::default()
+        })
+        .finish(),
     )
     .with_padding_left(6.0)
     .with_padding_right(6.0)
@@ -292,8 +316,12 @@ fn activity_group_summary(sub_blocks: &[AgentBlock]) -> String {
                 // Blocks store humanized names, possibly with an MCP server
                 // suffix ("Read File · filesystem") — normalize first.
                 match crate::terminal::render::agent_presentation::bare_tool(name).as_str() {
-                    "read_file" | "read_multiple_files" | "write_file" | "edit_file"
-                    | "batch_edit" | "apply_patch" => {
+                    "read_file"
+                    | "read_multiple_files"
+                    | "write_file"
+                    | "edit_file"
+                    | "batch_edit"
+                    | "apply_patch" => {
                         files += 1;
                     }
                     "grep" | "search_codebase" | "find" | "search_files" => {
@@ -599,7 +627,12 @@ fn turn_stats(children: &[AgentBlock]) -> TurnStats {
 pub(crate) fn conversation_receipt(children: &[AgentBlock], duration_ms: i64) -> String {
     let stats = turn_stats(children);
     crate::terminal::render::agent_presentation::turn_receipt(
-        stats.files_edited, stats.added, stats.removed, stats.commands, stats.reads, Some(duration_ms),
+        stats.files_edited,
+        stats.added,
+        stats.removed,
+        stats.commands,
+        stats.reads,
+        Some(duration_ms),
     )
 }
 

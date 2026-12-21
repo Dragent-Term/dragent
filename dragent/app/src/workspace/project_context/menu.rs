@@ -207,9 +207,7 @@ pub(crate) fn render_project_context_menu(
     // anchor's for a task folder, matching what a run executes).
     // Render path: peek only — a cold remote answer shows no actions
     // until its background probe lands (next menu open).
-    if let Some(config) =
-        super::super::workspace_setup::effective_config_peek(root).flatten()
-    {
+    if let Some(config) = super::super::workspace_setup::effective_config_peek(root).flatten() {
         for action in config.actions.iter().filter(|action| !action.removed) {
             run_view.push(item(
                 &format!("Run action: {}", action.name),
@@ -231,14 +229,14 @@ pub(crate) fn render_project_context_menu(
         use crate::settings::machines_store::MachineStatus;
         let id = machine.machine_id.clone();
         let mut machine_group = match machine.status {
-            MachineStatus::Connected
-            | MachineStatus::Connecting
-            | MachineStatus::Reconnecting => vec![item(
-                "Disconnect",
-                AppIcon::Power,
-                false,
-                WorkspaceAction::Remote(RemoteAction::Disconnect(id)),
-            )],
+            MachineStatus::Connected | MachineStatus::Connecting | MachineStatus::Reconnecting => {
+                vec![item(
+                    "Disconnect",
+                    AppIcon::Power,
+                    false,
+                    WorkspaceAction::Remote(RemoteAction::Disconnect(id)),
+                )]
+            }
             MachineStatus::Error => vec![item(
                 "Try again",
                 AppIcon::RefreshCw,

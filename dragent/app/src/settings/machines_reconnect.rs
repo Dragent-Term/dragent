@@ -160,7 +160,9 @@ mod tests {
 
     #[test]
     fn backoff_is_bounded_and_caps_at_sixty_seconds() {
-        let delays: Vec<u64> = (0..9).map(|attempt| next_delay(attempt).as_secs()).collect();
+        let delays: Vec<u64> = (0..9)
+            .map(|attempt| next_delay(attempt).as_secs())
+            .collect();
         assert_eq!(delays, vec![1, 2, 5, 10, 30, 60, 60, 60, 60]);
     }
 

@@ -196,7 +196,9 @@ impl DiffComment {
         }
         match self.chosen() {
             None => "Pick who should get this comment".into(),
-            Some(agent) if agent.existing => format!("Goes to {} as your next message", agent.title),
+            Some(agent) if agent.existing => {
+                format!("Goes to {} as your next message", agent.title)
+            }
             Some(agent) => match self.placement {
                 Placement::Split => format!("Starts a new {} session beside this diff", agent.name),
                 Placement::Tab => format!("Starts a new {} session in a new tab", agent.name),
@@ -439,7 +441,11 @@ impl ProjectSidebarView {
                 if *menu == ComposerMenu::Agents {
                     ctx.dispatch_typed_action_deferred(WorkspaceAction::RefreshDiffCommentAgents);
                 }
-                if self.diff_comment.as_ref().is_some_and(|c| c.menu == Some(ComposerMenu::Agents)) {
+                if self
+                    .diff_comment
+                    .as_ref()
+                    .is_some_and(|c| c.menu == Some(ComposerMenu::Agents))
+                {
                     ctx.update_view(&self.diff_comment_search, |editor, ec| {
                         editor.set_text("", ec);
                         ec.focus_self();
@@ -510,7 +516,11 @@ impl ProjectSidebarView {
                 ctx.update_view(&self.diff_comment_editor, |_, ec| ec.focus_self());
             }
             SidebarAction::DiffCommentSend => {
-                if self.diff_comment.as_ref().is_some_and(DiffComment::can_send) {
+                if self
+                    .diff_comment
+                    .as_ref()
+                    .is_some_and(DiffComment::can_send)
+                {
                     ctx.dispatch_typed_action_deferred(WorkspaceAction::SendDiffComment);
                 }
             }
@@ -553,8 +563,12 @@ impl ProjectSidebarView {
                     editor.insert_text_at_cursor(&text, ec);
                 });
             }
-            "agents" => self.handle_action(&SidebarAction::DiffCommentMenu(ComposerMenu::Agents), ctx),
-            "choose" => self.handle_action(&SidebarAction::DiffCommentChoose(rest.to_string()), ctx),
+            "agents" => {
+                self.handle_action(&SidebarAction::DiffCommentMenu(ComposerMenu::Agents), ctx)
+            }
+            "choose" => {
+                self.handle_action(&SidebarAction::DiffCommentChoose(rest.to_string()), ctx)
+            }
             "send" => self.handle_action(&SidebarAction::DiffCommentSend, ctx),
             _ => {}
         }
@@ -581,7 +595,12 @@ fn agent_icon(agent: &DiffCommentAgent, theme: &Theme, size: f32) -> Box<dyn Ele
     crate::workspace::agent_target_image(Some(agent), theme, size)
 }
 
-fn one_line(text: String, ui: FamilyId, size: f32, color: warpui::color::ColorU) -> Box<dyn Element> {
+fn one_line(
+    text: String,
+    ui: FamilyId,
+    size: f32,
+    color: warpui::color::ColorU,
+) -> Box<dyn Element> {
     Text::new(text, ui, crate::theme::text_size(size))
         .with_color(color)
         .soft_wrap(false)
@@ -641,10 +660,21 @@ impl ProjectSidebarView {
             .finish()
     }
 
-    fn composer_button(&self, key: &str, label: &str, primary: bool, enabled: bool, action: SidebarAction) -> Box<dyn Element> {
+    fn composer_button(
+        &self,
+        key: &str,
+        label: &str,
+        primary: bool,
+        enabled: bool,
+        action: SidebarAction,
+    ) -> Box<dyn Element> {
         let (theme, ui, id) = (self.theme, self.ui_font, self.view_id);
         let label = label.to_string();
-        let shortcut = if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl↵" };
+        let shortcut = if cfg!(target_os = "macos") {
+            "⌘↵"
+        } else {
+            "Ctrl↵"
+        };
         let button = Hoverable::new(self.comment_mouse(key), move |state| {
             let (background, foreground) = match (primary, enabled) {
                 (true, true) => (
@@ -675,9 +705,13 @@ impl ProjectSidebarView {
                 );
             if primary {
                 row = row.with_child(
-                    Text::new(shortcut.to_string(), ui, crate::theme::type_scale::caption())
-                        .with_color(crate::workspace::panel_nav::with_alpha(foreground, 0.7))
-                        .finish(),
+                    Text::new(
+                        shortcut.to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(crate::workspace::panel_nav::with_alpha(foreground, 0.7))
+                    .finish(),
                 );
             }
             Container::new(row.finish())
@@ -754,11 +788,16 @@ impl ProjectSidebarView {
     }
 
     fn menu_heading(&self, text: &str) -> Box<dyn Element> {
-        Container::new(one_line(text.to_string(), self.ui_font, 10.5, self.theme.disabled_text()))
-            .with_padding_left(8.0)
-            .with_padding_top(6.0)
-            .with_padding_bottom(3.0)
-            .finish()
+        Container::new(one_line(
+            text.to_string(),
+            self.ui_font,
+            10.5,
+            self.theme.disabled_text(),
+        ))
+        .with_padding_left(8.0)
+        .with_padding_top(6.0)
+        .with_padding_bottom(3.0)
+        .finish()
     }
 
     /// A floating menu under a chip; arrow keys, Enter and Esc work in it.
@@ -797,23 +836,24 @@ impl ProjectSidebarView {
     /// card's arrow keys, Enter and Esc.
     fn agent_menu(&self, c: &DiffComment) -> Box<dyn Element> {
         let id = self.view_id;
-        let menu = crate::workspace::render_agent_target_menu(crate::workspace::AgentTargetMenuProps {
-            theme: &self.theme,
-            ui: self.ui_font,
-            states: &self.diff_comment_mouse,
-            scroll: &c.scroll,
-            search_editor: &self.diff_comment_search,
-            search: &c.search,
-            targets: &c.agents,
-            selected: c.selected.as_deref(),
-            active: Some(c.menu_active),
-            pick: std::rc::Rc::new(move |ctx, key| {
-                ctx.dispatch_typed_action_for(id, SidebarAction::DiffCommentChoose(key))
-            }),
-            clear_search: std::rc::Rc::new(move |ctx| {
-                ctx.dispatch_typed_action_for(id, SidebarAction::DiffCommentClearSearch)
-            }),
-        });
+        let menu =
+            crate::workspace::render_agent_target_menu(crate::workspace::AgentTargetMenuProps {
+                theme: &self.theme,
+                ui: self.ui_font,
+                states: &self.diff_comment_mouse,
+                scroll: &c.scroll,
+                search_editor: &self.diff_comment_search,
+                search: &c.search,
+                targets: &c.agents,
+                selected: c.selected.as_deref(),
+                active: Some(c.menu_active),
+                pick: std::rc::Rc::new(move |ctx, key| {
+                    ctx.dispatch_typed_action_for(id, SidebarAction::DiffCommentChoose(key))
+                }),
+                clear_search: std::rc::Rc::new(move |ctx| {
+                    ctx.dispatch_typed_action_for(id, SidebarAction::DiffCommentClearSearch)
+                }),
+            });
         EventHandler::new(menu)
             .with_always_handle()
             .on_keydown(move |ctx, _, key| {
@@ -839,7 +879,11 @@ impl ProjectSidebarView {
         for (index, placement) in Placement::ALL.into_iter().enumerate() {
             list = list.with_child(self.menu_row(
                 &format!("diff_comment_place_{}", placement.key()),
-                render_icon(placement.icon(), theme.sub_text(), crate::theme::scaled(15.0)),
+                render_icon(
+                    placement.icon(),
+                    theme.sub_text(),
+                    crate::theme::scaled(15.0),
+                ),
                 placement.label().into(),
                 placement.detail().into(),
                 c.placement == placement,
@@ -888,7 +932,9 @@ impl ProjectSidebarView {
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, SidebarAction::DiffCommentCancel))
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(id, SidebarAction::DiffCommentCancel)
+        })
         .finish();
         let header = ConstrainedBox::new(
             Flex::row()
@@ -953,7 +999,11 @@ impl ProjectSidebarView {
             let placement_open = c.menu == Some(ComposerMenu::Placement);
             let mut placement_chip = self.composer_chip(
                 "diff_comment_place_chip",
-                render_icon(c.placement.icon(), theme.sub_text(), crate::theme::scaled(13.0)),
+                render_icon(
+                    c.placement.icon(),
+                    theme.sub_text(),
+                    crate::theme::scaled(13.0),
+                ),
                 c.placement.label().into(),
                 placement_open,
                 140.0,
@@ -1264,7 +1314,11 @@ mod tests {
             key: key.into(),
             name: "Claude Code".into(),
             title: title.into(),
-            detail: if existing { "Claude Code · running".into() } else { "New session".into() },
+            detail: if existing {
+                "Claude Code · running".into()
+            } else {
+                "New session".into()
+            },
             agent: "claude".into(),
             existing,
             image: None,
@@ -1317,10 +1371,16 @@ mod tests {
             .collect();
         assert_eq!(order, ["existing:1", "new:claude"]);
         assert_eq!(comment.prompt(), "In src/a.rs:L3-L7: Rename this");
-        assert_eq!(comment.outcome(), "Starts a new Claude Code session in a new tab");
+        assert_eq!(
+            comment.outcome(),
+            "Starts a new Claude Code session in a new tab"
+        );
         assert!(comment.can_send());
 
-        let narrowed = DiffComment { search: "login".into(), ..comment };
+        let narrowed = DiffComment {
+            search: "login".into(),
+            ..comment
+        };
         assert_eq!(ProjectSidebarView::visible_agents(&narrowed).len(), 1);
     }
 }
@@ -1371,8 +1431,16 @@ mod layout_tests {
         DiffCommentAgent {
             key: key.into(),
             name: "Claude Code".into(),
-            title: if existing { "fix-login-flow-for-sso-users".into() } else { "Claude Code".into() },
-            detail: if existing { "Claude Code · running here".into() } else { "Start a new session".into() },
+            title: if existing {
+                "fix-login-flow-for-sso-users".into()
+            } else {
+                "Claude Code".into()
+            },
+            detail: if existing {
+                "Claude Code · running here".into()
+            } else {
+                "Start a new session".into()
+            },
             agent: "claude".into(),
             existing,
             image: None,
@@ -1474,7 +1542,10 @@ mod layout_tests {
                         c,
                     )
                 });
-                Harness { sidebar, width: 420.0 }
+                Harness {
+                    sidebar,
+                    width: 420.0,
+                }
             });
             let signals = std::rc::Rc::new(std::cell::Cell::new(0));
             let sidebar = harness.read(app, |h, _| h.sidebar.clone());

@@ -365,9 +365,13 @@ impl WorkspaceView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new("End session?".to_string(), ui, crate::theme::type_scale::heading())
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        "End session?".to_string(),
+                        ui,
+                        crate::theme::type_scale::heading(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 )
                 .with_child(
                     Text::new(body, ui, crate::theme::type_scale::body())
@@ -588,9 +592,13 @@ impl WorkspaceView {
                 .finish(),
             )
             .with_child(
-                Text::new("Project name".to_string(), ui, crate::theme::type_scale::body())
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    "Project name".to_string(),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .with_child(crate::shared_input::shared_input(
                 theme,
@@ -681,13 +689,17 @@ impl WorkspaceView {
                         Self::add_project_mouse(&self.new_tab_picker_mouse_states, "create_cancel"),
                         move |state| {
                             Container::new(
-                                Text::new("Cancel".to_string(), ui, crate::theme::type_scale::body())
-                                    .with_color(if state.is_hovered() {
-                                        theme.main_text()
-                                    } else {
-                                        theme.sub_text()
-                                    })
-                                    .finish(),
+                                Text::new(
+                                    "Cancel".to_string(),
+                                    ui,
+                                    crate::theme::type_scale::body(),
+                                )
+                                .with_color(if state.is_hovered() {
+                                    theme.main_text()
+                                } else {
+                                    theme.sub_text()
+                                })
+                                .finish(),
                             )
                             .with_padding_left(12.0)
                             .with_padding_right(12.0)
@@ -852,13 +864,17 @@ impl WorkspaceView {
                         ),
                         move |state| {
                             Container::new(
-                                Text::new("Cancel".to_string(), ui, crate::theme::type_scale::body())
-                                    .with_color(if state.is_hovered() {
-                                        theme.main_text()
-                                    } else {
-                                        theme.sub_text()
-                                    })
-                                    .finish(),
+                                Text::new(
+                                    "Cancel".to_string(),
+                                    ui,
+                                    crate::theme::type_scale::body(),
+                                )
+                                .with_color(if state.is_hovered() {
+                                    theme.main_text()
+                                } else {
+                                    theme.sub_text()
+                                })
+                                .finish(),
                             )
                             .with_padding_left(12.0)
                             .with_padding_right(12.0)
@@ -883,7 +899,11 @@ impl WorkspaceView {
                     &self.new_tab_picker_mouse_states,
                     "worktree_submit",
                     if self.worktree_busy {
-                        if self.worktree_rename_branch { "Renaming…" } else { "Creating…" }
+                        if self.worktree_rename_branch {
+                            "Renaming…"
+                        } else {
+                            "Creating…"
+                        }
                     } else if self.worktree_rename_branch {
                         "Rename branch"
                     } else {

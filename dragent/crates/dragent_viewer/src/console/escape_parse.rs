@@ -8,8 +8,7 @@ use crate::theme::Theme;
 /// An OSC 8 hyperlink as printed: the `id=` parameter value plus the URI.
 /// Kept semantic (strings, not a registry slot) so finished blocks and
 /// mirrors carry working links without the originating emulator.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct SemanticHyperlink {
     pub id: String,
     pub uri: String,
@@ -36,12 +35,7 @@ pub struct TextSpan {
 
 impl TextSpan {
     /// A span with no underline colour (the common synthetic case).
-    pub fn new(
-        text: String,
-        color: Option<ColorU>,
-        bg: Option<ColorU>,
-        flags: u16,
-    ) -> Self {
+    pub fn new(text: String, color: Option<ColorU>, bg: Option<ColorU>, flags: u16) -> Self {
         Self {
             text,
             color,
@@ -179,7 +173,10 @@ impl PaletteCache {
             self.key = Some(key);
             self.map.clear();
         }
-        *self.map.entry(color).or_insert_with(|| term_color_to_ui(color, theme))
+        *self
+            .map
+            .entry(color)
+            .or_insert_with(|| term_color_to_ui(color, theme))
     }
 }
 
@@ -224,10 +221,7 @@ pub fn snapshot_emulator_semantic(emu: &Emulator) -> Vec<SemanticLine> {
 
 /// Convert one emulator `StyledLine` to semantic form, resolving its numeric
 /// hyperlink ids through `emu` (ids that no longer resolve become unlinked).
-pub fn styled_to_semantic(
-    line: &dragent_terminal::StyledLine,
-    emu: &Emulator,
-) -> SemanticLine {
+pub fn styled_to_semantic(line: &dragent_terminal::StyledLine, emu: &Emulator) -> SemanticLine {
     SemanticLine {
         wrapped: line.wrapped,
         spans: line
@@ -242,10 +236,11 @@ pub fn styled_to_semantic(
                 hyperlink: if span.hyperlink_id == 0 {
                     None
                 } else {
-                    emu.hyperlink(span.hyperlink_id).map(|(id, uri)| SemanticHyperlink {
-                        id: id.to_string(),
-                        uri: uri.to_string(),
-                    })
+                    emu.hyperlink(span.hyperlink_id)
+                        .map(|(id, uri)| SemanticHyperlink {
+                            id: id.to_string(),
+                            uri: uri.to_string(),
+                        })
                 },
             })
             .collect(),
@@ -277,9 +272,7 @@ pub fn semantic_to_colored(
                 color: fg,
                 bg,
                 flags,
-                underline_color: span
-                    .underline_color
-                    .and_then(|c| cache.resolve(theme, c)),
+                underline_color: span.underline_color.and_then(|c| cache.resolve(theme, c)),
                 hyperlink: span.hyperlink.clone(),
             }
         })
@@ -488,8 +481,7 @@ pub fn snapshot_emulator_lines(emu: &Emulator, theme: &Theme) -> Vec<ColoredLine
     emulator_content_lines(emu)
         .iter()
         .map(|l| {
-            let mut colored =
-                semantic_to_colored(&styled_to_semantic(l, emu), theme, &mut cache);
+            let mut colored = semantic_to_colored(&styled_to_semantic(l, emu), theme, &mut cache);
             colored.apply_semantic_fallback(theme);
             colored
         })
@@ -610,7 +602,7 @@ mod tests {
     fn dim_text_fades_the_apps_own_colour() {
         let red = ColorU::new(200, 10, 10, 255);
         let mut span = TextSpan {
-                hyperlink: None,
+            hyperlink: None,
             text: "x".to_string(),
             color: Some(red),
             bg: None,

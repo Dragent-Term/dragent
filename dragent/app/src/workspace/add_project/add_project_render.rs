@@ -3,7 +3,11 @@ use super::*;
 impl WorkspaceView {
     // ── Rendering ──────────────────────────────────────────────────────────
 
-    pub(crate) fn render_add_project(&self, theme: &Theme, app: &warpui::AppContext) -> Option<Box<dyn Element>> {
+    pub(crate) fn render_add_project(
+        &self,
+        theme: &Theme,
+        app: &warpui::AppContext,
+    ) -> Option<Box<dyn Element>> {
         let dialog = self.add_project.as_ref()?;
         let store = MachinesStore::handle(app);
         let store = store.as_ref(app);
@@ -23,7 +27,13 @@ impl WorkspaceView {
         let mut body = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(20.0)
-            .with_child(mui::field(ui, theme, "Location", self.location_selector(theme, dialog, store), None));
+            .with_child(mui::field(
+                ui,
+                theme,
+                "Location",
+                self.location_selector(theme, dialog, store),
+                None,
+            ));
 
         if let Some(machine) = dialog.machine.as_ref() {
             if let Some(strip) = self.machine_strip(theme, store, machine) {
@@ -68,10 +78,20 @@ impl WorkspaceView {
                 },
             )
         };
-        let where_hint = if remote { "On the machine." } else { "On this Mac." };
+        let where_hint = if remote {
+            "On the machine."
+        } else {
+            "On this Mac."
+        };
         match dialog.mode {
             AddProjectMode::Pick => {
-                body = body.with_child(mui::field(ui, theme, "Folder", self.directory_field(theme, dialog), None));
+                body = body.with_child(mui::field(
+                    ui,
+                    theme,
+                    "Folder",
+                    self.directory_field(theme, dialog),
+                    None,
+                ));
                 match &dialog.inspection {
                     Inspection::Checking => {
                         body = body.with_child(mui::notice(theme, ui, Tone::Neutral, "Checking the folder…", None, None))
@@ -115,7 +135,13 @@ impl WorkspaceView {
             }
             AddProjectMode::Create => {
                 body = body
-                    .with_child(mui::field(ui, theme, "Repository name", input(&dialog.editors.folder), None))
+                    .with_child(mui::field(
+                        ui,
+                        theme,
+                        "Repository name",
+                        input(&dialog.editors.folder),
+                        None,
+                    ))
                     .with_child(mui::field(
                         ui,
                         theme,
@@ -152,7 +178,14 @@ impl WorkspaceView {
             ));
         }
         if let Some(error) = error {
-            body = body.with_child(mui::notice(theme, ui, Tone::Error, "Couldn't add the project", Some(error), None));
+            body = body.with_child(mui::notice(
+                theme,
+                ui,
+                Tone::Error,
+                "Couldn't add the project",
+                Some(error),
+                None,
+            ));
         }
 
         let primary = busy.unwrap_or(match dialog.mode {
@@ -184,7 +217,11 @@ impl WorkspaceView {
                     primary,
                     Variant::Primary,
                     Size::Md,
-                    busy.is_none() && !matches!(dialog.inspection, Inspection::Checking | Inspection::Failed(_)),
+                    busy.is_none()
+                        && !matches!(
+                            dialog.inspection,
+                            Inspection::Checking | Inspection::Failed(_)
+                        ),
                     act(AddProjectAction::Submit),
                 ),
             ],
@@ -227,7 +264,12 @@ impl WorkspaceView {
     }
 
     /// Where the project lives: this computer or one saved machine, as a select.
-    pub(super) fn location_selector(&self, theme: &Theme, dialog: &AddProjectDialog, store: &MachinesStore) -> Box<dyn Element> {
+    pub(super) fn location_selector(
+        &self,
+        theme: &Theme,
+        dialog: &AddProjectDialog,
+        store: &MachinesStore,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let id = self.workspace_view_id;
         let selected = dialog.machine.as_ref().and_then(|m| store.machine(m));
@@ -257,13 +299,23 @@ impl WorkspaceView {
                             .with_cross_axis_alignment(CrossAxisAlignment::Center)
                             .with_spacing(8.0)
                             .with_child(mui::medium(ui, label.clone(), 13.0, theme_c.main_text()))
-                            .with_child(Expanded::new(1.0, mui::line(ui, detail.clone(), 12.0, theme_c.sub_text())).finish())
+                            .with_child(
+                                Expanded::new(
+                                    1.0,
+                                    mui::line(ui, detail.clone(), 12.0, theme_c.sub_text()),
+                                )
+                                .finish(),
+                            )
                             .finish(),
                     )
                     .finish(),
                 )
                 .with_child(render_icon(
-                    if open { AppIcon::ChevronUp } else { AppIcon::ChevronDown },
+                    if open {
+                        AppIcon::ChevronUp
+                    } else {
+                        AppIcon::ChevronDown
+                    },
                     theme_c.sub_text(),
                     13.0,
                 ))
@@ -273,15 +325,25 @@ impl WorkspaceView {
                     .with_height(mui::CONTROL_HEIGHT + 6.0)
                     .finish(),
             )
-            .with_background_color(if state.is_hovered() { theme_c.surface_2() } else { theme_c.surface_1() })
-            .with_border(Border::all(1.0).with_border_color(if open { theme_c.accent } else { theme_c.border() }))
+            .with_background_color(if state.is_hovered() {
+                theme_c.surface_2()
+            } else {
+                theme_c.surface_1()
+            })
+            .with_border(Border::all(1.0).with_border_color(if open {
+                theme_c.accent
+            } else {
+                theme_c.border()
+            }))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CONTROL)))
             .with_padding_left(7.0)
             .with_padding_right(12.0)
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, act(AddProjectAction::ToggleLocationMenu)))
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(id, act(AddProjectAction::ToggleLocationMenu))
+        })
         .finish();
         let menu = dialog.location_menu_open.then(|| {
             let mut rows = vec![mui::menu_row(
@@ -344,7 +406,12 @@ impl WorkspaceView {
     }
 
     /// The chosen machine's connection state, while it isn't ready.
-    pub(super) fn machine_strip(&self, theme: &Theme, store: &MachinesStore, machine: &str) -> Option<Box<dyn Element>> {
+    pub(super) fn machine_strip(
+        &self,
+        theme: &Theme,
+        store: &MachinesStore,
+        machine: &str,
+    ) -> Option<Box<dyn Element>> {
         let ui = self.ui_font;
         let status = store.status(machine);
         if status == MachineStatus::Connected {
@@ -392,7 +459,9 @@ impl WorkspaceView {
                 ui,
                 Tone::Info,
                 &format!("Connecting to {name}…"),
-                Some("The first connection installs Dragent's runtime and can take a minute.".into()),
+                Some(
+                    "The first connection installs Dragent's runtime and can take a minute.".into(),
+                ),
                 None,
             ),
             MachineStatus::Reconnecting => mui::notice(
@@ -423,7 +492,11 @@ impl WorkspaceView {
     }
 
     /// A field showing the chosen folder, opening the picker on click.
-    pub(super) fn directory_field(&self, theme: &Theme, dialog: &AddProjectDialog) -> Box<dyn Element> {
+    pub(super) fn directory_field(
+        &self,
+        theme: &Theme,
+        dialog: &AddProjectDialog,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let id = self.workspace_view_id;
         let theme = *theme;
@@ -441,19 +514,32 @@ impl WorkspaceView {
                         mui::line(
                             ui,
                             if empty {
-                                if remote { "Choose a folder on the machine" } else { "Choose a folder" }.to_string()
+                                if remote {
+                                    "Choose a folder on the machine"
+                                } else {
+                                    "Choose a folder"
+                                }
+                                .to_string()
                             } else {
                                 path.clone()
                             },
                             13.0,
-                            if empty { theme.disabled_text() } else { theme.main_text() },
+                            if empty {
+                                theme.disabled_text()
+                            } else {
+                                theme.main_text()
+                            },
                         ),
                     )
                     .finish(),
                 )
                 .with_child(
                     Container::new(mui::medium(ui, "Browse", 12.0, theme.main_text()))
-                        .with_background_color(if state.is_hovered() { theme.surface_3() } else { theme.surface_2() })
+                        .with_background_color(if state.is_hovered() {
+                            theme.surface_3()
+                        } else {
+                            theme.surface_2()
+                        })
                         .with_border(Border::all(1.0).with_border_color(theme.outline()))
                         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
                         .with_padding_left(10.0)
@@ -469,14 +555,20 @@ impl WorkspaceView {
                     .finish(),
             )
             .with_background_color(theme.surface_1())
-            .with_border(Border::all(1.0).with_border_color(if state.is_hovered() { theme.border() } else { theme.outline() }))
+            .with_border(Border::all(1.0).with_border_color(if state.is_hovered() {
+                theme.border()
+            } else {
+                theme.outline()
+            }))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CONTROL)))
             .with_padding_left(11.0)
             .with_padding_right(4.0)
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, act(AddProjectAction::ChooseDirectory)))
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(id, act(AddProjectAction::ChooseDirectory))
+        })
         .finish()
     }
 
@@ -491,7 +583,10 @@ impl WorkspaceView {
     ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let id = self.workspace_view_id;
-        let input = |editor: &ViewHandle<InputEditor>, icon: AppIcon, height: f32, trailing: Option<Box<dyn Element>>| {
+        let input = |editor: &ViewHandle<InputEditor>,
+                     icon: AppIcon,
+                     height: f32,
+                     trailing: Option<Box<dyn Element>>| {
             shared_input(
                 theme,
                 editor,
@@ -536,14 +631,40 @@ impl WorkspaceView {
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(2.0)
-                .with_child(mui::button(theme, ui, id, self.mouse("browser:back"), Some(AppIcon::ChevronLeft), "", Variant::Ghost, Size::Xs, browser.cursor > 0, browse(BrowserAction::Back)))
-                .with_child(mui::button(theme, ui, id, self.mouse("browser:forward"), Some(AppIcon::ChevronRight), "", Variant::Ghost, Size::Xs, browser.cursor + 1 < browser.history.len(), browse(BrowserAction::Forward)))
+                .with_child(mui::button(
+                    theme,
+                    ui,
+                    id,
+                    self.mouse("browser:back"),
+                    Some(AppIcon::ChevronLeft),
+                    "",
+                    Variant::Ghost,
+                    Size::Xs,
+                    browser.cursor > 0,
+                    browse(BrowserAction::Back),
+                ))
+                .with_child(mui::button(
+                    theme,
+                    ui,
+                    id,
+                    self.mouse("browser:forward"),
+                    Some(AppIcon::ChevronRight),
+                    "",
+                    Variant::Ghost,
+                    Size::Xs,
+                    browser.cursor + 1 < browser.history.len(),
+                    browse(BrowserAction::Forward),
+                ))
                 .with_child(
                     Expanded::new(
                         1.0,
                         Container::new(mui::line(
                             ui,
-                            if browser.path == "/" { "/".to_string() } else { basename(&browser.path) },
+                            if browser.path == "/" {
+                                "/".to_string()
+                            } else {
+                                basename(&browser.path)
+                            },
                             13.5,
                             theme.main_text(),
                         ))
@@ -554,9 +675,14 @@ impl WorkspaceView {
                     .finish(),
                 )
                 .with_child(
-                    ConstrainedBox::new(input(&dialog.editors.search, AppIcon::Search, mui::CONTROL_HEIGHT_SM, None))
-                        .with_width(160.0)
-                        .finish(),
+                    ConstrainedBox::new(input(
+                        &dialog.editors.search,
+                        AppIcon::Search,
+                        mui::CONTROL_HEIGHT_SM,
+                        None,
+                    ))
+                    .with_width(160.0)
+                    .finish(),
                 )
                 .finish(),
         )
@@ -577,9 +703,42 @@ impl WorkspaceView {
                         Flex::row()
                             .with_cross_axis_alignment(CrossAxisAlignment::Center)
                             .with_spacing(8.0)
-                            .with_child(Expanded::new(1.0, input(&dialog.editors.new_folder, AppIcon::FolderPlus, mui::CONTROL_HEIGHT_SM, None)).finish())
-                            .with_child(mui::button(theme, ui, id, self.mouse("browser:create"), None, "Create", Variant::Primary, Size::Xs, true, browse(BrowserAction::CommitFolder)))
-                            .with_child(mui::button(theme, ui, id, self.mouse("browser:create-cancel"), Some(AppIcon::XClose), "", Variant::Ghost, Size::Xs, true, browse(BrowserAction::CancelFolder)))
+                            .with_child(
+                                Expanded::new(
+                                    1.0,
+                                    input(
+                                        &dialog.editors.new_folder,
+                                        AppIcon::FolderPlus,
+                                        mui::CONTROL_HEIGHT_SM,
+                                        None,
+                                    ),
+                                )
+                                .finish(),
+                            )
+                            .with_child(mui::button(
+                                theme,
+                                ui,
+                                id,
+                                self.mouse("browser:create"),
+                                None,
+                                "Create",
+                                Variant::Primary,
+                                Size::Xs,
+                                true,
+                                browse(BrowserAction::CommitFolder),
+                            ))
+                            .with_child(mui::button(
+                                theme,
+                                ui,
+                                id,
+                                self.mouse("browser:create-cancel"),
+                                Some(AppIcon::XClose),
+                                "",
+                                Variant::Ghost,
+                                Size::Xs,
+                                true,
+                                browse(BrowserAction::CancelFolder),
+                            ))
                             .finish(),
                     )
                     .on_keydown(move |ctx, _, keystroke| match keystroke.key.as_str() {
@@ -603,18 +762,32 @@ impl WorkspaceView {
         }
         let mut folders = 0;
         match &browser.listing {
-            Listing::Loading => list = list.with_child(state_row(theme, ui, AppIcon::RefreshCw, "Loading…", false)),
-            Listing::Failed(message) => list = list.with_child(state_row(theme, ui, AppIcon::CircleX, message, true)),
+            Listing::Loading => {
+                list = list.with_child(state_row(theme, ui, AppIcon::RefreshCw, "Loading…", false))
+            }
+            Listing::Failed(message) => {
+                list = list.with_child(state_row(theme, ui, AppIcon::CircleX, message, true))
+            }
             Listing::Ready(entries) => {
                 folders = entries.iter().filter(|e| e.directory).count();
                 let visible: Vec<&FileEntry> = entries
                     .iter()
-                    .filter(|e| dialog.search_text.is_empty() || e.path.to_lowercase().contains(&dialog.search_text))
+                    .filter(|e| {
+                        dialog.search_text.is_empty()
+                            || e.path.to_lowercase().contains(&dialog.search_text)
+                    })
                     .collect();
                 if entries.is_empty() && !browser.creating_folder {
-                    list = list.with_child(state_row(theme, ui, AppIcon::Folder, "This folder is empty", false));
+                    list = list.with_child(state_row(
+                        theme,
+                        ui,
+                        AppIcon::Folder,
+                        "This folder is empty",
+                        false,
+                    ));
                 } else if visible.is_empty() && !browser.creating_folder {
-                    list = list.with_child(state_row(theme, ui, AppIcon::Search, "No matches", false));
+                    list =
+                        list.with_child(state_row(theme, ui, AppIcon::Search, "No matches", false));
                 }
                 for entry in visible {
                     list = list.with_child(self.browser_row(theme, browser, entry));
@@ -624,7 +797,9 @@ impl WorkspaceView {
         let list = ConstrainedBox::new(
             ClippedScrollable::vertical(
                 browser.scroll.clone(),
-                Container::new(list.finish()).with_uniform_padding(6.0).finish(),
+                Container::new(list.finish())
+                    .with_uniform_padding(6.0)
+                    .finish(),
                 ScrollbarWidth::Auto,
                 theme.disabled_text().into(),
                 theme.sub_text().into(),
@@ -679,9 +854,31 @@ impl WorkspaceView {
             (None, _) => "Choose folder".to_string(),
         };
         let footer = mui::dialog_footer(
-            Some(mui::button(theme, ui, id, self.mouse("browser:new-folder"), Some(AppIcon::FolderPlus), "New folder", Variant::Secondary, Size::Md, !browser.creating_folder, browse(BrowserAction::NewFolder))),
+            Some(mui::button(
+                theme,
+                ui,
+                id,
+                self.mouse("browser:new-folder"),
+                Some(AppIcon::FolderPlus),
+                "New folder",
+                Variant::Secondary,
+                Size::Md,
+                !browser.creating_folder,
+                browse(BrowserAction::NewFolder),
+            )),
             vec![
-                mui::button(theme, ui, id, self.mouse("browser:cancel"), None, "Back", Variant::Secondary, Size::Md, true, browse(BrowserAction::Cancel)),
+                mui::button(
+                    theme,
+                    ui,
+                    id,
+                    self.mouse("browser:cancel"),
+                    None,
+                    "Back",
+                    Variant::Secondary,
+                    Size::Md,
+                    true,
+                    browse(BrowserAction::Cancel),
+                ),
                 mui::button(
                     theme,
                     ui,
@@ -708,7 +905,13 @@ impl WorkspaceView {
             id,
             self.mouse("browser:close"),
             &browser.dialog_scroll,
-            mui::dialog_title(theme, ui, AppIcon::FolderOpen, "Choose a folder", Some(&machine)),
+            mui::dialog_title(
+                theme,
+                ui,
+                AppIcon::FolderOpen,
+                "Choose a folder",
+                Some(&machine),
+            ),
             body,
             Some(footer),
             DIALOG_WIDTH,
@@ -716,7 +919,12 @@ impl WorkspaceView {
         )
     }
 
-    pub(super) fn browser_row(&self, theme: &Theme, browser: &DirectoryBrowser, entry: &FileEntry) -> Box<dyn Element> {
+    pub(super) fn browser_row(
+        &self,
+        theme: &Theme,
+        browser: &DirectoryBrowser,
+        entry: &FileEntry,
+    ) -> Box<dyn Element> {
         let ui = self.ui_font;
         let id = self.workspace_view_id;
         let theme = *theme;
@@ -731,17 +939,35 @@ impl WorkspaceView {
             } else if selected {
                 (AppIcon::FolderOpen, theme.accent, theme.main_text())
             } else {
-                (AppIcon::Folder, if hidden { theme.disabled_text() } else { theme.accent }, if hidden { theme.sub_text() } else { theme.main_text() })
+                (
+                    AppIcon::Folder,
+                    if hidden {
+                        theme.disabled_text()
+                    } else {
+                        theme.accent
+                    },
+                    if hidden {
+                        theme.sub_text()
+                    } else {
+                        theme.main_text()
+                    },
+                )
             };
             let mut row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(10.0)
                 .with_child(mui::sized(render_icon(icon, icon_color, 15.0), 18.0, 18.0))
-                .with_child(Expanded::new(1.0, if selected {
-                    mui::medium(ui, name.clone(), 13.0, color)
-                } else {
-                    mui::line(ui, name.clone(), 13.0, color)
-                }).finish());
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        if selected {
+                            mui::medium(ui, name.clone(), 13.0, color)
+                        } else {
+                            mui::line(ui, name.clone(), 13.0, color)
+                        },
+                    )
+                    .finish(),
+                );
             if directory && (selected || state.is_hovered()) {
                 row = row.with_child(render_icon(AppIcon::ChevronRight, theme.sub_text(), 12.0));
             }
@@ -765,8 +991,12 @@ impl WorkspaceView {
         }
         let select = full.clone();
         row.with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, browse(BrowserAction::Select(select.clone()))))
-            .on_double_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, browse(BrowserAction::Navigate(full.clone()))))
+            .on_click(move |ctx, _, _| {
+                ctx.dispatch_typed_action_for(id, browse(BrowserAction::Select(select.clone())))
+            })
+            .on_double_click(move |ctx, _, _| {
+                ctx.dispatch_typed_action_for(id, browse(BrowserAction::Navigate(full.clone())))
+            })
             .finish()
     }
 
@@ -795,33 +1025,62 @@ impl WorkspaceView {
             if elided && index > 0 && index < last - 1 {
                 if index == 1 {
                     row = row
-                        .with_child(render_icon(AppIcon::ChevronRight, theme.disabled_text(), 10.0))
+                        .with_child(render_icon(
+                            AppIcon::ChevronRight,
+                            theme.disabled_text(),
+                            10.0,
+                        ))
                         .with_child(mui::text(ui, "…", 12.0, theme.disabled_text()));
                 }
                 continue;
             }
             if index > 0 {
-                row = row.with_child(render_icon(AppIcon::ChevronRight, theme.disabled_text(), 10.0));
+                row = row.with_child(render_icon(
+                    AppIcon::ChevronRight,
+                    theme.disabled_text(),
+                    10.0,
+                ));
             }
             let theme_c = *theme;
             let is_last = index == last;
             row = row.with_child(
-                Hoverable::new(self.mouse(&format!("browser:crumb:{target}")), move |state| {
-                    Container::new(if is_last {
-                        mui::medium(ui, label.clone(), 11.5, theme_c.main_text())
-                    } else {
-                        mui::text(ui, label.clone(), 11.5, if state.is_hovered() { theme_c.main_text() } else { theme_c.sub_text() })
-                    })
-                    .with_background_color(if state.is_hovered() && !is_last { theme_c.surface_2() } else { ColorU::transparent_black() })
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
-                    .with_padding_left(4.0)
-                    .with_padding_right(4.0)
-                    .with_padding_top(2.0)
-                    .with_padding_bottom(2.0)
-                    .finish()
-                })
+                Hoverable::new(
+                    self.mouse(&format!("browser:crumb:{target}")),
+                    move |state| {
+                        Container::new(if is_last {
+                            mui::medium(ui, label.clone(), 11.5, theme_c.main_text())
+                        } else {
+                            mui::text(
+                                ui,
+                                label.clone(),
+                                11.5,
+                                if state.is_hovered() {
+                                    theme_c.main_text()
+                                } else {
+                                    theme_c.sub_text()
+                                },
+                            )
+                        })
+                        .with_background_color(if state.is_hovered() && !is_last {
+                            theme_c.surface_2()
+                        } else {
+                            ColorU::transparent_black()
+                        })
+                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
+                        .with_padding_left(4.0)
+                        .with_padding_right(4.0)
+                        .with_padding_top(2.0)
+                        .with_padding_bottom(2.0)
+                        .finish()
+                    },
+                )
                 .with_cursor(Cursor::PointingHand)
-                .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, browse(BrowserAction::Navigate(target.clone()))))
+                .on_click(move |ctx, _, _| {
+                    ctx.dispatch_typed_action_for(
+                        id,
+                        browse(BrowserAction::Navigate(target.clone())),
+                    )
+                })
                 .finish(),
             );
         }
@@ -840,15 +1099,29 @@ pub(super) fn status_word(status: MachineStatus) -> &'static str {
     }
 }
 
-pub(super) fn state_row(theme: &Theme, ui: warpui::fonts::FamilyId, icon: AppIcon, message: &str, error: bool) -> Box<dyn Element> {
-    let color = if error { theme.ui_red() } else { theme.sub_text() };
+pub(super) fn state_row(
+    theme: &Theme,
+    ui: warpui::fonts::FamilyId,
+    icon: AppIcon,
+    message: &str,
+    error: bool,
+) -> Box<dyn Element> {
+    let color = if error {
+        theme.ui_red()
+    } else {
+        theme.sub_text()
+    };
     Container::new(
         Align::new(
             Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(10.0)
-                .with_child(render_icon(icon, if error { color } else { theme.disabled_text() }, 20.0))
+                .with_child(render_icon(
+                    icon,
+                    if error { color } else { theme.disabled_text() },
+                    20.0,
+                ))
                 .with_child(mui::text(ui, message, 12.5, color))
                 .finish(),
         )
@@ -858,4 +1131,3 @@ pub(super) fn state_row(theme: &Theme, ui: warpui::fonts::FamilyId, icon: AppIco
     .with_padding_bottom(64.0)
     .finish()
 }
-

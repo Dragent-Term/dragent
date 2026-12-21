@@ -1410,10 +1410,12 @@ impl EventLoop {
     fn send_notification(&mut self, notification_info: NotificationInfo, window_id: WindowId) {
         // Foreground suppression: the person is looking at this window
         // already; its in-app surfaces carry the state.
-        if notification_info.notification_content.suppress_when_foreground() {
+        if notification_info
+            .notification_content
+            .suppress_when_foreground()
+        {
             let focused = self.ui_app.update(|ctx| {
-                ctx.windows().app_is_active()
-                    && ctx.windows().active_window() == Some(window_id)
+                ctx.windows().app_is_active() && ctx.windows().active_window() == Some(window_id)
             });
             if focused {
                 return;

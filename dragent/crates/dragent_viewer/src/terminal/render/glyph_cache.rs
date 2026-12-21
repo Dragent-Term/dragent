@@ -134,7 +134,8 @@ impl CellGlyphCache {
         if let Some(hit) = self.clusters.get(&key) {
             return Rc::clone(hit);
         }
-        let glyphs = self.shape_cluster(font_cache, family, properties, font_id, font_size, cluster);
+        let glyphs =
+            self.shape_cluster(font_cache, family, properties, font_id, font_size, cluster);
         if self.clusters.len() >= CLUSTER_CACHE_CAP {
             self.clusters.clear();
         }

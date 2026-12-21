@@ -253,9 +253,13 @@ impl ProjectSidebarView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new("include:".to_string(), ui, crate::theme::type_scale::caption())
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        "include:".to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_child(
                     Expanded::new(
@@ -281,9 +285,13 @@ impl ProjectSidebarView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new("exclude:".to_string(), ui, crate::theme::type_scale::caption())
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        "exclude:".to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_child(
                     Expanded::new(
@@ -620,19 +628,27 @@ impl ProjectSidebarView {
                                     )
                                     // Before text
                                     .with_child(
-                                        Text::new(before_display, mono, crate::theme::type_scale::caption())
-                                            .with_color(theme.sub_text())
-                                            .finish(),
+                                        Text::new(
+                                            before_display,
+                                            mono,
+                                            crate::theme::type_scale::caption(),
+                                        )
+                                        .with_color(theme.sub_text())
+                                        .finish(),
                                     )
                                     // Match highlight (VS Code: span.findInFileMatch)
                                     .with_child(
                                         Container::new(
-                                            Text::new(match_text, mono, crate::theme::type_scale::caption())
-                                                .with_color(theme.main_text())
-                                                .with_style(
-                                                    Properties::default().weight(Weight::Semibold),
-                                                )
-                                                .finish(),
+                                            Text::new(
+                                                match_text,
+                                                mono,
+                                                crate::theme::type_scale::caption(),
+                                            )
+                                            .with_color(theme.main_text())
+                                            .with_style(
+                                                Properties::default().weight(Weight::Semibold),
+                                            )
+                                            .finish(),
                                         )
                                         .with_background_color(theme.accent_overlay())
                                         .finish(),

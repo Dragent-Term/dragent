@@ -633,15 +633,16 @@ mod tests {
     fn counting_wakeup() -> (WakeupCallback, std::sync::Arc<AtomicUsize>) {
         let count = std::sync::Arc::new(AtomicUsize::new(0));
         let seen = count.clone();
-        (Box::new(move || drop(seen.fetch_add(1, Ordering::Relaxed))), count)
+        (
+            Box::new(move || drop(seen.fetch_add(1, Ordering::Relaxed))),
+            count,
+        )
     }
 
     #[test]
     fn wakeup_suppressed_while_synchronized_output_active() {
         let (on_wakeup, count) = counting_wakeup();
-        let stats = PtyFeedStats {
-            bytes_processed: 8,
-        };
+        let stats = PtyFeedStats { bytes_processed: 8 };
         // Active with bytes held: no wakeup.
         let held: SyncBufferLenCallback = Box::new(|| Some(13));
         maybe_wakeup(&stats, &held, &on_wakeup);
@@ -663,9 +664,7 @@ mod tests {
         maybe_wakeup(&flushed, &inactive, &on_wakeup);
         assert_eq!(count.load(Ordering::Relaxed), 1);
         // A held (not emitted) chunk never wakes even once inactive again.
-        let none = PtyFeedStats {
-            bytes_processed: 0,
-        };
+        let none = PtyFeedStats { bytes_processed: 0 };
         maybe_wakeup(&none, &inactive, &on_wakeup);
         assert_eq!(count.load(Ordering::Relaxed), 1);
     }
@@ -679,9 +678,7 @@ mod tests {
         let seen = active.clone();
         let sync_len: SyncBufferLenCallback =
             Box::new(move || seen.load(Ordering::Relaxed).then_some(4));
-        let stats = PtyFeedStats {
-            bytes_processed: 4,
-        };
+        let stats = PtyFeedStats { bytes_processed: 4 };
         maybe_wakeup(&stats, &sync_len, &on_wakeup);
         assert_eq!(count.load(Ordering::Relaxed), 0);
         active.store(false, Ordering::Relaxed);

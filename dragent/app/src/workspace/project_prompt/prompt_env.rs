@@ -16,7 +16,10 @@ pub(crate) enum EnvironmentTrailing {
     /// A muted glyph (a link out, say).
     Icon(AppIcon),
     /// How many are running, and whether the list under the row is open.
-    Running { count: usize, open: bool },
+    Running {
+        count: usize,
+        open: bool,
+    },
 }
 
 /// One full-width row of the creation screen's Environment card: icon, label (with a quiet subtitle), trailing
@@ -165,7 +168,11 @@ pub(crate) fn env_row(
                                 .finish(),
                         )
                         .with_child(render_icon(
-                            if *open { AppIcon::ChevronDown } else { AppIcon::ChevronRight },
+                            if *open {
+                                AppIcon::ChevronDown
+                            } else {
+                                AppIcon::ChevronRight
+                            },
                             theme.disabled_text(),
                             12.0,
                         ))
@@ -348,8 +355,12 @@ pub(crate) fn repository_section(
                     // The pull request's checks colour its number.
                     let color = match status.checks {
                         Some(crate::workspace::creation_repos::PrChecks::Failing) => theme.ui_red(),
-                        Some(crate::workspace::creation_repos::PrChecks::Passing) => theme.ui_green(),
-                        Some(crate::workspace::creation_repos::PrChecks::Running) => theme.ui_yellow(),
+                        Some(crate::workspace::creation_repos::PrChecks::Passing) => {
+                            theme.ui_green()
+                        }
+                        Some(crate::workspace::creation_repos::PrChecks::Running) => {
+                            theme.ui_yellow()
+                        }
                         None => theme.sub_text(),
                     };
                     line = line.with_child(
@@ -433,7 +444,9 @@ pub(crate) fn repository_section(
                         EnvironmentTrailing::None,
                         true,
                         Some(WorkspaceAction::CreationRepository(
-                            crate::workspace::action::CreationRepoAction::ChooseBase { key: key.clone() },
+                            crate::workspace::action::CreationRepoAction::ChooseBase {
+                                key: key.clone(),
+                            },
                         )),
                     ));
                 }
@@ -712,9 +725,11 @@ pub(super) fn repository_git_row(
         if menu_open {
             event_ctx.dispatch_typed_action_for(
                 id,
-                WorkspaceAction::CreationRepository(crate::workspace::action::CreationRepoAction::OpenMenu {
-                    key: menu_key.clone(),
-                }),
+                WorkspaceAction::CreationRepository(
+                    crate::workspace::action::CreationRepoAction::OpenMenu {
+                        key: menu_key.clone(),
+                    },
+                ),
             );
         }
     })
@@ -837,9 +852,8 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
             None,
         ));
     }
-    card = card
-        .with_child(environment_separator(props))
-        .with_child(super::super::local_servers::render(
+    card = card.with_child(environment_separator(props)).with_child(
+        super::super::local_servers::render(
             &EnvRowCtx {
                 theme,
                 ui_font: props.ui_font,
@@ -851,7 +865,8 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
             props.servers_collapsed,
             false,
             Some(props.servers_scroll),
-        ));
+        ),
+    );
 
     // Other repositories, T3-style: only for a project that holds more
     // than one repository (a multi-repo anchor, or a folder of members).
@@ -985,4 +1000,3 @@ pub(super) fn creation_environment_card(props: &ProjectPromptProps<'_>) -> Box<d
         .with_padding_bottom(10.0)
         .finish()
 }
-

@@ -68,9 +68,13 @@ pub fn render_viewer_bar(
         .with_spacing(8.0)
         .with_child(status_dot(dot))
         .with_child(
-            Text::new("Viewing shared session".to_string(), ui, crate::theme::type_scale::body())
-                .with_color(theme.main_text())
-                .finish(),
+            Text::new(
+                "Viewing shared session".to_string(),
+                ui,
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.main_text())
+            .finish(),
         )
         .with_child(
             Text::new(status.to_string(), ui, crate::theme::type_scale::small())
@@ -133,9 +137,13 @@ fn edit_control(
                 .with_spacing(6.0)
                 .with_child(render_icon(AppIcon::Edit, theme.ui_green(), 13.0))
                 .with_child(
-                    Text::new("You can edit".to_string(), ui, crate::theme::type_scale::body())
-                        .with_color(theme.ui_green())
-                        .finish(),
+                    Text::new(
+                        "You can edit".to_string(),
+                        ui,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.ui_green())
+                    .finish(),
                 )
                 .finish(),
         )
@@ -168,9 +176,13 @@ fn edit_control(
                     .with_spacing(6.0)
                     .with_child(render_icon(AppIcon::Edit, on_accent, 13.0))
                     .with_child(
-                        Text::new("Request edit".to_string(), ui, crate::theme::type_scale::body())
-                            .with_color(on_accent)
-                            .finish(),
+                        Text::new(
+                            "Request edit".to_string(),
+                            ui,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(on_accent)
+                        .finish(),
                     )
                     .finish(),
             )

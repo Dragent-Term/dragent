@@ -2,8 +2,8 @@
 //! dialog and the sidebar all read this one store, so a machine's status never
 //! disagrees between them. SSH reachability and the workspace runtime are
 //! tracked separately ("SSH Connection" vs "Workspace Runtime").
-use crate::workspace::PromptAgent;
 use super::tool_catalog::{self, Os};
+use crate::workspace::PromptAgent;
 use dragent_host::development::{Elevation, ToolPin, ToolReport, ToolStatus, ToolsReport};
 use dragent_host::host_tools::{self, SYSTEM_TOOLS};
 use dragent_host::remote::{host_key_problem, HostKeyProblem, SshHost, UnknownHostKey};
@@ -189,7 +189,12 @@ impl MachineConnection {
 
     /// The machine's OS, for building install commands.
     pub fn os(&self) -> Os {
-        Os::of(self.environment.as_ref().map(|e| e.os.as_str()).unwrap_or("linux"))
+        Os::of(
+            self.environment
+                .as_ref()
+                .map(|e| e.os.as_str())
+                .unwrap_or("linux"),
+        )
     }
 
     pub fn status(&self) -> MachineStatus {
@@ -266,8 +271,15 @@ impl SingletonEntity for MachinesStore {}
 impl MachinesStore {
     /// In-memory machines for the UI demo, with no registry reads or SSH connections.
     pub(crate) fn preview(_ctx: &mut ModelContext<Self>) -> Self {
-        Self { registry: MachineRegistry::default(), load_error: None, connections: HashMap::new(),
-            sequence: 0, poll_armed: false, watched: None, last_wake_generation: 0 }
+        Self {
+            registry: MachineRegistry::default(),
+            load_error: None,
+            connections: HashMap::new(),
+            sequence: 0,
+            poll_armed: false,
+            watched: None,
+            last_wake_generation: 0,
+        }
     }
 
     pub(crate) fn set_preview_connection(&mut self, id: String, connection: MachineConnection) {
@@ -299,7 +311,12 @@ impl MachinesStore {
             }
             Err(e) => self.load_error = Some(e),
         }
-        let ids: Vec<String> = self.registry.machines.iter().map(|m| m.id.clone()).collect();
+        let ids: Vec<String> = self
+            .registry
+            .machines
+            .iter()
+            .map(|m| m.id.clone())
+            .collect();
         let removed: Vec<String> = self
             .connections
             .keys()
@@ -566,16 +583,20 @@ impl MachinesStore {
             return;
         };
         let id = id.to_string();
-        ctx.spawn(async move { host.trust_host_key(&key) }, move |store, result, ctx| match result {
-            Ok(()) => store.connect(&id, ctx),
-            Err(e) => {
-                if let Some(connection) = store.connections.get_mut(&id) {
-                    connection.ssh = SshState::Failed;
-                    connection.error = Some(format!("Couldn't save the machine's host key: {e}"));
-                    ctx.emit(MachinesEvent::Changed);
+        ctx.spawn(
+            async move { host.trust_host_key(&key) },
+            move |store, result, ctx| match result {
+                Ok(()) => store.connect(&id, ctx),
+                Err(e) => {
+                    if let Some(connection) = store.connections.get_mut(&id) {
+                        connection.ssh = SshState::Failed;
+                        connection.error =
+                            Some(format!("Couldn't save the machine's host key: {e}"));
+                        ctx.emit(MachinesEvent::Changed);
+                    }
                 }
-            }
-        });
+            },
+        );
     }
 
     pub fn recover(&mut self, id: &str, ctx: &mut ModelContext<Self>) {
@@ -635,9 +656,7 @@ impl MachinesStore {
                 Ok::<_, String>(Some(client.host_info()?))
             },
             move |store, result, ctx| {
-                let user = store
-                    .machine(&id)
-                    .and_then(|m| m.connection.user.clone());
+                let user = store.machine(&id).and_then(|m| m.connection.user.clone());
                 let host_label = store.machine(&id).map(|m| match m.connection.port {
                     Some(port) if port != 22 => format!("[{}]:{port}", m.connection.host),
                     _ => m.connection.host.clone(),
@@ -700,7 +719,12 @@ impl MachinesStore {
     }
 
     /// A fresh report on some of a connected machine's tools.
-    pub fn apply_tools_report(&mut self, id: &str, report: ToolsReport, ctx: &mut ModelContext<Self>) {
+    pub fn apply_tools_report(
+        &mut self,
+        id: &str,
+        report: ToolsReport,
+        ctx: &mut ModelContext<Self>,
+    ) {
         if let Some(connection) = self.connections.get_mut(id) {
             connection.apply_report(report);
             ctx.emit(MachinesEvent::Changed);
@@ -741,7 +765,13 @@ impl MachinesStore {
     }
 
     /// Use this copy of `tool` on the machine (`None`: the first on the PATH).
-    pub fn pin_tool(&mut self, id: &str, tool: &str, pin: Option<ToolPin>, ctx: &mut ModelContext<Self>) {
+    pub fn pin_tool(
+        &mut self,
+        id: &str,
+        tool: &str,
+        pin: Option<ToolPin>,
+        ctx: &mut ModelContext<Self>,
+    ) {
         let Some(connection) = self.connections.get_mut(id) else {
             return;
         };
@@ -778,7 +808,12 @@ impl MachinesStore {
     }
 
     /// A fresh look at some of a connected machine's tools (after an install).
-    pub fn set_tools(&mut self, id: &str, tools: Vec<(String, bool)>, ctx: &mut ModelContext<Self>) {
+    pub fn set_tools(
+        &mut self,
+        id: &str,
+        tools: Vec<(String, bool)>,
+        ctx: &mut ModelContext<Self>,
+    ) {
         if let Some(environment) = self
             .connections
             .get_mut(id)
@@ -798,7 +833,10 @@ impl MachinesStore {
         if connection.refreshing
             || connection.pending.is_some()
             || connection.ssh != SshState::Connected
-            || !matches!(connection.runtime, RuntimeState::Running | RuntimeState::Failed)
+            || !matches!(
+                connection.runtime,
+                RuntimeState::Running | RuntimeState::Failed
+            )
         {
             return;
         }
@@ -811,7 +849,9 @@ impl MachinesStore {
         // The open machine page re-checks every tool now and then: versions
         // move, and tools get installed outside Dragent.
         let due = self.watched.as_deref() == Some(id)
-            && connection.last_probe.is_none_or(|at| at.elapsed() >= PROBE_INTERVAL);
+            && connection
+                .last_probe
+                .is_none_or(|at| at.elapsed() >= PROBE_INTERVAL);
         if due {
             connection.last_probe = Some(Instant::now());
         }
@@ -846,9 +886,7 @@ impl MachinesStore {
             },
             move |store, result, ctx| {
                 let name = store.machine(&id).map(|m| m.name()).unwrap_or_default();
-                let user = store
-                    .machine(&id)
-                    .and_then(|m| m.connection.user.clone());
+                let user = store.machine(&id).and_then(|m| m.connection.user.clone());
                 let host_label = store.machine(&id).map(|m| match m.connection.port {
                     Some(port) if port != 22 => format!("[{}]:{port}", m.connection.host),
                     _ => m.connection.host.clone(),
@@ -944,9 +982,8 @@ impl MachinesStore {
                                 connection.error = None;
                                 connection.error_detail = Some(e);
                                 connection.reconnect_attempt = 0;
-                                connection.reconnect_due = Some(
-                                    super::machines_reconnect::next_due(Instant::now(), 0),
-                                );
+                                connection.reconnect_due =
+                                    Some(super::machines_reconnect::next_due(Instant::now(), 0));
                                 connection.reconnect_inflight = false;
                                 suspend(connection.client.take());
                                 arm_ladder = true;
@@ -1033,10 +1070,7 @@ impl MachinesStore {
                 false,
                 connection.reconnect_inflight,
             ) || (!force
-                && !super::machines_reconnect::ladder_due(
-                    Instant::now(),
-                    connection.reconnect_due,
-                ))
+                && !super::machines_reconnect::ladder_due(Instant::now(), connection.reconnect_due))
             {
                 return;
             }
@@ -1257,14 +1291,32 @@ mod tests {
     #[test]
     fn tool_lookups_cover_agents_and_merge() {
         let names = tool_names(&[]);
-        for expected in ["git", "rg", "claude", "codex", "gemini", "opencode", "cursor-agent"] {
+        for expected in [
+            "git",
+            "rg",
+            "claude",
+            "codex",
+            "gemini",
+            "opencode",
+            "cursor-agent",
+        ] {
             assert!(names.iter().any(|n| n == expected), "{expected}");
         }
         let unique: std::collections::HashSet<_> = names.iter().collect();
         assert_eq!(unique.len(), names.len(), "no duplicates");
         let mut tools = vec![("git".to_string(), true), ("rg".to_string(), false)];
-        merge_tools(&mut tools, vec![("rg".into(), true), ("aider".into(), false)]);
-        assert_eq!(tools, vec![("git".into(), true), ("rg".into(), true), ("aider".into(), false)]);
+        merge_tools(
+            &mut tools,
+            vec![("rg".into(), true), ("aider".into(), false)],
+        );
+        assert_eq!(
+            tools,
+            vec![
+                ("git".into(), true),
+                ("rg".into(), true),
+                ("aider".into(), false)
+            ]
+        );
     }
 
     fn connection(ssh: SshState, runtime: RuntimeState) -> MachineConnection {

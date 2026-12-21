@@ -479,9 +479,13 @@ pub(crate) fn render_dev_badge(ui_font: FamilyId, theme: &Theme) -> Option<Box<d
     }
     Some(
         Container::new(
-            Text::new("DEV".to_string(), ui_font, crate::theme::type_scale::caption())
-                .with_color(theme.accent)
-                .finish(),
+            Text::new(
+                "DEV".to_string(),
+                ui_font,
+                crate::theme::type_scale::caption(),
+            )
+            .with_color(theme.accent)
+            .finish(),
         )
         .with_border(Border::all(1.0).with_border_color(theme.accent))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
@@ -524,7 +528,8 @@ pub(crate) fn account_menu_row(
                 .with_spacing(8.0)
                 .with_child(render_icon(icon, fg, 14.0))
                 .with_child(Box::new(
-                    Text::new(label.clone(), ui_font, crate::theme::type_scale::body()).with_color(fg),
+                    Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
+                        .with_color(fg),
                 ))
                 .finish(),
         )
@@ -666,7 +671,11 @@ pub(crate) fn render_dock_segment(
             theme,
             workspace_view_id,
             header_mouse_state("dock_expand"),
-            if expanded { AppIcon::PanelRestore } else { AppIcon::PanelMaximize },
+            if expanded {
+                AppIcon::PanelRestore
+            } else {
+                AppIcon::PanelMaximize
+            },
             expanded,
             WorkspaceAction::ToggleEditorExpanded,
         ));
@@ -691,7 +700,14 @@ pub(crate) fn render_dock_segment(
     #[cfg(not(windows))]
     let _ = window_maximized;
     let padding_left = if has_leading { 0.0 } else { 8.0 };
-    navbar_segment(theme, row.finish(), padding_left + left_inset, 12.0, Some(Side::Left), None)
+    navbar_segment(
+        theme,
+        row.finish(),
+        padding_left + left_inset,
+        12.0,
+        Some(Side::Left),
+        None,
+    )
 }
 
 /// Show/hide for the Environment overlay (the summary card) and, beside it,
@@ -834,10 +850,7 @@ fn caption_button(
         let hovered = state.is_hovered();
         let (bg, fg) = if is_close && hovered {
             // Hover red of the native close button (Windows 11).
-            (
-                theme.ui_red(),
-                theme.on_ui_red(),
-            )
+            (theme.ui_red(), theme.on_ui_red())
         } else if hovered {
             (theme.surface_1(), theme.main_text())
         } else {

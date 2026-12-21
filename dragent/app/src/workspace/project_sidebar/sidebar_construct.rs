@@ -2,7 +2,6 @@
 //!
 //! Blocks here are impl ProjectSidebarView: same type, same behavior.
 
-use warpui::ReadModel;
 use super::detect;
 use super::detect::QuickAction;
 use super::model::{ErrorLevel, ProjectInfo, ProjectSidebarModel, SidebarEvent};
@@ -40,6 +39,7 @@ use warpui::elements::{
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::vector::{vec2f, Vector2F};
 use warpui::r#async::Timer;
+use warpui::ReadModel;
 use warpui::{
     AfterLayoutContext, AppContext, Entity, EntityId, EventContext, LayoutContext, ModelHandle,
     PaintContext, SizeConstraint, TypedActionView, UpdateModel, UpdateView, View, ViewContext,
@@ -100,17 +100,42 @@ impl ProjectSidebarView {
         git_panel: std::rc::Rc<std::cell::RefCell<super::GitPanelState>>,
         ctx: &mut ViewContext<Self>,
     ) -> Self {
-        let diff_comment_editor = ctx.add_typed_action_view(|ec| InputEditor::new(
-            "What should the agent do with these lines?", ui_font, crate::theme::type_scale::body(), theme.main_text(),
-            theme.disabled_text(), theme.accent, theme,
-            InputMode::MultiLine { key: "diff_agent_comment".into(), max_height: 88 }, ec.focus_handle()));
-        let diff_comment_search = ctx.add_typed_action_view(|ec| InputEditor::new(
-            "Find an agent or session", ui_font, crate::theme::type_scale::body(), theme.main_text(),
-            theme.disabled_text(), theme.accent, theme,
-            InputMode::Plain { key: "diff_agent_search".into() }, ec.focus_handle()));
+        let diff_comment_editor = ctx.add_typed_action_view(|ec| {
+            InputEditor::new(
+                "What should the agent do with these lines?",
+                ui_font,
+                crate::theme::type_scale::body(),
+                theme.main_text(),
+                theme.disabled_text(),
+                theme.accent,
+                theme,
+                InputMode::MultiLine {
+                    key: "diff_agent_comment".into(),
+                    max_height: 88,
+                },
+                ec.focus_handle(),
+            )
+        });
+        let diff_comment_search = ctx.add_typed_action_view(|ec| {
+            InputEditor::new(
+                "Find an agent or session",
+                ui_font,
+                crate::theme::type_scale::body(),
+                theme.main_text(),
+                theme.disabled_text(),
+                theme.accent,
+                theme,
+                InputMode::Plain {
+                    key: "diff_agent_search".into(),
+                },
+                ec.focus_handle(),
+            )
+        });
         ctx.subscribe_to_view(&diff_comment_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                let Some(comment) = &mut view.diff_comment else { return };
+                let Some(comment) = &mut view.diff_comment else {
+                    return;
+                };
                 // Only the Send button depends on the text.
                 let was_empty = comment.text.trim().is_empty();
                 comment.text = text.clone();
@@ -121,7 +146,10 @@ impl ProjectSidebarView {
         });
         ctx.subscribe_to_view(&diff_comment_search, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
-                if let Some(comment) = &mut view.diff_comment { comment.search = text.clone(); comment.menu_active = 0; }
+                if let Some(comment) = &mut view.diff_comment {
+                    comment.search = text.clone();
+                    comment.menu_active = 0;
+                }
                 Self::diff_comment_changed(ctx);
             }
         });
@@ -318,11 +346,29 @@ impl ProjectSidebarView {
                     view.refresh_buffer_search_for_text(text, false, ctx);
                 }
                 view.schedule_autosave(ctx);
-            } else if let InputEditorEvent::DiffCommentSelection { start, end, start_deleted, end_deleted } = event {
-                let file = ctx.read_model(&view.model, |model, _| model.git_file_diff.as_ref().map(|file| (file.relative_path.clone(), file.target)));
+            } else if let InputEditorEvent::DiffCommentSelection {
+                start,
+                end,
+                start_deleted,
+                end_deleted,
+            } = event
+            {
+                let file = ctx.read_model(&view.model, |model, _| {
+                    model
+                        .git_file_diff
+                        .as_ref()
+                        .map(|file| (file.relative_path.clone(), file.target))
+                });
                 if let Some((path, target)) = file {
-                    view.begin_diff_comment(path, target, *start, *end,
-                        *start_deleted, *end_deleted, ctx);
+                    view.begin_diff_comment(
+                        path,
+                        target,
+                        *start,
+                        *end,
+                        *start_deleted,
+                        *end_deleted,
+                        ctx,
+                    );
                 }
             } else if matches!(event, InputEditorEvent::GitDiffProjectionRowsChanged { .. }) {
                 // The child projection and the aggregate card must resize in
@@ -383,56 +429,47 @@ impl ProjectSidebarView {
                     }
                     EditorContextMenuCommand::AddSymbolToChat
                     | EditorContextMenuCommand::AddSymbolToNewChat => {
-                        let new_chat = matches!(
-                            command,
-                            EditorContextMenuCommand::AddSymbolToNewChat
-                        );
+                        let new_chat =
+                            matches!(command, EditorContextMenuCommand::AddSymbolToNewChat);
                         // Resolve file + 1-based line range + symbol text from
                         // the document editor at the menu cursor. Selection
                         // wins; else the word under the cursor; else the
                         // line itself.
-                        let resolved =
-                            view.document_editor.read(ctx, |editor, _| {
-                                let path = editor.source_path.clone()?;
-                                let buffer = editor.get_text().to_string();
-                                let chars: Vec<char> = buffer.chars().collect();
-                                let len = chars.len();
-                                let cursor = (*cursor).min(len);
-                                let (symbol, start, end) =
-                                    match editor.active_selection_range() {
-                                        Some((s, e)) if s != e => {
-                                            let s = s.min(len);
-                                            let e = e.min(len).max(s);
-                                            let text: String =
-                                                chars[s..e].iter().collect();
-                                            (text, s, e)
-                                        }
-                                        _ => {
-                                            let (s, e) = editor.word_range_at(cursor);
-                                            if s != e {
-                                                let text: String =
-                                                    chars[s..e].iter().collect();
-                                                (text, s, e)
-                                            } else {
-                                                (String::new(), cursor, cursor)
-                                            }
-                                        }
-                                    };
-                                let line = crate::workspace::input_editor::text::source_line_number(
-                                    &chars, start,
-                                )
-                                as u32;
-                                let end_line =
-                                    crate::workspace::input_editor::text::source_line_number(
-                                        &chars, end.max(start),
-                                    ) as u32;
-                                let symbol_name = symbol
-                                    .split_whitespace()
-                                    .collect::<Vec<_>>()
-                                    .join(" ");
-                                let symbol_name = symbol_name.chars().take(80).collect::<String>();
-                                Some((path, line.max(1), end_line.max(line.max(1)), symbol_name))
-                            });
+                        let resolved = view.document_editor.read(ctx, |editor, _| {
+                            let path = editor.source_path.clone()?;
+                            let buffer = editor.get_text().to_string();
+                            let chars: Vec<char> = buffer.chars().collect();
+                            let len = chars.len();
+                            let cursor = (*cursor).min(len);
+                            let (symbol, start, end) = match editor.active_selection_range() {
+                                Some((s, e)) if s != e => {
+                                    let s = s.min(len);
+                                    let e = e.min(len).max(s);
+                                    let text: String = chars[s..e].iter().collect();
+                                    (text, s, e)
+                                }
+                                _ => {
+                                    let (s, e) = editor.word_range_at(cursor);
+                                    if s != e {
+                                        let text: String = chars[s..e].iter().collect();
+                                        (text, s, e)
+                                    } else {
+                                        (String::new(), cursor, cursor)
+                                    }
+                                }
+                            };
+                            let line = crate::workspace::input_editor::text::source_line_number(
+                                &chars, start,
+                            ) as u32;
+                            let end_line = crate::workspace::input_editor::text::source_line_number(
+                                &chars,
+                                end.max(start),
+                            ) as u32;
+                            let symbol_name =
+                                symbol.split_whitespace().collect::<Vec<_>>().join(" ");
+                            let symbol_name = symbol_name.chars().take(80).collect::<String>();
+                            Some((path, line.max(1), end_line.max(line.max(1)), symbol_name))
+                        });
                         resolved.map(|(path, line, end_line, symbol_name)| {
                             if new_chat {
                                 WorkspaceAction::AttachEditorSymbolToNewAgent {
@@ -519,8 +556,15 @@ impl ProjectSidebarView {
             }
         });
         ctx.subscribe_to_model(&model, |view, _, event, ctx| {
-            let root = view.model.read(ctx, |m, _| m.git_review_root().unwrap_or(m.workspace_root()).to_path_buf());
-            if view.diff_comment.as_ref().is_some_and(|c| c.root != root) { view.diff_comment = None; view.diff_comment_drag = None; }
+            let root = view.model.read(ctx, |m, _| {
+                m.git_review_root()
+                    .unwrap_or(m.workspace_root())
+                    .to_path_buf()
+            });
+            if view.diff_comment.as_ref().is_some_and(|c| c.root != root) {
+                view.diff_comment = None;
+                view.diff_comment_drag = None;
+            }
             if matches!(
                 event,
                 SidebarEvent::Changed | SidebarEvent::DocumentPresentationChanged
@@ -1002,8 +1046,11 @@ impl ProjectSidebarView {
             }
             Err(error) => {
                 self.git_commit_generation_error = None;
-                ctx.dispatch_typed_action_deferred(WorkspaceAction::ShowErrorNotice { title: "Couldn’t generate commit message".into(), message: error });
-            },
+                ctx.dispatch_typed_action_deferred(WorkspaceAction::ShowErrorNotice {
+                    title: "Couldn’t generate commit message".into(),
+                    message: error,
+                });
+            }
         }
         ctx.notify();
     }

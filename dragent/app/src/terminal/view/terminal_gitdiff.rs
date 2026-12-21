@@ -180,13 +180,17 @@ impl TerminalView {
                     .finish(),
             )
             .with_child(
-                Text::new(format!("-{deleted}"), mono, crate::theme::type_scale::body())
-                    .with_color(theme.ui_red())
-                    .with_style(warpui::fonts::Properties {
-                        weight: warpui::fonts::Weight::Medium,
-                        ..Default::default()
-                    })
-                    .finish(),
+                Text::new(
+                    format!("-{deleted}"),
+                    mono,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.ui_red())
+                .with_style(warpui::fonts::Properties {
+                    weight: warpui::fonts::Weight::Medium,
+                    ..Default::default()
+                })
+                .finish(),
             )
             .with_child(Box::new(warpui::elements::Expanded::new(
                 1.0,
@@ -324,14 +328,18 @@ impl TerminalView {
                     _ => "·",
                 };
                 let icon_el = Container::new(
-                    Text::new(icon_label.to_string(), mono, crate::theme::type_scale::caption())
-                        .with_color(warpui_core::color::ColorU {
-                            r: 255,
-                            g: 255,
-                            b: 255,
-                            a: 255,
-                        })
-                        .finish(),
+                    Text::new(
+                        icon_label.to_string(),
+                        mono,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(warpui_core::color::ColorU {
+                        r: 255,
+                        g: 255,
+                        b: 255,
+                        a: 255,
+                    })
+                    .finish(),
                 )
                 .with_padding_left(4.0)
                 .with_padding_right(4.0)
@@ -402,13 +410,17 @@ impl TerminalView {
             // retire the review card.
             let accept_all_btn = EventHandler::new(
                 Container::new(
-                    Text::new("Accept All".to_string(), mono, crate::theme::type_scale::body())
-                        .with_color(theme.background)
-                        .with_style(warpui::fonts::Properties {
-                            weight: warpui::fonts::Weight::Semibold,
-                            ..Default::default()
-                        })
-                        .finish(),
+                    Text::new(
+                        "Accept All".to_string(),
+                        mono,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.background)
+                    .with_style(warpui::fonts::Properties {
+                        weight: warpui::fonts::Weight::Semibold,
+                        ..Default::default()
+                    })
+                    .finish(),
                 )
                 .with_padding_left(10.0)
                 .with_padding_right(10.0)
@@ -698,9 +710,13 @@ impl TerminalView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new(format!("-{deleted}"), mono, crate::theme::type_scale::small())
-                        .with_color(theme.ui_red())
-                        .finish(),
+                    Text::new(
+                        format!("-{deleted}"),
+                        mono,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.ui_red())
+                    .finish(),
                 )
                 .with_child(Box::new(Expanded::new(
                     1.0,
@@ -748,9 +764,13 @@ impl TerminalView {
             let stage_btn = self.with_branch_diff_tooltip(
                 Hoverable::new(stage_mouse_state, move |_state| {
                     Container::new(
-                        Text::new(btn_label.to_string(), mono, crate::theme::type_scale::large())
-                            .with_color(btn_text_color)
-                            .finish(),
+                        Text::new(
+                            btn_label.to_string(),
+                            mono,
+                            crate::theme::type_scale::large(),
+                        )
+                        .with_color(btn_text_color)
+                        .finish(),
                     )
                     .with_padding_left(5.0)
                     .with_padding_right(5.0)
@@ -861,14 +881,18 @@ impl TerminalView {
                 _ => "·",
             };
             let icon_el = Container::new(
-                Text::new(icon_label.to_string(), mono, crate::theme::type_scale::tiny())
-                    .with_color(warpui_core::color::ColorU {
-                        r: 255,
-                        g: 255,
-                        b: 255,
-                        a: 255,
-                    })
-                    .finish(),
+                Text::new(
+                    icon_label.to_string(),
+                    mono,
+                    crate::theme::type_scale::tiny(),
+                )
+                .with_color(warpui_core::color::ColorU {
+                    r: 255,
+                    g: 255,
+                    b: 255,
+                    a: 255,
+                })
+                .finish(),
             )
             .with_padding_left(3.0)
             .with_padding_right(3.0)
@@ -989,9 +1013,13 @@ impl TerminalView {
         } else {
             EventHandler::new(
                 Container::new(
-                    Text::new("Generate".to_string(), mono, crate::theme::type_scale::small())
-                        .with_color(theme.accent)
-                        .finish(),
+                    Text::new(
+                        "Generate".to_string(),
+                        mono,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.accent)
+                    .finish(),
                 )
                 .with_padding_left(8.0)
                 .with_padding_right(8.0)

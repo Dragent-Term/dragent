@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use warpui::elements::{
-    ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, Hoverable,
-    MainAxisAlignment, MainAxisSize, ParentElement, Text,
+    ConstrainedBox, Container, CrossAxisAlignment, Element, Flex, Hoverable, MainAxisAlignment,
+    MainAxisSize, ParentElement, Text,
 };
 use warpui::fonts::FamilyId;
 use warpui::EntityId;
@@ -119,13 +119,7 @@ pub(crate) fn render_sidebar_empty_state(
                 .entry(format!("sidebar_empty_{}", sidebar_tab_key(*tab)))
                 .or_default()
                 .clone();
-            row = row.with_child(empty_state_card(
-                *tab,
-                workspace_view_id,
-                ui,
-                theme,
-                mouse,
-            ));
+            row = row.with_child(empty_state_card(*tab, workspace_view_id, ui, theme, mouse));
         }
         rows = rows.with_child(row.finish());
     }

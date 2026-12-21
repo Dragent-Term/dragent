@@ -77,8 +77,14 @@ mod tests {
     #[test]
     fn resolves_like_canonicalize_and_falls_back_to_the_path() {
         let dir = std::env::temp_dir();
-        assert_eq!(canonical_or_same(&dir), std::fs::canonicalize(&dir).unwrap());
-        assert_eq!(canonical_or_same(&dir), std::fs::canonicalize(&dir).unwrap());
+        assert_eq!(
+            canonical_or_same(&dir),
+            std::fs::canonicalize(&dir).unwrap()
+        );
+        assert_eq!(
+            canonical_or_same(&dir),
+            std::fs::canonicalize(&dir).unwrap()
+        );
         let missing = dir.join("canonical-memo-missing-folder-xyz");
         assert_eq!(canonical_or_same(&missing), missing);
     }

@@ -113,16 +113,13 @@ impl super::session_core_types::TerminalSessionCore {
         let scrollback = crate::console::editor_settings::EditorSettings::global()
             .terminal
             .clamped_scrollback_lines();
-        let mut emulator =
-            Emulator::with_scrollback(rows as usize, cols as usize, scrollback);
+        let mut emulator = Emulator::with_scrollback(rows as usize, cols as usize, scrollback);
         if let Err(error) = emulator.restore_display_checkpoint(&resume.display) {
             if !dragent_terminal::checkpoint_format::is_foreign(&error) {
                 return Err(error);
             }
             if let Some(screen) = snapshot {
-                if let Ok(seed) =
-                    dragent_host::screen_protocol::terminal_seed_lenient(screen)
-                {
+                if let Ok(seed) = dragent_host::screen_protocol::terminal_seed_lenient(screen) {
                     let mut seeded = Emulator::with_scrollback(
                         screen.rows as usize,
                         screen.cols as usize,
@@ -133,9 +130,7 @@ impl super::session_core_types::TerminalSessionCore {
                     // replayed as live output; the resume apply below emits
                     // the restore effects itself.
                     let _ = seeded.take_events();
-                    log::info!(
-                        "[host-tab] restored screen from snapshot (foreign checkpoint)"
-                    );
+                    log::info!("[host-tab] restored screen from snapshot (foreign checkpoint)");
                     return Ok(HostResumeScreen {
                         emulator: seeded,
                         blank: false,
@@ -192,8 +187,7 @@ impl super::session_core_types::TerminalSessionCore {
         // repaint (see `apply_size_update`): the seed draws the grid, but the
         // program's own redraw is what re-syncs any state the lenient seed
         // had to drop (e.g. an unfinished sequence at the snapshot offset).
-        self.host_repaint_pending =
-            blank || (from_snapshot && emulator.alt_screen_active());
+        self.host_repaint_pending = blank || (from_snapshot && emulator.alt_screen_active());
         self.suppress_startup_output = false;
         // Was this core already live before this resume? A first attach has
         // not bootstrapped yet, and a command submitted into it is queued
@@ -204,8 +198,10 @@ impl super::session_core_types::TerminalSessionCore {
         // would otherwise report "running" — and hide the input — forever.
         let was_bootstrapped = self.bootstrapped;
         self.bootstrapped = true;
-        if !resume.cwd.is_empty() { self.cwd = self.local_cwd(PathBuf::from(&resume.cwd)); }
-            if let Some(command) = &resume.command {
+        if !resume.cwd.is_empty() {
+            self.cwd = self.local_cwd(PathBuf::from(&resume.cwd));
+        }
+        if let Some(command) = &resume.command {
             self.submitted_unseen = false;
             let command = dragent_terminal::shell_integration::agent_display_command(command);
             self.on_preexec(command.to_owned());
@@ -245,8 +241,7 @@ impl super::session_core_types::TerminalSessionCore {
             // has also ended unseen (its program exited while detached), so
             // it closes too — otherwise its stale full-screen picture would
             // keep the pane in the alt screen over the prompt.
-            let stale_alt_owner =
-                self.alt_screen_active() && !emulator.alt_screen_active();
+            let stale_alt_owner = self.alt_screen_active() && !emulator.alt_screen_active();
             // A reconnect's idle, ready checkpoint is authoritative (see
             // `was_bootstrapped` above): even a just-submitted block whose
             // preexec this core never saw has already ended unseen.
@@ -284,10 +279,14 @@ impl super::session_core_types::TerminalSessionCore {
         self.app_colors = resume.answered_colors;
         self.sync_alt_screen_edges();
         self.alt_ui.bump_paint();
-        self.pending_effects.push(SessionEffect::Ui(TerminalEvent::StatusChanged));
-        self.pending_effects.push(SessionEffect::Ui(TerminalEvent::BlocksChanged));
-        self.pending_effects.push(SessionEffect::Ui(TerminalEvent::OutputAppended));
-        self.pending_effects.push(SessionEffect::Ui(TerminalEvent::HostStateRestored));
+        self.pending_effects
+            .push(SessionEffect::Ui(TerminalEvent::StatusChanged));
+        self.pending_effects
+            .push(SessionEffect::Ui(TerminalEvent::BlocksChanged));
+        self.pending_effects
+            .push(SessionEffect::Ui(TerminalEvent::OutputAppended));
+        self.pending_effects
+            .push(SessionEffect::Ui(TerminalEvent::HostStateRestored));
         Ok(())
     }
 
@@ -378,7 +377,12 @@ impl super::session_core_types::TerminalSessionCore {
             }
             let dur = t0.elapsed();
             let blocks = self.blocks.blocks().len();
-            let buffered_lines: usize = self.blocks.blocks().iter().map(|b| b.finished.line_count()).sum();
+            let buffered_lines: usize = self
+                .blocks
+                .blocks()
+                .iter()
+                .map(|b| b.finished.line_count())
+                .sum();
             PTY_STATS.with(|s| {
                 let mut s = s.borrow_mut();
                 s.0 += 1;
@@ -481,7 +485,8 @@ impl super::session_core_types::TerminalSessionCore {
         let mut start = 0;
         for (index, operation) in operations.iter().enumerate() {
             if matches!(operation, dragent_terminal::operations::Operation::Osc(payload)
-                if payload.starts_with(b"7979;") || payload.starts_with(b"133;")) {
+                if payload.starts_with(b"7979;") || payload.starts_with(b"133;"))
+            {
                 let events = self.apply_active_operations(&operations[start..=index], theme);
                 self.process_events(events, theme);
                 start = index + 1;
@@ -493,7 +498,10 @@ impl super::session_core_types::TerminalSessionCore {
 
     /// Remember what the running program was told when it asked for colours.
     fn note_colors_answered(&mut self, events: &[TermEvent], theme: &Theme) {
-        if events.iter().any(|e| matches!(e, TermEvent::ColorQuery { .. })) {
+        if events
+            .iter()
+            .any(|e| matches!(e, TermEvent::ColorQuery { .. }))
+        {
             let current = self.reply_theme.as_ref().unwrap_or(theme);
             let rgb = |c: warpui::color::ColorU| (c.r, c.g, c.b);
             let (foreground, background) = current.reported_colors();
@@ -520,16 +528,20 @@ impl super::session_core_types::TerminalSessionCore {
                     let events: Vec<TermEvent> = emu.take_events();
                     block.sync_live_line_count();
                     self.note_colors_answered(&events, theme);
-                    return events.into_iter()
-                        .filter(|event| !answered_by_daemon(event)).collect();
+                    return events
+                        .into_iter()
+                        .filter(|event| !answered_by_daemon(event))
+                        .collect();
                 }
             }
         }
         self.session.apply_operations(operations);
         let events: Vec<TermEvent> = self.session.take_events();
         self.note_colors_answered(&events, theme);
-        events.into_iter()
-            .filter(|event| !answered_by_daemon(event)).collect()
+        events
+            .into_iter()
+            .filter(|event| !answered_by_daemon(event))
+            .collect()
     }
 
     /// Feed PTY bytes to whichever emulator owns them and process the events.
@@ -653,7 +665,10 @@ impl super::session_core_types::TerminalSessionCore {
                     self.submitted_unseen = false;
                     // An adopted older daemon may still emit the private
                     // launch monitor as the preexec command.
-                    self.on_preexec(dragent_terminal::shell_integration::agent_display_command(&command).to_string());
+                    self.on_preexec(
+                        dragent_terminal::shell_integration::agent_display_command(&command)
+                            .to_string(),
+                    );
                 }
                 TermEvent::Hook(HookEvent::Precmd { exit_code, cwd }) => {
                     let cwd_path = if cwd.is_empty() {
@@ -756,7 +771,8 @@ impl super::session_core_types::TerminalSessionCore {
             );
         }
         self.hooks_active = true;
-        if let Some(new_cwd) = resolve_cd_target(&self.cwd, &command).map(|cwd| self.local_cwd(cwd)) {
+        if let Some(new_cwd) = resolve_cd_target(&self.cwd, &command).map(|cwd| self.local_cwd(cwd))
+        {
             if cwd_changed(&self.cwd, &new_cwd) {
                 self.cwd = new_cwd;
                 self.pending_effects
@@ -808,7 +824,10 @@ impl super::session_core_types::TerminalSessionCore {
             self.finalise_draining_block(theme);
         }
         self.pending_effects.retain(|effect| {
-            !matches!(effect, SessionEffect::Ui(TerminalEvent::BlockCompleted { .. }))
+            !matches!(
+                effect,
+                SessionEffect::Ui(TerminalEvent::BlockCompleted { .. })
+            )
         });
         self.sync_alt_screen_edges();
     }

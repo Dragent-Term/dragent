@@ -36,9 +36,9 @@ pub use config::{
     TAB_COLOR_ROLES, VERSION,
 };
 pub use environments::{
-    base_env_from, filtered_pass_env_from, has_command as recipe_has_command,
-    load_recipe_record, recipe_env_from, record_recipe, run_recipe_mode, select_recipe,
-    validate_recipes, visible_script as recipe_visible_script, EnvironmentRecipe, RecipeMode,
-    RecipeOutcome, RecipeRecord, RecipeTimeout, BASE_ENV_NAMES,
+    base_env_from, filtered_pass_env_from, has_command as recipe_has_command, load_recipe_record,
+    recipe_env_from, record_recipe, run_recipe_mode, select_recipe, validate_recipes,
+    visible_script as recipe_visible_script, EnvironmentRecipe, RecipeMode, RecipeOutcome,
+    RecipeRecord, RecipeTimeout, BASE_ENV_NAMES,
 };
 pub use paths::{join_inside, resolve_worktree};

@@ -46,7 +46,10 @@ pub(crate) struct NavHistory<E> {
 
 impl<E: Clone + PartialEq> NavHistory<E> {
     pub fn new(first: E) -> Self {
-        Self { entries: vec![first], index: 0 }
+        Self {
+            entries: vec![first],
+            index: 0,
+        }
     }
 
     pub fn current(&self) -> &E {

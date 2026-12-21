@@ -250,15 +250,13 @@ impl HostClient {
     /// fresh-channel round trip a new connection would pay; the wire
     /// exchange itself is the ordinary one-request-per-connection RPC.
     /// Local clients keep the ordinary path.
-    pub fn rpc_pooled(
-        &self,
-        request: Request,
-        timeout: Duration,
-    ) -> Result<Response, String> {
+    pub fn rpc_pooled(&self, request: Request, timeout: Duration) -> Result<Response, String> {
         #[cfg(not(target_family = "wasm"))]
         if let Some(remote) = &self.remote {
             let endpoint = self.current_endpoint()?;
-            let result = remote.input_pool().rpc(&endpoint, &self.client_id, request, timeout);
+            let result = remote
+                .input_pool()
+                .rpc(&endpoint, &self.client_id, request, timeout);
             if result.as_ref().is_err_and(|e| e.starts_with("connect:")) {
                 forget_healthy(&endpoint.token);
             }
@@ -781,7 +779,11 @@ impl HostClient {
             } else {
                 root.join(requested)
             };
-            let home = if directory.starts_with(root) { root } else { directory.as_path() };
+            let home = if directory.starts_with(root) {
+                root
+            } else {
+                directory.as_path()
+            };
             return self.ensure_home(workspace_id, &home.to_string_lossy());
         }
         let root = std::path::Path::new(project_root)
@@ -942,7 +944,6 @@ impl HostClient {
             other => Err(format!("unexpected response: {other:?}")),
         }
     }
-
 
     // ── Phase 6.3: agent runs in terminal sessions ──
 
@@ -1224,11 +1225,10 @@ impl HostClient {
         let pooled: Option<super::transport::Stream> = None;
         let stream = match pooled {
             Some(stream) => stream,
-            None => super::transport::Stream::connect(
-                &endpoint.address(),
-                Duration::from_millis(350),
-            )
-            .map_err(|e| format!("connect: {e}"))?,
+            None => {
+                super::transport::Stream::connect(&endpoint.address(), Duration::from_millis(350))
+                    .map_err(|e| format!("connect: {e}"))?
+            }
         };
         // Keepalives arrive every 15 s; three missed means the host is gone.
         stream
@@ -1324,16 +1324,14 @@ impl HostClient {
         };
         super::protocol::write_message(&mut &stream, &envelope)
             .map_err(|e| format!("write: {e}"))?;
-        Ok(std::thread::spawn(move || {
-            loop {
-                match super::protocol::read_frame(&mut &stream) {
-                    Ok(bytes) => {
-                        if let Ok(env) = super::protocol::decode_message::<EventEnvelope>(&bytes) {
-                            on_event(env.event);
-                        }
+        Ok(std::thread::spawn(move || loop {
+            match super::protocol::read_frame(&mut &stream) {
+                Ok(bytes) => {
+                    if let Ok(env) = super::protocol::decode_message::<EventEnvelope>(&bytes) {
+                        on_event(env.event);
                     }
-                    Err(_) => break,
                 }
+                Err(_) => break,
             }
         }))
     }
@@ -1346,13 +1344,11 @@ impl HostClient {
     /// it as a connected app and never closes for being idle meanwhile.
     pub fn hold_open(&self) -> Result<(), String> {
         let token = self.current_endpoint()?.token;
-        let held = self
-            .subscribe(|_| {})
-            .and_then(|handle| {
-                handle
-                    .join()
-                    .map_err(|_| "presence stream panicked".to_string())
-            });
+        let held = self.subscribe(|_| {}).and_then(|handle| {
+            handle
+                .join()
+                .map_err(|_| "presence stream panicked".to_string())
+        });
         // The stream ended or never opened: the host may be gone, so the
         // reconnect must look again rather than reuse it.
         forget_healthy(&token);

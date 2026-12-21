@@ -821,7 +821,10 @@ pub(crate) fn dialog(model: &Model) -> Option<Box<dyn Element>> {
                     ui,
                     Tone::Info,
                     "Prefer the GitHub CLI?",
-                    Some("Install gh from cli.github.com, then run gh auth login in a terminal.".into()),
+                    Some(
+                        "Install gh from cli.github.com, then run gh auth login in a terminal."
+                            .into(),
+                    ),
                     Some(button(
                         model,
                         "integration_gh_help",

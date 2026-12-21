@@ -239,7 +239,10 @@ impl ProjectAction {
             return Ok(());
         }
         if self.name.trim().is_empty() {
-            return Err(ConfigError::at(format!("{path}.name"), "name must not be blank"));
+            return Err(ConfigError::at(
+                format!("{path}.name"),
+                "name must not be blank",
+            ));
         }
         if self.command.trim().is_empty() {
             return Err(ConfigError::at(
@@ -250,7 +253,11 @@ impl ProjectAction {
         if !ACTION_ICONS.contains(&self.icon.as_str()) {
             return Err(ConfigError::at(
                 format!("{path}.icon"),
-                format!("unknown icon \"{}\" ({})", self.icon, ACTION_ICONS.join(", ")),
+                format!(
+                    "unknown icon \"{}\" ({})",
+                    self.icon,
+                    ACTION_ICONS.join(", ")
+                ),
             ));
         }
         if let Some(url) = &self.preview_url {
@@ -277,7 +284,9 @@ pub fn valid_action_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 48
         && id.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// One explicit file to bring from the project's main checkout into a
@@ -388,12 +397,13 @@ impl WorkspaceConfig {
             step.validate(&format!("cleanup[{index}]"))?;
         }
         if let Some(policy) = &self.setup_policy {
-            if !matches!(policy.as_str(), "ask" | "run-by-default" | "skip-by-default") {
+            if !matches!(
+                policy.as_str(),
+                "ask" | "run-by-default" | "skip-by-default"
+            ) {
                 return Err(ConfigError::at(
                     "setup_policy",
-                    format!(
-                        "unknown policy \"{policy}\" (ask, run-by-default or skip-by-default)"
-                    ),
+                    format!("unknown policy \"{policy}\" (ask, run-by-default or skip-by-default)"),
                 ));
             }
         }
@@ -437,7 +447,10 @@ impl WorkspaceConfig {
         if self.actions.len() > MAX_ACTIONS {
             return Err(ConfigError::at(
                 "actions",
-                format!("at most {MAX_ACTIONS} actions (found {})", self.actions.len()),
+                format!(
+                    "at most {MAX_ACTIONS} actions (found {})",
+                    self.actions.len()
+                ),
             ));
         }
         let mut seen: Vec<&str> = Vec::new();
@@ -484,17 +497,29 @@ impl WorkspaceConfig {
             return;
         }
         if action.run_on_create {
-            for other in self.actions.iter_mut().filter(|other| other.id != action.id) {
+            for other in self
+                .actions
+                .iter_mut()
+                .filter(|other| other.id != action.id)
+            {
                 other.run_on_create = false;
                 other.wait_for_create = false;
             }
         }
         if action.run_on_settle {
-            for other in self.actions.iter_mut().filter(|other| other.id != action.id) {
+            for other in self
+                .actions
+                .iter_mut()
+                .filter(|other| other.id != action.id)
+            {
                 other.run_on_settle = false;
             }
         }
-        match self.actions.iter_mut().find(|existing| existing.id == action.id) {
+        match self
+            .actions
+            .iter_mut()
+            .find(|existing| existing.id == action.id)
+        {
             Some(slot) => *slot = action,
             None => self.actions.push(action),
         }
@@ -502,12 +527,16 @@ impl WorkspaceConfig {
 
     /// The action claiming automatic creation (at most one when valid).
     pub fn create_action(&self) -> Option<&ProjectAction> {
-        self.actions.iter().find(|action| action.run_on_create && !action.removed)
+        self.actions
+            .iter()
+            .find(|action| action.run_on_create && !action.removed)
     }
 
     /// The action claiming automatic settle runs (at most one when valid).
     pub fn settle_action(&self) -> Option<&ProjectAction> {
-        self.actions.iter().find(|action| action.run_on_settle && !action.removed)
+        self.actions
+            .iter()
+            .find(|action| action.run_on_settle && !action.removed)
     }
 
     /// Actions to stop when an agent turn settles in this workspace.
@@ -556,9 +585,9 @@ pub fn config_hash(config: &WorkspaceConfig) -> String {
 pub fn setup_hash(config: &WorkspaceConfig) -> String {
     let mut without_cleanup = config.clone();
     without_cleanup.cleanup = Vec::new();
-    without_cleanup.actions.retain(|action| {
-        !action.removed && (action.run_on_create || action.run_on_settle)
-    });
+    without_cleanup
+        .actions
+        .retain(|action| !action.removed && (action.run_on_create || action.run_on_settle));
     config_hash(&without_cleanup)
 }
 
@@ -901,7 +930,11 @@ impl WorkspaceConfig {
                     other.run_on_settle = false;
                 }
             }
-            match self.actions.iter_mut().find(|existing| existing.id == entry.id) {
+            match self
+                .actions
+                .iter_mut()
+                .find(|existing| existing.id == entry.id)
+            {
                 Some(slot) => *slot = entry,
                 None => self.actions.push(entry),
             }
@@ -1049,7 +1082,11 @@ mod tests {
         .unwrap();
         let mut merged = base;
         merged.merge_overlay(overlay);
-        let ids: Vec<&str> = merged.environment_recipes.iter().map(|r| r.id.as_str()).collect();
+        let ids: Vec<&str> = merged
+            .environment_recipes
+            .iter()
+            .map(|r| r.id.as_str())
+            .collect();
         assert_eq!(ids, vec!["base", "keep", "extra"]);
         assert_eq!(merged.environment_recipes[0].create, "new");
         assert_eq!(merged.environment_recipes[1].create, "keepme");
@@ -1087,7 +1124,10 @@ mod tests {
         let changed: WorkspaceConfig =
             serde_json::from_str(r#"{"version":1,"init":[{"shell":"npm install"}]}"#).unwrap();
         let hash = config_hash(&base);
-        assert!(hash.starts_with("sha256:") && hash.len() == 7 + 64, "{hash}");
+        assert!(
+            hash.starts_with("sha256:") && hash.len() == 7 + 64,
+            "{hash}"
+        );
         assert_eq!(hash, config_hash(&same));
         assert_ne!(hash, config_hash(&changed));
     }
@@ -1137,14 +1177,20 @@ mod tests {
 
         let bad_color: WorkspaceConfig =
             serde_json::from_str(r#"{"version":1,"default_tabs":[{"color":"orange"}]}"#).unwrap();
-        assert_eq!(bad_color.validate().unwrap_err().path, "default_tabs[0].color");
+        assert_eq!(
+            bad_color.validate().unwrap_err().path,
+            "default_tabs[0].color"
+        );
         let bad_refresh: WorkspaceConfig =
             serde_json::from_str(r#"{"version":1,"refresh":[{"run":["echo"],"shell":"echo"}]}"#)
                 .unwrap();
         assert_eq!(bad_refresh.validate().unwrap_err().path, "refresh[0]");
         let empty_command: WorkspaceConfig =
             serde_json::from_str(r#"{"version":1,"default_tabs":[{"command":"  "}]}"#).unwrap();
-        assert_eq!(empty_command.validate().unwrap_err().path, "default_tabs[0].command");
+        assert_eq!(
+            empty_command.validate().unwrap_err().path,
+            "default_tabs[0].command"
+        );
     }
 
     fn action(id: &str) -> ProjectAction {
@@ -1172,12 +1218,30 @@ mod tests {
         assert_eq!(ok.actions[2].icon, "play", "absent icon defaults to play");
 
         let cases = [
-            (r#"{"version":1,"actions":[{"id":"a b","name":"A","command":"x"}]}"#, "actions[0].id"),
-            (r#"{"version":1,"actions":[{"id":"a","name":" ","command":"x"}]}"#, "actions[0].name"),
-            (r#"{"version":1,"actions":[{"id":"a","name":"A","command":""}]}"#, "actions[0].command"),
-            (r#"{"version":1,"actions":[{"id":"a","name":"A","command":"x","icon":"rocket"}]}"#, "actions[0].icon"),
-            (r#"{"version":1,"actions":[{"id":"a","name":"A","command":"x","preview_url":"localhost:3000"}]}"#, "actions[0].preview_url"),
-            (r#"{"version":1,"actions":[{"id":"a","name":"A","command":"x","wait_for_create":true}]}"#, "actions[0].wait_for_create"),
+            (
+                r#"{"version":1,"actions":[{"id":"a b","name":"A","command":"x"}]}"#,
+                "actions[0].id",
+            ),
+            (
+                r#"{"version":1,"actions":[{"id":"a","name":" ","command":"x"}]}"#,
+                "actions[0].name",
+            ),
+            (
+                r#"{"version":1,"actions":[{"id":"a","name":"A","command":""}]}"#,
+                "actions[0].command",
+            ),
+            (
+                r#"{"version":1,"actions":[{"id":"a","name":"A","command":"x","icon":"rocket"}]}"#,
+                "actions[0].icon",
+            ),
+            (
+                r#"{"version":1,"actions":[{"id":"a","name":"A","command":"x","preview_url":"localhost:3000"}]}"#,
+                "actions[0].preview_url",
+            ),
+            (
+                r#"{"version":1,"actions":[{"id":"a","name":"A","command":"x","wait_for_create":true}]}"#,
+                "actions[0].wait_for_create",
+            ),
             (
                 r#"{"version":1,"actions":[{"id":"a","name":"A","command":"x"},{"id":"a","name":"B","command":"y"}]}"#,
                 "actions[1].id",
@@ -1253,7 +1317,10 @@ mod tests {
         second.run_on_settle = true;
         config.upsert_action(second);
         assert_eq!(config.create_action().map(|a| a.id.as_str()), Some("b"));
-        assert!(!config.actions[0].run_on_create, "saving b released a's claim");
+        assert!(
+            !config.actions[0].run_on_create,
+            "saving b released a's claim"
+        );
         assert!(config.validate().is_ok());
         config.upsert_action(ProjectAction::removal("b"));
         assert_eq!(config.actions.len(), 1);
@@ -1269,13 +1336,21 @@ mod tests {
         let absent: WorkspaceConfig = serde_json::from_str(r#"{"version":1}"#).unwrap();
         // A click-run action is trusted by the click: setup hash unchanged.
         assert_eq!(setup_hash(&manual), setup_hash(&absent));
-        assert_ne!(config_hash(&manual), config_hash(&absent), "whole-config hash covers all actions");
+        assert_ne!(
+            config_hash(&manual),
+            config_hash(&absent),
+            "whole-config hash covers all actions"
+        );
 
         let automatic: WorkspaceConfig = serde_json::from_str(
             r#"{"version":1,"actions":[{"id":"t","name":"Test","command":"npm test","run_on_create":true}]}"#,
         )
         .unwrap();
-        assert_ne!(setup_hash(&automatic), setup_hash(&absent), "run_on_create belongs in the setup hash");
+        assert_ne!(
+            setup_hash(&automatic),
+            setup_hash(&absent),
+            "run_on_create belongs in the setup hash"
+        );
         let edited: WorkspaceConfig = serde_json::from_str(
             r#"{"version":1,"actions":[{"id":"t","name":"Test","command":"npm run unit","run_on_create":true}]}"#,
         )
@@ -1296,9 +1371,12 @@ mod tests {
         assert_eq!(bogus.validate().unwrap_err().path, "setup_policy");
         // Absent policy hashes identically to no policy (no re-trust).
         let absent: WorkspaceConfig = serde_json::from_str(r#"{"version":1}"#).unwrap();
-        assert_eq!(config_hash(&absent), config_hash(&WorkspaceConfig {
-            setup_policy: None,
-            ..absent
-        }));
+        assert_eq!(
+            config_hash(&absent),
+            config_hash(&WorkspaceConfig {
+                setup_policy: None,
+                ..absent
+            })
+        );
     }
 }

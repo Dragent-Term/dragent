@@ -17,39 +17,96 @@ use super::{ask_app, instance, listing, pretty, requests, text, Flags};
 /// The settings the command line can change, with what they mean.
 const KEYS: [(&str, &str); 34] = [
     ("theme", "Colour theme (`dragent theme list`)"),
-    ("app-icon", "Dock icon while the app runs: default/snow/classic"),
-    ("interface-font", "Font for the app's interface (\"default\" for the built-in one)"),
-    ("code-font", "Font for terminals and code (\"default\" for the built-in one)"),
+    (
+        "app-icon",
+        "Dock icon while the app runs: default/snow/classic",
+    ),
+    (
+        "interface-font",
+        "Font for the app's interface (\"default\" for the built-in one)",
+    ),
+    (
+        "code-font",
+        "Font for terminals and code (\"default\" for the built-in one)",
+    ),
     ("font-size", "Terminal and code text size, 10–20"),
     ("line-height", "Line height in percent, 100–200"),
-    ("default-shell", "Shell new terminals start (a path, or \"default\")"),
+    (
+        "default-shell",
+        "Shell new terminals start (a path, or \"default\")",
+    ),
     ("vim-mode", "Vim keys in the input (on/off)"),
-    ("input-autodetect", "Tell commands from agent prompts as you type (on/off)"),
-    ("teach-other-agents", "Install Dragent’s focused skill pack for other agents (on/off)"),
-    ("mac-option-as-alt", "macOS Option as Alt: auto/true/false/left/right"),
-    ("input-position", "Terminal input position: pin-to-bottom/start-at-top/pin-to-top"),
+    (
+        "input-autodetect",
+        "Tell commands from agent prompts as you type (on/off)",
+    ),
+    (
+        "teach-other-agents",
+        "Install Dragent’s focused skill pack for other agents (on/off)",
+    ),
+    (
+        "mac-option-as-alt",
+        "macOS Option as Alt: auto/true/false/left/right",
+    ),
+    (
+        "input-position",
+        "Terminal input position: pin-to-bottom/start-at-top/pin-to-top",
+    ),
     ("audible-bell", "Ring the system bell on BEL (on/off)"),
     ("block-spacing", "Padding inside blocks: normal/compact"),
-    ("block-divider", "Hairline at the bottom edge of each block (on/off)"),
+    (
+        "block-divider",
+        "Hairline at the bottom edge of each block (on/off)",
+    ),
     ("scroll-speed", "Mouse-wheel scroll multiplier, 0.5–3"),
-    ("right-click", "Right-click in output: context-menu/paste/copy-or-paste"),
+    (
+        "right-click",
+        "Right-click in output: context-menu/paste/copy-or-paste",
+    ),
     ("link-tooltip", "Click hint when hovering links (on/off)"),
-    ("mouse-reporting", "Forward mouse events to full-screen apps (on/off)"),
-    ("scroll-reporting", "Forward wheel events to full-screen apps (on/off)"),
-    ("focus-reporting", "Forward focus events to full-screen apps (on/off)"),
+    (
+        "mouse-reporting",
+        "Forward mouse events to full-screen apps (on/off)",
+    ),
+    (
+        "scroll-reporting",
+        "Forward wheel events to full-screen apps (on/off)",
+    ),
+    (
+        "focus-reporting",
+        "Forward focus events to full-screen apps (on/off)",
+    ),
     ("jis-yen-backslash", "Map JIS Yen key to backslash (on/off)"),
-    ("clipboard-on-select", "Copy terminal selection automatically (on/off)"),
-    ("copy-trims-gutter", "Strip gutter whitespace on copy (on/off)"),
-    ("word-separator", "Extra word-break chars (\"default\" for built-in)"),
+    (
+        "clipboard-on-select",
+        "Copy terminal selection automatically (on/off)",
+    ),
+    (
+        "copy-trims-gutter",
+        "Strip gutter whitespace on copy (on/off)",
+    ),
+    (
+        "word-separator",
+        "Extra word-break chars (\"default\" for built-in)",
+    ),
     ("middle-click-paste", "Middle-click pastes (on/off/default)"),
     ("auto-save", "Save dirty documents automatically (on/off)"),
     ("auto-save-delay", "Autosave debounce in ms, 100–10000"),
     ("minimap", "Miniature overview rail in editors (on/off)"),
-    ("editor-font", "Source editor font (\"default\" follows terminal)"),
+    (
+        "editor-font",
+        "Source editor font (\"default\" follows terminal)",
+    ),
     ("word-wrap", "Soft-wrap long lines (on/off)"),
     ("spellcheck", "Spellcheck in markdown surfaces (on/off)"),
-    ("markdown-review-tools", "Review affordances on markdown (on/off)"),
-    ("preview-tabs", "Single-click opens a reusable preview tab (on/off)"),
+    (
+        "markdown-review-tools",
+        "Review affordances on markdown (on/off)",
+    ),
+    (
+        "preview-tabs",
+        "Single-click opens a reusable preview tab (on/off)",
+    ),
 ];
 
 fn known(key: &str) -> Result<(), String> {
@@ -58,7 +115,10 @@ fn known(key: &str) -> Result<(), String> {
     } else {
         Err(format!(
             "unknown setting “{key}”. Settings: {}",
-            KEYS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+            KEYS.iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
         ))
     }
 }
@@ -144,8 +204,13 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
     let default = value.eq_ignore_ascii_case("default");
     Ok(match key {
         "theme" => {
-            if !(value == "dark" || value == "light" || Theme::all_infos().iter().any(|theme| theme.id == value)) {
-                return Err(format!("no theme called “{value}” (see `dragent theme list`)"));
+            if !(value == "dark"
+                || value == "light"
+                || Theme::all_infos().iter().any(|theme| theme.id == value))
+            {
+                return Err(format!(
+                    "no theme called “{value}” (see `dragent theme list`)"
+                ));
             }
             Some(value.to_string())
         }
@@ -165,7 +230,9 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
             }
         }
         "font-size" => {
-            let size: f32 = value.parse().map_err(|_| format!("“{value}” isn't a size"))?;
+            let size: f32 = value
+                .parse()
+                .map_err(|_| format!("“{value}” isn't a size"))?;
             if !(FONT_SIZE_MIN..=FONT_SIZE_MAX).contains(&size) {
                 return Err(format!("the size is {FONT_SIZE_MIN}–{FONT_SIZE_MAX}"));
             }
@@ -177,7 +244,9 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
                 .parse()
                 .map_err(|_| format!("“{value}” isn't a percentage"))?;
             if !(LINE_HEIGHT_PCT_MIN..=LINE_HEIGHT_PCT_MAX).contains(&height) {
-                return Err(format!("the line height is {LINE_HEIGHT_PCT_MIN}–{LINE_HEIGHT_PCT_MAX}%"));
+                return Err(format!(
+                    "the line height is {LINE_HEIGHT_PCT_MIN}–{LINE_HEIGHT_PCT_MAX}%"
+                ));
             }
             Some(height.to_string())
         }
@@ -188,29 +257,38 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
             Some(mode.as_str().to_string())
         }
         "input-position" => {
-            let position = TerminalInputPosition::parse(value).ok_or_else(|| {
-                "use pin-to-bottom, start-at-top or pin-to-top".to_string()
-            })?;
+            let position = TerminalInputPosition::parse(value)
+                .ok_or_else(|| "use pin-to-bottom, start-at-top or pin-to-top".to_string())?;
             Some(position.as_str().to_string())
         }
         "block-spacing" => {
-            let spacing = BlockSpacing::parse(value)
-                .ok_or_else(|| "use normal or compact".to_string())?;
+            let spacing =
+                BlockSpacing::parse(value).ok_or_else(|| "use normal or compact".to_string())?;
             Some(spacing.as_str().to_string())
         }
         "right-click" => {
-            let behavior = RightClickBehavior::parse(value).ok_or_else(|| {
-                "use context-menu, paste or copy-or-paste".to_string()
-            })?;
+            let behavior = RightClickBehavior::parse(value)
+                .ok_or_else(|| "use context-menu, paste or copy-or-paste".to_string())?;
             Some(behavior.as_str().to_string())
         }
         "scroll-speed" => {
             let multiplier = parse_scroll_multiplier(value)?;
             Some(multiplier.to_string())
         }
-        "jis-yen-backslash" | "clipboard-on-select" | "copy-trims-gutter" | "auto-save"
-        | "minimap" | "word-wrap" | "spellcheck" | "markdown-review-tools" | "preview-tabs"
-        | "audible-bell" | "block-divider" | "link-tooltip" | "mouse-reporting" | "scroll-reporting"
+        "jis-yen-backslash"
+        | "clipboard-on-select"
+        | "copy-trims-gutter"
+        | "auto-save"
+        | "minimap"
+        | "word-wrap"
+        | "spellcheck"
+        | "markdown-review-tools"
+        | "preview-tabs"
+        | "audible-bell"
+        | "block-divider"
+        | "link-tooltip"
+        | "mouse-reporting"
+        | "scroll-reporting"
         | "focus-reporting" => Some(on_off(parse_bool(value)?)),
         "word-separator" | "editor-font" => (!default).then(|| value.to_string()),
         "middle-click-paste" => {
@@ -221,7 +299,9 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
             }
         }
         "auto-save-delay" => {
-            let delay: u32 = value.parse().map_err(|_| format!("“{value}” isn't milliseconds"))?;
+            let delay: u32 = value
+                .parse()
+                .map_err(|_| format!("“{value}” isn't milliseconds"))?;
             if !(AUTO_SAVE_DELAY_MIN_MS..=AUTO_SAVE_DELAY_MAX_MS).contains(&delay) {
                 return Err(format!(
                     "the delay is {AUTO_SAVE_DELAY_MIN_MS}–{AUTO_SAVE_DELAY_MAX_MS}ms"
@@ -235,9 +315,17 @@ fn normalise(key: &str, value: &str) -> Result<Option<String>, String> {
 
 /// App side: the Settings page action for a change (`None` resets).
 /// `None` when nothing needs doing.
-pub fn action_for(key: &str, value: Option<&str>, editor: &EditorSettings) -> Result<Option<SettingsAction>, String> {
+pub fn action_for(
+    key: &str,
+    value: Option<&str>,
+    editor: &EditorSettings,
+) -> Result<Option<SettingsAction>, String> {
     let defaults = EditorSettings::default();
-    let number = |value: &str| value.parse::<f32>().map_err(|_| format!("“{value}” isn't a number"));
+    let number = |value: &str| {
+        value
+            .parse::<f32>()
+            .map_err(|_| format!("“{value}” isn't a number"))
+    };
     Ok(Some(match key {
         "theme" => SettingsAction::SelectTheme(value.unwrap_or(DEFAULT_THEME_ID).to_string()),
         "app-icon" => SettingsAction::SelectAppIcon(match value {
@@ -281,8 +369,9 @@ pub fn action_for(key: &str, value: Option<&str>, editor: &EditorSettings) -> Re
             None => defaults.terminal.input_position,
         }),
         "block-spacing" => SettingsAction::SetBlockSpacing(match value {
-            Some(value) => BlockSpacing::parse(value)
-                .ok_or_else(|| "use normal or compact".to_string())?,
+            Some(value) => {
+                BlockSpacing::parse(value).ok_or_else(|| "use normal or compact".to_string())?
+            }
             None => defaults.terminal.block_spacing,
         }),
         "block-divider" => {
@@ -465,8 +554,6 @@ pub fn action_for(key: &str, value: Option<&str>, editor: &EditorSettings) -> Re
     }))
 }
 
-
-
 /// With the app closed: save straight to the settings files.
 fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
     if key == "theme" {
@@ -505,7 +592,12 @@ fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
                 None => defaults.terminal.line_height_pct,
             }
         }
-        "vim-mode" => editor.vim_mode_enabled = value.map(parse_bool).transpose()?.unwrap_or(defaults.vim_mode_enabled),
+        "vim-mode" => {
+            editor.vim_mode_enabled = value
+                .map(parse_bool)
+                .transpose()?
+                .unwrap_or(defaults.vim_mode_enabled)
+        }
         "input-autodetect" => {
             editor.input_autodetection_enabled = value
                 .map(parse_bool)
@@ -528,8 +620,9 @@ fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
         }
         "block-spacing" => {
             editor.terminal.block_spacing = match value {
-                Some(v) => BlockSpacing::parse(v)
-                    .ok_or_else(|| "use normal or compact".to_string())?,
+                Some(v) => {
+                    BlockSpacing::parse(v).ok_or_else(|| "use normal or compact".to_string())?
+                }
                 None => defaults.terminal.block_spacing,
             }
         }
@@ -661,7 +754,11 @@ fn save_directly(key: &str, value: Option<&str>) -> Result<(), String> {
 /// Apply a change: through the app when it's open, else to the files.
 fn change(key: &str, value: Option<String>) -> Result<(), String> {
     if key == "teach-other-agents" {
-        let on = value.as_deref().map(parse_bool).transpose()?.unwrap_or(true);
+        let on = value
+            .as_deref()
+            .map(parse_bool)
+            .transpose()?
+            .unwrap_or(true);
         super::agent_skill::set_enabled(on);
         return Ok(());
     }
@@ -691,7 +788,14 @@ pub(super) fn run(args: &[String]) -> Result<String, String> {
                 &flags,
                 rows,
                 |row| text(row, "key"),
-                |row| format!("{}\t{}\t{}", text(row, "key"), text(row, "value"), text(row, "about")),
+                |row| {
+                    format!(
+                        "{}\t{}\t{}",
+                        text(row, "key"),
+                        text(row, "value"),
+                        text(row, "about")
+                    )
+                },
                 "",
             ))
         }
@@ -706,7 +810,9 @@ pub(super) fn run(args: &[String]) -> Result<String, String> {
             })
         }
         "set" => {
-            let key = flags.argument(0).ok_or("usage: dragent settings set KEY VALUE")?;
+            let key = flags
+                .argument(0)
+                .ok_or("usage: dragent settings set KEY VALUE")?;
             known(key)?;
             let value = flags.positional[2..].join(" ");
             if value.is_empty() {
@@ -722,7 +828,9 @@ pub(super) fn run(args: &[String]) -> Result<String, String> {
             })
         }
         "reset" => {
-            let key = flags.argument(0).ok_or("usage: dragent settings reset KEY")?;
+            let key = flags
+                .argument(0)
+                .ok_or("usage: dragent settings reset KEY")?;
             known(key)?;
             change(key, None)?;
             let now = current(key);
@@ -732,7 +840,9 @@ pub(super) fn run(args: &[String]) -> Result<String, String> {
                 format!("{key} is back to {now}")
             })
         }
-        other => Err(format!("unknown settings command “{other}” (use list, get, set or reset)")),
+        other => Err(format!(
+            "unknown settings command “{other}” (use list, get, set or reset)"
+        )),
     }
 }
 
@@ -758,7 +868,11 @@ pub(super) fn theme(args: &[String]) -> Result<String, String> {
                 |row| {
                     format!(
                         "{}{}\t{}",
-                        if row["active"].as_bool() == Some(true) { "* " } else { "  " },
+                        if row["active"].as_bool() == Some(true) {
+                            "* "
+                        } else {
+                            "  "
+                        },
                         text(row, "id"),
                         text(row, "name")
                     )
@@ -767,7 +881,9 @@ pub(super) fn theme(args: &[String]) -> Result<String, String> {
             ))
         }
         "set" | "use" => {
-            let id = flags.argument(0).ok_or("usage: dragent theme set ID (see `dragent theme list`)")?;
+            let id = flags
+                .argument(0)
+                .ok_or("usage: dragent theme set ID (see `dragent theme list`)")?;
             change("theme", normalise("theme", id)?)?;
             Ok(if flags.json {
                 pretty(serde_json::json!({ "theme": id }))
@@ -787,7 +903,10 @@ mod tests {
     fn values_are_checked_before_they_are_saved() {
         assert_eq!(normalise("font-size", "14").unwrap(), Some("14".into()));
         assert!(normalise("font-size", "40").is_err());
-        assert_eq!(normalise("line-height", "150%").unwrap(), Some("150".into()));
+        assert_eq!(
+            normalise("line-height", "150%").unwrap(),
+            Some("150".into())
+        );
         assert_eq!(normalise("code-font", "default").unwrap(), None);
         assert_eq!(normalise("vim-mode", "yes").unwrap(), Some("on".into()));
         assert!(normalise("theme", "no-such-theme").is_err());
@@ -820,7 +939,10 @@ mod tests {
             Some("compact".into())
         );
         assert!(normalise("block-spacing", "huge").is_err());
-        assert_eq!(normalise("block-divider", "off").unwrap(), Some("off".into()));
+        assert_eq!(
+            normalise("block-divider", "off").unwrap(),
+            Some("off".into())
+        );
         assert!(normalise("block-divider", "maybe").is_err());
         assert_eq!(
             normalise("right-click", "copy-or-paste").unwrap(),
@@ -828,7 +950,10 @@ mod tests {
         );
         assert!(normalise("right-click", "double").is_err());
         assert_eq!(normalise("scroll-speed", "2x").unwrap(), Some("2".into()));
-        assert_eq!(normalise("scroll-speed", "1.5×").unwrap(), Some("1.5".into()));
+        assert_eq!(
+            normalise("scroll-speed", "1.5×").unwrap(),
+            Some("1.5".into())
+        );
         assert!(normalise("scroll-speed", "9").is_err());
         assert_eq!(normalise("audible-bell", "on").unwrap(), Some("on".into()));
         assert!(normalise("mouse-reporting", "maybe").is_err());
@@ -860,14 +985,20 @@ mod tests {
         ));
         assert!(matches!(
             action_for("app-icon", Some("snow"), &editor).unwrap(),
-            Some(SettingsAction::SelectAppIcon(crate::app_icon::AppIconStyle::Snow))
+            Some(SettingsAction::SelectAppIcon(
+                crate::app_icon::AppIconStyle::Snow
+            ))
         ));
         assert!(matches!(
             action_for("app-icon", None, &editor).unwrap(),
-            Some(SettingsAction::SelectAppIcon(crate::app_icon::AppIconStyle::Default))
+            Some(SettingsAction::SelectAppIcon(
+                crate::app_icon::AppIconStyle::Default
+            ))
         ));
         let unchanged = on_off(editor.input_autodetection_enabled);
-        assert!(action_for("input-autodetect", Some(&unchanged), &editor).unwrap().is_none());
+        assert!(action_for("input-autodetect", Some(&unchanged), &editor)
+            .unwrap()
+            .is_none());
         assert!(matches!(
             action_for("mac-option-as-alt", Some("left"), &editor).unwrap(),
             Some(SettingsAction::SelectMacOptionAsAlt(mode))
@@ -883,14 +1014,18 @@ mod tests {
             Some(SettingsAction::SetBlockSpacing(BlockSpacing::Compact))
         ));
         let unchanged = on_off(editor.terminal.block_divider);
-        assert!(action_for("block-divider", Some(&unchanged), &editor).unwrap().is_none());
+        assert!(action_for("block-divider", Some(&unchanged), &editor)
+            .unwrap()
+            .is_none());
         assert!(matches!(
             action_for("block-divider", Some("off"), &editor).unwrap(),
             Some(SettingsAction::ToggleBlockDivider)
         ));
         assert!(matches!(
             action_for("right-click", Some("paste"), &editor).unwrap(),
-            Some(SettingsAction::SelectRightClickBehavior(RightClickBehavior::Paste))
+            Some(SettingsAction::SelectRightClickBehavior(
+                RightClickBehavior::Paste
+            ))
         ));
         assert!(matches!(
             action_for("scroll-speed", Some("2"), &editor).unwrap(),

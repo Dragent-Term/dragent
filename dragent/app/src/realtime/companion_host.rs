@@ -17,8 +17,8 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::desktop_catalog::AccountKey;
-use crate::theme::Theme;
 use super::*;
+use crate::theme::Theme;
 
 /// E2EE marker for `relay-host-auth` (§10, H2): the desktop authenticates
 /// in-band (token inside the first socket message) and adds `e2e:1`. The
@@ -55,8 +55,18 @@ pub(crate) const SEND_TEXT_MAX: usize = 32 * 1024;
 /// the paste before it is submitted.
 pub(crate) const SEND_SUBMIT_GAP_MS: u64 = 120;
 pub(crate) const GIT_METHODS: &[&str] = &[
-    "git.status", "git.diff", "git.stage", "git.unstage", "git.discard", "git.commit",
-    "git.push", "git.log", "git.branches", "git.switch", "git.pr_create", "git.pr_status",
+    "git.status",
+    "git.diff",
+    "git.stage",
+    "git.unstage",
+    "git.discard",
+    "git.commit",
+    "git.push",
+    "git.log",
+    "git.branches",
+    "git.switch",
+    "git.pr_create",
+    "git.pr_status",
 ];
 #[cfg(all(feature = "e2ee", not(target_family = "wasm")))]
 pub(crate) const E2EE_MAX_PARTS_PER_CHANNEL: usize = 4;
@@ -243,11 +253,17 @@ impl Registry {
         }
         self.roots.values().flatten().any(|root| {
             !root.is_empty()
-                && (path == root || (path.starts_with(root.as_str()) && path[root.len()..].starts_with('/')))
+                && (path == root
+                    || (path.starts_with(root.as_str()) && path[root.len()..].starts_with('/')))
         })
     }
     /// Same rule as workspaces: only the current owner's noted windows.
-    fn note_agents(&mut self, contributor: &str, account: &AccountKey, agents: Vec<(u64, uuid::Uuid)>) {
+    fn note_agents(
+        &mut self,
+        contributor: &str,
+        account: &AccountKey,
+        agents: Vec<(u64, uuid::Uuid)>,
+    ) {
         if self.owner.as_ref() != Some(account) || !self.contributors.contains_key(contributor) {
             return;
         }
@@ -272,7 +288,9 @@ impl Registry {
         if self.owner.as_ref() != Some(&owner.account) || self.generation != owner.generation {
             return None;
         }
-        self.agents.values().find_map(|tabs| tabs.get(&tab).copied())
+        self.agents
+            .values()
+            .find_map(|tabs| tabs.get(&tab).copied())
     }
     fn workspace(&self, owner: &Owner, wire: &str) -> Option<WorkspaceTarget> {
         if self.owner.as_ref() != Some(&owner.account) || self.generation != owner.generation {
@@ -300,9 +318,12 @@ impl Registry {
         if self.owner.as_ref() != Some(&owner.account) || self.generation != owner.generation {
             return None;
         }
-        self.contributors
-            .values()
-            .find_map(|routes| routes.values().find(|route| route.terminal_session_id == terminal).cloned())
+        self.contributors.values().find_map(|routes| {
+            routes
+                .values()
+                .find(|route| route.terminal_session_id == terminal)
+                .cloned()
+        })
     }
     fn route(&self, owner: &Owner, tab: u64) -> Option<Route> {
         if self.owner.as_ref() != Some(&owner.account) || self.generation != owner.generation {
@@ -521,7 +542,10 @@ pub(crate) fn note_agents(contributor: &str, account: &AccountKey, agents: Vec<(
 /// `panes` (agent session panes): a built-in agent's tab, or the terminal
 /// a CLI agent runs in. Only the current owner's tabs; panes with no open
 /// tab are left out.
-pub(crate) fn tabs_for_panes(account: &AccountKey, panes: &HashSet<String>) -> HashMap<String, u64> {
+pub(crate) fn tabs_for_panes(
+    account: &AccountKey,
+    panes: &HashSet<String>,
+) -> HashMap<String, u64> {
     let mut found = HashMap::new();
     if panes.is_empty() {
         return found;
@@ -535,7 +559,11 @@ pub(crate) fn tabs_for_panes(account: &AccountKey, panes: &HashSet<String>) -> H
         let terminals: Vec<(u64, String)> = registry
             .contributors
             .values()
-            .flat_map(|routes| routes.iter().map(|(tab, route)| (*tab, route.terminal_session_id.clone())))
+            .flat_map(|routes| {
+                routes
+                    .iter()
+                    .map(|(tab, route)| (*tab, route.terminal_session_id.clone()))
+            })
             .collect();
         let agents: Vec<(u64, uuid::Uuid)> = registry
             .agents
@@ -577,13 +605,13 @@ pub(crate) mod e2ee_host;
 #[cfg(all(feature = "e2ee", not(target_family = "wasm")))]
 pub(crate) mod e2ee_live;
 
-pub(crate) use requests::*;
 #[cfg(not(feature = "e2ee"))]
 pub(crate) use plaintext::*;
 #[cfg(not(feature = "e2ee"))]
-pub(crate) use plaintext_worker::*;
-#[cfg(not(feature = "e2ee"))]
 use plaintext_worker::run;
+#[cfg(not(feature = "e2ee"))]
+pub(crate) use plaintext_worker::*;
+pub(crate) use requests::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
@@ -774,16 +802,19 @@ mod pause_tests {
         let appears = core.clone();
         let window = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(40));
-            appears
-                .registry
-                .lock()
-                .unwrap()
-                .note("window".into(), AccountKey::new("u", "o"), Vec::new());
+            appears.registry.lock().unwrap().note(
+                "window".into(),
+                AccountKey::new("u", "o"),
+                Vec::new(),
+            );
             appears.wake.notify_all();
         });
         let started = Instant::now();
         core.pause(Duration::from_secs(20));
-        assert!(started.elapsed() < Duration::from_secs(5), "an account change ends the wait");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "an account change ends the wait"
+        );
         done.store(true, Ordering::Release);
         noise.join().unwrap();
         window.join().unwrap();

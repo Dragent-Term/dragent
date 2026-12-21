@@ -83,10 +83,7 @@ fn download(url: &str, path: &Path) -> Result<(), String> {
                     "180",
                 ],
             ),
-            (
-                "wget",
-                vec!["--quiet", "--https-only", "--timeout=180"],
-            ),
+            ("wget", vec!["--quiet", "--https-only", "--timeout=180"]),
         ] {
             let mut command = Command::new(program);
             command
@@ -129,7 +126,8 @@ pub(crate) fn ensure_cached(cdn: &str, os: &str, arch: &str) -> Result<(PathBuf,
     let binary = dir.join(&asset);
     let recorded = dir.join(format!("{asset}.sha256"));
     if binary.is_file() && recorded.is_file() {
-        if let (Ok(text), Ok(bytes)) = (std::fs::read_to_string(&recorded), std::fs::read(&binary)) {
+        if let (Ok(text), Ok(bytes)) = (std::fs::read_to_string(&recorded), std::fs::read(&binary))
+        {
             if let Some(expected) = parse_sha256_file(&text) {
                 if sha256_hex(&bytes) == expected {
                     return Ok((binary, expected));
@@ -137,7 +135,12 @@ pub(crate) fn ensure_cached(cdn: &str, os: &str, arch: &str) -> Result<(PathBuf,
             }
         }
     }
-    let base = format!("{}/v{}/{}", cdn.trim_end_matches('/'), env!("CARGO_PKG_VERSION"), asset);
+    let base = format!(
+        "{}/v{}/{}",
+        cdn.trim_end_matches('/'),
+        env!("CARGO_PKG_VERSION"),
+        asset
+    );
     download(&base, &binary)?;
     download(&format!("{base}.sha256"), &recorded)?;
     let text = std::fs::read_to_string(&recorded).map_err(|e| e.to_string())?;
@@ -286,7 +289,10 @@ mod tests {
         // `printf '' | sha256sum`
         let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
         assert_eq!(sha256_hex(b""), empty);
-        assert_eq!(parse_sha256_file(&format!("{empty}  dragent-host\n")), Some(empty.into()));
+        assert_eq!(
+            parse_sha256_file(&format!("{empty}  dragent-host\n")),
+            Some(empty.into())
+        );
         assert_eq!(parse_sha256_file("not a digest"), None);
         assert_eq!(parse_sha256_file(""), None);
     }
@@ -341,7 +347,9 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let installed = home.join(format!(".dragent/remote/bin/v{PROTOCOL_VERSION}/dragent-host"));
+        let installed = home.join(format!(
+            ".dragent/remote/bin/v{PROTOCOL_VERSION}/dragent-host"
+        ));
         assert_eq!(std::fs::read(&installed).unwrap(), payload);
         assert_eq!(
             std::fs::metadata(&installed).unwrap().permissions().mode() & 0o777,

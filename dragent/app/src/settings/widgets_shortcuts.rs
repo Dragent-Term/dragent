@@ -26,9 +26,13 @@ use crate::settings::widgets_rows::key_chip;
 
 fn hint_chip(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_string(), ui_font, crate::theme::type_scale::small())
-            .with_color(theme.sub_text())
-            .finish(),
+        Text::new(
+            label.to_string(),
+            ui_font,
+            crate::theme::type_scale::small(),
+        )
+        .with_color(theme.sub_text())
+        .finish(),
     )
     .with_padding_left(10.0)
     .with_padding_right(10.0)
@@ -173,9 +177,13 @@ pub fn shortcuts_section_header(
     first: bool,
 ) -> Box<dyn Element> {
     let mut container = Container::new(
-        Text::new(title.to_uppercase(), ui_font, crate::theme::type_scale::caption())
-            .with_color(theme.disabled_text())
-            .finish(),
+        Text::new(
+            title.to_uppercase(),
+            ui_font,
+            crate::theme::type_scale::caption(),
+        )
+        .with_color(theme.disabled_text())
+        .finish(),
     )
     .with_padding_left(SHORTCUT_ROW_PADDING_X)
     .with_padding_right(SHORTCUT_ROW_PADDING_X)
@@ -213,9 +221,13 @@ pub fn shortcut_row(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(command.to_string(), ui_font, crate::theme::type_scale::body())
-                            .with_color(theme.main_text())
-                            .finish(),
+                        Text::new(
+                            command.to_string(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme.main_text())
+                        .finish(),
                     )
                     .finish(),
                 )

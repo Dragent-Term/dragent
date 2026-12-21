@@ -46,7 +46,11 @@ impl SshHost {
         let secret = self
             .credential_account()
             .ok()
-            .and_then(|account| crate::secrets::get(dragent_paths::remote_keychain_service(), &account).ok().flatten())
+            .and_then(|account| {
+                crate::secrets::get(dragent_paths::remote_keychain_service(), &account)
+                    .ok()
+                    .flatten()
+            })
             .map(Secret);
         self.exec(decommission_script(), secret.as_ref())?;
         Ok(())

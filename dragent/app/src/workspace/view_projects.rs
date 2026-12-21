@@ -1135,5 +1135,4 @@ impl WorkspaceView {
         );
         ctx.notify();
     }
-
 }

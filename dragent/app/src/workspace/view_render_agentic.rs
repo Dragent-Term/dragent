@@ -525,5 +525,4 @@ impl WorkspaceView {
             .finish()
         }
     }
-
 }

@@ -556,12 +556,15 @@ pub(crate) fn built_in_slash_commands() -> Vec<SlashCommand> {
 /// Skills for the slash palette, memoized: the palette asks on every frame
 /// it is open and on every key press, and discovery walks the skill folders
 /// each time. A skill added elsewhere shows up a couple of seconds later.
-fn slash_skills(project_root: &std::path::Path) -> Vec<crate::agent::skill_discovery::DiscoveredSkill> {
+fn slash_skills(
+    project_root: &std::path::Path,
+) -> Vec<crate::agent::skill_discovery::DiscoveredSkill> {
     use crate::settings::render_memo::RenderMemo;
     use std::sync::LazyLock;
     const TTL: Duration = Duration::from_secs(2);
-    static SKILLS: LazyLock<RenderMemo<PathBuf, Vec<crate::agent::skill_discovery::DiscoveredSkill>>> =
-        LazyLock::new(|| RenderMemo::new(TTL));
+    static SKILLS: LazyLock<
+        RenderMemo<PathBuf, Vec<crate::agent::skill_discovery::DiscoveredSkill>>,
+    > = LazyLock::new(|| RenderMemo::new(TTL));
     SKILLS.get(&project_root.to_path_buf(), Instant::now(), || {
         crate::agent::skill_discovery::discover_skills(project_root)
     })

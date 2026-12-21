@@ -179,15 +179,23 @@ pub(crate) fn render_phone_cover(
         .with_style(Properties::default().weight(Weight::Semibold))
         .with_alignment(TextAlignment::Center)
         .finish();
-    let detail = Text::new(cover.detail.to_string(), ui, crate::theme::type_scale::body())
-        .with_color(theme.sub_text())
-        .with_alignment(TextAlignment::Center)
-        .finish();
+    let detail = Text::new(
+        cover.detail.to_string(),
+        ui,
+        crate::theme::type_scale::body(),
+    )
+    .with_color(theme.sub_text())
+    .with_alignment(TextAlignment::Center)
+    .finish();
     let has_size = !cover.size.is_empty();
     let size_chip = Container::new(
-        Text::new(cover.size, crate::fonts::ui_role(mono), crate::theme::type_scale::small())
-            .with_color(theme.sub_text())
-            .finish(),
+        Text::new(
+            cover.size,
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
+        )
+        .with_color(theme.sub_text())
+        .finish(),
     )
     .with_padding_left(9.0)
     .with_padding_right(9.0)
@@ -208,10 +216,14 @@ pub(crate) fn render_phone_cover(
         }
         Container::new(
             Align::new(
-                Text::new(button_label.to_string(), ui, crate::theme::type_scale::body())
-                    .with_color(theme.accent_text())
-                    .with_style(Properties::default().weight(Weight::Medium))
-                    .finish(),
+                Text::new(
+                    button_label.to_string(),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.accent_text())
+                .with_style(Properties::default().weight(Weight::Medium))
+                .finish(),
             )
             .finish(),
         )
@@ -454,30 +466,22 @@ impl TerminalView {
         let rich_input_active = self.rich_input_active;
         let active_ai = self.active_ai_tool(app);
 
-        let (
-            lines,
-            cursor_row,
-            cursor_col,
-            cursor_visible,
-            selection,
-            cols,
-            cwd,
-            app_cursor_shape,
-        ) = self.model.read(app, |m, _| {
-            m.with_core(|core| {
-                let emu = core.alt_screen_emulator();
-                (
-                    emu.alt_screen_all_lines(),
-                    emu.cursor_position().0,
-                    emu.cursor_position().1,
-                    emu.cursor_visible(),
-                    core.alt_ui().selection.clone(),
-                    emu.dimensions().1,
-                    core.cwd().clone(),
-                    core.alt_ui().app_cursor_shape,
-                )
-            })
-        });
+        let (lines, cursor_row, cursor_col, cursor_visible, selection, cols, cwd, app_cursor_shape) =
+            self.model.read(app, |m, _| {
+                m.with_core(|core| {
+                    let emu = core.alt_screen_emulator();
+                    (
+                        emu.alt_screen_all_lines(),
+                        emu.cursor_position().0,
+                        emu.cursor_position().1,
+                        emu.cursor_visible(),
+                        core.alt_ui().selection.clone(),
+                        emu.dimensions().1,
+                        core.cwd().clone(),
+                        core.alt_ui().app_cursor_shape,
+                    )
+                })
+            });
         let chrome = self.model.read(app, |m, _| {
             m.with_core(|core| sample_ai_chrome(core.alt_screen_emulator(), &theme))
         });

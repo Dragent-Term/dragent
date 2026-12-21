@@ -197,10 +197,7 @@ fn main_checkout_from(git_dir: PathBuf) -> Option<PathBuf> {
 /// file), so the app never does it on its main thread: it asks
 /// [`known_sidebar_project_root`], and a background pass resolves what's
 /// new. This blocking form is for the command line and tests.
-pub(crate) fn sidebar_project_root(
-    root: &PathBuf,
-    _open_roots: &[PathBuf],
-) -> PathBuf {
+pub(crate) fn sidebar_project_root(root: &PathBuf, _open_roots: &[PathBuf]) -> PathBuf {
     if let Some(found) = lock(known()).get(root.as_path()) {
         return found.clone();
     }
@@ -331,9 +328,7 @@ fn load_remote_identities() -> HashMap<PathBuf, (String, Option<String>)> {
     }
     std::fs::read_to_string(remote_identities_file())
         .ok()
-        .and_then(|text| {
-            serde_json::from_str::<Vec<(PathBuf, String, Option<String>)>>(&text).ok()
-        })
+        .and_then(|text| serde_json::from_str::<Vec<(PathBuf, String, Option<String>)>>(&text).ok())
         .map(|rows| {
             rows.into_iter()
                 .map(|(root, name, branch)| (root, (name, branch)))
@@ -373,7 +368,11 @@ pub(crate) fn remember_remote_identity(git_root: &Path, name: &str, branch: Opti
     identities.insert(git_root.to_path_buf(), value);
     // Bound the file: drop arbitrary older entries past the cap.
     if identities.len() > 512 {
-        let excess: Vec<PathBuf> = identities.keys().take(identities.len() - 256).cloned().collect();
+        let excess: Vec<PathBuf> = identities
+            .keys()
+            .take(identities.len() - 256)
+            .cloned()
+            .collect();
         for key in excess {
             identities.remove(&key);
         }
@@ -396,7 +395,9 @@ pub(crate) fn automation_sessions_root() -> PathBuf {
 /// sidebar names every project on every refresh.
 pub(crate) fn sidebar_project_label(root: &Path) -> String {
     let sessions = automation_sessions_root();
-    if root == sessions || canonical_sessions_root(&sessions).is_some_and(|canonical| root == canonical) {
+    if root == sessions
+        || canonical_sessions_root(&sessions).is_some_and(|canonical| root == canonical)
+    {
         return "Sessions".to_string();
     }
     // A name set for this project (Edit project, or Project settings) wins;
@@ -532,7 +533,9 @@ pub(crate) fn workspace_branch_from_prompt(prompt: &str, suffix: &str) -> String
         }
     }
     // Stop between words: a name shouldn't end halfway through one.
-    if prompt.chars().filter(char::is_ascii_alphanumeric).count() > slug.chars().filter(char::is_ascii_alphanumeric).count() {
+    if prompt.chars().filter(char::is_ascii_alphanumeric).count()
+        > slug.chars().filter(char::is_ascii_alphanumeric).count()
+    {
         if let Some(end) = slug.rfind('-') {
             slug.truncate(end);
         }
@@ -816,7 +819,17 @@ mod tests {
         assert!(!worktree_available(root));
         git(&["init", "-q"]);
         assert!(!worktree_available(root));
-        git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ]);
         assert!(worktree_available(root));
         // Branches packed into one file still count.
         git(&["pack-refs", "--all"]);
@@ -867,7 +880,10 @@ mod tests {
             Some("feature/new-home")
         );
         let canonical_main = main.canonicalize().unwrap();
-        assert_eq!(sidebar_project_root(&linked, &[main.clone()]), canonical_main);
+        assert_eq!(
+            sidebar_project_root(&linked, &[main.clone()]),
+            canonical_main
+        );
         assert_eq!(
             sidebar_project_root(&linked, &[main, linked.clone()]),
             canonical_main
@@ -925,9 +941,15 @@ mod tests {
         assert!(take_pending_project_roots().contains(&folder));
         // The pass names it; a change asks for a re-sync, the same answer doesn't.
         let named = temp.path().join("main-checkout");
-        assert!(remember_project_roots(vec![(folder.clone(), named.clone())]));
+        assert!(remember_project_roots(vec![(
+            folder.clone(),
+            named.clone()
+        )]));
         assert_eq!(known_sidebar_project_root(&folder), named);
-        assert!(!remember_project_roots(vec![(folder.clone(), named.clone())]));
+        assert!(!remember_project_roots(vec![(
+            folder.clone(),
+            named.clone()
+        )]));
         assert!(!take_pending_project_roots().contains(&folder));
     }
 

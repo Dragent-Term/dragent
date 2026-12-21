@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use warpui::elements::{
-    ConstrainedBox, Container, CrossAxisAlignment, Element, Expanded, Flex, OffsetPositioning, ParentElement, Stack,
-    Text,
+    ConstrainedBox, Container, CrossAxisAlignment, Element, Expanded, Flex, OffsetPositioning,
+    ParentElement, Stack, Text,
 };
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::{EntityId, ViewContext};
@@ -46,7 +46,12 @@ pub(crate) struct UpdateNotice {
 impl UpdateNotice {
     pub(crate) fn from_outcome(outcome: &CheckOutcome, id: u64) -> Option<Self> {
         let (title, detail) = outcome.words()?;
-        Some(Self { title, detail, tone: outcome.tone(), id })
+        Some(Self {
+            title,
+            detail,
+            tone: outcome.tone(),
+            id,
+        })
     }
 }
 
@@ -62,7 +67,11 @@ impl WorkspaceView {
             self.app_update_generation = generation;
             ctx.notify();
         }
-        let tick = if moving { ANIMATING_TICK_MS } else { RESTING_TICK_MS };
+        let tick = if moving {
+            ANIMATING_TICK_MS
+        } else {
+            RESTING_TICK_MS
+        };
         ctx.spawn(
             warpui::r#async::Timer::after(std::time::Duration::from_millis(tick)),
             |view, _, ctx| view.watch_app_updates(ctx),
@@ -90,33 +99,48 @@ impl WorkspaceView {
                 }
             }
             UpdateState::Error(_) => crate::autoupdate::request_check(),
-            UpdateState::Checking | UpdateState::Downloading { .. } | UpdateState::Installing(_) => {}
+            UpdateState::Checking
+            | UpdateState::Downloading { .. }
+            | UpdateState::Installing(_) => {}
             UpdateState::Idle | UpdateState::Updated(_) => {
                 #[cfg(not(target_family = "wasm"))]
-                ctx.spawn(crate::autoupdate::check_interactive(), |view, outcome, ctx| {
-                    if let Ok(outcome) = outcome {
-                        view.show_update_notice(&outcome, ctx);
-                    }
-                    ctx.notify();
-                });
+                ctx.spawn(
+                    crate::autoupdate::check_interactive(),
+                    |view, outcome, ctx| {
+                        if let Ok(outcome) = outcome {
+                            view.show_update_notice(&outcome, ctx);
+                        }
+                        ctx.notify();
+                    },
+                );
             }
         }
         ctx.notify();
     }
 
     fn show_update_notice(&mut self, outcome: &CheckOutcome, ctx: &mut ViewContext<Self>) {
-        let id = self.update_notice.as_ref().map_or(1, |notice| notice.id + 1);
+        let id = self
+            .update_notice
+            .as_ref()
+            .map_or(1, |notice| notice.id + 1);
         let Some(notice) = UpdateNotice::from_outcome(outcome, id) else {
             return;
         };
         self.update_notice = Some(notice);
         ctx.notify();
-        ctx.spawn(warpui::r#async::Timer::after(NOTICE_SHOWN), move |view, _, ctx| {
-            if view.update_notice.as_ref().is_some_and(|notice| notice.id == id) {
-                view.update_notice = None;
-                ctx.notify();
-            }
-        });
+        ctx.spawn(
+            warpui::r#async::Timer::after(NOTICE_SHOWN),
+            move |view, _, ctx| {
+                if view
+                    .update_notice
+                    .as_ref()
+                    .is_some_and(|notice| notice.id == id)
+                {
+                    view.update_notice = None;
+                    ctx.notify();
+                }
+            },
+        );
     }
 
     pub(crate) fn dismiss_update_notice(&mut self, ctx: &mut ViewContext<Self>) {
@@ -137,7 +161,10 @@ impl WorkspaceView {
             self.workspace_view_id,
             &self.new_tab_picker_mouse_states,
         );
-        Stack::new().with_child(root).with_positioned_overlay_child(card, offset).finish()
+        Stack::new()
+            .with_child(root)
+            .with_positioned_overlay_child(card, offset)
+            .finish()
     }
 }
 
@@ -173,9 +200,17 @@ pub(crate) fn render_update_notice(
     }
     let close_theme = *theme;
     let close = Hoverable::new(
-        states.borrow_mut().entry("update-notice-close".into()).or_default().clone(),
+        states
+            .borrow_mut()
+            .entry("update-notice-close".into())
+            .or_default()
+            .clone(),
         move |hover| {
-            let ink = if hover.is_hovered() { close_theme.main_text() } else { close_theme.disabled_text() };
+            let ink = if hover.is_hovered() {
+                close_theme.main_text()
+            } else {
+                close_theme.disabled_text()
+            };
             Container::new(render_icon(AppIcon::XClose, ink, 12.0))
                 .with_uniform_padding(3.0)
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
@@ -188,7 +223,9 @@ pub(crate) fn render_update_notice(
         },
     )
     .with_cursor(Cursor::PointingHand)
-    .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, WorkspaceAction::DismissUpdateNotice))
+    .on_click(move |ctx, _, _| {
+        ctx.dispatch_typed_action_for(view_id, WorkspaceAction::DismissUpdateNotice)
+    })
     .finish();
     let card = ConstrainedBox::new(
         Container::new(
@@ -216,7 +253,10 @@ pub(crate) fn render_update_notice(
     )
     .with_width(NOTICE_WIDTH)
     .finish();
-    (card, super::app_rail::beside_rail_button(super::org_menu::HELP_MENU_TAG))
+    (
+        card,
+        super::app_rail::beside_rail_button(super::org_menu::HELP_MENU_TAG),
+    )
 }
 
 #[cfg(test)]
@@ -225,12 +265,16 @@ mod tests {
 
     #[test]
     fn a_found_update_needs_no_notice_the_rail_shows_it() {
-        assert_eq!(UpdateNotice::from_outcome(&CheckOutcome::Found("1.2.0".into()), 1), None);
+        assert_eq!(
+            UpdateNotice::from_outcome(&CheckOutcome::Found("1.2.0".into()), 1),
+            None
+        );
     }
 
     #[test]
     fn up_to_date_says_so_with_the_version() {
-        let notice = UpdateNotice::from_outcome(&CheckOutcome::UpToDate("0.4.0".into()), 3).unwrap();
+        let notice =
+            UpdateNotice::from_outcome(&CheckOutcome::UpToDate("0.4.0".into()), 3).unwrap();
         assert_eq!(notice.title, "You're up to date!");
         assert_eq!(notice.detail, "Version 0.4.0 is the latest version.");
         assert_eq!(notice.tone, NoticeTone::Good);

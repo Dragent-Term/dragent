@@ -250,8 +250,11 @@ pub fn save_palettes(palettes: &[SavedPalette]) -> Result<Vec<String>, String> {
                 id
             }
         };
-        std::fs::write(theme_path(&id), Theme::theme_file(&palette.name, &palette.theme))
-            .map_err(|_| "Couldn’t save the theme file.")?;
+        std::fs::write(
+            theme_path(&id),
+            Theme::theme_file(&palette.name, &palette.theme),
+        )
+        .map_err(|_| "Couldn’t save the theme file.")?;
         written.push(id);
     }
     Theme::reload_themes();
@@ -280,7 +283,12 @@ pub fn export_text(info: &ThemeInfo) -> String {
         }
     }
     let mut theme = info.theme;
-    theme.background = ColorU::new(theme.background.r, theme.background.g, theme.background.b, 255);
+    theme.background = ColorU::new(
+        theme.background.r,
+        theme.background.g,
+        theme.background.b,
+        255,
+    );
     Theme::theme_file(&info.name, &theme)
 }
 
@@ -314,8 +322,15 @@ pub fn parse_import(text: &str, fallback: &str) -> Result<ImportedTheme, String>
         return Err("That theme is too large (512 KB max).".to_string());
     }
     if let Some((name, theme)) = Theme::parse_theme_file(text) {
-        let name = if name.trim().is_empty() { fallback.to_string() } else { name };
-        return Ok(ImportedTheme { name: tidy_name(&name), theme: opaque(theme) });
+        let name = if name.trim().is_empty() {
+            fallback.to_string()
+        } else {
+            name
+        };
+        return Ok(ImportedTheme {
+            name: tidy_name(&name),
+            theme: opaque(theme),
+        });
     }
     if let Some(imported) = parse_vscode(text, fallback) {
         return Ok(imported);
@@ -333,7 +348,12 @@ fn tidy_name(name: &str) -> String {
 }
 
 fn opaque(mut theme: Theme) -> Theme {
-    theme.background = ColorU::new(theme.background.r, theme.background.g, theme.background.b, 255);
+    theme.background = ColorU::new(
+        theme.background.r,
+        theme.background.g,
+        theme.background.b,
+        255,
+    );
     theme
 }
 
@@ -422,7 +442,11 @@ fn parse_vscode(text: &str, fallback: &str) -> Option<ImportedTheme> {
             .find_map(|key| colors.get(*key).and_then(|v| v.as_str()))
             .and_then(crate::theme::parse_hex_color)
     };
-    let background = color(&["editor.background", "terminal.background", "sideBar.background"])?;
+    let background = color(&[
+        "editor.background",
+        "terminal.background",
+        "sideBar.background",
+    ])?;
     let is_dark = match json.get("type").and_then(|v| v.as_str()) {
         Some(kind) if kind.contains("light") => false,
         Some(kind) if kind.contains("dark") => true,
@@ -437,7 +461,11 @@ fn parse_vscode(text: &str, fallback: &str) -> Option<ImportedTheme> {
         "textLink.foreground",
         "progressBar.background",
     ])
-    .unwrap_or(if is_dark { Theme::dark().accent } else { Theme::light().accent });
+    .unwrap_or(if is_dark {
+        Theme::dark().accent
+    } else {
+        Theme::light().accent
+    });
     let mut theme = Theme::from_seed(
         crate::theme::PREVIEW_THEME_ID,
         background,
@@ -446,7 +474,9 @@ fn parse_vscode(text: &str, fallback: &str) -> Option<ImportedTheme> {
         is_dark,
         Theme::baseline_contrast(is_dark),
     );
-    let names = ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"];
+    let names = [
+        "Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White",
+    ];
     for (i, name) in names.iter().enumerate() {
         if let Some(c) = color(&[&format!("terminal.ansi{name}")]) {
             theme.ansi_normal[i] = c;
@@ -460,7 +490,10 @@ fn parse_vscode(text: &str, fallback: &str) -> Option<ImportedTheme> {
         .or_else(|| json.get("displayName"))
         .and_then(|v| v.as_str())
         .unwrap_or(fallback);
-    Some(ImportedTheme { name: tidy_name(name), theme })
+    Some(ImportedTheme {
+        name: tidy_name(name),
+        theme,
+    })
 }
 
 // ── Colour helpers for the editor ───────────────────────────────────────────
@@ -473,7 +506,12 @@ pub fn luminance(color: ColorU) -> f32 {
 /// `from` moved toward `to` by `amount` (0..1).
 pub fn mix(from: ColorU, to: ColorU, amount: f32) -> ColorU {
     let channel = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * amount).round() as u8;
-    ColorU::new(channel(from.r, to.r), channel(from.g, to.g), channel(from.b, to.b), 255)
+    ColorU::new(
+        channel(from.r, to.r),
+        channel(from.g, to.g),
+        channel(from.b, to.b),
+        255,
+    )
 }
 
 /// The ink a background gets when only background and accent are chosen:
@@ -546,7 +584,10 @@ mod tests {
         assert_eq!(first.label, DEFAULT_FAMILY_LABEL);
         assert_eq!(first.light.map(|info| info.id), Some("light"));
         assert_eq!(first.dark.map(|info| info.id), Some("dark"));
-        let gruvbox = cards.iter().find(|card| card.label == "Gruvbox").expect("gruvbox pair");
+        let gruvbox = cards
+            .iter()
+            .find(|card| card.label == "Gruvbox")
+            .expect("gruvbox pair");
         assert!(gruvbox.light.is_some() && gruvbox.dark.is_some());
         // Every theme is on exactly one card.
         let listed: usize = cards.iter().map(|card| card.members().count()).sum();
@@ -571,15 +612,27 @@ mod tests {
         let themes = Theme::all_infos();
         assert_eq!(unique_id(themes, "dark", None), "dark_2");
         assert_eq!(unique_id(themes, "dark", Some("dark")), "dark");
-        assert_eq!(unique_id(themes, "brand_new_theme", None), "brand_new_theme");
+        assert_eq!(
+            unique_id(themes, "brand_new_theme", None),
+            "brand_new_theme"
+        );
     }
 
     #[test]
     fn hex_colours_parse_in_every_short_form() {
         use crate::theme::parse_hex_color;
-        assert_eq!(parse_hex_color("#fff"), Some(ColorU::new(255, 255, 255, 255)));
-        assert_eq!(parse_hex_color("0d1117"), Some(ColorU::new(13, 17, 23, 255)));
-        assert_eq!(parse_hex_color("#0d1117ff"), Some(ColorU::new(13, 17, 23, 255)));
+        assert_eq!(
+            parse_hex_color("#fff"),
+            Some(ColorU::new(255, 255, 255, 255))
+        );
+        assert_eq!(
+            parse_hex_color("0d1117"),
+            Some(ColorU::new(13, 17, 23, 255))
+        );
+        assert_eq!(
+            parse_hex_color("#0d1117ff"),
+            Some(ColorU::new(13, 17, 23, 255))
+        );
         assert_eq!(parse_hex_color("#12"), None);
         assert_eq!(parse_hex_color("zzzzzz"), None);
     }

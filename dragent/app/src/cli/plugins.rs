@@ -71,7 +71,11 @@ pub fn run(args: &[String]) -> Result<String, String> {
             ))
         }
     };
-    Ok(if json_out { pretty(value) } else { text(&value) })
+    Ok(if json_out {
+        pretty(value)
+    } else {
+        text(&value)
+    })
 }
 
 fn invalid(code: &str, message: impl Into<String>) -> String {
@@ -86,7 +90,10 @@ pub(crate) fn store() -> PathBuf {
 
 /// Where agents (Dragent's and others) find shared skills.
 fn skills_root() -> PathBuf {
-    dirs::home_dir().unwrap_or_default().join(".agents").join("skills")
+    dirs::home_dir()
+        .unwrap_or_default()
+        .join(".agents")
+        .join("skills")
 }
 
 /// Place a plugin's skills where agents find them. A Dev build never writes
@@ -112,9 +119,13 @@ fn load() -> Result<Record, String> {
 
 fn installed<'a>(record: &'a Record, id: &str) -> Result<&'a InstalledPlugin, String> {
     record.get(id).ok_or_else(|| {
-        Failure::new(Status::InvalidTarget, "not_installed", format!("No plugin “{id}” is installed."))
-            .next("`dragent plugins list` shows what's installed.")
-            .encode()
+        Failure::new(
+            Status::InvalidTarget,
+            "not_installed",
+            format!("No plugin “{id}” is installed."),
+        )
+        .next("`dragent plugins list` shows what's installed.")
+        .encode()
     })
 }
 
@@ -195,9 +206,13 @@ fn fetch(source: &str, reference: Option<&str>) -> Result<Fetched, String> {
             scratch: Some(scratch.clone()),
         };
         git(&scratch, &args).map_err(|error| {
-            Failure::new(Status::Unavailable, "fetch_failed", format!("Couldn't get {source}: {error}"))
-                .next("Check the address (and --ref), and that git can reach it.")
-                .encode()
+            Failure::new(
+                Status::Unavailable,
+                "fetch_failed",
+                format!("Couldn't get {source}: {error}"),
+            )
+            .next("Check the address (and --ref), and that git can reach it.")
+            .encode()
         })?;
         fetched.source.commit = git(&fetched.dir, &["rev-parse", "HEAD"]).ok();
         return Ok(fetched);
@@ -206,7 +221,10 @@ fn fetch(source: &str, reference: Option<&str>) -> Result<Fetched, String> {
     if !dir.is_dir() {
         return Err(invalid(
             "no_such_source",
-            format!("{} isn't a folder or a git repository address.", dir.display()),
+            format!(
+                "{} isn't a folder or a git repository address.",
+                dir.display()
+            ),
         ));
     }
     let dir = dir.canonicalize().unwrap_or(dir);
@@ -224,7 +242,9 @@ fn fetch(source: &str, reference: Option<&str>) -> Result<Fetched, String> {
 fn read_package(fetched: &Fetched) -> Result<(Manifest, Inspection), String> {
     let refuse = |error: String| {
         Failure::new(Status::InvalidInput, "invalid_package", error)
-            .next("Fix the package's dragent-plugin.json (or ask its author); nothing was installed.")
+            .next(
+                "Fix the package's dragent-plugin.json (or ask its author); nothing was installed.",
+            )
             .encode()
     };
     let manifest = Manifest::read(&fetched.dir).map_err(refuse)?;
@@ -237,7 +257,10 @@ fn read_package(fetched: &Fetched) -> Result<(Manifest, Inspection), String> {
 /// Entries for `planned`, keeping what the person set on existing ones
 /// (credentials, on/off) unless what a server runs changed: then it's off
 /// and its approval goes (the second list).
-fn entries_for(planned: &[Planned], existing: &[McpServerEntry]) -> (Vec<McpServerEntry>, Vec<String>) {
+fn entries_for(
+    planned: &[Planned],
+    existing: &[McpServerEntry],
+) -> (Vec<McpServerEntry>, Vec<String>) {
     let mut entries = Vec::new();
     let mut revoke = Vec::new();
     for plan in planned {
@@ -260,7 +283,10 @@ fn entries_for(planned: &[Planned], existing: &[McpServerEntry]) -> (Vec<McpServ
                     .and_then(|old| old.env.get(key))
                     .filter(|value| !value.is_empty())
                     .cloned();
-                (key.clone(), kept.unwrap_or_else(|| default.clone().unwrap_or_default()))
+                (
+                    key.clone(),
+                    kept.unwrap_or_else(|| default.clone().unwrap_or_default()),
+                )
             })
             .collect();
         entries.push(McpServerEntry {
@@ -275,7 +301,9 @@ fn entries_for(planned: &[Planned], existing: &[McpServerEntry]) -> (Vec<McpServ
             token_url: old.and_then(|old| old.token_url.clone()),
             oauth_scope: old.and_then(|old| old.oauth_scope.clone()),
             sync_agents: old.map(|old| old.sync_agents.clone()).unwrap_or_default(),
-            disabled_tools: old.map(|old| old.disabled_tools.clone()).unwrap_or_default(),
+            disabled_tools: old
+                .map(|old| old.disabled_tools.clone())
+                .unwrap_or_default(),
         });
     }
     (entries, revoke)
@@ -295,8 +323,12 @@ fn revoke_offline(names: &[String]) -> Result<(), String> {
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Ok(());
     };
-    let mut value: Value = serde_json::from_str(&text)
-        .map_err(|_| format!("{} isn't readable, so approvals weren't withdrawn", path.display()))?;
+    let mut value: Value = serde_json::from_str(&text).map_err(|_| {
+        format!(
+            "{} isn't readable, so approvals weren't withdrawn",
+            path.display()
+        )
+    })?;
     if let Some(consents) = value
         .get_mut("plugin")
         .and_then(|plugin| plugin.get_mut("consents"))
@@ -311,12 +343,23 @@ fn revoke_offline(names: &[String]) -> Result<(), String> {
 }
 
 /// Apply server entry changes: through the open app, or in its files.
-fn apply(upsert: Vec<McpServerEntry>, remove: Vec<String>, revoke: Vec<String>) -> Result<(), String> {
+fn apply(
+    upsert: Vec<McpServerEntry>,
+    remove: Vec<String>,
+    revoke: Vec<String>,
+) -> Result<(), String> {
     if upsert.is_empty() && remove.is_empty() && revoke.is_empty() {
         return Ok(());
     }
     if instance::app_running() {
-        ask_app(requests::Request::PluginServers { upsert, remove, revoke }, false)?;
+        ask_app(
+            requests::Request::PluginServers {
+                upsert,
+                remove,
+                revoke,
+            },
+            false,
+        )?;
         return Ok(());
     }
     let mut entries = current_entries();
@@ -373,7 +416,11 @@ fn inspect(flags: &Flags) -> Result<Value, String> {
     let (manifest, inspection) = read_package(&fetched)?;
     let record = load()?;
     let servers_taken = if record.get(&manifest.id).is_none() {
-        names_taken(&servers::plan(&manifest, &fetched.dir, &["default".to_string()]))
+        names_taken(&servers::plan(
+            &manifest,
+            &fetched.dir,
+            &["default".to_string()],
+        ))
     } else {
         Vec::new()
     };
@@ -410,11 +457,18 @@ fn install(flags: &Flags) -> Result<Value, String> {
             "already_installed",
             format!("{} is already installed.", manifest.id),
         )
-        .next(format!("`dragent plugins update {}` brings a new version.", manifest.id))
+        .next(format!(
+            "`dragent plugins update {}` brings a new version.",
+            manifest.id
+        ))
         .encode());
     }
     let accounts = vec!["default".to_string()];
-    refuse_taken(&names_taken(&servers::plan(&manifest, &fetched.dir, &accounts)))?;
+    refuse_taken(&names_taken(&servers::plan(
+        &manifest,
+        &fetched.dir,
+        &accounts,
+    )))?;
     let path = package::copy_into(&store(), &fetched.dir, &manifest)?;
     let (owned, skill_report) = provision_shared_skills(
         &skills_root(),
@@ -439,7 +493,9 @@ fn install(flags: &Flags) -> Result<Value, String> {
     };
     let applied = apply(entries, Vec::new(), Vec::new());
     if let Err(error) = &applied {
-        plugin.unfinished.push(format!("servers not added: {error}"));
+        plugin
+            .unfinished
+            .push(format!("servers not added: {error}"));
     }
     record.put(plugin);
     record.save(&store())?;
@@ -496,7 +552,9 @@ fn list() -> Result<Value, String> {
 fn server_states(names: &[String]) -> Vec<Value> {
     if instance::app_running() {
         if let Some(rows) = ask_app_within(
-            requests::Request::PluginServerStatus { names: names.to_vec() },
+            requests::Request::PluginServerStatus {
+                names: names.to_vec(),
+            },
             Some(std::time::Duration::from_secs(10)),
         )
         .ok()
@@ -537,7 +595,10 @@ fn server_states(names: &[String]) -> Vec<Value> {
 fn next_step(state: &Value) -> &'static str {
     if state["configured"] != true {
         "not_configured"
-    } else if state["missing_settings"].as_array().is_some_and(|missing| !missing.is_empty()) {
+    } else if state["missing_settings"]
+        .as_array()
+        .is_some_and(|missing| !missing.is_empty())
+    {
         "needs_settings"
     } else if state["on"] != true {
         "off"
@@ -612,7 +673,11 @@ fn status(id: Option<&str>) -> Result<Value, String> {
     let record = load()?;
     match id {
         Some(id) => Ok(plugin_status(installed(&record, id)?)),
-        None => Ok(json!(record.plugins.iter().map(plugin_status).collect::<Vec<_>>())),
+        None => Ok(json!(record
+            .plugins
+            .iter()
+            .map(plugin_status)
+            .collect::<Vec<_>>())),
     }
 }
 
@@ -621,34 +686,52 @@ fn check(flags: &Flags) -> Result<Value, String> {
     let record = load()?;
     let plugin = installed(&record, &id)?;
     let manifest = Manifest::read(&plugin.path)?;
-    let tool = flags
-        .value("tool")
-        .ok_or_else(|| invalid("missing_argument", "name the tool to call with --tool (pick one that only reads)"))?;
+    let tool = flags.value("tool").ok_or_else(|| {
+        invalid(
+            "missing_argument",
+            "name the tool to call with --tool (pick one that only reads)",
+        )
+    })?;
     let server = match flags.value("server") {
         Some(server) => server.to_string(),
-        None if manifest.servers.len() == 1 => manifest.servers.keys().next().cloned().unwrap_or_default(),
+        None if manifest.servers.len() == 1 => {
+            manifest.servers.keys().next().cloned().unwrap_or_default()
+        }
         None => {
             return Err(invalid(
                 "missing_argument",
                 format!(
                     "{id} has several servers: name one with --server ({})",
-                    manifest.servers.keys().cloned().collect::<Vec<_>>().join(", ")
+                    manifest
+                        .servers
+                        .keys()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
             ))
         }
     };
     let account = flags.value("account").unwrap_or("default");
     if !plugin.accounts.iter().any(|known| known == account) {
-        return Err(invalid("unknown_account", format!("{id} has no account “{account}”.")));
+        return Err(invalid(
+            "unknown_account",
+            format!("{id} has no account “{account}”."),
+        ));
     }
     let arguments: Value = match flags.value("args") {
-        Some(text) => serde_json::from_str(text).map_err(|_| invalid("invalid_args", "--args takes a JSON object"))?,
+        Some(text) => serde_json::from_str(text)
+            .map_err(|_| invalid("invalid_args", "--args takes a JSON object"))?,
         None => json!({}),
     };
     if !instance::app_running() {
-        return Err(Failure::new(Status::Unavailable, "app_not_open", "Calling a tool needs Dragent open: it runs the servers.")
-            .next("Ask the person to open Dragent.")
-            .encode());
+        return Err(Failure::new(
+            Status::Unavailable,
+            "app_not_open",
+            "Calling a tool needs Dragent open: it runs the servers.",
+        )
+        .next("Ask the person to open Dragent.")
+        .encode());
     }
     let entry = servers::entry_name(&id, &server, account);
     let response = ask_app_within(
@@ -659,7 +742,14 @@ fn check(flags: &Flags) -> Result<Value, String> {
         },
         Some(std::time::Duration::from_secs(60)),
     )?
-    .ok_or_else(|| Failure::new(Status::Timeout, "no_answer", "The tool didn't answer within a minute.").encode())?;
+    .ok_or_else(|| {
+        Failure::new(
+            Status::Timeout,
+            "no_answer",
+            "The tool didn't answer within a minute.",
+        )
+        .encode()
+    })?;
     let data = response.data.unwrap_or_default();
     let failed = data["failed"].as_bool().unwrap_or(true);
     Ok(json!({
@@ -724,14 +814,20 @@ fn update(flags: &Flags) -> Result<Value, String> {
     plugin.skills = owned;
     plugin.unfinished.clear();
     if let Err(error) = &applied {
-        plugin.unfinished.push(format!("servers not updated: {error}"));
+        plugin
+            .unfinished
+            .push(format!("servers not updated: {error}"));
     }
     record.put(plugin);
     record.save(&store())?;
     applied.map_err(|error| {
-        Failure::new(Status::Partial, "servers_not_updated", format!("{id} is updated but its servers weren't: {error}"))
-            .next("`dragent plugins sync` tries again.")
-            .encode()
+        Failure::new(
+            Status::Partial,
+            "servers_not_updated",
+            format!("{id} is updated but its servers weren't: {error}"),
+        )
+        .next("`dragent plugins sync` tries again.")
+        .encode()
     })?;
     Ok(json!({
         "updated": id,
@@ -794,14 +890,27 @@ fn accounts(flags: &Flags) -> Result<Value, String> {
     let action = flags.argument(0).unwrap_or_default().to_string();
     let id = flags
         .argument(1)
-        .ok_or_else(|| invalid("missing_argument", "usage: dragent plugins accounts add|remove ID NAME"))?
+        .ok_or_else(|| {
+            invalid(
+                "missing_argument",
+                "usage: dragent plugins accounts add|remove ID NAME",
+            )
+        })?
         .to_string();
     let account = flags
         .argument(2)
-        .ok_or_else(|| invalid("missing_argument", "usage: dragent plugins accounts add|remove ID NAME"))?
+        .ok_or_else(|| {
+            invalid(
+                "missing_argument",
+                "usage: dragent plugins accounts add|remove ID NAME",
+            )
+        })?
         .to_string();
     if !servers::valid_account(&account) {
-        return Err(invalid("invalid_account", "an account name is 1–20 lowercase letters, digits and hyphens"));
+        return Err(invalid(
+            "invalid_account",
+            "an account name is 1–20 lowercase letters, digits and hyphens",
+        ));
     }
     let mut record = load()?;
     let mut plugin = installed(&record, &id)?.clone();
@@ -810,7 +919,10 @@ fn accounts(flags: &Flags) -> Result<Value, String> {
     match action.as_str() {
         "add" => {
             if plugin.accounts.contains(&account) {
-                return Err(invalid("account_exists", format!("{id} already has the account {account}")));
+                return Err(invalid(
+                    "account_exists",
+                    format!("{id} already has the account {account}"),
+                ));
             }
             refuse_taken(&names_taken(&planned))?;
             let (entries, _) = entries_for(&planned, &current_entries());
@@ -819,15 +931,30 @@ fn accounts(flags: &Flags) -> Result<Value, String> {
         }
         "remove" => {
             if account == "default" {
-                return Err(invalid("default_account", "the default account goes with the plugin (`dragent plugins remove`)"));
+                return Err(invalid(
+                    "default_account",
+                    "the default account goes with the plugin (`dragent plugins remove`)",
+                ));
             }
             if !plugin.accounts.contains(&account) {
-                return Err(invalid("unknown_account", format!("{id} has no account {account}")));
+                return Err(invalid(
+                    "unknown_account",
+                    format!("{id} has no account {account}"),
+                ));
             }
-            apply(Vec::new(), planned.iter().map(|plan| plan.entry.clone()).collect(), Vec::new())?;
+            apply(
+                Vec::new(),
+                planned.iter().map(|plan| plan.entry.clone()).collect(),
+                Vec::new(),
+            )?;
             plugin.accounts.retain(|known| known != &account);
         }
-        _ => return Err(invalid("unknown_command", "usage: dragent plugins accounts add|remove ID NAME")),
+        _ => {
+            return Err(invalid(
+                "unknown_command",
+                "usage: dragent plugins accounts add|remove ID NAME",
+            ))
+        }
     }
     record.put(plugin);
     record.save(&store())?;
@@ -852,7 +979,10 @@ fn remove(flags: &Flags) -> Result<Value, String> {
     let entries = plugin.server_entries();
     let mut unfinished = Vec::new();
     if let Err(error) = apply(Vec::new(), entries.clone(), Vec::new()) {
-        unfinished.push(format!("server entries not removed ({}): {error}", entries.join(", ")));
+        unfinished.push(format!(
+            "server entries not removed ({}): {error}",
+            entries.join(", ")
+        ));
     }
     if let Err(error) = std::fs::remove_dir_all(store().join("packages").join(&id)) {
         if error.kind() != std::io::ErrorKind::NotFound {
@@ -952,7 +1082,9 @@ mod tests {
             command: command.into(),
             transport: McpTransport::Stdio,
             args: vec!["--stdio".into()],
-            env: [("ACME_TOKEN".to_string(), token.to_string())].into_iter().collect(),
+            env: [("ACME_TOKEN".to_string(), token.to_string())]
+                .into_iter()
+                .collect(),
             enabled,
             bearer_token: None,
             auth_url: None,
@@ -971,7 +1103,10 @@ mod tests {
             transport: Transport::Stdio,
             command: command.into(),
             args: vec!["--stdio".into()],
-            env: vec![("ACME_TOKEN".into(), None, true), ("ACME_SITE".into(), Some("acme.example".into()), false)],
+            env: vec![
+                ("ACME_TOKEN".into(), None, true),
+                ("ACME_SITE".into(), Some("acme.example".into()), false),
+            ],
         }
     }
 
@@ -984,7 +1119,12 @@ mod tests {
         assert_eq!(entries[0].env["ACME_TOKEN"], "");
 
         // The person filled the secret and turned it on; same program: kept.
-        let existing = [entry("acme-tickets-tickets", "/p/1/bin/server", true, "s3cret")];
+        let existing = [entry(
+            "acme-tickets-tickets",
+            "/p/1/bin/server",
+            true,
+            "s3cret",
+        )];
         let (entries, revoke) = entries_for(&[planned("/p/1/bin/server")], &existing);
         assert!(entries[0].enabled && revoke.is_empty());
         assert_eq!(entries[0].env["ACME_TOKEN"], "s3cret");
@@ -999,16 +1139,41 @@ mod tests {
 
     #[test]
     fn a_server_says_its_next_step() {
-        let state = |configured: bool, missing: &[&str], on: bool, approved: bool, connected: Value| {
+        let state = |configured: bool,
+                     missing: &[&str],
+                     on: bool,
+                     approved: bool,
+                     connected: Value| {
             json!({"configured": configured, "missing_settings": missing, "on": on, "approved": approved, "connected": connected})
         };
-        assert_eq!(next_step(&state(false, &[], false, false, Value::Null)), "not_configured");
-        assert_eq!(next_step(&state(true, &["ACME_TOKEN"], false, false, Value::Null)), "needs_settings");
-        assert_eq!(next_step(&state(true, &[], false, false, Value::Null)), "off");
-        assert_eq!(next_step(&state(true, &[], true, false, Value::Null)), "not_approved");
-        assert_eq!(next_step(&state(true, &[], true, true, json!(false))), "not_connected");
-        assert_eq!(next_step(&state(true, &[], true, true, json!(true))), "ready");
-        assert_eq!(next_step(&state(true, &[], true, true, Value::Null)), "unknown");
+        assert_eq!(
+            next_step(&state(false, &[], false, false, Value::Null)),
+            "not_configured"
+        );
+        assert_eq!(
+            next_step(&state(true, &["ACME_TOKEN"], false, false, Value::Null)),
+            "needs_settings"
+        );
+        assert_eq!(
+            next_step(&state(true, &[], false, false, Value::Null)),
+            "off"
+        );
+        assert_eq!(
+            next_step(&state(true, &[], true, false, Value::Null)),
+            "not_approved"
+        );
+        assert_eq!(
+            next_step(&state(true, &[], true, true, json!(false))),
+            "not_connected"
+        );
+        assert_eq!(
+            next_step(&state(true, &[], true, true, json!(true))),
+            "ready"
+        );
+        assert_eq!(
+            next_step(&state(true, &[], true, true, Value::Null)),
+            "unknown"
+        );
     }
 
     #[test]

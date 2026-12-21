@@ -8,12 +8,12 @@ use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 use uuid::Uuid;
 
+use super::layout::save_session_snapshot;
 use crate::schema::{agent_blocks, blocks, pane_nodes, tabs, terminal_panes};
 use crate::types::{
     PersistedAgentBlock, SerializedPaneLayout, SerializedSession, SerializedSplitDirection,
     SerializedTab, WindowChrome,
 };
-use super::layout::save_session_snapshot;
 
 pub fn save_block(
     conn: &mut SqliteConnection,

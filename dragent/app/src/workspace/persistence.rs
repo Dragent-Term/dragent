@@ -1,11 +1,11 @@
 //! Session persistence — SQLite via `dragent_persistence` (async writer thread writer thread).
 
 pub use dragent_persistence::{
-    PersistedAgentBlock, PersistedBlock, PersistedColor, PersistedColoredLine,
-    PersistedRunStatus, PersistedSession, PersistedTextSpan, RestoredAgentBlockLists,
-    RestoredBlockLists, SerializedDockedTerminal, SerializedDocumentSession,
-    SerializedHostTerminalBinding, SerializedSession, SerializedTab,
-    SerializedWorkspaceTab, SerializedWorkspaceTabWorkItem, WindowChrome, WriterHandles,
+    PersistedAgentBlock, PersistedBlock, PersistedColor, PersistedColoredLine, PersistedRunStatus,
+    PersistedSession, PersistedTextSpan, RestoredAgentBlockLists, RestoredBlockLists,
+    SerializedDockedTerminal, SerializedDocumentSession, SerializedHostTerminalBinding,
+    SerializedSession, SerializedTab, SerializedWorkspaceTab, SerializedWorkspaceTabWorkItem,
+    WindowChrome, WriterHandles,
 };
 
 use std::sync::Arc;
@@ -14,12 +14,10 @@ use web_time::{SystemTime, UNIX_EPOCH};
 // Matches `Block::created_at` (std on native, browser clock on wasm).
 use web_time::Instant;
 
-use crate::console::escape_parse::{
-    SemanticHyperlink, SemanticLine, SemanticSpan,
-};
+use crate::console::escape_parse::{SemanticHyperlink, SemanticLine, SemanticSpan};
 use crate::terminal::model::block::{Block, BlockStatus};
-use dragent_viewer::terminal::model::finished_rows::FinishedRows;
 use dragent_terminal::Color as TermColor;
+use dragent_viewer::terminal::model::finished_rows::FinishedRows;
 
 pub fn persist_snapshot(writer: &WriterHandles, session: SerializedSession) {
     writer.snapshot(session);
@@ -99,16 +97,13 @@ pub fn persisted_block_to_block(block: PersistedBlock, id: usize) -> Block {
         bookmarked: block.bookmarked,
         finished: {
             let persisted_lines = block.lines;
-            let semantic_fallback = persisted_lines
-                .first()
-                .is_some_and(|l| l.semantic_fallback);
-            let mut semantic: Vec<SemanticLine> =
-                crate::console::escape_parse::join_soft_wrapped(
-                    persisted_lines
-                        .into_iter()
-                        .map(persisted_line_to_semantic)
-                        .collect(),
-                );
+            let semantic_fallback = persisted_lines.first().is_some_and(|l| l.semantic_fallback);
+            let mut semantic: Vec<SemanticLine> = crate::console::escape_parse::join_soft_wrapped(
+                persisted_lines
+                    .into_iter()
+                    .map(persisted_line_to_semantic)
+                    .collect(),
+            );
             let max = crate::terminal::model::COMPLETED_BLOCK_MAX_LINES;
             let start = semantic.len().saturating_sub(max);
             if start > 0 {
@@ -161,9 +156,8 @@ fn term_to_persisted(color: TermColor) -> PersistedColor {
 fn persisted_to_term(color: PersistedColor) -> TermColor {
     match color {
         PersistedColor::Default => TermColor::Default,
-        PersistedColor::Named(i) => {
-            dragent_terminal::NamedColor::from_index(i).map_or(TermColor::Indexed(i), TermColor::Named)
-        }
+        PersistedColor::Named(i) => dragent_terminal::NamedColor::from_index(i)
+            .map_or(TermColor::Indexed(i), TermColor::Named),
         PersistedColor::Indexed(i) => TermColor::Indexed(i),
         PersistedColor::Rgb(r, g, b) => TermColor::Rgb(r, g, b),
     }
@@ -204,9 +198,8 @@ fn semantic_line_to_persisted(
 }
 
 fn persisted_line_to_semantic(line: PersistedColoredLine) -> SemanticLine {
-    let legacy = |c: Option<[u8; 4]>| {
-        c.map_or(TermColor::Default, |[r, g, b, _]| TermColor::Rgb(r, g, b))
-    };
+    let legacy =
+        |c: Option<[u8; 4]>| c.map_or(TermColor::Default, |[r, g, b, _]| TermColor::Rgb(r, g, b));
     SemanticLine {
         wrapped: line.wrapped,
         spans: line
@@ -234,9 +227,9 @@ fn persisted_line_to_semantic(line: PersistedColoredLine) -> SemanticLine {
                         fg: legacy(s.color),
                         bg: TermColor::Default,
                         flags: 0,
-                        underline_color: s.underline_color.map(|[r, g, b, _]| {
-                            TermColor::Rgb(r, g, b)
-                        }),
+                        underline_color: s
+                            .underline_color
+                            .map(|[r, g, b, _]| TermColor::Rgb(r, g, b)),
                         hyperlink,
                     }
                 }
@@ -328,7 +321,10 @@ mod tests {
 
         let restored = persisted_block_to_block(persisted, 3);
         let semantic = restored.finished.semantic_line(0);
-        assert_eq!(semantic.spans[0].fg, TermColor::Named(dragent_terminal::NamedColor::Blue));
+        assert_eq!(
+            semantic.spans[0].fg,
+            TermColor::Named(dragent_terminal::NamedColor::Blue)
+        );
         assert_eq!(semantic.spans[0].bg, TermColor::Indexed(17));
         assert_eq!(
             semantic.spans[0].flags & dragent_terminal::Flags::BOLD.bits(),

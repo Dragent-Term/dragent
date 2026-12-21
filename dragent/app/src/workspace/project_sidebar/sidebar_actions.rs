@@ -66,12 +66,22 @@ impl TypedActionView for ProjectSidebarView {
     type Action = SidebarAction;
 
     fn handle_action(&mut self, action: &SidebarAction, ctx: &mut ViewContext<Self>) {
-        if self.handle_diff_comment_sidebar_action(action, ctx) { return; }
+        if self.handle_diff_comment_sidebar_action(action, ctx) {
+            return;
+        }
         match action {
-            SidebarAction::DiffCommentStart { .. } | SidebarAction::DiffCommentExtend { .. }
-            | SidebarAction::DiffCommentFinish | SidebarAction::DiffCommentCancel
-            | SidebarAction::DiffCommentMenu(_) | SidebarAction::DiffCommentPickerMove(_) | SidebarAction::DiffCommentPickerAccept | SidebarAction::DiffCommentPickerDismiss | SidebarAction::DiffCommentClearSearch | SidebarAction::DiffCommentChoose(_)
-            | SidebarAction::DiffCommentPlacement(_) | SidebarAction::DiffCommentSend => {},
+            SidebarAction::DiffCommentStart { .. }
+            | SidebarAction::DiffCommentExtend { .. }
+            | SidebarAction::DiffCommentFinish
+            | SidebarAction::DiffCommentCancel
+            | SidebarAction::DiffCommentMenu(_)
+            | SidebarAction::DiffCommentPickerMove(_)
+            | SidebarAction::DiffCommentPickerAccept
+            | SidebarAction::DiffCommentPickerDismiss
+            | SidebarAction::DiffCommentClearSearch
+            | SidebarAction::DiffCommentChoose(_)
+            | SidebarAction::DiffCommentPlacement(_)
+            | SidebarAction::DiffCommentSend => {}
             SidebarAction::OpenExplorerContextMenu {
                 relative_path,
                 directory,
@@ -195,7 +205,10 @@ impl TypedActionView for ProjectSidebarView {
                 ctx.notify();
                 #[cfg(not(target_family = "wasm"))]
                 let root = self.global_search_context_root.clone().or_else(|| {
-                    Some(self.model.read(ctx, |model, _| model.workspace_root().to_path_buf()))
+                    Some(
+                        self.model
+                            .read(ctx, |model, _| model.workspace_root().to_path_buf()),
+                    )
                 });
                 ctx.spawn(
                     async move {

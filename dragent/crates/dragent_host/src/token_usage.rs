@@ -58,7 +58,12 @@ pub struct Row {
 
 impl Row {
     fn key(&self) -> (String, String, i32, Option<String>) {
-        (self.agent.clone(), self.model.clone(), self.day, self.project.clone())
+        (
+            self.agent.clone(),
+            self.model.clone(),
+            self.day,
+            self.project.clone(),
+        )
     }
     fn add(&mut self, other: &Row) {
         self.input += other.input;
@@ -105,7 +110,9 @@ fn now() -> i64 {
 
 /// Unix seconds from an RFC 3339 timestamp.
 fn parse_time(text: &str) -> Option<i64> {
-    chrono::DateTime::parse_from_rfc3339(text).ok().map(|time| time.timestamp())
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|time| time.timestamp())
 }
 
 fn as_u64(value: Option<&Value>) -> u64 {
@@ -128,7 +135,13 @@ pub struct Price {
 pub fn price(model: &str) -> Option<Price> {
     let model = model.to_ascii_lowercase().replace('.', "-");
     let has = |name: &str| model.contains(name);
-    let price = |input: f64, output: f64, cache_read: f64| Some(Price { input, output, cache_read });
+    let price = |input: f64, output: f64, cache_read: f64| {
+        Some(Price {
+            input,
+            output,
+            cache_read,
+        })
+    };
     if has("fable-5-2") || has("mythos-5-2") {
         price(8.0, 40.0, 0.20)
     } else if has("fable-5-1") || has("mythos-5-1") {
@@ -211,7 +224,9 @@ fn save_cache(cache: &Cache) {
     if std::fs::create_dir_all(folder).is_err() {
         return;
     }
-    let Ok(bytes) = serde_json::to_vec(cache) else { return };
+    let Ok(bytes) = serde_json::to_vec(cache) else {
+        return;
+    };
     let tmp = path.with_extension("tmp");
     if std::fs::write(&tmp, bytes).is_ok() {
         let _ = std::fs::rename(tmp, path);
@@ -220,13 +235,25 @@ fn save_cache(cache: &Cache) {
 
 fn stamp(path: &Path) -> Option<(u64, i64)> {
     let meta = path.metadata().ok()?;
-    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
     Some((meta.len(), modified))
 }
 
 /// Rows for one file: from the cache when it is unchanged, else read.
-fn file_rows(cache: &mut Cache, seen: &mut Vec<String>, path: &Path, read: impl FnOnce(&Path) -> Vec<Row>) -> Vec<Row> {
-    let Some((size, modified)) = stamp(path) else { return Vec::new() };
+fn file_rows(
+    cache: &mut Cache,
+    seen: &mut Vec<String>,
+    path: &Path,
+    read: impl FnOnce(&Path) -> Vec<Row>,
+) -> Vec<Row> {
+    let Some((size, modified)) = stamp(path) else {
+        return Vec::new();
+    };
     let key = path.to_string_lossy().into_owned();
     seen.push(key.clone());
     if let Some(cached) = cache.files.get(&key) {
@@ -235,7 +262,14 @@ fn file_rows(cache: &mut Cache, seen: &mut Vec<String>, path: &Path, read: impl 
         }
     }
     let rows = merged(read(path));
-    cache.files.insert(key, CachedFile { size, modified, rows: rows.clone() });
+    cache.files.insert(
+        key,
+        CachedFile {
+            size,
+            modified,
+            rows: rows.clone(),
+        },
+    );
     rows
 }
 
@@ -246,10 +280,15 @@ fn recent_files(root: &Path, extensions: &[&str], since: i64) -> Vec<PathBuf> {
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let path = entry.path();
-            let Ok(kind) = entry.file_type() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             if kind.is_dir() {
                 stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()).is_some_and(|ext| extensions.contains(&ext))
+            } else if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| extensions.contains(&ext))
                 && stamp(&path).is_some_and(|(_, modified)| modified >= since)
             {
                 files.push(path);
@@ -261,11 +300,17 @@ fn recent_files(root: &Path, extensions: &[&str], since: i64) -> Vec<PathBuf> {
 
 /// A file-per-session source's session key: its file name.
 fn file_session(path: &Path) -> String {
-    path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn one(session: String) -> BTreeSet<String> {
-    if session.is_empty() { BTreeSet::new() } else { BTreeSet::from([session]) }
+    if session.is_empty() {
+        BTreeSet::new()
+    } else {
+        BTreeSet::from([session])
+    }
 }
 
 fn lines(path: &Path) -> impl Iterator<Item = String> {
@@ -305,18 +350,35 @@ fn read_claude(path: &Path) -> Vec<Row> {
         if !line.contains("\"usage\"") || !line.contains("\"assistant\"") {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
-        let Some(message) = value.get("message") else { continue };
-        let model = message.get("model").and_then(Value::as_str).unwrap_or_default();
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let Some(message) = value.get("message") else {
+            continue;
+        };
+        let model = message
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if model.is_empty() || model.starts_with('<') {
             continue;
         }
-        let id = message.get("id").and_then(Value::as_str).unwrap_or_default();
+        let id = message
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if !id.is_empty() && !seen.insert(id.to_string()) {
             continue;
         }
-        let Some(usage) = message.get("usage") else { continue };
-        let Some(day) = value.get("timestamp").and_then(Value::as_str).and_then(parse_time).and_then(local_day) else {
+        let Some(usage) = message.get("usage") else {
+            continue;
+        };
+        let Some(day) = value
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(parse_time)
+            .and_then(local_day)
+        else {
             continue;
         };
         let session = value
@@ -363,15 +425,24 @@ fn read_codex(path: &Path) -> Vec<Row> {
     let mut session = file_session(path);
     let mut previous: Option<(u64, u64, u64, u64)> = None;
     for line in lines(path) {
-        let interesting = line.contains("\"token_count\"") || line.contains("\"turn_context\"") || line.contains("\"session_meta\"");
+        let interesting = line.contains("\"token_count\"")
+            || line.contains("\"turn_context\"")
+            || line.contains("\"session_meta\"");
         if !interesting {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
-        let Some(payload) = value.get("payload") else { continue };
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let Some(payload) = value.get("payload") else {
+            continue;
+        };
         match value.get("type").and_then(Value::as_str) {
             Some("session_meta") => {
-                project = payload.get("cwd").and_then(Value::as_str).map(str::to_string);
+                project = payload
+                    .get("cwd")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
                 if let Some(id) = payload.get("id").and_then(Value::as_str) {
                     session = id.to_string();
                 }
@@ -382,7 +453,9 @@ fn read_codex(path: &Path) -> Vec<Row> {
                 }
             }
             _ if payload.get("type").and_then(Value::as_str) == Some("token_count") => {
-                let Some(total) = payload.pointer("/info/total_token_usage") else { continue };
+                let Some(total) = payload.pointer("/info/total_token_usage") else {
+                    continue;
+                };
                 let reading = (
                     as_u64(total.get("input_tokens")),
                     as_u64(total.get("cached_input_tokens")),
@@ -395,7 +468,12 @@ fn read_codex(path: &Path) -> Vec<Row> {
                 if reading.0 < before.0 || reading == before {
                     continue;
                 }
-                let Some(day) = value.get("timestamp").and_then(Value::as_str).and_then(parse_time).and_then(local_day) else {
+                let Some(day) = value
+                    .get("timestamp")
+                    .and_then(Value::as_str)
+                    .and_then(parse_time)
+                    .and_then(local_day)
+                else {
                     continue;
                 };
                 let input = reading.0 - before.0;
@@ -430,7 +508,10 @@ fn read_gemini_family(agent: &'static str) -> impl Fn(&Path) -> Vec<Row> {
         // Whole-file JSON, or one JSON value per line.
         let values: Vec<Value> = match serde_json::from_str::<Value>(&text) {
             Ok(value) => vec![value],
-            Err(_) => text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect(),
+            Err(_) => text
+                .lines()
+                .filter_map(|line| serde_json::from_str(line).ok())
+                .collect(),
         };
         fn walk(value: &Value, found: &mut Vec<Value>) {
             match value {
@@ -447,18 +528,31 @@ fn read_gemini_family(agent: &'static str) -> impl Fn(&Path) -> Vec<Row> {
         let mut replies = Vec::new();
         values.iter().for_each(|value| walk(value, &mut replies));
         for reply in replies {
-            let id = reply.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            let id = reply
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
             if !id.is_empty() && !seen.insert(id) {
                 continue;
             }
             let tokens = &reply["tokens"];
-            let Some(day) = reply.get("timestamp").and_then(Value::as_str).and_then(parse_time).and_then(local_day) else {
+            let Some(day) = reply
+                .get("timestamp")
+                .and_then(Value::as_str)
+                .and_then(parse_time)
+                .and_then(local_day)
+            else {
                 continue;
             };
             let cached = as_u64(tokens.get("cached"));
             rows.push(Row {
                 agent: agent.into(),
-                model: reply.get("model").and_then(Value::as_str).unwrap_or("unknown").to_string(),
+                model: reply
+                    .get("model")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown")
+                    .to_string(),
                 day,
                 project: None,
                 input: as_u64(tokens.get("input")).saturating_sub(cached),
@@ -482,7 +576,10 @@ fn open_read_only(path: &Path) -> Option<diesel::SqliteConnection> {
     }
     // In place and read-only: these databases can be many gigabytes and the
     // agent may be writing to them.
-    let location = path.to_string_lossy().replace('?', "%3f").replace('#', "%23");
+    let location = path
+        .to_string_lossy()
+        .replace('?', "%3f")
+        .replace('#', "%23");
     diesel::SqliteConnection::establish(&format!("file:{location}?mode=ro")).ok()
 }
 
@@ -542,7 +639,9 @@ const OPENCODE_REPLY_FIELDS: &str = "CASE WHEN octet_length(data) <= 1048576 AND
      'sessionID', json_extract(data, '$.sessionID')) ELSE '' END";
 
 fn read_opencode_family(agent: &str, database: &Path, since: i64) -> Vec<Row> {
-    let mut all = OPENCODE_SEEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut all = OPENCODE_SEEN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let seen = all.entry(database.to_path_buf()).or_default();
     read_opencode_family_into(seen, agent, database, since)
 }
@@ -552,7 +651,12 @@ fn read_opencode_family(agent: &str, database: &Path, since: i64) -> Vec<Row> {
 /// for which messages exist; a message's row is read only when it is new,
 /// recent, or due for the periodic full comparison, and its `data` only
 /// when it is new or its `time_updated` moved.
-fn read_opencode_family_into(seen: &mut OpencodeSeen, agent: &str, database: &Path, since: i64) -> Vec<Row> {
+fn read_opencode_family_into(
+    seen: &mut OpencodeSeen,
+    agent: &str,
+    database: &Path,
+    since: i64,
+) -> Vec<Row> {
     use diesel::prelude::*;
     use diesel::sql_types::{BigInt, Text};
     #[derive(QueryableByName)]
@@ -587,17 +691,23 @@ fn read_opencode_family_into(seen: &mut OpencodeSeen, agent: &str, database: &Pa
     let since_ms = since * 1000;
     // SQLite answers this from the covering (session_id, time_created, id)
     // index, never touching the rows.
-    let Ok(existing) = diesel::sql_query("SELECT rowid AS id, time_created FROM message WHERE time_created >= ?")
-        .bind::<BigInt, _>(since_ms)
-        .load::<Created>(&mut connection)
+    let Ok(existing) =
+        diesel::sql_query("SELECT rowid AS id, time_created FROM message WHERE time_created >= ?")
+            .bind::<BigInt, _>(since_ms)
+            .load::<Created>(&mut connection)
     else {
         // Unreadable now (busy, schema change): keep what was read before.
         return replies(&seen.messages, agent);
     };
-    let existing: BTreeMap<i64, i64> = existing.into_iter().map(|row| (row.id, row.time_created)).collect();
+    let existing: BTreeMap<i64, i64> = existing
+        .into_iter()
+        .map(|row| (row.id, row.time_created))
+        .collect();
     // Gone, or fell out of the window.
     seen.messages.retain(|id, _| existing.contains_key(id));
-    let full = seen.checked_all.is_none_or(|at| at.elapsed() >= OPENCODE_FULL_CHECK);
+    let full = seen
+        .checked_all
+        .is_none_or(|at| at.elapsed() >= OPENCODE_FULL_CHECK);
     let stamps: Vec<Stamp> = if full {
         // `time_updated` sits before `data` in each record, so this reads
         // each row's first page, never the text's overflow pages.
@@ -616,27 +726,45 @@ fn read_opencode_family_into(seen: &mut OpencodeSeen, agent: &str, database: &Pa
         active
             .chunks(500)
             .flat_map(|chunk| {
-                let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-                diesel::sql_query(format!("SELECT rowid AS id, time_updated FROM message WHERE rowid IN ({ids})"))
-                    .load::<Stamp>(&mut connection)
-                    .unwrap_or_default()
+                let ids = chunk
+                    .iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                diesel::sql_query(format!(
+                    "SELECT rowid AS id, time_updated FROM message WHERE rowid IN ({ids})"
+                ))
+                .load::<Stamp>(&mut connection)
+                .unwrap_or_default()
             })
             .collect()
     };
     if full {
         seen.checked_all = Some(std::time::Instant::now());
     }
-    let mut changed: Vec<i64> = existing.keys().filter(|id| !seen.messages.contains_key(id)).copied().collect();
+    let mut changed: Vec<i64> = existing
+        .keys()
+        .filter(|id| !seen.messages.contains_key(id))
+        .copied()
+        .collect();
     changed.extend(
         stamps
             .iter()
-            .filter(|stamp| seen.messages.get(&stamp.id).is_some_and(|message| message.updated != stamp.time_updated))
+            .filter(|stamp| {
+                seen.messages
+                    .get(&stamp.id)
+                    .is_some_and(|message| message.updated != stamp.time_updated)
+            })
             .map(|stamp| stamp.id),
     );
     changed.sort_unstable();
     changed.dedup();
     for chunk in changed.chunks(500) {
-        let ids = chunk.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let ids = chunk
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         // Only the fields `opencode_reply` reads leave SQLite. Copying whole
         // `data` texts across (500 rows at once, every message new on the
         // first pass after launch) cost hundreds of MB at startup.
@@ -663,7 +791,11 @@ fn replies(seen: &BTreeMap<i64, SeenMessage>, agent: &str) -> Vec<Row> {
         .filter_map(|message| {
             let row = message.reply.as_ref()?;
             let day = local_day(message.created / 1000)?;
-            Some(Row { agent: agent.into(), day, ..row.clone() })
+            Some(Row {
+                agent: agent.into(),
+                day,
+                ..row.clone()
+            })
         })
         .collect()
 }
@@ -681,15 +813,27 @@ fn opencode_reply(agent: &str, text: &str) -> Option<Row> {
     let tokens = &data["tokens"];
     Some(Row {
         agent: agent.into(),
-        model: data.get("modelID").and_then(Value::as_str).unwrap_or("unknown").to_string(),
-        project: data.pointer("/path/root").or_else(|| data.pointer("/path/cwd")).and_then(Value::as_str).map(str::to_string),
+        model: data
+            .get("modelID")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string(),
+        project: data
+            .pointer("/path/root")
+            .or_else(|| data.pointer("/path/cwd"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
         input: as_u64(tokens.get("input")),
         output: as_u64(tokens.get("output")) + as_u64(tokens.get("reasoning")),
         cache_read: as_u64(tokens.pointer("/cache/read")),
         cache_write_5m: as_u64(tokens.pointer("/cache/write")),
         replies: 1,
         recorded_cost: data.get("cost").and_then(Value::as_f64).unwrap_or(0.0),
-        sessions: one(data.get("sessionID").and_then(Value::as_str).unwrap_or_default().to_string()),
+        sessions: one(data
+            .get("sessionID")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()),
         ..Default::default()
     })
 }
@@ -714,7 +858,9 @@ fn read_copilot(database: &Path, since: i64) -> Vec<Row> {
         #[diesel(sql_type = Nullable<Text>)]
         created_at: Option<String>,
     }
-    let Some(mut connection) = open_read_only(database) else { return Vec::new() };
+    let Some(mut connection) = open_read_only(database) else {
+        return Vec::new();
+    };
     let events: Vec<Event> = diesel::sql_query(
         "SELECT model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at \
          FROM assistant_usage_events",
@@ -727,7 +873,9 @@ fn read_copilot(database: &Path, since: i64) -> Vec<Row> {
         .filter_map(|event| {
             let at = event.created_at.as_deref().and_then(|text| {
                 parse_time(text).or_else(|| {
-                    chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S").ok().map(|t| t.and_utc().timestamp())
+                    chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S")
+                        .ok()
+                        .map(|t| t.and_utc().timestamp())
                 })
             })?;
             if at < since {
@@ -782,7 +930,9 @@ fn collect_inner(errors: &mut Vec<String>) -> Vec<Row> {
     // One read at a time across the app (every window's rail, Settings, the
     // phone companion): a second caller waits, then finds the caches warm.
     static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _reading = READING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _reading = READING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let since = now() - MAX_DAYS * 86_400;
     let mut cache = load_cache();
     let mut seen = Vec::new();
@@ -802,7 +952,9 @@ fn collect_inner(errors: &mut Vec<String>) -> Vec<Row> {
         }
     }
     for (agent, folder) in [("gemini", ".gemini/tmp"), ("qwen", ".qwen/tmp")] {
-        let Some(root) = dirs::home_dir().map(|home| home.join(folder)) else { continue };
+        let Some(root) = dirs::home_dir().map(|home| home.join(folder)) else {
+            continue;
+        };
         probe(&root, errors);
         let read = read_gemini_family(agent);
         for file in recent_files(&root, &["json", "jsonl"], since) {
@@ -812,8 +964,16 @@ fn collect_inner(errors: &mut Vec<String>) -> Vec<Row> {
         }
     }
     if let Some(data) = data_home() {
-        rows.extend(read_opencode_family("opencode", &data.join("opencode/opencode.db"), since));
-        rows.extend(read_opencode_family("mimo", &data.join("mimocode/mimocode.db"), since));
+        rows.extend(read_opencode_family(
+            "opencode",
+            &data.join("opencode/opencode.db"),
+            since,
+        ));
+        rows.extend(read_opencode_family(
+            "mimo",
+            &data.join("mimocode/mimocode.db"),
+            since,
+        ));
     }
     let copilot = std::env::var_os("COPILOT_HOME")
         .map(PathBuf::from)
@@ -859,7 +1019,11 @@ impl Totals {
         match estimated_cost(row) {
             Some(cost) => self.cost += cost,
             None => {
-                self.unpriced_tokens += row.input + row.output + row.cache_read + row.cache_write_5m + row.cache_write_1h
+                self.unpriced_tokens += row.input
+                    + row.output
+                    + row.cache_read
+                    + row.cache_write_5m
+                    + row.cache_write_1h
             }
         }
         self.cache_savings += cache_savings(row).unwrap_or(0.0);
@@ -886,15 +1050,24 @@ pub fn summarise(rows: &[Row], days: i32) -> Summary {
     let to = today();
     let from = to - days.max(1) + 1;
     let mut total = Totals::default();
-    let mut per_day: BTreeMap<i32, BTreeMap<String, Totals>> = (from..=to).map(|day| (day, BTreeMap::new())).collect();
+    let mut per_day: BTreeMap<i32, BTreeMap<String, Totals>> =
+        (from..=to).map(|day| (day, BTreeMap::new())).collect();
     let mut agents: HashMap<String, Totals> = HashMap::new();
     let mut models: HashMap<(String, String), Totals> = HashMap::new();
     let mut projects: HashMap<String, Totals> = HashMap::new();
     for row in rows.iter().filter(|row| row.day >= from && row.day <= to) {
         total.add(row);
-        per_day.entry(row.day).or_default().entry(row.agent.clone()).or_default().add(row);
+        per_day
+            .entry(row.day)
+            .or_default()
+            .entry(row.agent.clone())
+            .or_default()
+            .add(row);
         agents.entry(row.agent.clone()).or_default().add(row);
-        models.entry((row.agent.clone(), row.model.clone())).or_default().add(row);
+        models
+            .entry((row.agent.clone(), row.model.clone()))
+            .or_default()
+            .add(row);
         if let Some(project) = &row.project {
             projects.entry(project.clone()).or_default().add(row);
         }
@@ -902,11 +1075,22 @@ pub fn summarise(rows: &[Row], days: i32) -> Summary {
     let by_tokens = |a: &Totals, b: &Totals| b.tokens().cmp(&a.tokens());
     let mut agents: Vec<_> = agents.into_iter().collect();
     agents.sort_by(|a, b| by_tokens(&a.1, &b.1));
-    let mut models: Vec<_> = models.into_iter().map(|((agent, model), totals)| (agent, model, totals)).collect();
+    let mut models: Vec<_> = models
+        .into_iter()
+        .map(|((agent, model), totals)| (agent, model, totals))
+        .collect();
     models.sort_by(|a, b| by_tokens(&a.2, &b.2));
     let mut projects: Vec<_> = projects.into_iter().collect();
     projects.sort_by(|a, b| by_tokens(&a.1, &b.1));
-    Summary { from, to, total, days: per_day.into_iter().collect(), agents, models, projects }
+    Summary {
+        from,
+        to,
+        total,
+        days: per_day.into_iter().collect(),
+        agents,
+        models,
+        projects,
+    }
 }
 
 /// One agent's use over the last few days: what the rail's usage card
@@ -924,11 +1108,17 @@ pub fn recent(rows: &[Row], agent: &str, days: i32) -> Recent {
     let from = to - days.max(1) + 1;
     let mut tokens = 0;
     let mut sessions = BTreeSet::new();
-    for row in rows.iter().filter(|row| row.agent == agent && row.day >= from && row.day <= to) {
+    for row in rows
+        .iter()
+        .filter(|row| row.agent == agent && row.day >= from && row.day <= to)
+    {
         tokens += row.input + row.output + row.cache_read + row.cache_write_5m + row.cache_write_1h;
         sessions.extend(row.sessions.iter());
     }
-    Recent { tokens, sessions: sessions.len() }
+    Recent {
+        tokens,
+        sessions: sessions.len(),
+    }
 }
 
 /// "812", "34K", "1.2M", "152M", "8B": one decimal only under ten.
@@ -980,7 +1170,8 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("dragent-tokens-{name}-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("dragent-tokens-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -1005,7 +1196,11 @@ mod tests {
                 r#"{{"role":"assistant","modelID":"{model}","sessionID":"{session}","path":{{"root":"/repo"}},"cost":0.1,"tokens":{{"input":{input},"output":7,"reasoning":3,"cache":{{"read":11,"write":13}}}}}}"#
             )
         };
-        let put = |db: &mut diesel::SqliteConnection, id: &str, created: i64, updated: i64, data: &str| {
+        let put = |db: &mut diesel::SqliteConnection,
+                   id: &str,
+                   created: i64,
+                   updated: i64,
+                   data: &str| {
             diesel::sql_query(
                 "INSERT OR REPLACE INTO message (id, session_id, time_created, time_updated, data) VALUES (?, 's', ?, ?, ?)",
             )
@@ -1019,16 +1214,43 @@ mod tests {
         put(&mut db, "a", recent, recent, &reply("m1", 100, "s1"));
         put(&mut db, "b", old, old, &reply("m2", 200, "s2"));
         put(&mut db, "o", old, old, &reply("m2", 300, "s2"));
-        put(&mut db, "u", recent, recent, r#"{"role":"user","tokens":{"input":999}}"#);
-        put(&mut db, "c", recent, recent, r#"{"role":"assistant","modelID":"m1"}"#);
+        put(
+            &mut db,
+            "u",
+            recent,
+            recent,
+            r#"{"role":"user","tokens":{"input":999}}"#,
+        );
+        put(
+            &mut db,
+            "c",
+            recent,
+            recent,
+            r#"{"role":"assistant","modelID":"m1"}"#,
+        );
         // Older than the window.
-        put(&mut db, "gone", now_ms - 200 * 24 * hour_ms, now_ms, &reply("m1", 5000, "s0"));
+        put(
+            &mut db,
+            "gone",
+            now_ms - 200 * 24 * hour_ms,
+            now_ms,
+            &reply("m1", 5000, "s0"),
+        );
 
         let since = now() - MAX_DAYS * 86_400;
-        let full_read = || merged(read_opencode_family_into(&mut OpencodeSeen::default(), "opencode", &database, since));
+        let full_read = || {
+            merged(read_opencode_family_into(
+                &mut OpencodeSeen::default(),
+                "opencode",
+                &database,
+                since,
+            ))
+        };
         let total = |rows: &[Row]| rows.iter().map(|row| row.input).sum::<u64>();
         let mut seen = OpencodeSeen::default();
-        let first = merged(read_opencode_family_into(&mut seen, "opencode", &database, since));
+        let first = merged(read_opencode_family_into(
+            &mut seen, "opencode", &database, since,
+        ));
         assert_eq!(first, full_read());
         assert_eq!(total(&first), 600);
         assert_eq!(first.iter().map(|row| row.replies).sum::<u64>(), 3);
@@ -1037,9 +1259,13 @@ mod tests {
         // a recent message gaining tokens: seen on the next refresh.
         put(&mut db, "a", recent, recent + 5, &reply("m1", 150, "s1"));
         put(&mut db, "d", recent, recent, &reply("m3", 40, "s3"));
-        diesel::sql_query("DELETE FROM message WHERE id = 'b'").execute(&mut db).unwrap();
+        diesel::sql_query("DELETE FROM message WHERE id = 'b'")
+            .execute(&mut db)
+            .unwrap();
         put(&mut db, "c", recent, recent + 1, &reply("m1", 1, "s1"));
-        let incremental = merged(read_opencode_family_into(&mut seen, "opencode", &database, since));
+        let incremental = merged(read_opencode_family_into(
+            &mut seen, "opencode", &database, since,
+        ));
         assert_eq!(incremental, full_read());
         assert_eq!(total(&incremental), 491);
         assert_eq!(incremental.iter().map(|row| row.output).sum::<u64>(), 40);
@@ -1048,7 +1274,9 @@ mod tests {
         // An old message edited: caught by the periodic full comparison.
         put(&mut db, "o", old, now_ms, &reply("m2", 30, "s2"));
         seen.checked_all = None;
-        let incremental = merged(read_opencode_family_into(&mut seen, "opencode", &database, since));
+        let incremental = merged(read_opencode_family_into(
+            &mut seen, "opencode", &database, since,
+        ));
         assert_eq!(incremental, full_read());
         assert_eq!(total(&incremental), 221);
     }
@@ -1063,10 +1291,14 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
         assert_eq!((row.input, row.output, row.cache_read), (10, 200, 5000));
-        assert_eq!((row.cache_write_5m, row.cache_write_1h, row.replies), (200, 100, 1));
+        assert_eq!(
+            (row.cache_write_5m, row.cache_write_1h, row.replies),
+            (200, 100, 1)
+        );
         assert_eq!(row.project.as_deref(), Some("/repo"));
         // $4 in, $20 out, $0.20 cache read, writes 1.25× / 2× input.
-        let expected = (10.0 * 4.0 + 200.0 * 20.0 + 5000.0 * 0.20 + 200.0 * 5.0 + 100.0 * 8.0) / 1e6;
+        let expected =
+            (10.0 * 4.0 + 200.0 * 20.0 + 5000.0 * 0.20 + 200.0 * 5.0 + 100.0 * 8.0) / 1e6;
         assert!((estimated_cost(row).unwrap() - expected).abs() < 1e-12);
     }
 
@@ -1074,7 +1306,9 @@ mod tests {
     fn codex_turns_are_the_growth_of_the_running_total() {
         let file = scratch("codex").join("rollout.jsonl");
         let line = |input: u64, cached: u64, output: u64| {
-            format!(r#"{{"timestamp":"2026-11-15T10:00:00Z","type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{input},"cached_input_tokens":{cached},"output_tokens":{output},"reasoning_output_tokens":0}}}}}}}}"#)
+            format!(
+                r#"{{"timestamp":"2026-11-15T10:00:00Z","type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":{input},"cached_input_tokens":{cached},"output_tokens":{output},"reasoning_output_tokens":0}}}}}}}}"#
+            )
         };
         let text = [
             r#"{"type":"session_meta","payload":{"cwd":"/repo"}}"#.to_string(),
@@ -1089,9 +1323,16 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
         // 1000 then +2000 input, of which 200 then +1000 cached: 800 + 1000 uncached.
-        assert_eq!((row.input, row.cache_read, row.output, row.replies), (1800, 1200, 80, 2));
+        assert_eq!(
+            (row.input, row.cache_read, row.output, row.replies),
+            (1800, 1200, 80, 2)
+        );
         assert_eq!(row.model, "gpt-x");
-        assert_eq!(estimated_cost(row), None, "no guessed price for other providers' models");
+        assert_eq!(
+            estimated_cost(row),
+            None,
+            "no guessed price for other providers' models"
+        );
     }
 
     #[test]
@@ -1105,7 +1346,10 @@ mod tests {
         .unwrap();
         let rows = read_gemini_family("gemini")(&file);
         assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].input, rows[0].output, rows[0].cache_read), (800, 50, 100));
+        assert_eq!(
+            (rows[0].input, rows[0].output, rows[0].cache_read),
+            (800, 50, 100)
+        );
     }
 
     #[test]
@@ -1127,9 +1371,15 @@ mod tests {
         ];
         let week = summarise(&rows, 7);
         assert_eq!(week.days.len(), 7);
-        assert_eq!(week.total.output, 1_000_500, "the 30-day-old row is outside the week");
+        assert_eq!(
+            week.total.output, 1_000_500,
+            "the 30-day-old row is outside the week"
+        );
         assert_eq!(week.agents[0].0, "claude");
-        assert!((week.total.cost - 10.0).abs() < 1e-9, "1M Sonnet 5.5 output tokens = $10");
+        assert!(
+            (week.total.cost - 10.0).abs() < 1e-9,
+            "1M Sonnet 5.5 output tokens = $10"
+        );
         assert_eq!(week.total.unpriced_tokens, 500);
         assert_eq!(week.projects[0].0, "/repo");
         assert_eq!(summarise(&rows, 1).total.output, 1_000_000);
@@ -1137,9 +1387,20 @@ mod tests {
 
     #[test]
     fn prices_follow_anthropics_published_rates() {
-        assert_eq!(price("claude-opus-5-5"), Some(Price { input: 4.0, output: 20.0, cache_read: 0.20 }));
+        assert_eq!(
+            price("claude-opus-5-5"),
+            Some(Price {
+                input: 4.0,
+                output: 20.0,
+                cache_read: 0.20
+            })
+        );
         assert_eq!(price("claude-opus-5-5[1m]").unwrap().input, 4.0);
-        assert_eq!(price("claude-sonnet-4.6").unwrap().output, 15.0, "Copilot writes versions with dots");
+        assert_eq!(
+            price("claude-sonnet-4.6").unwrap().output,
+            15.0,
+            "Copilot writes versions with dots"
+        );
         assert_eq!(price("claude-fable-5-2").unwrap().cache_read, 0.20);
         assert_eq!(price("claude-opus-5").unwrap().input, 5.0);
         assert_eq!(price("gpt-6-luna"), None);
@@ -1164,11 +1425,35 @@ mod tests {
             row(today - 1, "opus", "a", 10),
             row(today - 3, "opus", "b", 5),
             row(today - 20, "opus", "c", 1),
-            Row { agent: "codex".into(), day: today, input: 999, sessions: BTreeSet::from(["x".into()]), ..Default::default() },
+            Row {
+                agent: "codex".into(),
+                day: today,
+                input: 999,
+                sessions: BTreeSet::from(["x".into()]),
+                ..Default::default()
+            },
         ]);
-        assert_eq!(recent(&rows, "claude", 1), Recent { tokens: 150, sessions: 1 });
-        assert_eq!(recent(&rows, "claude", 7), Recent { tokens: 165, sessions: 2 });
-        assert_eq!(recent(&rows, "claude", 30), Recent { tokens: 166, sessions: 3 });
+        assert_eq!(
+            recent(&rows, "claude", 1),
+            Recent {
+                tokens: 150,
+                sessions: 1
+            }
+        );
+        assert_eq!(
+            recent(&rows, "claude", 7),
+            Recent {
+                tokens: 165,
+                sessions: 2
+            }
+        );
+        assert_eq!(
+            recent(&rows, "claude", 30),
+            Recent {
+                tokens: 166,
+                sessions: 3
+            }
+        );
     }
 
     #[test]
@@ -1176,14 +1461,20 @@ mod tests {
         let file = scratch("claude-session").join("f.jsonl");
         let reply = r#"{"type":"assistant","sessionId":"s-1","timestamp":"2026-11-15T10:00:00Z","message":{"id":"m","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":2}}}"#;
         std::fs::write(&file, reply).unwrap();
-        assert_eq!(read_claude(&file)[0].sessions, BTreeSet::from(["s-1".to_string()]));
+        assert_eq!(
+            read_claude(&file)[0].sessions,
+            BTreeSet::from(["s-1".to_string()])
+        );
         let file = scratch("codex-session").join("rollout-x.jsonl");
         let lines = [
             r#"{"type":"session_meta","payload":{"id":"c-9","cwd":"/r"}}"#,
             r#"{"type":"event_msg","timestamp":"2026-11-15T10:00:00Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"output_tokens":5}}}}"#,
         ];
         std::fs::write(&file, lines.join("\n")).unwrap();
-        assert_eq!(read_codex(&file)[0].sessions, BTreeSet::from(["c-9".to_string()]));
+        assert_eq!(
+            read_codex(&file)[0].sessions,
+            BTreeSet::from(["c-9".to_string()])
+        );
     }
 
     #[test]

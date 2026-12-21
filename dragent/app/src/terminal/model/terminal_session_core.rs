@@ -63,32 +63,43 @@ mod tests {
         assert!(core.is_command_running());
         core.acknowledge_host_restore();
         let mut sent = Vec::new();
-        core.apply_size_update(SizeUpdate::new(size(30, 100), SizeReason::WindowResize), |r, c| {
-            sent.push((r, c))
-        });
+        core.apply_size_update(
+            SizeUpdate::new(size(30, 100), SizeReason::WindowResize),
+            |r, c| sent.push((r, c)),
+        );
         // Same size, yet the program is asked to repaint once.
         assert_eq!(sent, vec![(29, 100), (30, 100)]);
         sent.clear();
-        core.apply_size_update(SizeUpdate::new(size(30, 100), SizeReason::WindowResize), |r, c| {
-            sent.push((r, c))
-        });
+        core.apply_size_update(
+            SizeUpdate::new(size(30, 100), SizeReason::WindowResize),
+            |r, c| sent.push((r, c)),
+        );
         assert!(sent.is_empty(), "the repaint nudge happens once: {sent:?}");
 
         // A corrupt checkpoint of this build's own format is still an error.
         let mut corrupt = bytes[..6].to_vec();
         corrupt.extend_from_slice(&[0xff; 3]);
-        let resume = dragent_host::screen_protocol::TerminalResume { display: corrupt, ..resume };
+        let resume = dragent_host::screen_protocol::TerminalResume {
+            display: corrupt,
+            ..resume
+        };
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size(30, 100), true);
-        assert!(core.restore_host_resume(&resume, &theme).is_ok(),
-            "a mangled body reads as another build's layout: continue blank");
+        assert!(
+            core.restore_host_resume(&resume, &theme).is_ok(),
+            "a mangled body reads as another build's layout: continue blank"
+        );
     }
 
     #[test]
     fn a_session_replaced_on_purpose_leaves_no_modes_failure_or_completion() {
         let theme = crate::theme::Theme::dark();
         let size = crate::terminal::model::SizeInfo {
-            cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0,
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
         };
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size, false);
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
@@ -103,14 +114,21 @@ mod tests {
         assert!(!core.is_command_running());
         assert!(!core.alt_screen_active());
         // The next command must not be sent as a paste into the new shell.
-        assert!(!core.active_emulator().mode().contains(dragent_terminal::TermMode::BRACKETED_PASTE));
+        assert!(!core
+            .active_emulator()
+            .mode()
+            .contains(dragent_terminal::TermMode::BRACKETED_PASTE));
         assert!(!core.take_pending_effects().iter().any(|effect| matches!(
             effect,
             crate::terminal::model::session_core_types::SessionEffect::Ui(
                 crate::terminal::model::TerminalEvent::BlockCompleted { .. }
             )
         )));
-        let block = core.blocks().blocks().last().expect("the old block is kept");
+        let block = core
+            .blocks()
+            .blocks()
+            .last()
+            .expect("the old block is kept");
         assert!(block.completion.as_ref().is_some_and(|done| !done.failed));
     }
 
@@ -119,27 +137,49 @@ mod tests {
         use dragent_terminal::CursorShape;
         let theme = crate::theme::Theme::dark();
         let size = crate::terminal::model::SizeInfo {
-            cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0,
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
         };
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size, false);
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
-        let mut feed = |core: &mut TerminalSessionCore, daemon: &mut dragent_terminal::Emulator, bytes: &[u8]| {
+        let mut feed = |core: &mut TerminalSessionCore,
+                        daemon: &mut dragent_terminal::Emulator,
+                        bytes: &[u8]| {
             let operations = daemon.feed_recorded(bytes);
             core.feed_operations(bytes, &operations, &theme);
         };
         // Running app on the primary screen requests a blinking bar.
-        feed(&mut core, &mut daemon, b"\x1b]7979;precmd;0;/tmp\x07\x1b]7979;preexec;myapp\x07\x1b[5 q");
+        feed(
+            &mut core,
+            &mut daemon,
+            b"\x1b]7979;precmd;0;/tmp\x07\x1b]7979;preexec;myapp\x07\x1b[5 q",
+        );
         assert!(core.is_command_running());
-        assert_eq!(core.alt_ui().primary_app_cursor_shape, Some(CursorShape::BlinkingBar));
-        assert_eq!(core.alt_ui().app_cursor_shape, Some(CursorShape::BlinkingBar));
+        assert_eq!(
+            core.alt_ui().primary_app_cursor_shape,
+            Some(CursorShape::BlinkingBar)
+        );
+        assert_eq!(
+            core.alt_ui().app_cursor_shape,
+            Some(CursorShape::BlinkingBar)
+        );
         // Alt screen requests its own shape; primary's is kept.
         feed(&mut core, &mut daemon, b"\x1b[?1049h\x1b[6 q");
         assert_eq!(core.alt_ui().app_cursor_shape, Some(CursorShape::SteadyBar));
-        assert_eq!(core.alt_ui().primary_app_cursor_shape, Some(CursorShape::BlinkingBar));
+        assert_eq!(
+            core.alt_ui().primary_app_cursor_shape,
+            Some(CursorShape::BlinkingBar)
+        );
         // Exiting alt restores the primary shape.
         feed(&mut core, &mut daemon, b"\x1b[?1049l");
-        assert_eq!(core.alt_ui().app_cursor_shape, Some(CursorShape::BlinkingBar));
+        assert_eq!(
+            core.alt_ui().app_cursor_shape,
+            Some(CursorShape::BlinkingBar)
+        );
         // Command finishes: user preference returns on both slots.
         feed(&mut core, &mut daemon, b"\x1b]7979;precmd;0;/tmp\x07");
         assert!(!core.is_command_running());
@@ -152,8 +192,12 @@ mod tests {
         let dark = crate::theme::Theme::dark();
         let light = crate::theme::Theme::light();
         let size = crate::terminal::model::SizeInfo {
-            cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0,
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
         };
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
         let run = |command: &str, daemon: &mut dragent_terminal::Emulator| {
@@ -166,9 +210,14 @@ mod tests {
         };
         // It never asked as far as this app saw, so it's on the theme it was showing.
         let agent = run("codex resume abc", &mut daemon);
-        assert!(agent.stale_app_colors(&light).is_some_and(|told| told.is_dark));
+        assert!(agent
+            .stale_app_colors(&light)
+            .is_some_and(|told| told.is_dark));
         assert!(agent.needs_restart_for_theme(&light));
-        assert!(!agent.needs_restart_for_theme(&dark), "flipped back: nothing to do");
+        assert!(
+            !agent.needs_restart_for_theme(&dark),
+            "flipped back: nothing to do"
+        );
         // An ordinary command isn't restarted for a theme.
         assert!(!run("npm test", &mut daemon).needs_restart_for_theme(&light));
     }
@@ -177,8 +226,14 @@ mod tests {
     fn a_program_that_never_asks_again_keeps_the_scheme_it_was_told() {
         let dark = crate::theme::Theme::dark();
         let light = crate::theme::Theme::light();
-        let size = crate::terminal::model::SizeInfo { cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0 };
+        let size = crate::terminal::model::SizeInfo {
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
+        };
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size, true);
         let mut asked = dragent_terminal::Emulator::new(24, 80);
         let query = b"\x1b]11;?\x1b\\";
@@ -202,14 +257,25 @@ mod tests {
     #[test]
     fn host_resume_restores_agent_routing_and_completion_hook() {
         use super::{Emulator, InputMode, SizeInfo};
-        let size = SizeInfo { cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0 };
+        let size = SizeInfo {
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
+        };
         let theme = crate::theme::Theme::dark();
         for command in ["claude", "codex", "opencode"] {
             let mut daemon = dragent_terminal::Emulator::new(24, 80);
             daemon.feed(b"\x1b[?1049h\x1b[?2004hwaiting for input");
             let resume = dragent_host::screen_protocol::TerminalResume {
-                display: daemon.display_checkpoint().unwrap(), cwd: "/repo".into(), command: Some(command.into()), shell_ready: true, starting: None, answered_colors: None,
+                display: daemon.display_checkpoint().unwrap(),
+                cwd: "/repo".into(),
+                command: Some(command.into()),
+                shell_ready: true,
+                starting: None,
+                answered_colors: None,
             };
             let mut restored = TerminalSessionCore::new(PathBuf::from("/tmp"), size, true);
             restored.restore_host_resume(&resume, &theme).unwrap();
@@ -221,27 +287,43 @@ mod tests {
             let bytes = b"\x1b[?1049l\x1b]7979;precmd;0;/repo\x07";
             let operations = daemon.feed_recorded(bytes);
             restored.feed_operations(bytes, &operations, &theme);
-            assert!(!restored.is_command_running(), "completion must finish the restored block");
+            assert!(
+                !restored.is_command_running(),
+                "completion must finish the restored block"
+            );
         }
     }
 
     #[test]
     fn host_checkpoint_before_a_submitted_command_keeps_its_single_block() {
         use super::{Emulator, SizeInfo};
-        let size = SizeInfo { cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0 };
+        let size = SizeInfo {
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
+        };
         let theme = crate::theme::Theme::dark();
         let completions = |core: &TerminalSessionCore| -> Vec<Option<i32>> {
             core.pending_effects
                 .iter()
                 .filter_map(|effect| match effect {
-                    SessionEffect::Ui(TerminalEvent::BlockCompleted { context }) => Some(context.exit_code),
+                    SessionEffect::Ui(TerminalEvent::BlockCompleted { context }) => {
+                        Some(context.exit_code)
+                    }
                     _ => None,
                 })
                 .collect()
         };
         let idle = |daemon: &Emulator| dragent_host::screen_protocol::TerminalResume {
-            display: daemon.display_checkpoint().unwrap(), cwd: "/remote".into(), command: None, shell_ready: true, starting: None, answered_colors: None,
+            display: daemon.display_checkpoint().unwrap(),
+            cwd: "/remote".into(),
+            command: None,
+            shell_ready: true,
+            starting: None,
+            answered_colors: None,
         };
 
         // An installer submitted while its new remote terminal was starting:
@@ -251,7 +333,10 @@ mod tests {
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size, true);
         core.begin_command("npm install -g opencode-ai".into());
         core.restore_host_resume(&idle(&daemon), &theme).unwrap();
-        assert!(core.is_command_running(), "the queued command's block must stay open");
+        assert!(
+            core.is_command_running(),
+            "the queued command's block must stay open"
+        );
         assert!(completions(&core).is_empty());
         // The prompt's sentinel fence cell too: Windows completes a block at
         // the fence, since ConPTY interleaves `precmd` into the command's output.
@@ -274,17 +359,26 @@ mod tests {
     #[test]
     fn remote_interactive_host_resume_keeps_keyboard_with_running_process() {
         use super::{Emulator, InputMode, SizeInfo};
-        let size = SizeInfo { cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0 };
+        let size = SizeInfo {
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
+        };
         let theme = crate::theme::Theme::dark();
         // Claude's first-run selection screen uses the primary screen, not
         // the alternate screen: input routing must use command state as well.
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
         daemon.feed(b"\x1b[?2004hChoose a theme\r\n> Dark mode");
         let mut resume = dragent_host::screen_protocol::TerminalResume {
-            display: daemon.display_checkpoint().unwrap(), cwd: "/remote/project".into(),
-            command: Some("claude --dangerously-skip-permissions 'hey'".into()), shell_ready: true,
-            starting: None, answered_colors: None,
+            display: daemon.display_checkpoint().unwrap(),
+            cwd: "/remote/project".into(),
+            command: Some("claude --dangerously-skip-permissions 'hey'".into()),
+            shell_ready: true,
+            starting: None,
+            answered_colors: None,
         };
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size, true);
         core.remote_machine = Some("test-machine".into());
@@ -298,8 +392,14 @@ mod tests {
         // must not mark an interactive process completed and expose our editor.
         resume.shell_ready = false;
         resume.command = None;
-        assert!(core.restore_host_resume(&resume, &theme).unwrap_err().contains("Shell integration"));
-        assert!(core.is_command_running(), "failed restore must leave routing intact");
+        assert!(core
+            .restore_host_resume(&resume, &theme)
+            .unwrap_err()
+            .contains("Shell integration"));
+        assert!(
+            core.is_command_running(),
+            "failed restore must leave routing intact"
+        );
 
         let bytes = b"\x1b]7979;precmd;130;/remote/project\x07";
         let operations = daemon.feed_recorded(bytes);
@@ -311,8 +411,14 @@ mod tests {
     #[test]
     fn a_starting_host_shell_keeps_its_queued_command_through_the_first_prompt() {
         use super::{Emulator, SizeInfo};
-        let size = SizeInfo { cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0 };
+        let size = SizeInfo {
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
+        };
         let theme = crate::theme::Theme::dark();
         let shell = r"C:\Program Files\Git\bin\bash.exe";
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
@@ -321,8 +427,12 @@ mod tests {
         // the daemon holds it until the shell's first prompt.
         core.begin_command("claude".into());
         let resume = dragent_host::screen_protocol::TerminalResume {
-            display: daemon.display_checkpoint().unwrap(), cwd: "/repo".into(), command: None,
-            shell_ready: false, starting: Some(shell.into()), answered_colors: None,
+            display: daemon.display_checkpoint().unwrap(),
+            cwd: "/repo".into(),
+            command: None,
+            shell_ready: false,
+            starting: Some(shell.into()),
+            answered_colors: None,
         };
         core.restore_host_resume(&resume, &theme)
             .expect("a starting shell is not an unintegrated one");
@@ -334,7 +444,11 @@ mod tests {
         let operations = daemon.feed_recorded(bytes);
         core.feed_operations(bytes, &operations, &theme);
         let live = |core: &TerminalSessionCore| {
-            core.blocks().blocks()[0].emulator.as_ref().unwrap().cursor_line_text()
+            core.blocks().blocks()[0]
+                .emulator
+                .as_ref()
+                .unwrap()
+                .cursor_line_text()
         };
         assert!(live(&core).contains("startup-noise"));
 
@@ -344,15 +458,25 @@ mod tests {
         let operations = daemon.feed_recorded(bytes);
         core.feed_operations(bytes, &operations, &theme);
         assert_eq!(core.host_shell_starting(), None);
-        assert!(core.is_command_running(), "the queued command must survive the startup prompt");
-        assert!(!live(&core).contains("startup-noise"), "startup output leaked into the block");
+        assert!(
+            core.is_command_running(),
+            "the queued command must survive the startup prompt"
+        );
+        assert!(
+            !live(&core).contains("startup-noise"),
+            "startup output leaked into the block"
+        );
 
         // The held command then runs and completes as usual.
         let bytes = b"\x1b]7979;preexec;claude\x07done\r\n\x1b]7979;precmd;0;/repo\x07";
         let operations = daemon.feed_recorded(bytes);
         core.feed_operations(bytes, &operations, &theme);
         assert!(!core.is_command_running());
-        assert_eq!(core.blocks().blocks().len(), 1, "one block for the launch command");
+        assert_eq!(
+            core.blocks().blocks().len(),
+            1,
+            "one block for the launch command"
+        );
     }
 
     #[test]
@@ -377,7 +501,8 @@ mod tests {
                 cwd: "/repo".into(),
                 command: command.map(str::to_string),
                 shell_ready: true,
-                starting: None, answered_colors: None,
+                starting: None,
+                answered_colors: None,
             }
         };
 
@@ -386,24 +511,32 @@ mod tests {
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size(24, 80), true);
         core.set_host_resume_pending(true);
         let mut sent = Vec::new();
-        core.apply_size_update(SizeUpdate::new(size(40, 120), SizeReason::WindowResize), |r, c| {
-            sent.push((r, c))
-        });
-        core.restore_host_resume(&resume(45, 120, Some("claude")), &theme).unwrap();
+        core.apply_size_update(
+            SizeUpdate::new(size(40, 120), SizeReason::WindowResize),
+            |r, c| sent.push((r, c)),
+        );
+        core.restore_host_resume(&resume(45, 120, Some("claude")), &theme)
+            .unwrap();
         assert_eq!((core.size.rows, core.size.cols), (45, 120));
         // A measurement taken before the view saw the restore is stale.
-        core.apply_size_update(SizeUpdate::new(size(40, 120), SizeReason::WindowResize), |r, c| {
-            sent.push((r, c))
-        });
+        core.apply_size_update(
+            SizeUpdate::new(size(40, 120), SizeReason::WindowResize),
+            |r, c| sent.push((r, c)),
+        );
         assert_eq!((core.size.rows, core.size.cols), (45, 120));
         core.acknowledge_host_restore();
-        core.apply_size_update(SizeUpdate::new(size(45, 120), SizeReason::WindowResize), |r, c| {
-            sent.push((r, c))
-        });
-        assert!(sent.is_empty(), "an unchanged layout must not resize the agent: {sent:?}");
-        core.apply_size_update(SizeUpdate::new(size(44, 120), SizeReason::WindowResize), |r, c| {
-            sent.push((r, c))
-        });
+        core.apply_size_update(
+            SizeUpdate::new(size(45, 120), SizeReason::WindowResize),
+            |r, c| sent.push((r, c)),
+        );
+        assert!(
+            sent.is_empty(),
+            "an unchanged layout must not resize the agent: {sent:?}"
+        );
+        core.apply_size_update(
+            SizeUpdate::new(size(44, 120), SizeReason::WindowResize),
+            |r, c| sent.push((r, c)),
+        );
         assert_eq!(sent, vec![(44, 120)]);
 
         // New session: the daemon starts it at 24×80, so the pane's real size
@@ -411,32 +544,48 @@ mod tests {
         let mut fresh = TerminalSessionCore::new(PathBuf::from("/tmp"), size(24, 80), true);
         fresh.set_host_resume_pending(true);
         let mut sent = Vec::new();
-        fresh.apply_size_update(SizeUpdate::new(size(40, 120), SizeReason::WindowResize), |r, c| {
-            sent.push((r, c))
-        });
-        fresh.restore_host_resume(&resume(24, 80, None), &theme).unwrap();
+        fresh.apply_size_update(
+            SizeUpdate::new(size(40, 120), SizeReason::WindowResize),
+            |r, c| sent.push((r, c)),
+        );
+        fresh
+            .restore_host_resume(&resume(24, 80, None), &theme)
+            .unwrap();
         fresh.acknowledge_host_restore();
-        fresh.apply_size_update(SizeUpdate::new(size(40, 120), SizeReason::WindowResize), |r, c| {
-            sent.push((r, c))
-        });
+        fresh.apply_size_update(
+            SizeUpdate::new(size(40, 120), SizeReason::WindowResize),
+            |r, c| sent.push((r, c)),
+        );
         assert_eq!(sent, vec![(40, 120)]);
     }
 
     #[test]
     fn host_hook_boundary_routes_following_output_into_agent_block() {
         use super::{Emulator, SizeInfo};
-        let size = SizeInfo { cols: 80, rows: 24, cell_width: 8.0, cell_height: 14.0,
-            viewport_width_px: 640.0, viewport_height_px: 336.0 };
+        let size = SizeInfo {
+            cols: 80,
+            rows: 24,
+            cell_width: 8.0,
+            cell_height: 14.0,
+            viewport_width_px: 640.0,
+            viewport_height_px: 336.0,
+        };
         let theme = crate::theme::Theme::dark();
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), size, false);
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
-        let bytes = b"\x1b]7979;precmd;0;/tmp\x07\x1b]7979;preexec;claude\x07\x1b[?1049hagent output";
+        let bytes =
+            b"\x1b]7979;precmd;0;/tmp\x07\x1b]7979;preexec;claude\x07\x1b[?1049hagent output";
         let operations = daemon.feed_recorded(bytes);
         core.feed_operations(bytes, &operations, &theme);
         assert_eq!(core.running_command().as_deref(), Some("claude"));
         assert!(core.active_emulator().alt_screen_active());
-        assert!(!core.session.alt_screen_active(), "agent mode must not contaminate the shell emulator");
-        assert!(core.active_emulator().alt_screen_lines()[0].plain_text().contains("agent output"));
+        assert!(
+            !core.session.alt_screen_active(),
+            "agent mode must not contaminate the shell emulator"
+        );
+        assert!(core.active_emulator().alt_screen_lines()[0]
+            .plain_text()
+            .contains("agent output"));
     }
 
     #[test]
@@ -884,7 +1033,10 @@ mod tests {
         }
     }
 
-    fn alt_resume(daemon: &dragent_terminal::Emulator, command: Option<&str>) -> dragent_host::screen_protocol::TerminalResume {
+    fn alt_resume(
+        daemon: &dragent_terminal::Emulator,
+        command: Option<&str>,
+    ) -> dragent_host::screen_protocol::TerminalResume {
         dragent_host::screen_protocol::TerminalResume {
             display: daemon.display_checkpoint().unwrap(),
             cwd: "/repo".into(),
@@ -910,9 +1062,9 @@ mod tests {
     }
 
     fn has_alt_exited(effects: &[SessionEffect]) -> bool {
-        effects.iter().any(|effect| {
-            matches!(effect, SessionEffect::Ui(TerminalEvent::AltExited))
-        })
+        effects
+            .iter()
+            .any(|effect| matches!(effect, SessionEffect::Ui(TerminalEvent::AltExited)))
     }
 
     fn alt_text(core: &TerminalSessionCore) -> String {
@@ -937,7 +1089,11 @@ mod tests {
             core.alt_screen_active(),
             "a mirror adopting an alt-screen checkpoint must report alt-active"
         );
-        assert!(alt_text(&core).contains("TUI SCREEN"), "alt grid: {}", alt_text(&core));
+        assert!(
+            alt_text(&core).contains("TUI SCREEN"),
+            "alt grid: {}",
+            alt_text(&core)
+        );
     }
 
     #[test]
@@ -946,11 +1102,20 @@ mod tests {
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), alt_test_size(), true);
         core.set_suppress_local_blocks(true);
         core.feed_pty_bytes(b"\x1b[?1049h\x1b[2J\x1b[HTUI", &theme);
-        assert!(core.alt_screen_active(), "alt-enter on the raw feed must register");
+        assert!(
+            core.alt_screen_active(),
+            "alt-enter on the raw feed must register"
+        );
         let _ = take_effects(&mut core);
         core.feed_pty_bytes(b"\x1b[?1049l$ ", &theme);
-        assert!(!core.alt_screen_active(), "alt-exit on the raw feed must register");
-        assert!(has_alt_exited(&take_effects(&mut core)), "AltExited must be emitted");
+        assert!(
+            !core.alt_screen_active(),
+            "alt-exit on the raw feed must register"
+        );
+        assert!(
+            has_alt_exited(&take_effects(&mut core)),
+            "AltExited must be emitted"
+        );
     }
 
     #[test]
@@ -962,17 +1127,33 @@ mod tests {
             b"\x1b]7979;precmd;0;/tmp\x07\x1b]7979;preexec;vim\x07vim\r\nprimary line\x1b[?1049h\x1b[2J\x1b[HFULLSCREEN");
         assert!(core.alt_screen_active());
         let _ = take_effects(&mut core);
-        feed_ops(&mut core, &mut daemon, &theme,
-            b"\x1b[?1049l\x1b]7979;precmd;0;/tmp\x07$ ");
-        assert!(!core.alt_screen_active(), "leaving alt must clear alt-active");
-        assert!(has_alt_exited(&take_effects(&mut core)), "AltExited must be emitted");
+        feed_ops(
+            &mut core,
+            &mut daemon,
+            &theme,
+            b"\x1b[?1049l\x1b]7979;precmd;0;/tmp\x07$ ",
+        );
+        assert!(
+            !core.alt_screen_active(),
+            "leaving alt must clear alt-active"
+        );
+        assert!(
+            has_alt_exited(&take_effects(&mut core)),
+            "AltExited must be emitted"
+        );
         let block = core.blocks().blocks().last().expect("vim block");
         let finished: String = (0..block.finished.line_count())
             .map(|i| block.finished.line_text(i))
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(finished.contains("primary line"), "finished block: {finished}");
-        assert!(!finished.contains("FULLSCREEN"), "alt picture leaked into block: {finished}");
+        assert!(
+            finished.contains("primary line"),
+            "finished block: {finished}"
+        );
+        assert!(
+            !finished.contains("FULLSCREEN"),
+            "alt picture leaked into block: {finished}"
+        );
     }
 
     #[test]
@@ -988,16 +1169,27 @@ mod tests {
         // While detached the program exited; the daemon is back at a prompt.
         let mut detached = dragent_terminal::Emulator::new(24, 80);
         detached.feed(b"\x1b]7979;preexec;vim\x07\x1b[?1049h\x1b[2J\x1b[HOLD SCREEN\x1b[?1049l\x1b]7979;precmd;0;/repo\x07$ prompt");
-        core.restore_host_resume(&alt_resume(&detached, None), &theme).unwrap();
+        core.restore_host_resume(&alt_resume(&detached, None), &theme)
+            .unwrap();
         assert!(
             !core.alt_screen_active(),
             "a post-exit idle resume must drop the stale alt state"
         );
-        assert!(has_alt_exited(&take_effects(&mut core)), "AltExited must be emitted on resume");
         assert!(
-            core.session.grid().screen_styled_lines()[0].plain_text().contains("prompt")
-                || core.blocks().bootstrap_lines.iter().any(|l| l.plain_text().contains("prompt")),
-            "session: {:?}", core.session.grid().screen_styled_lines()[0].plain_text()
+            has_alt_exited(&take_effects(&mut core)),
+            "AltExited must be emitted on resume"
+        );
+        assert!(
+            core.session.grid().screen_styled_lines()[0]
+                .plain_text()
+                .contains("prompt")
+                || core
+                    .blocks()
+                    .bootstrap_lines
+                    .iter()
+                    .any(|l| l.plain_text().contains("prompt")),
+            "session: {:?}",
+            core.session.grid().screen_styled_lines()[0].plain_text()
         );
     }
 
@@ -1006,18 +1198,29 @@ mod tests {
         let theme = crate::theme::Theme::dark();
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), alt_test_size(), false);
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
-        feed_ops(&mut core, &mut daemon, &theme,
-            b"\x1b]7979;precmd;0;/repo\x07\x1b]7979;preexec;htop\x07\x1b[?1049hOLD GRID");
+        feed_ops(
+            &mut core,
+            &mut daemon,
+            &theme,
+            b"\x1b]7979;precmd;0;/repo\x07\x1b]7979;preexec;htop\x07\x1b[?1049hOLD GRID",
+        );
         assert!(core.alt_screen_active());
         let _ = take_effects(&mut core);
 
         let mut detached = dragent_terminal::Emulator::new(24, 80);
         detached.feed(b"\x1b[?1049h\x1b[2J\x1b[HNEW GRID");
-        core.restore_host_resume(&alt_resume(&detached, Some("htop")), &theme).unwrap();
-        assert!(core.alt_screen_active(), "still-alt resume must stay alt-active");
+        core.restore_host_resume(&alt_resume(&detached, Some("htop")), &theme)
+            .unwrap();
+        assert!(
+            core.alt_screen_active(),
+            "still-alt resume must stay alt-active"
+        );
         let text = alt_text(&core);
         assert!(text.contains("NEW GRID"), "alt grid after resume: {text}");
-        assert!(!text.contains("OLD GRID"), "stale grid survived resume: {text}");
+        assert!(
+            !text.contains("OLD GRID"),
+            "stale grid survived resume: {text}"
+        );
     }
 
     #[test]
@@ -1026,13 +1229,19 @@ mod tests {
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), alt_test_size(), false);
         core.begin_command("vim".into());
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
-        feed_ops(&mut core, &mut daemon, &theme, b"\x1b[?1049h\x1b[2JVIM SCREEN");
+        feed_ops(
+            &mut core,
+            &mut daemon,
+            &theme,
+            b"\x1b[?1049h\x1b[2JVIM SCREEN",
+        );
         assert!(core.alt_screen_active());
         let _ = take_effects(&mut core);
 
         let mut detached = dragent_terminal::Emulator::new(24, 80);
         detached.feed(b"$ prompt");
-        core.restore_host_resume(&alt_resume(&detached, None), &theme).unwrap();
+        core.restore_host_resume(&alt_resume(&detached, None), &theme)
+            .unwrap();
         assert!(
             !core.alt_screen_active(),
             "idle resume must clear alt even when a submit is queued unseen"
@@ -1045,12 +1254,19 @@ mod tests {
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
         daemon.feed(b"\x1b[?1049h\x1b[2JTUI");
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), alt_test_size(), true);
-        core.restore_host_resume(&alt_resume(&daemon, Some("claude")), &theme).unwrap();
+        core.restore_host_resume(&alt_resume(&daemon, Some("claude")), &theme)
+            .unwrap();
         assert!(core.alt_screen_active());
         let _ = take_effects(&mut core);
         feed_ops(&mut core, &mut daemon, &theme, b"\x1b[?1049l");
-        assert!(!core.alt_screen_active(), "alt-exit alone must clear alt-active");
-        assert!(has_alt_exited(&take_effects(&mut core)), "AltExited must be emitted");
+        assert!(
+            !core.alt_screen_active(),
+            "alt-exit alone must clear alt-active"
+        );
+        assert!(
+            has_alt_exited(&take_effects(&mut core)),
+            "AltExited must be emitted"
+        );
     }
 
     #[test]
@@ -1059,7 +1275,12 @@ mod tests {
         let mut core = TerminalSessionCore::new(PathBuf::from("/tmp"), alt_test_size(), false);
         let mut daemon = dragent_terminal::Emulator::new(24, 80);
         // A live session: the first prompt bootstraps the core.
-        feed_ops(&mut core, &mut daemon, &theme, b"\x1b]7979;precmd;0;/repo\x07$ ");
+        feed_ops(
+            &mut core,
+            &mut daemon,
+            &theme,
+            b"\x1b]7979;precmd;0;/repo\x07$ ",
+        );
         // Submitted from the input bar; the stream drops before its preexec
         // is fed back, and it finishes while detached.
         core.begin_command("echo hi".into());
@@ -1068,7 +1289,8 @@ mod tests {
 
         let mut detached = dragent_terminal::Emulator::new(24, 80);
         detached.feed(b"$ ");
-        core.restore_host_resume(&alt_resume(&detached, None), &theme).unwrap();
+        core.restore_host_resume(&alt_resume(&detached, None), &theme)
+            .unwrap();
         assert!(
             !core.is_command_running(),
             "a reconnect's idle checkpoint ends a submitted block unseen"

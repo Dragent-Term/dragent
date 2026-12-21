@@ -10,6 +10,7 @@ use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 use uuid::Uuid;
 
+use super::blocks::bytes_to_uuid;
 use crate::schema::{agent_blocks, app, blocks, pane_nodes, tabs, terminal_panes};
 use crate::types::{
     PersistedAgentBlock, PersistedSession, RestoredAgentBlockLists, RestoredBlockLists,
@@ -21,7 +22,6 @@ use crate::working_copy_store::{
 use crate::workspace_store::{
     load_canonical_workspace_events, load_recent_workspace_events, load_recent_workspace_work_items,
 };
-use super::blocks::bytes_to_uuid;
 
 pub fn load_session(conn: &mut SqliteConnection) -> Result<Option<PersistedSession>> {
     let tab_count: i64 = tabs::table.count().get_result(conn).unwrap_or(0);
@@ -918,7 +918,8 @@ mod layout_tests {
                 workspace_id: "ws".into(),
                 home_id: "home".into(),
                 session_id: format!("session-{pane_uuid}"),
-                agent: pane_uuid == claude, env: None,
+                agent: pane_uuid == claude,
+                env: None,
             })
             .collect();
 

@@ -833,7 +833,8 @@ pub(crate) fn local_branches(root: &Path) -> Value {
                 .find_map(|part| part.trim().strip_prefix("ahead "))
                 .and_then(|count| count.parse::<u64>().ok())
                 .unwrap_or(0);
-            (!name.is_empty()).then(|| json!({ "name": name, "upstream": upstream, "unpushed": unpushed }))
+            (!name.is_empty())
+                .then(|| json!({ "name": name, "upstream": upstream, "unpushed": unpushed }))
         })
         .collect()
 }
@@ -854,26 +855,44 @@ fn compare(root: &Path, remote: &str, base: &str, source: &str) -> Result<Value,
     let (local, pushed) = (refs.local, refs.pushed);
     let range = format!("{base_ref}...{source_ref}");
     let counts = git(root, &["rev-list", "--left-right", "--count", &range])?;
-    let mut counts = counts.split_whitespace().map(|n| n.parse::<u64>().unwrap_or(0));
+    let mut counts = counts
+        .split_whitespace()
+        .map(|n| n.parse::<u64>().unwrap_or(0));
     let (behind, ahead) = (counts.next().unwrap_or(0), counts.next().unwrap_or(0));
-    let (files, additions, deletions) = shortstat(&git(root, &["diff", "--shortstat", &range]).unwrap_or_default());
+    let (files, additions, deletions) =
+        shortstat(&git(root, &["diff", "--shortstat", &range]).unwrap_or_default());
     let unpushed = match (has_local, has_pushed) {
-        (true, true) => git(root, &["rev-list", "--count", &format!("{pushed}..{local}")])
-            .ok()
-            .and_then(|n| n.trim().parse::<u64>().ok())
-            .unwrap_or(0),
+        (true, true) => git(
+            root,
+            &["rev-list", "--count", &format!("{pushed}..{local}")],
+        )
+        .ok()
+        .and_then(|n| n.trim().parse::<u64>().ok())
+        .unwrap_or(0),
         (true, false) => ahead,
         _ => 0,
     };
     // Exit 0 merges cleanly; exit 1 with nothing on stderr is a conflict.
     // Anything else (git before 2.38) leaves it unknown.
-    let mergeable = match git(root, &["merge-tree", "--write-tree", "--no-messages", &base_ref, source_ref]) {
+    let mergeable = match git(
+        root,
+        &[
+            "merge-tree",
+            "--write-tree",
+            "--no-messages",
+            &base_ref,
+            source_ref,
+        ],
+    ) {
         Ok(_) => json!(true),
         Err(error) if error.is_empty() => json!(false),
         Err(_) => Value::Null,
     };
     let subject = if ahead == 1 {
-        git(root, &["log", "-1", "--format=%s", source_ref]).unwrap_or_default().trim().to_string()
+        git(root, &["log", "-1", "--format=%s", source_ref])
+            .unwrap_or_default()
+            .trim()
+            .to_string()
     } else {
         String::new()
     };
@@ -909,7 +928,16 @@ fn branch_refs(root: &Path, remote: &str, base: &str, source: &str) -> Result<Br
     branch(base)?;
     branch(source)?;
     let exists = |reference: &str| {
-        git(root, &["rev-parse", "--verify", "--quiet", &format!("{reference}^{{commit}}")]).is_ok()
+        git(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{reference}^{{commit}}"),
+            ],
+        )
+        .is_ok()
     };
     let local = format!("refs/heads/{source}");
     let pushed = format!("refs/remotes/{remote}/{source}");
@@ -921,10 +949,20 @@ fn branch_refs(root: &Path, remote: &str, base: &str, source: &str) -> Result<Br
     } else {
         None
     };
-    let base_ref = [format!("refs/remotes/{remote}/{base}"), format!("refs/heads/{base}")]
-        .into_iter()
-        .find(|reference| exists(reference));
-    Ok(BranchRefs { base: base_ref, source: source_ref, local, pushed, has_local, has_pushed })
+    let base_ref = [
+        format!("refs/remotes/{remote}/{base}"),
+        format!("refs/heads/{base}"),
+    ]
+    .into_iter()
+    .find(|reference| exists(reference));
+    Ok(BranchRefs {
+        base: base_ref,
+        source: source_ref,
+        local,
+        pushed,
+        has_local,
+        has_pushed,
+    })
 }
 
 /// What `source` adds over `base`, for a model to describe: its commit
@@ -935,11 +973,19 @@ fn changes(root: &Path, remote: &str, base: &str, source: &str) -> Result<Value,
     const MAX_DIFF: usize = 48 * 1024;
     let refs = branch_refs(root, remote, base, source)?;
     let (Some(base_ref), Some(source_ref)) = (refs.base, refs.source) else {
-        return Err(format!("This checkout doesn't have both {base} and {source}. Fetch them, then try again."));
+        return Err(format!(
+            "This checkout doesn't have both {base} and {source}. Fetch them, then try again."
+        ));
     };
     let log = git(
         root,
-        &["log", "--reverse", "--max-count=60", "--format=%B%x1e", &format!("{base_ref}..{source_ref}")],
+        &[
+            "log",
+            "--reverse",
+            "--max-count=60",
+            "--format=%B%x1e",
+            &format!("{base_ref}..{source_ref}"),
+        ],
     )?;
     let commits: Vec<String> = log
         .split('\x1e')
@@ -971,8 +1017,13 @@ fn template_paths(paths: &[String]) -> Vec<String> {
     for dir in [".github/", "", "docs/"] {
         for path in paths {
             let lower = path.to_ascii_lowercase();
-            let Some(rest) = lower.strip_prefix(dir) else { continue };
-            if matches!(rest, "pull_request_template.md" | "pull_request_template.txt") {
+            let Some(rest) = lower.strip_prefix(dir) else {
+                continue;
+            };
+            if matches!(
+                rest,
+                "pull_request_template.md" | "pull_request_template.txt"
+            ) {
                 single.push(path.clone());
             } else if let Some(name) = rest.strip_prefix("pull_request_template/") {
                 if !name.contains('/') && text(name) {
@@ -993,7 +1044,9 @@ fn template_name(path: &str) -> String {
     if lower.starts_with("pull_request_template.") {
         "Default".into()
     } else {
-        file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_string()
+        file.rsplit_once('.')
+            .map_or(file, |(stem, _)| stem)
+            .to_string()
     }
 }
 
@@ -1003,13 +1056,26 @@ fn template_name(path: &str) -> String {
 #[cfg(not(target_family = "wasm"))]
 fn github_templates(root: &Path, base: &str) -> Result<Value, String> {
     const MAX_TEMPLATE: usize = 64 * 1024;
-    let reference = [format!("refs/remotes/origin/{base}"), format!("refs/heads/{base}"), "HEAD".into()]
-        .into_iter()
-        .find(|reference| {
-            !base.starts_with('-')
-                && git(root, &["rev-parse", "--verify", "--quiet", &format!("{reference}^{{commit}}")]).is_ok()
-        })
-        .ok_or("The repository has no commits yet")?;
+    let reference = [
+        format!("refs/remotes/origin/{base}"),
+        format!("refs/heads/{base}"),
+        "HEAD".into(),
+    ]
+    .into_iter()
+    .find(|reference| {
+        !base.starts_with('-')
+            && git(
+                root,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{reference}^{{commit}}"),
+                ],
+            )
+            .is_ok()
+    })
+    .ok_or("The repository has no commits yet")?;
     // The root and the two folders GitHub reads, not the whole tree.
     let mut paths: Vec<String> = git(root, &["ls-tree", "--name-only", &reference])
         .unwrap_or_default()
@@ -1018,11 +1084,27 @@ fn github_templates(root: &Path, base: &str) -> Result<Value, String> {
         .collect();
     let folders: Vec<String> = paths
         .iter()
-        .filter(|path| matches!(path.to_ascii_lowercase().as_str(), ".github" | "docs" | "pull_request_template"))
+        .filter(|path| {
+            matches!(
+                path.to_ascii_lowercase().as_str(),
+                ".github" | "docs" | "pull_request_template"
+            )
+        })
         .cloned()
         .collect();
     for folder in folders {
-        let listing = git(root, &["ls-tree", "-r", "--name-only", &reference, "--", &format!("{folder}/")]).unwrap_or_default();
+        let listing = git(
+            root,
+            &[
+                "ls-tree",
+                "-r",
+                "--name-only",
+                &reference,
+                "--",
+                &format!("{folder}/"),
+            ],
+        )
+        .unwrap_or_default();
         paths.extend(listing.lines().map(str::to_string));
     }
     let mut found: Vec<Value> = template_paths(&paths)
@@ -1035,10 +1117,23 @@ fn github_templates(root: &Path, base: &str) -> Result<Value, String> {
         .collect();
     if found.is_empty() {
         let gh = |args: &[&str]| {
-            run_process("gh", root, Plan { args: args.iter().map(|arg| arg.to_string()).collect(), input: None })
+            run_process(
+                "gh",
+                root,
+                Plan {
+                    args: args.iter().map(|arg| arg.to_string()).collect(),
+                    input: None,
+                },
+            )
         };
         // No organisation repository, or no access to it, means no templates.
-        let listing = gh(&["api", "repos/{owner}/.github/git/trees/HEAD?recursive=1", "--jq", ".tree[].path"]).unwrap_or_default();
+        let listing = gh(&[
+            "api",
+            "repos/{owner}/.github/git/trees/HEAD?recursive=1",
+            "--jq",
+            ".tree[].path",
+        ])
+        .unwrap_or_default();
         let paths: Vec<String> = listing.lines().map(str::to_string).collect();
         found = template_paths(&paths)
             .into_iter()
@@ -1061,7 +1156,9 @@ fn shortstat(line: &str) -> (u64, u64, u64) {
     let mut totals = (0, 0, 0);
     for part in line.split(',') {
         let mut words = part.split_whitespace();
-        let Some(count) = words.next().and_then(|n| n.parse::<u64>().ok()) else { continue };
+        let Some(count) = words.next().and_then(|n| n.parse::<u64>().ok()) else {
+            continue;
+        };
         match words.next().unwrap_or("") {
             word if word.starts_with("file") => totals.0 = count,
             word if word.starts_with("insertion") => totals.1 = count,
@@ -1159,7 +1256,8 @@ fn run_process(program: &str, root: &Path, spec: Plan) -> Result<String, String>
     }
     if large {
         return Err(
-            "This response exceeds 8 MB. Filter the results or inspect the review on its provider.".into(),
+            "This response exceeds 8 MB. Filter the results or inspect the review on its provider."
+                .into(),
         );
     }
     Ok(String::from_utf8_lossy(&out).into_owned())
@@ -1170,14 +1268,17 @@ mod tests {
     use super::*;
     #[test]
     fn a_project_with_nowhere_to_review_lists_no_pull_requests() {
-        let root = std::env::temp_dir()
-            .join(format!("dragent-no-review-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("dragent-no-review-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let list = || {
             execute(Request {
                 root: root.to_string_lossy().into_owned(),
-                operation: Operation::List { state: "open".into(), search: String::new(), limit: 30 },
+                operation: Operation::List {
+                    state: "open".into(),
+                    search: String::new(),
+                    limit: 30,
+                },
             })
         };
         // Not a repository, then one that was never pushed anywhere.
@@ -1431,7 +1532,10 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
     }
     #[test]
     fn shortstat_reads_files_and_lines() {
-        assert_eq!(shortstat(" 3 files changed, 10 insertions(+), 2 deletions(-)"), (3, 10, 2));
+        assert_eq!(
+            shortstat(" 3 files changed, 10 insertions(+), 2 deletions(-)"),
+            (3, 10, 2)
+        );
         assert_eq!(shortstat(" 1 file changed, 1 deletion(-)"), (1, 0, 1));
         assert_eq!(shortstat(""), (0, 0, 0));
     }
@@ -1448,7 +1552,11 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
                 .current_dir(&root)
                 .output()
                 .unwrap();
-            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         };
         run(&["init", "-q", "-b", "main"]);
         std::fs::write(root.join("a.txt"), "one\n").unwrap();
@@ -1471,7 +1579,10 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
         assert_eq!(answer["unpushed"], 1);
         assert_eq!(answer["subject"], "Add invitations");
         assert_eq!(answer["mergeable"], true);
-        assert_eq!(compare(&root, "origin", "main", "nope").unwrap()["known"], false);
+        assert_eq!(
+            compare(&root, "origin", "main", "nope").unwrap()["known"],
+            false
+        );
         assert!(compare(&root, "origin", "main", "--help").is_err());
 
         // Both change the same line: GitHub would say it can't merge cleanly.
@@ -1486,7 +1597,12 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
         assert_eq!(clash["behind"], 1);
 
         let branches = local_branches(&root);
-        let names: Vec<&str> = branches.as_array().unwrap().iter().filter_map(|b| b["name"].as_str()).collect();
+        let names: Vec<&str> = branches
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|b| b["name"].as_str())
+            .collect();
         assert!(names.contains(&"main") && names.contains(&"feat/invites"));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1506,7 +1622,10 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
         .collect();
         assert_eq!(
             template_paths(&paths),
-            [".github/PULL_REQUEST_TEMPLATE.md", "docs/pull_request_template/Bug.md"]
+            [
+                ".github/PULL_REQUEST_TEMPLATE.md",
+                "docs/pull_request_template/Bug.md"
+            ]
         );
         assert_eq!(template_name(".github/PULL_REQUEST_TEMPLATE.md"), "Default");
         assert_eq!(template_name("docs/pull_request_template/Bug.md"), "Bug");
@@ -1514,7 +1633,8 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
 
     #[test]
     fn templates_and_changes_come_from_the_checkout() {
-        let root = std::env::temp_dir().join(format!("dragent-pr-templates-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("dragent-pr-templates-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".github/PULL_REQUEST_TEMPLATE")).unwrap();
         let run = |args: &[&str]| {
@@ -1524,11 +1644,23 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
                 .current_dir(&root)
                 .output()
                 .unwrap();
-            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
         };
         run(&["init", "-q", "-b", "main"]);
-        std::fs::write(root.join(".github/pull_request_template.md"), "## Summary\n\n## Testing\n").unwrap();
-        std::fs::write(root.join(".github/PULL_REQUEST_TEMPLATE/release.md"), "## Release notes\n").unwrap();
+        std::fs::write(
+            root.join(".github/pull_request_template.md"),
+            "## Summary\n\n## Testing\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".github/PULL_REQUEST_TEMPLATE/release.md"),
+            "## Release notes\n",
+        )
+        .unwrap();
         run(&["add", "."]);
         run(&["commit", "-q", "-m", "Templates"]);
         run(&["checkout", "-q", "-b", "feat/x"]);
@@ -1537,7 +1669,12 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
         run(&["commit", "-q", "-m", "Add x", "-m", "Because x matters."]);
 
         let found = github_templates(&root, "main").unwrap();
-        let names: Vec<&str> = found.as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        let names: Vec<&str> = found
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
         assert_eq!(names, ["Default", "release"]);
         assert_eq!(found[0]["body"], "## Summary\n\n## Testing\n");
         assert_eq!(found[0]["source"], "repository");
@@ -1563,7 +1700,10 @@ if [ "$1" = fail ]; then printf 'permission denied' >&2; exit 1; fi
                 source: source.into(),
             })
         };
-        assert!(create("feat/other").unwrap().args.contains(&"--head=feat/other".into()));
+        assert!(create("feat/other")
+            .unwrap()
+            .args
+            .contains(&"--head=feat/other".into()));
         assert!(create("main").is_err());
         // The wire name stays the same for machines on an older runtime.
         let wire = serde_json::to_value(Operation::Create {

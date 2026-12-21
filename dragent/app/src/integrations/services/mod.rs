@@ -237,8 +237,10 @@ pub(super) fn joined(parts: &[Option<&str>]) -> Option<String> {
 
 /// The repository's `origin` address.
 pub(super) fn origin(root: &Path) -> Option<String> {
-    if std::env::var_os("DRAGENT_REMOTE_PROJECT").as_deref()==Some(root.as_os_str()) {
-        if let Ok(origin)=std::env::var("DRAGENT_REMOTE_GIT_ORIGIN"){return Some(origin);}
+    if std::env::var_os("DRAGENT_REMOTE_PROJECT").as_deref() == Some(root.as_os_str()) {
+        if let Ok(origin) = std::env::var("DRAGENT_REMOTE_GIT_ORIGIN") {
+            return Some(origin);
+        }
     }
     crate::git_cmd::GitCommand::new()
         .args(["remote", "get-url", "origin"])

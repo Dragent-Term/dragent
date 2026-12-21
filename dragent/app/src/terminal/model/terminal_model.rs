@@ -180,9 +180,11 @@ impl TerminalModel {
         live_prompt_height: f32,
         ctx: &mut ModelContext<Self>,
     ) {
-        self.core
-            .lock()
-            .shrink_active_clear_gap_totals(after_height_px, after_count, live_prompt_height);
+        self.core.lock().shrink_active_clear_gap_totals(
+            after_height_px,
+            after_count,
+            live_prompt_height,
+        );
         self.drain_core_effects(ctx);
     }
 

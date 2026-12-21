@@ -561,14 +561,16 @@ fn render_heading(group: &SidebarCoordination, props: &CoordinationRender<'_>) -
                                 .with_child(
                                     warpui::elements::Shrinkable::new(
                                         1.0,
-                                        Text::new(title.clone(), ui, crate::theme::type_scale::body())
-                                            .with_color(theme.main_text())
-                                            .with_style(
-                                                Properties::default().weight(Weight::Semibold),
-                                            )
-                                            .soft_wrap(false)
-                                            .with_clip(ClipConfig::ellipsis())
-                                            .finish(),
+                                        Text::new(
+                                            title.clone(),
+                                            ui,
+                                            crate::theme::type_scale::body(),
+                                        )
+                                        .with_color(theme.main_text())
+                                        .with_style(Properties::default().weight(Weight::Semibold))
+                                        .soft_wrap(false)
+                                        .with_clip(ClipConfig::ellipsis())
+                                        .finish(),
                                     )
                                     .finish(),
                                 )

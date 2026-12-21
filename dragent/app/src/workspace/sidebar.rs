@@ -16,7 +16,10 @@ pub enum SidebarFocus {
     Search,
     Rename(usize),
     /// Inline rename of a subgroup (folder) heading.
-    RenameGroup { root: String, group: String },
+    RenameGroup {
+        root: String,
+        group: String,
+    },
 }
 
 pub type TabColorOption = Option<ColorU>;

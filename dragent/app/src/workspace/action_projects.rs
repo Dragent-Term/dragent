@@ -16,9 +16,9 @@ mod prompt_agents;
 mod prompt_voice;
 
 pub(crate) use agent_commands::{
-    agent_command_config, default_agent_command_config, default_prompt_agent,
-    detect_prompt_agents, project_default_agent, prompt_agent_interactive_command,
-    prompt_agent_launch_command, workspace_trust_enforced,
+    agent_command_config, default_agent_command_config, default_prompt_agent, detect_prompt_agents,
+    project_default_agent, prompt_agent_interactive_command, prompt_agent_launch_command,
+    workspace_trust_enforced,
 };
 pub(super) use agent_commands::{agent_search_dirs, prompt_agent_command_in};
 

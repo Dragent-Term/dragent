@@ -40,8 +40,12 @@ fn invalid(code: &str, message: impl Into<String>) -> Failure {
 }
 
 fn no_pane(id: usize) -> Failure {
-    Failure::new(Status::InvalidTarget, "no_such_pane", format!("No pane {id}."))
-        .next("`dragent panes list` shows the current panes and their ids.")
+    Failure::new(
+        Status::InvalidTarget,
+        "no_such_pane",
+        format!("No pane {id}."),
+    )
+    .next("`dragent panes list` shows the current panes and their ids.")
 }
 
 impl WorkspaceView {
@@ -100,7 +104,10 @@ impl WorkspaceView {
         ctx: &ViewContext<Self>,
     ) -> Value {
         let shown = surface == self.active_workspace_tab_id;
-        let parked = self.parked_workspace_tabs.iter().find(|tab| tab.id == surface);
+        let parked = self
+            .parked_workspace_tabs
+            .iter()
+            .find(|tab| tab.id == surface);
         let (name, active, split, panes) = match parked {
             Some(tab) => (
                 tab.name.clone(),
@@ -116,7 +123,11 @@ impl WorkspaceView {
             ),
         };
         let visible: Vec<usize> = match split {
-            Some(layout) => layout.panes().into_iter().filter(|id| *id != EDITOR_PANE_ID).collect(),
+            Some(layout) => layout
+                .panes()
+                .into_iter()
+                .filter(|id| *id != EDITOR_PANE_ID)
+                .collect(),
             None => vec![active],
         };
         let entries: Vec<Value> = panes
@@ -205,8 +216,14 @@ impl WorkspaceView {
     /// Panes on screen in the shown workspace tab.
     fn visible_tabs(&self) -> Vec<usize> {
         match &self.split_tree {
-            Some(layout) => layout.panes().into_iter().filter(|id| *id != EDITOR_PANE_ID).collect(),
-            None if self.tabs.iter().any(|tab| tab.id == self.active_tab_id) => vec![self.active_tab_id],
+            Some(layout) => layout
+                .panes()
+                .into_iter()
+                .filter(|id| *id != EDITOR_PANE_ID)
+                .collect(),
+            None if self.tabs.iter().any(|tab| tab.id == self.active_tab_id) => {
+                vec![self.active_tab_id]
+            }
             None => Vec::new(),
         }
     }
@@ -257,7 +274,9 @@ impl WorkspaceView {
             }
         } else {
             if before.surface != self.active_workspace_tab_id
-                && self.surfaces().any(|(surface, _)| surface == before.surface)
+                && self
+                    .surfaces()
+                    .any(|(surface, _)| surface == before.surface)
             {
                 self.handle_action(
                     &WorkspaceAction::SelectWorkspaceTab {
@@ -273,7 +292,8 @@ impl WorkspaceView {
             }
         }
         ctx.notify();
-        let kept = before.surface == self.active_workspace_tab_id && before.tab == self.active_tab_id;
+        let kept =
+            before.surface == self.active_workspace_tab_id && before.tab == self.active_tab_id;
         json!({
             "kept": kept,
             "workspace_tab": self.active_workspace_tab_id,
@@ -332,14 +352,20 @@ impl WorkspaceView {
             .transpose()
             .map_err(|error| invalid("invalid_url", error))?;
         if !matches!(kind.as_str(), "terminal" | "browser") {
-            return Err(invalid("invalid_kind", format!("A pane is a terminal or a browser, not “{kind}”.")));
+            return Err(invalid(
+                "invalid_kind",
+                format!("A pane is a terminal or a browser, not “{kind}”."),
+            ));
         }
         let side = match place.as_str() {
             "tab" => None,
             other => Some(split_side(other)?),
         };
         if kind == "browser" && command.is_some() {
-            return Err(invalid("command_needs_terminal", "A command runs in a terminal pane; give a browser a url."));
+            return Err(invalid(
+                "command_needs_terminal",
+                "A command runs in a terminal pane; give a browser a url.",
+            ));
         }
 
         let before = self.remember_focus();
@@ -383,7 +409,14 @@ impl WorkspaceView {
                 let (cwd, project) = self.place_of(beside, ctx);
                 let mut tab = match kind.as_str() {
                     "browser" => self.create_browser_tab(url, project, ctx),
-                    _ => self.create_tab_with_cwd_focus(ctx, label.clone(), None, cwd, project, false),
+                    _ => self.create_tab_with_cwd_focus(
+                        ctx,
+                        label.clone(),
+                        None,
+                        cwd,
+                        project,
+                        false,
+                    ),
                 };
                 if label.is_some() {
                     tab.custom_label = label.clone();
@@ -398,20 +431,30 @@ impl WorkspaceView {
                 let id = match kind.as_str() {
                     "browser" => {
                         self.active_tab_id = target;
-                        self.split_browser(side, url, false, ctx)
-                            .ok_or_else(|| Failure::new(Status::Failed, "open_failed", "Dragent couldn't open a browser there."))?
+                        self.split_browser(side, url, false, ctx).ok_or_else(|| {
+                            Failure::new(
+                                Status::Failed,
+                                "open_failed",
+                                "Dragent couldn't open a browser there.",
+                            )
+                        })?
                     }
                     _ => self.split_terminal_beside(target, side, label.clone(), ctx),
                 };
-                if let (Some(label), Some(tab)) = (&label, self.tabs.iter_mut().find(|tab| tab.id == id)) {
+                if let (Some(label), Some(tab)) =
+                    (&label, self.tabs.iter_mut().find(|tab| tab.id == id))
+                {
                     tab.custom_label = Some(label.clone());
                 }
                 id
             }
         };
         if let Some(command) = &command {
-            if let Some(WorkspacePane::Terminal(terminal)) =
-                self.tabs.iter().find(|tab| tab.id == new_id).map(|tab| tab.pane.clone())
+            if let Some(WorkspacePane::Terminal(terminal)) = self
+                .tabs
+                .iter()
+                .find(|tab| tab.id == new_id)
+                .map(|tab| tab.pane.clone())
             {
                 terminal.update(ctx, |view, view_ctx| {
                     // settle() owns the single explicit focus decision after
@@ -491,7 +534,8 @@ impl WorkspaceView {
         arguments: &Value,
         ctx: &mut ViewContext<Self>,
     ) -> Answer {
-        let id = pane_id_in(arguments, "id")?.ok_or_else(|| invalid("missing_id", "Name the pane to move with id."))?;
+        let id = pane_id_in(arguments, "id")?
+            .ok_or_else(|| invalid("missing_id", "Name the pane to move with id."))?;
         let target = self.pane_argument(caller, arguments, "target")?;
         let side = split_side(&text(arguments, "place").unwrap_or_else(|| "right".into()))?;
         let take_focus = arguments["focus"].as_bool() == Some(true);
@@ -520,7 +564,14 @@ impl WorkspaceView {
         }
         self.changed(ctx);
         let focus = self.settle(before, Some(id), take_focus, ctx);
-        Ok(self.report("move", json!({ "pane": id, "beside": target }), focus, surface, caller, ctx))
+        Ok(self.report(
+            "move",
+            json!({ "pane": id, "beside": target }),
+            focus,
+            surface,
+            caller,
+            ctx,
+        ))
     }
 
     /// Take a pane out of the split into its own tab; its session keeps running.
@@ -533,7 +584,11 @@ impl WorkspaceView {
         let id = self.pane_argument(caller, arguments, "id")?;
         let before = self.remember_focus();
         self.bring_forward(id, ctx)?;
-        if !self.split_tree.as_ref().is_some_and(|layout| layout.contains(id)) {
+        if !self
+            .split_tree
+            .as_ref()
+            .is_some_and(|layout| layout.contains(id))
+        {
             return Err(Failure::new(
                 Status::InvalidTarget,
                 "not_in_split",
@@ -544,7 +599,14 @@ impl WorkspaceView {
         self.pop_tab_out_of_split(id, ctx);
         self.changed(ctx);
         let focus = self.settle(before, None, false, ctx);
-        Ok(self.report("unsplit", json!({ "pane": id }), focus, surface, caller, ctx))
+        Ok(self.report(
+            "unsplit",
+            json!({ "pane": id }),
+            focus,
+            surface,
+            caller,
+            ctx,
+        ))
     }
 
     fn swap_panes_for_cli(
@@ -554,12 +616,16 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) -> Answer {
         let id = self.pane_argument(caller, arguments, "id")?;
-        let other = pane_id_in(arguments, "with")?.ok_or_else(|| invalid("missing_with", "Name the pane to swap with using with."))?;
+        let other = pane_id_in(arguments, "with")?
+            .ok_or_else(|| invalid("missing_with", "Name the pane to swap with using with."))?;
         let before = self.remember_focus();
         self.bring_forward(id, ctx)?;
         self.require_visible(id)?;
         self.require_visible(other)?;
-        let swapped = self.split_tree.as_mut().is_some_and(|layout| layout.swap_panes(id, other));
+        let swapped = self
+            .split_tree
+            .as_mut()
+            .is_some_and(|layout| layout.swap_panes(id, other));
         if !swapped {
             return Err(Failure::new(
                 Status::InvalidTarget,
@@ -570,7 +636,14 @@ impl WorkspaceView {
         let surface = self.active_workspace_tab_id;
         self.changed(ctx);
         let focus = self.settle(before, None, false, ctx);
-        Ok(self.report("swap", json!({ "panes": [id, other] }), focus, surface, caller, ctx))
+        Ok(self.report(
+            "swap",
+            json!({ "panes": [id, other] }),
+            focus,
+            surface,
+            caller,
+            ctx,
+        ))
     }
 
     fn resize_pane_for_cli(
@@ -582,13 +655,25 @@ impl WorkspaceView {
         let id = self.pane_argument(caller, arguments, "id")?;
         let share = arguments["share"]
             .as_f64()
-            .or_else(|| arguments["share"].as_str().and_then(|s| s.trim().parse().ok()))
+            .or_else(|| {
+                arguments["share"]
+                    .as_str()
+                    .and_then(|s| s.trim().parse().ok())
+            })
             .filter(|share| (0.1..=0.9).contains(share))
-            .ok_or_else(|| invalid("invalid_share", "share is the pane's part of its split, from 0.1 to 0.9."))?;
+            .ok_or_else(|| {
+                invalid(
+                    "invalid_share",
+                    "share is the pane's part of its split, from 0.1 to 0.9.",
+                )
+            })?;
         let before = self.remember_focus();
         self.bring_forward(id, ctx)?;
         self.require_visible(id)?;
-        let resized = self.split_tree.as_mut().is_some_and(|layout| layout.set_share(id, share as f32));
+        let resized = self
+            .split_tree
+            .as_mut()
+            .is_some_and(|layout| layout.set_share(id, share as f32));
         if !resized {
             return Err(Failure::new(
                 Status::InvalidTarget,
@@ -599,10 +684,21 @@ impl WorkspaceView {
         let surface = self.active_workspace_tab_id;
         self.changed(ctx);
         let focus = self.settle(before, None, false, ctx);
-        Ok(self.report("resize", json!({ "pane": id, "share": share }), focus, surface, caller, ctx))
+        Ok(self.report(
+            "resize",
+            json!({ "pane": id, "share": share }),
+            focus,
+            surface,
+            caller,
+            ctx,
+        ))
     }
 
-    fn equalize_panes_for_cli(&mut self, caller: Option<(usize, usize)>, ctx: &mut ViewContext<Self>) -> Answer {
+    fn equalize_panes_for_cli(
+        &mut self,
+        caller: Option<(usize, usize)>,
+        ctx: &mut ViewContext<Self>,
+    ) -> Answer {
         let before = self.remember_focus();
         if let Some((_, tab)) = caller {
             self.bring_forward(tab, ctx)?;
@@ -619,7 +715,14 @@ impl WorkspaceView {
             self.changed(ctx);
         }
         let focus = self.settle(before, None, false, ctx);
-        Ok(self.report("equalize", json!({ "changed": changed }), focus, surface, caller, ctx))
+        Ok(self.report(
+            "equalize",
+            json!({ "changed": changed }),
+            focus,
+            surface,
+            caller,
+            ctx,
+        ))
     }
 
     fn focus_pane_for_cli(
@@ -628,7 +731,8 @@ impl WorkspaceView {
         arguments: &Value,
         ctx: &mut ViewContext<Self>,
     ) -> Answer {
-        let id = pane_id_in(arguments, "id")?.ok_or_else(|| invalid("missing_id", "Name the pane to show with id."))?;
+        let id = pane_id_in(arguments, "id")?
+            .ok_or_else(|| invalid("missing_id", "Name the pane to show with id."))?;
         let surface = self.surface_of(id).ok_or_else(|| no_pane(id))?;
         let before = self.remember_focus();
         self.bring_forward(id, ctx)?;
@@ -642,9 +746,13 @@ impl WorkspaceView {
         arguments: &Value,
         ctx: &mut ViewContext<Self>,
     ) -> Answer {
-        let id = pane_id_in(arguments, "id")?.ok_or_else(|| invalid("missing_id", "Name the pane to close with id."))?;
+        let id = pane_id_in(arguments, "id")?
+            .ok_or_else(|| invalid("missing_id", "Name the pane to close with id."))?;
         if caller.is_some_and(|(_, tab)| tab == id) {
-            return Err(invalid("own_pane", "That's the pane you run in; end your session instead of closing it."));
+            return Err(invalid(
+                "own_pane",
+                "That's the pane you run in; end your session instead of closing it.",
+            ));
         }
         let surface = self.surface_of(id).ok_or_else(|| no_pane(id))?;
         let before = self.remember_focus();
@@ -689,7 +797,12 @@ fn pane_id_in(arguments: &Value, key: &str) -> Result<Option<usize>, Failure> {
             .as_u64()
             .or_else(|| value.as_str().and_then(|id| id.trim().parse().ok()))
             .map(|id| Some(id as usize))
-            .ok_or_else(|| invalid("invalid_pane_id", format!("{key} is a pane id from `dragent panes list`."))),
+            .ok_or_else(|| {
+                invalid(
+                    "invalid_pane_id",
+                    format!("{key} is a pane id from `dragent panes list`."),
+                )
+            }),
     }
 }
 
@@ -716,7 +829,10 @@ mod tests {
         assert_eq!(pane_id_in(&json!({"id": 7}), "id").unwrap(), Some(7));
         assert_eq!(pane_id_in(&json!({"id": " 7 "}), "id").unwrap(), Some(7));
         let bad = pane_id_in(&json!({"id": "seven"}), "id").unwrap_err();
-        assert_eq!((bad.status, bad.code.as_str()), (Status::InvalidInput, "invalid_pane_id"));
+        assert_eq!(
+            (bad.status, bad.code.as_str()),
+            (Status::InvalidInput, "invalid_pane_id")
+        );
         assert!(matches!(split_side("up"), Ok(SplitSide::Up)));
         assert!(matches!(split_side("below"), Ok(SplitSide::Down)));
         assert_eq!(split_side("diagonal").unwrap_err().code, "invalid_place");

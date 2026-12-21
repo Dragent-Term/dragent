@@ -190,7 +190,10 @@ mod tests {
         assert!(lock.contains("while ! mkdir \"$lockdir\""));
         assert!(lock.contains("install.lock"));
         assert!(lock.contains("-gt 600"), "{lock}");
-        assert!(lock.contains("Another Dragent install is already running"), "{lock}");
+        assert!(
+            lock.contains("Another Dragent install is already running"),
+            "{lock}"
+        );
         assert!(lock.contains("rm -rf \"$lockdir\""), "{lock}");
     }
 
@@ -208,8 +211,14 @@ mod tests {
         assert!(script.contains("systemctl --user enable"), "{script}");
         assert!(script.contains("loginctl enable-linger"), "{script}");
         assert!(script.contains("launchctl bootstrap"), "{script}");
-        assert!(script.contains("dragent-host-v17-org-key.service"), "{script}");
-        assert!(script.contains("com.dragent-host-v17-org-key.plist"), "{script}");
+        assert!(
+            script.contains("dragent-host-v17-org-key.service"),
+            "{script}"
+        );
+        assert!(
+            script.contains("com.dragent-host-v17-org-key.plist"),
+            "{script}"
+        );
         // Enable-only on Linux: the provision launch owns the first start.
         assert!(!script.contains("enable --now"), "{script}");
         assert_eq!(autostart_unit_name(17, ""), "dragent-host-v17");

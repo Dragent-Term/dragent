@@ -1702,9 +1702,7 @@ fn actions_section(
                     &state.project_actions.len().to_string(),
                     Tone::Neutral,
                 ))
-                .with_child(
-                    Expanded::new(1.0, warpui::elements::Empty::new().finish()).finish(),
-                )
+                .with_child(Expanded::new(1.0, warpui::elements::Empty::new().finish()).finish())
                 .with_child(mui::button(
                     theme,
                     ui,

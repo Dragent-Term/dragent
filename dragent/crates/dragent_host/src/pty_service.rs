@@ -14,8 +14,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{
-    Arc, Mutex, RwLock,
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    Arc, Mutex, RwLock,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -622,12 +622,16 @@ fn close_inherited_terminals(keep: &[i32]) -> usize {
 fn raise_open_file_limit() {
     const WANTED: libc::rlim_t = 10_240;
     let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
-    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 || limit.rlim_cur >= WANTED {
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 || limit.rlim_cur >= WANTED
+    {
         return;
     }
     limit.rlim_cur = WANTED.min(limit.rlim_max);
     if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) } != 0 {
-        log::warn!("could not raise the open file limit: {}", std::io::Error::last_os_error());
+        log::warn!(
+            "could not raise the open file limit: {}",
+            std::io::Error::last_os_error()
+        );
     }
 }
 
@@ -662,7 +666,9 @@ fn retire_when_replaced(daemon: Arc<Daemon>) {
         .and_then(|ms| ms.parse().ok())
         .map(Duration::from_millis)
         .unwrap_or(RETIRE_AFTER);
-    let every = RETIRE_CHECK_EVERY.min(after / 4).max(Duration::from_millis(50));
+    let every = RETIRE_CHECK_EVERY
+        .min(after / 4)
+        .max(Duration::from_millis(50));
     let mut unused = super::service_lifecycle::IdleClock::new(std::time::Instant::now(), every);
     let mut seen = daemon.requests.load(Ordering::Relaxed);
     while !daemon.shutdown.load(Ordering::SeqCst) {
@@ -1066,11 +1072,9 @@ pub fn run_service() -> anyhow::Result<()> {
     match super::build_slots::Pool::open(&org_dir, super::build_slots::machine_slots()) {
         Ok(mut pool) => {
             log::info!("[pty] {} build slots", pool.slots());
-            std::thread::spawn(move || {
-                loop {
-                    std::thread::sleep(super::build_slots::TEND_EVERY);
-                    pool.tend(super::build_slots::compiling);
-                }
+            std::thread::spawn(move || loop {
+                std::thread::sleep(super::build_slots::TEND_EVERY);
+                pool.tend(super::build_slots::compiling);
             });
         }
         Err(error) => log::warn!("[pty] no build slots: {error}"),

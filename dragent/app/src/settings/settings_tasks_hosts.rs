@@ -891,10 +891,7 @@ pub fn render_default_host_card(
 /// Local runtime + WSL distro for Settings → Terminal & input: how local
 /// agent runs execute on this computer. The caller gates on Windows (WSL
 /// exists nowhere else); the rows themselves check too.
-pub fn render_local_runtime_card(
-    view: &SettingsView,
-    theme: &Theme,
-) -> Box<dyn Element> {
+pub fn render_local_runtime_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     use super::widgets::card_rows;
     use crate::settings::widgets_controls::{
         segmented_control, select_control, SegmentOption, SelectItem,

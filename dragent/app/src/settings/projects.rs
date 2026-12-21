@@ -253,12 +253,9 @@ pub fn render_projects(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_spacing(16.0)
                     .with_child(
-                        ConstrainedBox::new(scroll(
-                            view.projects_list_scroll.clone(),
-                            list,
-                        ))
-                        .with_width(LIST_WIDTH)
-                        .finish(),
+                        ConstrainedBox::new(scroll(view.projects_list_scroll.clone(), list))
+                            .with_width(LIST_WIDTH)
+                            .finish(),
                     )
                     .with_child(
                         Expanded::new(1.0, scroll(view.content_scroll.clone(), detail)).finish(),

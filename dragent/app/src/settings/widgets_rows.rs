@@ -226,9 +226,13 @@ pub fn repo_index_row(
         )
         .with_child(
             Container::new(
-                Text::new(detail.to_string(), ui_font, crate::theme::type_scale::body())
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    detail.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_top(3.0)
             .finish(),
@@ -334,9 +338,13 @@ pub fn toggle_row_with_icon(
                 ColorU::new(0, 0, 0, 0)
             };
 
-            let title = Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::large())
-                .with_color(theme.main_text())
-                .finish();
+            let title = Text::new(
+                label_owned.clone(),
+                ui_font,
+                crate::theme::type_scale::large(),
+            )
+            .with_color(theme.main_text())
+            .finish();
             let title = match icon {
                 Some(icon) => Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -461,13 +469,17 @@ pub fn choice_row(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                            .with_color(if selected {
-                                theme.main_text()
-                            } else {
-                                theme.sub_text()
-                            })
-                            .finish(),
+                        Text::new(
+                            label_owned.clone(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(if selected {
+                            theme.main_text()
+                        } else {
+                            theme.sub_text()
+                        })
+                        .finish(),
                     )
                     .finish(),
                 )
@@ -639,13 +651,17 @@ pub fn theme_row(
                 thumb.clone(),
             );
             let name = Container::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::type_scale::body())
-                    .with_color(if selected {
-                        chrome_theme.accent
-                    } else {
-                        chrome_theme.main_text()
-                    })
-                    .finish(),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(if selected {
+                    chrome_theme.accent
+                } else {
+                    chrome_theme.main_text()
+                })
+                .finish(),
             )
             .with_padding_left(2.0)
             .finish();
@@ -666,9 +682,13 @@ pub fn theme_row(
 
 pub fn group_label(theme: &Theme, ui_font: FamilyId, text: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(text.to_uppercase(), ui_font, crate::theme::type_scale::caption())
-            .with_color(theme.disabled_text())
-            .finish(),
+        Text::new(
+            text.to_uppercase(),
+            ui_font,
+            crate::theme::type_scale::caption(),
+        )
+        .with_color(theme.disabled_text())
+        .finish(),
     )
     .with_padding_top(20.0)
     .with_padding_bottom(8.0)
@@ -749,9 +769,13 @@ pub fn setting_row_with_icon(
     desc: Option<&str>,
     action_child: Box<dyn Element>,
 ) -> Box<dyn Element> {
-    let title = Text::new(label.to_string(), ui_font, crate::theme::type_scale::large())
-        .with_color(theme.main_text())
-        .finish();
+    let title = Text::new(
+        label.to_string(),
+        ui_font,
+        crate::theme::type_scale::large(),
+    )
+    .with_color(theme.main_text())
+    .finish();
     let title = match icon {
         Some(icon) => Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)

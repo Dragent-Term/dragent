@@ -9,8 +9,8 @@ use pulldown_cmark::{Alignment, CodeBlockKind, Event, Tag, TagEnd};
 use std::path::Path;
 use warpui::color::ColorU;
 use warpui::elements::{
-    ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex, MainAxisSize, ParentElement,
-    Text,
+    ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex, MainAxisSize,
+    ParentElement, Text,
 };
 use warpui::fonts::{FamilyId, Properties, Style, Weight};
 use warpui_core::elements::{Highlight, HighlightedRange};
@@ -182,8 +182,9 @@ pub(crate) fn render_table(
             // to the weight again: that was why a visually wide cell still
             // wrapped "Done" and "Viewport" into multiple lines.
             row_flex = match fixed.get(col_idx).copied().flatten() {
-                Some(width) => row_flex
-                    .with_child(ConstrainedBox::new(cell_el).with_width(width).finish()),
+                Some(width) => {
+                    row_flex.with_child(ConstrainedBox::new(cell_el).with_width(width).finish())
+                }
                 None => row_flex.with_child(Box::new(Expanded::new(cell_width, cell_el))),
             };
         }
@@ -477,7 +478,11 @@ mod table_tests {
 
     fn rows_of(markdown: &str) -> Vec<TableRow> {
         let events: Vec<Event<'_>> = Parser::new_ext(markdown, Options::ENABLE_TABLES).collect();
-        let start = events.iter().position(|e| matches!(e, Event::Start(Tag::Table(_)))).unwrap() + 1;
+        let start = events
+            .iter()
+            .position(|e| matches!(e, Event::Start(Tag::Table(_))))
+            .unwrap()
+            + 1;
         table_rows(&events, start).0
     }
 
@@ -485,7 +490,10 @@ mod table_tests {
     fn short_label_columns_keep_their_width_beside_prose() {
         // "Browser sign-in" beside two long prose columns.
         let widths = label_widths(&[15, 110, 120], true);
-        assert!(widths[0].is_some_and(|w| w >= 15.0 * 7.4 + 24.0), "{widths:?}");
+        assert!(
+            widths[0].is_some_and(|w| w >= 15.0 * 7.4 + 24.0),
+            "{widths:?}"
+        );
         assert_eq!(widths[1], None);
         assert_eq!(widths[2], None);
         // All short: the last one still fills the row.

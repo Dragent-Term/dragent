@@ -147,7 +147,10 @@ fn menu_mark(mark: MenuMark, theme: &Theme) -> Box<dyn Element> {
         .with_height(16.0)
         .finish(),
     };
-    ConstrainedBox::new(Align::new(mark).finish()).with_width(16.0).with_height(16.0).finish()
+    ConstrainedBox::new(Align::new(mark).finish())
+        .with_width(16.0)
+        .with_height(16.0)
+        .finish()
 }
 
 /// One row of a `+` menu, built exactly like a row of the agent popover:
@@ -166,7 +169,11 @@ fn popover_row(
     then: Option<WorkspaceAction>,
 ) -> Box<dyn Element> {
     let theme = *theme;
-    let (title, detail, note) = (title.to_string(), detail.map(str::to_string), note.map(str::to_string));
+    let (title, detail, note) = (
+        title.to_string(),
+        detail.map(str::to_string),
+        note.map(str::to_string),
+    );
     Hoverable::new(mouse_state, move |state| {
         let mut words = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -200,7 +207,11 @@ fn popover_row(
             );
         }
         Container::new(row.finish())
-            .with_background_color(if state.is_hovered() { theme.surface_3() } else { theme.surface_2() })
+            .with_background_color(if state.is_hovered() {
+                theme.surface_3()
+            } else {
+                theme.surface_2()
+            })
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
             .with_padding_left(10.0)
             .with_padding_right(10.0)
@@ -219,7 +230,12 @@ fn popover_row(
 }
 
 /// Groups of rows under the agent popover's captions, in its card.
-fn popover_card(theme: &Theme, ui_font: FamilyId, groups: Vec<(&'static str, Vec<Box<dyn Element>>)>, width: f32) -> Box<dyn Element> {
+fn popover_card(
+    theme: &Theme,
+    ui_font: FamilyId,
+    groups: Vec<(&'static str, Vec<Box<dyn Element>>)>,
+    width: f32,
+) -> Box<dyn Element> {
     let mut col = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(2.0);
@@ -240,21 +256,80 @@ pub(crate) fn render_new_tab_picker(
 ) -> Box<dyn Element> {
     // The earlier work items stay out of here; a team starts from the
     // project's prompt screen, like any agent.
-    let row = |key: &str, mark: MenuMark, title: &str, note: Option<&str>, action: WorkspaceAction| {
-        popover_row(theme, ui_font, picker_mouse(mouse_states, format!("ntpicker_{key}")), mark, title, None, note, workspace_view_id, action, None)
-    };
+    let row =
+        |key: &str, mark: MenuMark, title: &str, note: Option<&str>, action: WorkspaceAction| {
+            popover_row(
+                theme,
+                ui_font,
+                picker_mouse(mouse_states, format!("ntpicker_{key}")),
+                mark,
+                title,
+                None,
+                note,
+                workspace_view_id,
+                action,
+                None,
+            )
+        };
     let agents = vec![
-        row("dragent", MenuMark::Image("icons/dragent-mark.png"), "Dragent", Some("⌘T"), WorkspaceAction::NewAgentTab),
-        row("coordination", MenuMark::Icon(AppIcon::Layers), "Agent Coordination", None, WorkspaceAction::OpenTeamPrompt),
-        row("past", MenuMark::Icon(AppIcon::Asset("icons/history.svg")), "Past Sessions", None, WorkspaceAction::OpenPastSessions),
-        row("cloud", MenuMark::Icon(AppIcon::Agent), "Cloud Agent", None, WorkspaceAction::NewAgentTab),
+        row(
+            "dragent",
+            MenuMark::Image("icons/dragent-mark.png"),
+            "Dragent",
+            Some("⌘T"),
+            WorkspaceAction::NewAgentTab,
+        ),
+        row(
+            "coordination",
+            MenuMark::Icon(AppIcon::Layers),
+            "Agent Coordination",
+            None,
+            WorkspaceAction::OpenTeamPrompt,
+        ),
+        row(
+            "past",
+            MenuMark::Icon(AppIcon::Asset("icons/history.svg")),
+            "Past Sessions",
+            None,
+            WorkspaceAction::OpenPastSessions,
+        ),
+        row(
+            "cloud",
+            MenuMark::Icon(AppIcon::Agent),
+            "Cloud Agent",
+            None,
+            WorkspaceAction::NewAgentTab,
+        ),
     ];
     let tabs = vec![
-        row("terminal", MenuMark::Icon(AppIcon::Terminal), "Terminal", None, WorkspaceAction::NewTab),
-        row("browser", MenuMark::Icon(AppIcon::Globe), "Browser", None, WorkspaceAction::NewBrowserTab { url: None }),
+        row(
+            "terminal",
+            MenuMark::Icon(AppIcon::Terminal),
+            "Terminal",
+            None,
+            WorkspaceAction::NewTab,
+        ),
+        row(
+            "browser",
+            MenuMark::Icon(AppIcon::Globe),
+            "Browser",
+            None,
+            WorkspaceAction::NewBrowserTab { url: None },
+        ),
     ];
-    let project = vec![row("open_folder", MenuMark::Icon(AppIcon::FolderOpen), "Open Folder…", None, WorkspaceAction::OpenFolder)];
-    popover_card(theme, ui_font, vec![("AGENTS", agents), ("NEW TAB", tabs), ("PROJECT", project)], 250.0)
+    let project = vec![row(
+        "open_folder",
+        MenuMark::Icon(AppIcon::FolderOpen),
+        "Open Folder…",
+        None,
+        WorkspaceAction::OpenFolder,
+    )];
+    popover_card(
+        theme,
+        ui_font,
+        vec![("AGENTS", agents), ("NEW TAB", tabs), ("PROJECT", project)],
+        250.0,
+    )
 }
 
 /// Add-project popover under the sidebar add button: Open project, Create
@@ -293,15 +368,33 @@ pub(crate) fn render_add_project_menu(
         .into_iter()
         .map(|(key, icon, title, detail, action)| {
             // Every choice but the clone form closes the menu.
-            let then = (!matches!(action, WorkspaceAction::ShowAddProjectCloneForm)).then_some(WorkspaceAction::CloseAddProjectMenu);
-            popover_row(theme, ui_font, picker_mouse(mouse_states, key.to_string()), MenuMark::Icon(icon), title, Some(detail), None, workspace_view_id, action, then)
+            let then = (!matches!(action, WorkspaceAction::ShowAddProjectCloneForm))
+                .then_some(WorkspaceAction::CloseAddProjectMenu);
+            popover_row(
+                theme,
+                ui_font,
+                picker_mouse(mouse_states, key.to_string()),
+                MenuMark::Icon(icon),
+                title,
+                Some(detail),
+                None,
+                workspace_view_id,
+                action,
+                then,
+            )
         })
         .collect();
     popover_card(theme, ui_font, vec![("ADD A PROJECT", rows)], 264.0)
 }
 
 /// One row of the header's new-tab menu.
-type NewTabRow = (&'static str, MenuMark, &'static str, &'static str, WorkspaceAction);
+type NewTabRow = (
+    &'static str,
+    MenuMark,
+    &'static str,
+    &'static str,
+    WorkspaceAction,
+);
 
 /// The menu's terminal rows. Windows lists its shells by name, Git Bash (when
 /// installed) and PowerShell, each opening a tab in that shell; elsewhere a
@@ -403,15 +496,33 @@ pub(crate) fn render_header_new_tab_menu(
         ));
     }
     let row = |(key, mark, title, detail, action): NewTabRow| {
-        popover_row(theme, ui_font, picker_mouse(mouse_states, key.to_string()), mark, title, Some(detail), None, workspace_view_id, action, None)
+        popover_row(
+            theme,
+            ui_font,
+            picker_mouse(mouse_states, key.to_string()),
+            mark,
+            title,
+            Some(detail),
+            None,
+            workspace_view_id,
+            action,
+            None,
+        )
     };
-    let (agents, tabs): (Vec<NewTabRow>, Vec<NewTabRow>) = rows.into_iter().partition(|(key, ..)| {
-        matches!(*key, "newtab_past_sessions" | "newtab_team" | "newtab_work_item")
-    });
+    let (agents, tabs): (Vec<NewTabRow>, Vec<NewTabRow>) =
+        rows.into_iter().partition(|(key, ..)| {
+            matches!(
+                *key,
+                "newtab_past_sessions" | "newtab_team" | "newtab_work_item"
+            )
+        });
     popover_card(
         theme,
         ui_font,
-        vec![("NEW TAB", tabs.into_iter().map(row).collect()), ("AGENTS", agents.into_iter().map(row).collect())],
+        vec![
+            ("NEW TAB", tabs.into_iter().map(row).collect()),
+            ("AGENTS", agents.into_iter().map(row).collect()),
+        ],
         264.0,
     )
 }

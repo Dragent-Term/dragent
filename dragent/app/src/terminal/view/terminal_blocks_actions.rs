@@ -307,7 +307,8 @@ impl TerminalView {
             }
             TerminalAction::JumpToLatestChat => {
                 self.agent_transcript_follow.set(true);
-                self.agent_transcript_scroll.scroll_to(warpui_core::units::Pixels::new(f32::MAX));
+                self.agent_transcript_scroll
+                    .scroll_to(warpui_core::units::Pixels::new(f32::MAX));
                 ctx.notify();
             }
             TerminalAction::ShowEarlierChat => {
@@ -390,9 +391,7 @@ impl TerminalView {
                     RightClickBehavior::ContextMenu => {
                         self.open_block_menu_at_click(*local_x, *local_y, ctx)
                     }
-                    RightClickBehavior::Paste => {
-                        self.handle_action(&TerminalAction::Paste, ctx)
-                    }
+                    RightClickBehavior::Paste => self.handle_action(&TerminalAction::Paste, ctx),
                     RightClickBehavior::CopyOrPaste => {
                         if !self.copy_selected_output(ctx) {
                             self.handle_action(&TerminalAction::Paste, ctx);
@@ -533,11 +532,10 @@ impl TerminalView {
             .visible_entries
             .iter()
             .find_map(|entry| match entry.kind {
-                crate::terminal::viewport::VisibleEntryKind::Block { block_id } => {
-                    (local_y >= entry.y_offset_in_viewport
-                        && local_y < entry.y_offset_in_viewport + entry.height_px)
-                        .then_some(block_id)
-                }
+                crate::terminal::viewport::VisibleEntryKind::Block { block_id } => (local_y
+                    >= entry.y_offset_in_viewport
+                    && local_y < entry.y_offset_in_viewport + entry.height_px)
+                    .then_some(block_id),
                 _ => None,
             })
         } else {

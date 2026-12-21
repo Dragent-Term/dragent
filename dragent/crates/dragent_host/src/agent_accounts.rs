@@ -161,7 +161,11 @@ pub struct EnvVar {
 
 impl std::fmt::Debug for EnvVar {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let value = if self.sensitive { "[redacted]" } else { self.value.as_deref().unwrap_or("") };
+        let value = if self.sensitive {
+            "[redacted]"
+        } else {
+            self.value.as_deref().unwrap_or("")
+        };
         write!(f, "{}={value}", self.name)
     }
 }
@@ -171,7 +175,11 @@ impl EnvVar {
     pub fn redacted(&self) -> Self {
         Self {
             name: self.name.clone(),
-            value: if self.sensitive { None } else { self.value.clone() },
+            value: if self.sensitive {
+                None
+            } else {
+                self.value.clone()
+            },
             sensitive: self.sensitive,
         }
     }
@@ -180,7 +188,9 @@ impl EnvVar {
     pub fn valid_name(name: &str) -> bool {
         let mut chars = name.chars();
         name.len() <= 128
-            && chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && chars
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
             && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
     }
 }
@@ -199,7 +209,11 @@ pub struct SystemAccount {
 
 impl Default for SystemAccount {
     fn default() -> Self {
-        Self { label: None, accent: None, enabled: true }
+        Self {
+            label: None,
+            accent: None,
+            enabled: true,
+        }
     }
 }
 
@@ -646,7 +660,13 @@ impl Registry {
                     derived
                 };
                 (1..)
-                    .map(|n| if n == 1 { base.clone() } else { format!("{base}_{n}") })
+                    .map(|n| {
+                        if n == 1 {
+                            base.clone()
+                        } else {
+                            format!("{base}_{n}")
+                        }
+                    })
                     .find(|id| !self.id_taken(id))
                     .expect("a free ID")
             };
@@ -661,7 +681,10 @@ impl Registry {
         crate::provider_accounts::PROVIDERS
             .iter()
             .any(|p| crate::provider_accounts::id_prefix(p).eq_ignore_ascii_case(id))
-            || self.profiles.iter().any(|p| p.instance_id.eq_ignore_ascii_case(id))
+            || self
+                .profiles
+                .iter()
+                .any(|p| p.instance_id.eq_ignore_ascii_case(id))
     }
 
     /// Every account's terminal command, the default accounts' included,
@@ -671,7 +694,12 @@ impl Registry {
             .iter()
             .map(|p| crate::provider_accounts::cli(p).to_string())
             .collect();
-        out.extend(self.profiles.iter().filter(|p| Some(p.id) != skip).map(Profile::command));
+        out.extend(
+            self.profiles
+                .iter()
+                .filter(|p| Some(p.id) != skip)
+                .map(Profile::command),
+        );
         out
     }
 
@@ -688,7 +716,14 @@ impl Registry {
         } else {
             derived
         };
-        self.create(provider, label, &instance_id, None, AccountConfig::default(), kind)
+        self.create(
+            provider,
+            label,
+            &instance_id,
+            None,
+            AccountConfig::default(),
+            kind,
+        )
     }
 
     /// Add an account with its chosen ID. `config.dir` points it at a folder
@@ -893,10 +928,9 @@ impl Registry {
             .unwrap_or(Selection::System);
         match selection {
             Selection::Profile(id) => {
-                let p =
-                    self.profiles.iter().find(|p| p.id == id).ok_or(
-                        "Selected provider account was removed. Choose an account explicitly.",
-                    )?;
+                let p = self.profiles.iter().find(|p| p.id == id).ok_or(
+                    "Selected provider account was removed. Choose an account explicitly.",
+                )?;
                 if p.provider != provider || Some(p.machine_id) != self.machine_id {
                     return Err("Account belongs to a different provider or machine".into());
                 }
@@ -950,7 +984,9 @@ impl Registry {
 pub fn expand_home(path: &str) -> PathBuf {
     let path = path.trim();
     match path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
-        Some(rest) => dirs::home_dir().map(|home| home.join(rest)).unwrap_or_else(|| PathBuf::from(path)),
+        Some(rest) => dirs::home_dir()
+            .map(|home| home.join(rest))
+            .unwrap_or_else(|| PathBuf::from(path)),
         None if path == "~" => dirs::home_dir().unwrap_or_else(|| PathBuf::from(path)),
         None => PathBuf::from(path),
     }
@@ -958,14 +994,21 @@ pub fn expand_home(path: &str) -> PathBuf {
 
 /// Trim the settings and refuse folders that aren't absolute.
 fn clean_config(config: AccountConfig) -> Result<AccountConfig, String> {
-    let tidy = |value: Option<String>| value.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let tidy = |value: Option<String>| {
+        value
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
     let config = AccountConfig {
         dir: tidy(config.dir),
         secure_storage_dir: tidy(config.secure_storage_dir),
         binary_path: tidy(config.binary_path),
         cli_alias: tidy(config.cli_alias),
     };
-    for dir in [&config.dir, &config.secure_storage_dir].into_iter().flatten() {
+    for dir in [&config.dir, &config.secure_storage_dir]
+        .into_iter()
+        .flatten()
+    {
         if !expand_home(dir).is_absolute() {
             return Err("Use a full folder path, such as ~/.claude-work.".into());
         }
@@ -989,7 +1032,10 @@ fn merge_environment(old: &[EnvVar], new: Vec<EnvVar>) -> Result<Vec<EnvVar>, St
             return Err(format!("{} is listed twice.", var.name));
         }
         if var.value.is_none() && var.sensitive {
-            var.value = old.iter().find(|v| v.name == var.name).and_then(|v| v.value.clone());
+            var.value = old
+                .iter()
+                .find(|v| v.name == var.name)
+                .and_then(|v| v.value.clone());
         }
         out.push(var);
     }
@@ -1121,7 +1167,11 @@ fn sign_in_file(provider: &str, dir: &Path) -> Option<PathBuf> {
     Some(match provider {
         "cursor-agent" | "agent" => dir.join(".cursor").join("auth.json"),
         "grok" => dir.join(".grok").join("auth.json"),
-        "opencode" => dir.join(".local").join("share").join("opencode").join("auth.json"),
+        "opencode" => dir
+            .join(".local")
+            .join("share")
+            .join("opencode")
+            .join("auth.json"),
         "pi" | "omp" => dir.join("agent").join("auth.json"),
         _ => return None,
     })
@@ -1148,7 +1198,9 @@ fn system_sign_in_file(provider: &str) -> Option<PathBuf> {
 }
 
 fn non_empty_file(path: &Path) -> bool {
-    fs::metadata(path).map(|m| m.is_file() && m.len() > 2).unwrap_or(false)
+    fs::metadata(path)
+        .map(|m| m.is_file() && m.len() > 2)
+        .unwrap_or(false)
 }
 
 /// The account's own variables, last, so they win.
@@ -1190,7 +1242,10 @@ pub fn launch_env(binding: &Binding) -> Result<LaunchEnv, String> {
     if profile.config.dir.is_some() {
         // A folder the person chose: used as it is, never re-permissioned.
         if !dir.is_dir() {
-            return Err(format!("The account folder {} doesn't exist; launch refused", dir.display()));
+            return Err(format!(
+                "The account folder {} doesn't exist; launch refused",
+                dir.display()
+            ));
         }
     } else {
         if !dir.is_dir() {
@@ -1255,7 +1310,11 @@ pub fn launch_env(binding: &Binding) -> Result<LaunchEnv, String> {
                 // The private home's own folders, private too, before the
                 // CLI can look at them.
                 for (key, value) in &env.set {
-                    if key.starts_with("XDG_") || key == "CURSOR_CONFIG_DIR" || key == "GROK_HOME" || key == "PI_CODING_AGENT_DIR" {
+                    if key.starts_with("XDG_")
+                        || key == "CURSOR_CONFIG_DIR"
+                        || key == "GROK_HOME"
+                        || key == "PI_CODING_AGENT_DIR"
+                    {
                         private_dir(Path::new(value))?;
                     }
                 }
@@ -1483,7 +1542,8 @@ pub fn sign_in_command(
     shell: ShellKind,
 ) -> Result<String, String> {
     let login = |binary: Option<&str>| -> Result<String, String> {
-        let profile = crate::provider_accounts::sign_in(provider).ok_or("Native sign-in unavailable")?;
+        let profile =
+            crate::provider_accounts::sign_in(provider).ok_or("Native sign-in unavailable")?;
         let program = binary.unwrap_or(crate::provider_accounts::cli(provider));
         let program = if binary.is_some() {
             match shell {
@@ -1513,7 +1573,9 @@ pub fn sign_in_command(
             let plain = profile.config.secure_storage_dir.is_none()
                 && profile.config.binary_path.is_none()
                 && profile.environment.is_empty();
-            if matches!(provider, "claude" | "codex") && (plain || profile.kind == CredentialKind::ApiKey) {
+            if matches!(provider, "claude" | "codex")
+                && (plain || profile.kind == CredentialKind::ApiKey)
+            {
                 let dir = dunce::canonicalize(account_dir(profile)).map_err(io_error)?;
                 return sign_in_command_for_profile(provider, profile.kind, &dir, shell);
             }
@@ -1543,7 +1605,9 @@ fn powershell_wrap(env: &LaunchEnv, command: &str) -> String {
         out.push_str(&format!("$p{index} = $env:{key}; "));
     }
     for key in &env.unset {
-        out.push_str(&format!("Remove-Item Env:{key} -ErrorAction SilentlyContinue; "));
+        out.push_str(&format!(
+            "Remove-Item Env:{key} -ErrorAction SilentlyContinue; "
+        ));
     }
     for (key, value) in &env.set {
         out.push_str(&format!("$env:{key} = {}; ", powershell_quote(value)));
@@ -1815,7 +1879,11 @@ pub fn status(binding: &Binding, executable: &Path) -> Result<&'static str, Stri
         }
         provider => {
             let who = generic_identity(binding, provider);
-            return Ok(if who.signed_in { "Signed in" } else { "Sign-in required" });
+            return Ok(if who.signed_in {
+                "Signed in"
+            } else {
+                "Sign-in required"
+            });
         }
     }
     let (success, bytes) = probe(command)?;
@@ -1912,7 +1980,10 @@ pub(crate) fn credentials_changed_at_in(
 
 fn credentials_changed_at_dir(provider: &str, dir: &Path) -> Option<u64> {
     let names: Vec<PathBuf> = match provider {
-        "claude" => ["api-key", ".credentials.json", ".claude.json"].iter().map(|n| dir.join(n)).collect(),
+        "claude" => ["api-key", ".credentials.json", ".claude.json"]
+            .iter()
+            .map(|n| dir.join(n))
+            .collect(),
         "codex" => vec![dir.join("auth.json")],
         other => vec![sign_in_file(other, dir)?],
     };
@@ -2004,8 +2075,10 @@ pub fn identity(binding: &Binding, executable: &Path) -> Result<Identity, String
             let mut command = native_command(binding, executable)?;
             command.args(["status"]);
             let (success, bytes) = probe_combined(command)?;
-            let (signed_in, email, unknown) =
-                crate::provider_accounts::parse_cursor_status(&String::from_utf8_lossy(&bytes), success);
+            let (signed_in, email, unknown) = crate::provider_accounts::parse_cursor_status(
+                &String::from_utf8_lossy(&bytes),
+                success,
+            );
             let kind = match binding.selection {
                 Selection::Profile(id) => Some(profile_kind_for_status(id)),
                 _ => None,
@@ -2066,7 +2139,8 @@ pub fn login(id: Uuid) -> Result<i32, String> {
         .iter()
         .find(|p| p.id == id)
         .ok_or("Account no longer exists")?;
-    let sign_in = crate::provider_accounts::sign_in(&profile.provider).ok_or("Native sign-in unavailable")?;
+    let sign_in =
+        crate::provider_accounts::sign_in(&profile.provider).ok_or("Native sign-in unavailable")?;
     run(id, sign_in.args.iter().map(|a| a.to_string()).collect())
 }
 
@@ -2145,7 +2219,11 @@ pub fn sync_commands(registry: &Registry, bin: &Path, helper: &Path) -> Result<(
         } else {
             (
                 command,
-                format!("#!/bin/sh\n# {COMMAND_MARK}\nexec {} --dragent-account-run {} \"$@\"\n", posix_quote(&helper), profile.id),
+                format!(
+                    "#!/bin/sh\n# {COMMAND_MARK}\nexec {} --dragent-account-run {} \"$@\"\n",
+                    posix_quote(&helper),
+                    profile.id
+                ),
             )
         };
         wanted.insert(file, body);
@@ -2155,7 +2233,8 @@ pub fn sync_commands(registry: &Registry, bin: &Path, helper: &Path) -> Result<(
         if wanted.contains_key(&name) {
             continue;
         }
-        let ours = fs::read_to_string(entry.path()).is_ok_and(|body| body.lines().take(2).any(|l| l.contains(COMMAND_MARK)));
+        let ours = fs::read_to_string(entry.path())
+            .is_ok_and(|body| body.lines().take(2).any(|l| l.contains(COMMAND_MARK)));
         if ours {
             let _ = fs::remove_file(entry.path());
         }
@@ -2163,7 +2242,8 @@ pub fn sync_commands(registry: &Registry, bin: &Path, helper: &Path) -> Result<(
     for (file, body) in wanted {
         let path = bin.join(&file);
         if path.exists() {
-            let ours = fs::read_to_string(&path).is_ok_and(|b| b.lines().take(2).any(|l| l.contains(COMMAND_MARK)));
+            let ours = fs::read_to_string(&path)
+                .is_ok_and(|b| b.lines().take(2).any(|l| l.contains(COMMAND_MARK)));
             // Never replace a program Dragent didn't write.
             if !ours || fs::read_to_string(&path).is_ok_and(|b| b == body) {
                 continue;
@@ -2769,14 +2849,26 @@ mod credential_tests {
     #[test]
     fn claude_account_env_always_names_its_own_secure_storage() {
         let label = format!("Secure {}", Uuid::new_v4());
-        let profile = Registry::update(|r| r.add("claude", &label, CredentialKind::Subscription)).unwrap();
-        let binding = Registry::load().unwrap().resolve("claude", None, &Selection::Profile(profile.id)).unwrap();
+        let profile =
+            Registry::update(|r| r.add("claude", &label, CredentialKind::Subscription)).unwrap();
+        let binding = Registry::load()
+            .unwrap()
+            .resolve("claude", None, &Selection::Profile(profile.id))
+            .unwrap();
         let env = launch_env(&binding);
         let _ = Registry::update(|r| r.remove(profile.id));
         let env = env.unwrap();
-        let value = |key: &str| env.set.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        let value = |key: &str| {
+            env.set
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
         let config = value("CLAUDE_CONFIG_DIR").expect("config dir");
-        assert_eq!(value("CLAUDE_SECURESTORAGE_CONFIG_DIR").as_deref(), Some(config.as_str()));
+        assert_eq!(
+            value("CLAUDE_SECURESTORAGE_CONFIG_DIR").as_deref(),
+            Some(config.as_str())
+        );
         // Remote launches carry it too.
         assert!(posix_prefix(&env).contains("CLAUDE_SECURESTORAGE_CONFIG_DIR="));
         // And every Claude sign-in command.
@@ -2784,7 +2876,10 @@ mod credential_tests {
         for kind in [CredentialKind::Subscription, CredentialKind::ApiKey] {
             for shell in [ShellKind::Posix, ShellKind::PowerShell] {
                 let command = sign_in_command_for_profile("claude", kind, dir, shell).unwrap();
-                assert!(command.contains("CLAUDE_SECURESTORAGE_CONFIG_DIR"), "{kind:?} {shell:?}");
+                assert!(
+                    command.contains("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
+                    "{kind:?} {shell:?}"
+                );
             }
         }
     }
@@ -2803,21 +2898,43 @@ mod credential_tests {
             "projects": {}
         });
         let registry = serde_json::from_value::<Registry>(raw).unwrap().migrated();
-        let ids: Vec<&str> = registry.profiles.iter().map(|p| p.instance_id.as_str()).collect();
-        assert_eq!(ids, ["claude_work", "codex_work", "claude_account", "claude_work_2"]);
+        let ids: Vec<&str> = registry
+            .profiles
+            .iter()
+            .map(|p| p.instance_id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "claude_work",
+                "codex_work",
+                "claude_account",
+                "claude_work_2"
+            ]
+        );
         // Folders are keyed by the unchanged UUID; names, kind and the
         // default choice are kept; every account starts switched on.
-        assert_eq!(registry.profiles[0].id.to_string(), "22222222-2222-2222-2222-222222222222");
+        assert_eq!(
+            registry.profiles[0].id.to_string(),
+            "22222222-2222-2222-2222-222222222222"
+        );
         assert_eq!(registry.profiles[0].label, "Work");
         assert_eq!(registry.profiles[1].kind, CredentialKind::ApiKey);
         assert!(registry.profiles.iter().all(|p| p.enabled));
         assert_eq!(
             registry.defaults.get("claude"),
-            Some(&Selection::Profile("22222222-2222-2222-2222-222222222222".parse().unwrap()))
+            Some(&Selection::Profile(
+                "22222222-2222-2222-2222-222222222222".parse().unwrap()
+            ))
         );
-        assert_eq!(account_dir(&registry.profiles[0]), root().join("22222222-2222-2222-2222-222222222222"));
+        assert_eq!(
+            account_dir(&registry.profiles[0]),
+            root().join("22222222-2222-2222-2222-222222222222")
+        );
         // Same answer every load, and a saved one is kept.
-        let again = serde_json::from_value::<Registry>(serde_json::to_value(&registry).unwrap()).unwrap().migrated();
+        let again = serde_json::from_value::<Registry>(serde_json::to_value(&registry).unwrap())
+            .unwrap()
+            .migrated();
         assert_eq!(again.profiles[3].instance_id, "claude_work_2");
         assert_eq!(registry.profiles[0].command(), "claude-work");
     }
@@ -2845,8 +2962,16 @@ mod credential_tests {
                 claude.id,
                 AccountPatch {
                     environment: Some(vec![
-                        EnvVar { name: "PLAIN".into(), value: Some("one".into()), sensitive: false },
-                        EnvVar { name: "TOKEN".into(), value: Some("secret".into()), sensitive: true },
+                        EnvVar {
+                            name: "PLAIN".into(),
+                            value: Some("one".into()),
+                            sensitive: false,
+                        },
+                        EnvVar {
+                            name: "TOKEN".into(),
+                            value: Some("secret".into()),
+                            sensitive: true,
+                        },
                     ]),
                     ..AccountPatch::default()
                 },
@@ -2856,8 +2981,16 @@ mod credential_tests {
                 claude.id,
                 AccountPatch {
                     environment: Some(vec![
-                        EnvVar { name: "PLAIN".into(), value: Some("two".into()), sensitive: false },
-                        EnvVar { name: "TOKEN".into(), value: None, sensitive: true },
+                        EnvVar {
+                            name: "PLAIN".into(),
+                            value: Some("two".into()),
+                            sensitive: false,
+                        },
+                        EnvVar {
+                            name: "TOKEN".into(),
+                            value: None,
+                            sensitive: true,
+                        },
                     ]),
                     ..AccountPatch::default()
                 },
@@ -2875,12 +3008,28 @@ mod credential_tests {
         .unwrap();
         let registry = Registry::load().unwrap();
         let env_of = |p: &Profile| {
-            launch_env(&registry.resolve(&p.provider, None, &Selection::Profile(p.id)).unwrap()).unwrap()
+            launch_env(
+                &registry
+                    .resolve(&p.provider, None, &Selection::Profile(p.id))
+                    .unwrap(),
+            )
+            .unwrap()
         };
-        let value = |env: &LaunchEnv, key: &str| env.set.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        let value = |env: &LaunchEnv, key: &str| {
+            env.set
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
         let env = env_of(&claude);
-        let canonical = dunce::canonicalize(&custom).unwrap().to_string_lossy().into_owned();
-        assert_eq!(value(&env, "CLAUDE_CONFIG_DIR").as_deref(), Some(canonical.as_str()));
+        let canonical = dunce::canonicalize(&custom)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            value(&env, "CLAUDE_CONFIG_DIR").as_deref(),
+            Some(canonical.as_str())
+        );
         assert_eq!(
             value(&env, "CLAUDE_SECURESTORAGE_CONFIG_DIR").as_deref(),
             Some(secure.to_string_lossy().as_ref())
@@ -2889,20 +3038,48 @@ mod credential_tests {
         assert_eq!(value(&env, "TOKEN").as_deref(), Some("secret"));
         assert!(env.unset.contains(&"ANTHROPIC_API_KEY".to_string()));
         // Viewers never get the secret back.
-        let stored = registry.profiles.iter().find(|p| p.id == claude.id).unwrap();
-        assert!(stored.environment.iter().find(|v| v.name == "TOKEN").unwrap().redacted().value.is_none());
+        let stored = registry
+            .profiles
+            .iter()
+            .find(|p| p.id == claude.id)
+            .unwrap();
+        assert!(stored
+            .environment
+            .iter()
+            .find(|v| v.name == "TOKEN")
+            .unwrap()
+            .redacted()
+            .value
+            .is_none());
         assert!(!format!("{:?}", stored.environment).contains("secret"));
         // Cursor: a private home with file-based credentials, and the
         // machine's Cursor key never inherited.
         let env = env_of(&cursor);
         let home_dir = value(&env, "HOME").unwrap();
         assert!(home_dir.ends_with(&cursor.id.to_string()));
-        assert_eq!(value(&env, "AGENT_CLI_CREDENTIAL_STORE").as_deref(), Some("file"));
-        assert!(value(&env, "CURSOR_CONFIG_DIR").unwrap().starts_with(&home_dir));
+        assert_eq!(
+            value(&env, "AGENT_CLI_CREDENTIAL_STORE").as_deref(),
+            Some("file")
+        );
+        assert!(value(&env, "CURSOR_CONFIG_DIR")
+            .unwrap()
+            .starts_with(&home_dir));
         assert!(env.unset.contains(&"CURSOR_API_KEY".to_string()));
         // A turned-off account refuses to launch.
-        Registry::update(|r| r.update_profile(cursor.id, AccountPatch { enabled: Some(false), ..AccountPatch::default() })).unwrap();
-        assert!(Registry::load().unwrap().resolve("cursor-agent", None, &Selection::Profile(cursor.id)).is_err());
+        Registry::update(|r| {
+            r.update_profile(
+                cursor.id,
+                AccountPatch {
+                    enabled: Some(false),
+                    ..AccountPatch::default()
+                },
+            )
+        })
+        .unwrap();
+        assert!(Registry::load()
+            .unwrap()
+            .resolve("cursor-agent", None, &Selection::Profile(cursor.id))
+            .is_err());
         let _ = Registry::update(|r| {
             r.remove(claude.id)?;
             r.remove(cursor.id)
@@ -2912,53 +3089,112 @@ mod credential_tests {
 
     #[test]
     fn create_checks_ids_and_terminal_commands() {
-        let mut registry = Registry { machine_id: Some(Uuid::new_v4()), ..Registry::default() };
+        let mut registry = Registry {
+            machine_id: Some(Uuid::new_v4()),
+            ..Registry::default()
+        };
         let work = registry
-            .create("claude", "Work", "claude_work", None, AccountConfig::default(), CredentialKind::Subscription)
+            .create(
+                "claude",
+                "Work",
+                "claude_work",
+                None,
+                AccountConfig::default(),
+                CredentialKind::Subscription,
+            )
             .unwrap();
         assert_eq!(work.command(), "claude-work");
         // The same ID, a default account's ID, or a bad one are refused.
         for (id, error) in [
-            ("claude_work", "The ID 'claude_work' is already used by another account."),
-            ("codex", "The ID 'codex' is already used by another account."),
+            (
+                "claude_work",
+                "The ID 'claude_work' is already used by another account.",
+            ),
+            (
+                "codex",
+                "The ID 'codex' is already used by another account.",
+            ),
             ("9lives", crate::provider_accounts::ID_INVALID),
         ] {
-            let result = registry.create("claude", "Other", id, None, AccountConfig::default(), CredentialKind::Subscription);
+            let result = registry.create(
+                "claude",
+                "Other",
+                id,
+                None,
+                AccountConfig::default(),
+                CredentialKind::Subscription,
+            );
             assert_eq!(result.unwrap_err(), error);
         }
         // A command override can't take another account's command.
         let other = registry
-            .create("claude", "Other", "claude_other", None, AccountConfig::default(), CredentialKind::Subscription)
+            .create(
+                "claude",
+                "Other",
+                "claude_other",
+                None,
+                AccountConfig::default(),
+                CredentialKind::Subscription,
+            )
             .unwrap();
         let clash = AccountPatch {
-            config: Some(AccountConfig { cli_alias: Some("claude-work".into()), ..AccountConfig::default() }),
+            config: Some(AccountConfig {
+                cli_alias: Some("claude-work".into()),
+                ..AccountConfig::default()
+            }),
             ..AccountPatch::default()
         };
-        assert_eq!(registry.update_profile(other.id, clash).unwrap_err(), crate::provider_accounts::COMMAND_TAKEN);
+        assert_eq!(
+            registry.update_profile(other.id, clash).unwrap_err(),
+            crate::provider_accounts::COMMAND_TAKEN
+        );
         let codex_cli = AccountPatch {
-            config: Some(AccountConfig { cli_alias: Some("codex".into()), ..AccountConfig::default() }),
+            config: Some(AccountConfig {
+                cli_alias: Some("codex".into()),
+                ..AccountConfig::default()
+            }),
             ..AccountPatch::default()
         };
         assert!(registry.update_profile(other.id, codex_cli).is_err());
         let fine = AccountPatch {
-            config: Some(AccountConfig { cli_alias: Some("cw".into()), ..AccountConfig::default() }),
+            config: Some(AccountConfig {
+                cli_alias: Some("cw".into()),
+                ..AccountConfig::default()
+            }),
             ..AccountPatch::default()
         };
         registry.update_profile(other.id, fine).unwrap();
         // Relative folders are refused.
         let relative = AccountPatch {
-            config: Some(AccountConfig { dir: Some("work".into()), ..AccountConfig::default() }),
+            config: Some(AccountConfig {
+                dir: Some("work".into()),
+                ..AccountConfig::default()
+            }),
             ..AccountPatch::default()
         };
         assert!(registry.update_profile(other.id, relative).is_err());
         // The default account's name, accent and switch.
         registry
-            .update_system("claude", AccountPatch { label: Some("Mine".into()), enabled: Some(false), ..AccountPatch::default() })
+            .update_system(
+                "claude",
+                AccountPatch {
+                    label: Some("Mine".into()),
+                    enabled: Some(false),
+                    ..AccountPatch::default()
+                },
+            )
             .unwrap();
         assert!(!registry.enabled("claude", &Selection::System));
         registry.reset_system("claude");
         assert!(registry.enabled("claude", &Selection::System));
-        assert_eq!(registry.system.get("claude").and_then(|s| s.label.clone()).as_deref(), Some("Mine"));
+        assert_eq!(
+            registry
+                .system
+                .get("claude")
+                .and_then(|s| s.label.clone())
+                .as_deref(),
+            Some("Mine")
+        );
         for (id, _) in [(work.id, ()), (other.id, ())] {
             let _ = fs::remove_dir_all(root().join(id.to_string()));
         }
@@ -2969,9 +3205,16 @@ mod credential_tests {
         let base = std::env::temp_dir().join(format!("dragent-cmds-{}", Uuid::new_v4()));
         let bin = base.join("bin");
         fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join("claude-old"), "#!/bin/sh\n# dragent-provider-account\n").unwrap();
+        fs::write(
+            bin.join("claude-old"),
+            "#!/bin/sh\n# dragent-provider-account\n",
+        )
+        .unwrap();
         fs::write(bin.join("dragent"), "#!/bin/sh\nexec app\n").unwrap();
-        let mut registry = Registry { machine_id: Some(Uuid::new_v4()), ..Registry::default() };
+        let mut registry = Registry {
+            machine_id: Some(Uuid::new_v4()),
+            ..Registry::default()
+        };
         registry.profiles.push(Profile {
             id: Uuid::new_v4(),
             provider: "claude".into(),
@@ -2988,13 +3231,23 @@ mod credential_tests {
             ..Profile::default()
         });
         sync_commands(&registry, &bin, Path::new("/opt/Dragent helper")).unwrap();
-        let file = if cfg!(windows) { "claude-work.cmd" } else { "claude-work" };
+        let file = if cfg!(windows) {
+            "claude-work.cmd"
+        } else {
+            "claude-work"
+        };
         let body = fs::read_to_string(bin.join(file)).unwrap();
         assert!(body.contains("--dragent-account-run"));
         assert!(body.contains(&registry.profiles[0].id.to_string()));
         assert!(!bin.join("claude-old").exists(), "stale command removed");
-        assert!(!bin.join("codex-off").exists(), "turned-off account has no command");
-        assert!(bin.join("dragent").exists(), "never removes what it didn't write");
+        assert!(
+            !bin.join("codex-off").exists(),
+            "turned-off account has no command"
+        );
+        assert!(
+            bin.join("dragent").exists(),
+            "never removes what it didn't write"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 

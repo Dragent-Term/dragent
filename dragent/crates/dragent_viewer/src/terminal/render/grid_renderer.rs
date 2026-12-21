@@ -28,7 +28,6 @@ pub fn alt_grid_top(pane_h: f32, rows: usize, cell_h: f32) -> f32 {
     (pane_h - rows as f32 * cell_h - ALT_GRID_PADDING_BOTTOM).max(ALT_GRID_PADDING_TOP)
 }
 
-
 /// Parameters for building an alt-screen column.
 pub struct GridLineParams {
     pub theme: Theme,

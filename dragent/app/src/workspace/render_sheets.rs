@@ -1,7 +1,6 @@
 //! Sheet and modal overlays for workspace rendering (close-tab modal,
 //! dialogs, notices). Moved verbatim from `render_overlays`.
 
-
 use super::share_sheet;
 use super::viewer_bar;
 use super::{InputEditor, InputEditorEvent, InputMode, LanguageNavigationCapabilities};
@@ -111,7 +110,6 @@ use super::render_picker::{
 };
 use super::view::AddProjectMenu;
 use super::view::WorkspaceView;
-
 
 impl WorkspaceView {
     pub(crate) fn render_sheet_overlays(

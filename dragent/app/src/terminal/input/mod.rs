@@ -7,9 +7,9 @@ pub mod paste;
 
 pub use ai_panel_keys::{should_forward_key_to_pty_while_ai_panel_open, RichInputKeyContext};
 pub use alt_input_policy::{
-    alt_left_button_goes_to_app, apply_mac_option_policy, clipboard_on_select_enabled, copy_trims_gutter_enabled,
-    extra_word_separators, jis_yen_to_backslash_enabled, kitty_modifier_bits,
-    link_tooltip_enabled, maybe_trim_gutter, middle_click_paste_enabled,
+    alt_left_button_goes_to_app, apply_mac_option_policy, clipboard_on_select_enabled,
+    copy_trims_gutter_enabled, extra_word_separators, jis_yen_to_backslash_enabled,
+    kitty_modifier_bits, link_tooltip_enabled, maybe_trim_gutter, middle_click_paste_enabled,
     mouse_reporting_allowed, scroll_arrow_bytes, should_encode_wheel_as_mouse,
     should_passthrough_mouse, yen_keystroke_bytes,
 };

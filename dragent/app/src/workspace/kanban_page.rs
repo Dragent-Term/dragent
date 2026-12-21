@@ -94,9 +94,9 @@ impl KanbanColumn {
 /// ever run here.
 pub(crate) fn kanban_column(tab: &TabData) -> KanbanColumn {
     match tab.agent_status {
-        WorktreeAgentStatus::Permission | WorktreeAgentStatus::Review | WorktreeAgentStatus::Failed => {
-            KanbanColumn::AwaitingYou
-        }
+        WorktreeAgentStatus::Permission
+        | WorktreeAgentStatus::Review
+        | WorktreeAgentStatus::Failed => KanbanColumn::AwaitingYou,
         WorktreeAgentStatus::Working { .. } => KanbanColumn::InProgress,
         WorktreeAgentStatus::Idle => {
             if tab.agents.iter().any(|agent| agent.activity_known) {
@@ -112,7 +112,10 @@ pub(crate) fn kanban_column(tab: &TabData) -> KanbanColumn {
 /// board: nothing is happening there to show.
 fn tab_is_asleep(tab: &TabData) -> bool {
     !tab.agents.is_empty()
-        && tab.agents.iter().all(|agent| super::agent_sleep::is_pane_asleep(agent.pane_id))
+        && tab
+            .agents
+            .iter()
+            .all(|agent| super::agent_sleep::is_pane_asleep(agent.pane_id))
 }
 
 /// A draft card (or the draft column body, `tab_id: None` for its end),
@@ -128,21 +131,23 @@ impl DropTargetData for KanbanDraftDropTarget {
     }
 }
 
-
 impl WorkspaceView {
-    pub(crate) fn reorder_kanban_draft(&mut self, source: usize, target: Option<usize>, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn reorder_kanban_draft(
+        &mut self,
+        source: usize,
+        target: Option<usize>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let mut order = std::mem::take(&mut self.kanban_draft_order);
         if order.is_empty() {
-            order = self
-                .left_panel_view
-                .read(ctx, |panel, _| {
-                    panel
-                        .tabs
-                        .iter()
-                        .filter(|tab| kanban_column(tab) == KanbanColumn::Draft)
-                        .map(|tab| tab.id)
-                        .collect::<Vec<_>>()
-                });
+            order = self.left_panel_view.read(ctx, |panel, _| {
+                panel
+                    .tabs
+                    .iter()
+                    .filter(|tab| kanban_column(tab) == KanbanColumn::Draft)
+                    .map(|tab| tab.id)
+                    .collect::<Vec<_>>()
+            });
         }
         let moved = match target {
             Some(target) => move_onto(&mut order, &source, &target),
@@ -169,165 +174,201 @@ impl WorkspaceView {
         // Built inside the panel read on borrowed rows: no per-frame
         // snapshot clone on the UI thread.
         self.left_panel_view.read(app, |panel, _| {
-        let tabs: Vec<&TabData> = panel
-            .tabs
-            .iter()
-            .filter(|tab| {
-                root.as_ref().is_none_or(|root| {
-                    tab.project_key
-                        .as_deref()
-                        .is_some_and(|key| Path::new(key) == root.as_path())
+            let tabs: Vec<&TabData> = panel
+                .tabs
+                .iter()
+                .filter(|tab| {
+                    root.as_ref().is_none_or(|root| {
+                        tab.project_key
+                            .as_deref()
+                            .is_some_and(|key| Path::new(key) == root.as_path())
+                    })
                 })
-            })
-            .filter(|tab| !tab_is_asleep(tab))
-            .collect();
+                .filter(|tab| !tab_is_asleep(tab))
+                .collect();
 
-        let mut columns: Vec<Vec<&TabData>> = vec![Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        for tab in &tabs {
-            let index = match kanban_column(tab) {
-                KanbanColumn::Draft => 0,
-                KanbanColumn::InProgress => 1,
-                KanbanColumn::AwaitingYou => 2,
-                KanbanColumn::Done => 3,
-            };
-            columns[index].push(tab);
-        }
-        // Drafts keep sidebar order unless the person dragged them.
-        if !self.kanban_draft_order.is_empty() {
-            columns[0].sort_by_key(|tab| {
-                self.kanban_draft_order
-                    .iter()
-                    .position(|tab_id| *tab_id == tab.id)
-                    .unwrap_or(usize::MAX)
-            });
-        }
+            let mut columns: Vec<Vec<&TabData>> =
+                vec![Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+            for tab in &tabs {
+                let index = match kanban_column(tab) {
+                    KanbanColumn::Draft => 0,
+                    KanbanColumn::InProgress => 1,
+                    KanbanColumn::AwaitingYou => 2,
+                    KanbanColumn::Done => 3,
+                };
+                columns[index].push(tab);
+            }
+            // Drafts keep sidebar order unless the person dragged them.
+            if !self.kanban_draft_order.is_empty() {
+                columns[0].sort_by_key(|tab| {
+                    self.kanban_draft_order
+                        .iter()
+                        .position(|tab_id| *tab_id == tab.id)
+                        .unwrap_or(usize::MAX)
+                });
+            }
 
-        let project_name = root
-            .as_ref()
-            .and_then(|root| root.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .or_else(|| tabs.first().and_then(|tab| tab.project_label.clone()))
-            .unwrap_or_else(|| "Kanban".to_string());
-        let working = columns[1].len();
-        let awaiting = columns[2].len();
+            let project_name = root
+                .as_ref()
+                .and_then(|root| root.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .or_else(|| tabs.first().and_then(|tab| tab.project_label.clone()))
+                .unwrap_or_else(|| "Kanban".to_string());
+            let working = columns[1].len();
+            let awaiting = columns[2].len();
 
-        let back = {
-            let mouse = self.kanban_mouse("kanban-back");
-            Hoverable::new(mouse, move |state| {
-                let theme = theme;
-                ConstrainedBox::new(
-                    Container::new(Align::new(render_icon(
-                        AppIcon::ArrowLeft,
-                        if state.is_hovered() { theme.main_text() } else { theme.sub_text() },
-                        14.0,
-                    )).finish())
-                    .with_background_color(if state.is_hovered() { theme.surface_2() } else { theme.surface_1() })
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-                    .finish(),
-                )
-                .with_width(28.0)
-                .with_height(28.0)
+            let back = {
+                let mouse = self.kanban_mouse("kanban-back");
+                Hoverable::new(mouse, move |state| {
+                    let theme = theme;
+                    ConstrainedBox::new(
+                        Container::new(
+                            Align::new(render_icon(
+                                AppIcon::ArrowLeft,
+                                if state.is_hovered() {
+                                    theme.main_text()
+                                } else {
+                                    theme.sub_text()
+                                },
+                                14.0,
+                            ))
+                            .finish(),
+                        )
+                        .with_background_color(if state.is_hovered() {
+                            theme.surface_2()
+                        } else {
+                            theme.surface_1()
+                        })
+                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+                        .finish(),
+                    )
+                    .with_width(28.0)
+                    .with_height(28.0)
+                    .finish()
+                })
+                .with_cursor(Cursor::PointingHand)
+                .on_click(move |ctx, _, _| {
+                    ctx.dispatch_typed_action_for(workspace_id, WorkspaceAction::GoHome);
+                })
                 .finish()
-            })
-            .with_cursor(Cursor::PointingHand)
-            .on_click(move |ctx, _, _| {
-                ctx.dispatch_typed_action_for(workspace_id, WorkspaceAction::GoHome);
-            })
-            .finish()
-        };
-        let header = Container::new(
-            Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(10.0)
-                .with_child(back)
-                .with_child(
-                    Expanded::new(
-                        1.0,
-                        Flex::column()
-                            .with_spacing(3.0)
-                            .with_child(
-                                Text::new(project_name, ui, crate::theme::type_scale::display())
+            };
+            let header = Container::new(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(10.0)
+                    .with_child(back)
+                    .with_child(
+                        Expanded::new(
+                            1.0,
+                            Flex::column()
+                                .with_spacing(3.0)
+                                .with_child(
+                                    Text::new(
+                                        project_name,
+                                        ui,
+                                        crate::theme::type_scale::display(),
+                                    )
                                     .with_color(theme.main_text())
                                     .with_style(Properties::default().weight(Weight::Semibold))
                                     .finish(),
-                            )
-                            .with_child(
-                                Text::new(
-                                    format!("Kanban · {working} working · {awaiting} awaiting you"),
-                                    ui,
-                                    crate::theme::type_scale::body(),
                                 )
-                                .with_color(theme.sub_text())
+                                .with_child(
+                                    Text::new(
+                                        format!(
+                                            "Kanban · {working} working · {awaiting} awaiting you"
+                                        ),
+                                        ui,
+                                        crate::theme::type_scale::body(),
+                                    )
+                                    .with_color(theme.sub_text())
+                                    .finish(),
+                                )
                                 .finish(),
-                            )
-                            .finish(),
+                        )
+                        .finish(),
                     )
                     .finish(),
-                )
-                .finish(),
-        )
-        .with_padding_left(24.0)
-        .with_padding_right(24.0)
-        .with_padding_top(14.0)
-        .with_padding_bottom(14.0)
-        .finish();
+            )
+            .with_padding_left(24.0)
+            .with_padding_right(24.0)
+            .with_padding_top(14.0)
+            .with_padding_bottom(14.0)
+            .finish();
 
-        // The board takes the full width it is given (right of the rail
-        // and the Home sidebar): column widths share what is there,
-        // with a 240px floor per column — below that the board scrolls
-        // sideways instead of squeezing cards unreadable.
-        let window_width = app
-            .windows()
-            .platform_window(self.window_id)
-            .map(|window| window.size().x())
-            .unwrap_or(1200.0);
-        let panel_width = if self.left_panel_visible {
-            self.left_panel_state.lock().ok().map(|state| state.size()).unwrap_or(256.0)
-        } else {
-            0.0
-        };
-        let right_width = if self.right_panel_visible {
-            self.right_panel_state.lock().ok().map(|state| state.size()).unwrap_or(0.0)
-        } else {
-            0.0
-        };
-        let available = (window_width - super::app_rail::RAIL_WIDTH - panel_width - right_width - 48.0 - 36.0).max(0.0);
-        let column_width = (available / 4.0).max(240.0);
-        let mut row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(12.0);
-        for (index, column) in KanbanColumn::ALL.iter().enumerate() {
-            let cards: Vec<Box<dyn Element>> = columns[index]
-                .iter()
-                .map(|tab| self.kanban_card(tab, *column))
-                .collect();
-            row = row.with_child(
-                ConstrainedBox::new(self.kanban_column(*column, index, cards)).with_width(column_width).finish(),
-            );
-        }
-        let board = warpui::elements::ClippedScrollable::horizontal(
-            self.kanban_board_scroll.clone(),
-            Container::new(row.finish())
-                .with_padding_left(24.0)
-                .with_padding_right(24.0)
-                .with_padding_bottom(16.0)
-                .finish(),
-            ScrollbarWidth::Auto,
-            theme.outline().into(),
-            theme.sub_text().into(),
-            theme.content_background().into(),
-        )
-        .with_overlayed_scrollbar()
-        .finish();
-
-        Container::new(
-            Flex::column()
+            // The board takes the full width it is given (right of the rail
+            // and the Home sidebar): column widths share what is there,
+            // with a 240px floor per column — below that the board scrolls
+            // sideways instead of squeezing cards unreadable.
+            let window_width = app
+                .windows()
+                .platform_window(self.window_id)
+                .map(|window| window.size().x())
+                .unwrap_or(1200.0);
+            let panel_width = if self.left_panel_visible {
+                self.left_panel_state
+                    .lock()
+                    .ok()
+                    .map(|state| state.size())
+                    .unwrap_or(256.0)
+            } else {
+                0.0
+            };
+            let right_width = if self.right_panel_visible {
+                self.right_panel_state
+                    .lock()
+                    .ok()
+                    .map(|state| state.size())
+                    .unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            let available = (window_width
+                - super::app_rail::RAIL_WIDTH
+                - panel_width
+                - right_width
+                - 48.0
+                - 36.0)
+                .max(0.0);
+            let column_width = (available / 4.0).max(240.0);
+            let mut row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_child(header)
-                .with_child(Expanded::new(1.0, board).finish())
-                .finish(),
-        )
-        .with_background_color(theme.content_background())
-        .finish()
+                .with_spacing(12.0);
+            for (index, column) in KanbanColumn::ALL.iter().enumerate() {
+                let cards: Vec<Box<dyn Element>> = columns[index]
+                    .iter()
+                    .map(|tab| self.kanban_card(tab, *column))
+                    .collect();
+                row = row.with_child(
+                    ConstrainedBox::new(self.kanban_column(*column, index, cards))
+                        .with_width(column_width)
+                        .finish(),
+                );
+            }
+            let board = warpui::elements::ClippedScrollable::horizontal(
+                self.kanban_board_scroll.clone(),
+                Container::new(row.finish())
+                    .with_padding_left(24.0)
+                    .with_padding_right(24.0)
+                    .with_padding_bottom(16.0)
+                    .finish(),
+                ScrollbarWidth::Auto,
+                theme.outline().into(),
+                theme.sub_text().into(),
+                theme.content_background().into(),
+            )
+            .with_overlayed_scrollbar()
+            .finish();
+
+            Container::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_child(header)
+                    .with_child(Expanded::new(1.0, board).finish())
+                    .finish(),
+            )
+            .with_background_color(theme.content_background())
+            .finish()
         })
     }
 
@@ -347,7 +388,12 @@ impl WorkspaceView {
             .clone()
     }
 
-    fn kanban_column(&self, column: KanbanColumn, index: usize, cards: Vec<Box<dyn Element>>) -> Box<dyn Element> {
+    fn kanban_column(
+        &self,
+        column: KanbanColumn,
+        index: usize,
+        cards: Vec<Box<dyn Element>>,
+    ) -> Box<dyn Element> {
         let theme = self.theme;
         let ui = self.ui_font;
         let count = cards.len();
@@ -364,7 +410,9 @@ impl WorkspaceView {
         .with_padding_top(4.0)
         .with_padding_bottom(10.0)
         .finish();
-        let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(8.0);
+        let mut list = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(8.0);
         for card in cards {
             list = list.with_child(card);
         }
@@ -378,7 +426,9 @@ impl WorkspaceView {
         }
         let scroll = warpui::elements::ClippedScrollable::vertical(
             self.kanban_column_scroll(index),
-            Container::new(list.finish()).with_padding_bottom(40.0).finish(),
+            Container::new(list.finish())
+                .with_padding_bottom(40.0)
+                .finish(),
             ScrollbarWidth::Auto,
             theme.outline().into(),
             theme.sub_text().into(),
@@ -429,7 +479,12 @@ impl WorkspaceView {
         let meta = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(6.0)
-            .with_child(ConstrainedBox::new(Align::new(dot(state_color, 7.0)).finish()).with_width(14.0).with_height(14.0).finish())
+            .with_child(
+                ConstrainedBox::new(Align::new(dot(state_color, 7.0)).finish())
+                    .with_width(14.0)
+                    .with_height(14.0)
+                    .finish(),
+            )
             .with_child(
                 Expanded::new(
                     1.0,
@@ -459,7 +514,11 @@ impl WorkspaceView {
             WorktreeAgentStatus::Review => "Ready for review",
             WorktreeAgentStatus::Failed => "Failed",
             WorktreeAgentStatus::Idle => {
-                if tab.agents.iter().any(|agent| agent.activity_known) { "Done" } else { "Not started" }
+                if tab.agents.iter().any(|agent| agent.activity_known) {
+                    "Done"
+                } else {
+                    "Not started"
+                }
             }
         };
         let detail = match tab.agents.first().and_then(|agent| agent.tool) {
@@ -468,10 +527,17 @@ impl WorkspaceView {
         };
         body = body.with_child(label(ui, &detail, 12.0, theme.sub_text()));
 
-        let mut chips = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
+        let mut chips = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(6.0);
         chips = chips.with_child(outline_chip(ui, &theme, column.short_state(), state_color));
         if tab.diff_files > 0 {
-            chips = chips.with_child(outline_chip(ui, &theme, &format!("+{} −{}", tab.diff_added, tab.diff_deleted), theme.sub_text()));
+            chips = chips.with_child(outline_chip(
+                ui,
+                &theme,
+                &format!("+{} −{}", tab.diff_added, tab.diff_deleted),
+                theme.sub_text(),
+            ));
         }
         chips = chips
             .with_child(Expanded::new(1.0, Empty::new().finish()).finish())
@@ -481,24 +547,30 @@ impl WorkspaceView {
         let attention = column == KanbanColumn::AwaitingYou;
         let at_work = column == KanbanColumn::InProgress;
         let theme_copy = theme;
-        let card = Hoverable::new(self.kanban_mouse(&format!("kanban_tab_{tab_id}")), move |state| {
-            let border = if attention {
-                tint(theme_copy.ui_yellow(), if state.is_hovered() { 220 } else { 150 })
-            } else if state.is_hovered() {
-                theme_copy.sub_text()
-            } else {
-                theme_copy.outline()
-            };
-            Container::new(body)
-                .with_background_color(theme_copy.pane_surface())
-                .with_border(Border::all(1.0).with_border_color(border))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-                .with_padding_left(10.0)
-                .with_padding_right(10.0)
-                .with_padding_top(8.0)
-                .with_padding_bottom(9.0)
-                .finish()
-        })
+        let card = Hoverable::new(
+            self.kanban_mouse(&format!("kanban_tab_{tab_id}")),
+            move |state| {
+                let border = if attention {
+                    tint(
+                        theme_copy.ui_yellow(),
+                        if state.is_hovered() { 220 } else { 150 },
+                    )
+                } else if state.is_hovered() {
+                    theme_copy.sub_text()
+                } else {
+                    theme_copy.outline()
+                };
+                Container::new(body)
+                    .with_background_color(theme_copy.pane_surface())
+                    .with_border(Border::all(1.0).with_border_color(border))
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
+                    .with_padding_left(10.0)
+                    .with_padding_right(10.0)
+                    .with_padding_top(8.0)
+                    .with_padding_bottom(9.0)
+                    .finish()
+            },
+        )
         .with_defer_events_to_children()
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| {
@@ -535,7 +607,9 @@ impl WorkspaceView {
                 }
             })
             .on_drop(move |ctx, _, _, data| {
-                if let Some(target) = data.and_then(|data| data.as_any().downcast_ref::<KanbanDraftDropTarget>()) {
+                if let Some(target) =
+                    data.and_then(|data| data.as_any().downcast_ref::<KanbanDraftDropTarget>())
+                {
                     ctx.dispatch_typed_action_for(
                         workspace_id,
                         WorkspaceAction::ReorderKanbanDraft {
@@ -546,23 +620,40 @@ impl WorkspaceView {
                 }
             })
             .finish();
-        DropTarget::new(draggable, KanbanDraftDropTarget { tab_id: Some(tab_id) }).finish()
+        DropTarget::new(
+            draggable,
+            KanbanDraftDropTarget {
+                tab_id: Some(tab_id),
+            },
+        )
+        .finish()
     }
 
     fn kanban_open_button(&self, tab_id: usize) -> Box<dyn Element> {
         let theme = self.theme;
         let workspace_id = self.workspace_view_id;
-        Hoverable::new(self.kanban_mouse(&format!("kanban_open_{tab_id}")), move |state| {
-            Container::new(render_icon(
-                AppIcon::Terminal,
-                if state.is_hovered() { theme.main_text() } else { theme.sub_text() },
-                13.0,
-            ))
-            .with_background_color(if state.is_hovered() { theme.surface_3() } else { ColorU::transparent_black() })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-            .with_uniform_padding(4.0)
-            .finish()
-        })
+        Hoverable::new(
+            self.kanban_mouse(&format!("kanban_open_{tab_id}")),
+            move |state| {
+                Container::new(render_icon(
+                    AppIcon::Terminal,
+                    if state.is_hovered() {
+                        theme.main_text()
+                    } else {
+                        theme.sub_text()
+                    },
+                    13.0,
+                ))
+                .with_background_color(if state.is_hovered() {
+                    theme.surface_3()
+                } else {
+                    ColorU::transparent_black()
+                })
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+                .with_uniform_padding(4.0)
+                .finish()
+            },
+        )
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| {
             ctx.dispatch_typed_action_for(workspace_id, WorkspaceAction::SelectTab { tab_id });
@@ -596,13 +687,23 @@ fn column_mark(theme: &Theme, column: KanbanColumn, size: f32) -> Box<dyn Elemen
         KanbanColumn::AwaitingYou => render_icon(AppIcon::TriangleAlert, color, size),
         _ => Align::new(dot(color, size * 0.62)).finish(),
     };
-    ConstrainedBox::new(mark).with_width(size).with_height(size).finish()
+    ConstrainedBox::new(mark)
+        .with_width(size)
+        .with_height(size)
+        .finish()
 }
 
 /// The first agent's mark in a small circle, where a board shows who.
-fn agent_badge(theme: &Theme, agent: Option<&super::worktree_status::SidebarAgent>) -> Box<dyn Element> {
+fn agent_badge(
+    theme: &Theme,
+    agent: Option<&super::worktree_status::SidebarAgent>,
+) -> Box<dyn Element> {
     let mark = match agent.and_then(|agent| agent.tool) {
-        Some(tool) => render_icon(crate::console::ai_toolbar::brand_icon(tool), theme.main_text(), 12.0),
+        Some(tool) => render_icon(
+            crate::console::ai_toolbar::brand_icon(tool),
+            theme.main_text(),
+            12.0,
+        ),
         None => render_icon(AppIcon::Agent, theme.disabled_text(), 12.0),
     };
     ConstrainedBox::new(
@@ -673,11 +774,34 @@ mod tests {
 
     #[test]
     fn columns_follow_what_the_agent_is_doing() {
-        assert_eq!(kanban_column(&tab(WorktreeAgentStatus::Working { label: String::new() }, true)), KanbanColumn::InProgress);
-        assert_eq!(kanban_column(&tab(WorktreeAgentStatus::Permission, true)), KanbanColumn::AwaitingYou);
-        assert_eq!(kanban_column(&tab(WorktreeAgentStatus::Review, true)), KanbanColumn::AwaitingYou);
-        assert_eq!(kanban_column(&tab(WorktreeAgentStatus::Failed, true)), KanbanColumn::AwaitingYou);
-        assert_eq!(kanban_column(&tab(WorktreeAgentStatus::Idle, true)), KanbanColumn::Done);
-        assert_eq!(kanban_column(&tab(WorktreeAgentStatus::Idle, false)), KanbanColumn::Draft);
+        assert_eq!(
+            kanban_column(&tab(
+                WorktreeAgentStatus::Working {
+                    label: String::new()
+                },
+                true
+            )),
+            KanbanColumn::InProgress
+        );
+        assert_eq!(
+            kanban_column(&tab(WorktreeAgentStatus::Permission, true)),
+            KanbanColumn::AwaitingYou
+        );
+        assert_eq!(
+            kanban_column(&tab(WorktreeAgentStatus::Review, true)),
+            KanbanColumn::AwaitingYou
+        );
+        assert_eq!(
+            kanban_column(&tab(WorktreeAgentStatus::Failed, true)),
+            KanbanColumn::AwaitingYou
+        );
+        assert_eq!(
+            kanban_column(&tab(WorktreeAgentStatus::Idle, true)),
+            KanbanColumn::Done
+        );
+        assert_eq!(
+            kanban_column(&tab(WorktreeAgentStatus::Idle, false)),
+            KanbanColumn::Draft
+        );
     }
 }

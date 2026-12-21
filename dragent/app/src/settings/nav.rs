@@ -481,9 +481,13 @@ fn nav_brand_header(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                     .with_spacing(8.0)
                     .with_child(render_icon(AppIcon::ArrowLeft, color, 15.0))
                     .with_child(
-                        Text::new("Back".to_string(), ui_font, crate::theme::type_scale::body())
-                            .with_color(color)
-                            .finish(),
+                        Text::new(
+                            "Back".to_string(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(color)
+                        .finish(),
                     )
                     .finish(),
             )

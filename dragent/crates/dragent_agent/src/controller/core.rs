@@ -14,7 +14,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{mpsc, Arc, Mutex};
 use uuid::Uuid;
 
 use super::AgentRole;
@@ -396,7 +396,9 @@ impl AgentController {
     }
 
     /// A recovered run is live again: results post normally now.
-    pub fn pane_uuid(&self) -> Uuid { self.pane_uuid }
+    pub fn pane_uuid(&self) -> Uuid {
+        self.pane_uuid
+    }
 
     pub fn clear_recovery_tx(&mut self) {
         self.recovery_tx = None;

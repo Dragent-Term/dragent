@@ -18,8 +18,8 @@ use dragent_host::provider_accounts::{self as pa, Flow, Phase};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use warpui::elements::{
-    Align, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, EventHandler,
-    Expanded, Flex, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement,
+    Align, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, EventHandler, Expanded,
+    Flex, MainAxisAlignment, MainAxisSize, MouseStateHandle, ParentElement,
 };
 use warpui::fonts::FamilyId;
 use warpui::{EntityId, SingletonEntity, UpdateView, ViewContext, ViewHandle};
@@ -89,19 +89,28 @@ pub(crate) fn probe_of(identity: &AccountIdentityView) -> pa::Probe {
 
 impl WorkspaceView {
     /// Open the dialog and start the login.
-    pub(crate) fn start_provider_sign_in(&mut self, request: SignInRequest, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn start_provider_sign_in(
+        &mut self,
+        request: SignInRequest,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let title = format!("Sign in to {}", pa::provider_name(&request.provider));
         match &request.machine_id {
             None => self.open_page_command_terminal(&title, None, &request.command, ctx),
             Some(id) => self.open_account_sign_in_terminal(id, &title, &request.command, ctx),
         }
-        let flow = pa::sign_in(&request.provider).map(|s| s.flow).unwrap_or(Flow::Browser);
+        let flow = pa::sign_in(&request.provider)
+            .map(|s| s.flow)
+            .unwrap_or(Flow::Browser);
         let mut attempt = pa::Attempt::new(flow, request.baseline.clone());
         if self.prompt_install_terminal.is_none() {
-            attempt.on_failed("The machine is not connected. Connect it in Settings → Machines.".into());
+            attempt.on_failed(
+                "The machine is not connected. Connect it in Settings → Machines.".into(),
+            );
         }
         let theme = self.theme;
-        let mono = warpui::fonts::Cache::handle(ctx).update(ctx, |cache, _| crate::fonts::code_family(cache));
+        let mono = warpui::fonts::Cache::handle(ctx)
+            .update(ctx, |cache, _| crate::fonts::code_family(cache));
         let code = ctx.add_typed_action_view(|c| {
             InputEditor::new(
                 "Paste code",
@@ -111,7 +120,9 @@ impl WorkspaceView {
                 theme.disabled_text(),
                 theme.accent,
                 theme,
-                InputMode::Plain { key: "provider_sign_in_code".into() },
+                InputMode::Plain {
+                    key: "provider_sign_in_code".into(),
+                },
                 c.focus_handle(),
             )
         });
@@ -140,8 +151,11 @@ impl WorkspaceView {
         if let Some(terminal) = self.prompt_install_terminal.clone() {
             let model = terminal.read(ctx, |view, _| view.terminal_model());
             ctx.subscribe_to_model(&model, move |view, _, event, ctx| {
-                let Some(sign_in) = view.provider_sign_in.as_mut() else { return };
-                if sign_in.generation != generation || view.prompt_install_generation != generation {
+                let Some(sign_in) = view.provider_sign_in.as_mut() else {
+                    return;
+                };
+                if sign_in.generation != generation || view.prompt_install_generation != generation
+                {
                     return;
                 }
                 match event {
@@ -153,7 +167,11 @@ impl WorkspaceView {
                         // A link stays once found, and grows if a later
                         // chunk completes it.
                         if let Some(url) = url {
-                            if sign_in.url.as_ref().is_none_or(|old| url.starts_with(old.as_str())) {
+                            if sign_in
+                                .url
+                                .as_ref()
+                                .is_none_or(|old| url.starts_with(old.as_str()))
+                            {
                                 sign_in.url = Some(url);
                             }
                         }
@@ -190,7 +208,9 @@ impl WorkspaceView {
     }
 
     fn sign_in_tick(&mut self, generation: u64, ctx: &mut ViewContext<Self>) {
-        let Some(sign_in) = self.provider_sign_in.as_mut() else { return };
+        let Some(sign_in) = self.provider_sign_in.as_mut() else {
+            return;
+        };
         if sign_in.generation != generation || !sign_in.running() || sign_in.attempt.exited {
             return;
         }
@@ -209,7 +229,9 @@ impl WorkspaceView {
 
     /// Ask the account's machine whether it's signed in now.
     pub(crate) fn probe_sign_in(&mut self, ctx: &mut ViewContext<Self>) {
-        let Some(sign_in) = self.provider_sign_in.as_mut() else { return };
+        let Some(sign_in) = self.provider_sign_in.as_mut() else {
+            return;
+        };
         if sign_in.probing {
             return;
         }
@@ -218,7 +240,10 @@ impl WorkspaceView {
         let provider = sign_in.request.provider.clone();
         let target = sign_in.request.target;
         let machine_id = sign_in.request.machine_id.clone();
-        let request = DevelopmentRequest::Accounts(AccountsRequest::Status { provider: provider.clone(), target });
+        let request = DevelopmentRequest::Accounts(AccountsRequest::Status {
+            provider: provider.clone(),
+            target,
+        });
         let list = DevelopmentRequest::Accounts(AccountsRequest::List);
         let run = move |request: DevelopmentRequest| -> Result<DevelopmentResponse, String> {
             match &machine_id {
@@ -229,14 +254,21 @@ impl WorkspaceView {
         ctx.spawn(
             async move {
                 match run(request) {
-                    Ok(DevelopmentResponse::Accounts(AccountsResponse::Status(identity))) => Ok(identity),
+                    Ok(DevelopmentResponse::Accounts(AccountsResponse::Status(identity))) => {
+                        Ok(identity)
+                    }
                     // An older machine without single-account checks: read
                     // them all.
                     Ok(_) | Err(_) => match run(list) {
-                        Ok(DevelopmentResponse::Accounts(AccountsResponse::List { identities, .. })) => identities
+                        Ok(DevelopmentResponse::Accounts(AccountsResponse::List {
+                            identities,
+                            ..
+                        })) => identities
                             .into_iter()
                             .find(|i| i.provider == provider && i.target == target)
-                            .ok_or_else(|| "The account is not on this machine any more.".to_string()),
+                            .ok_or_else(|| {
+                                "The account is not on this machine any more.".to_string()
+                            }),
                         Ok(_) => Err("The machine returned an invalid answer.".to_string()),
                         Err(error) => Err(error),
                     },
@@ -252,7 +284,9 @@ impl WorkspaceView {
         result: Result<AccountIdentityView, String>,
         ctx: &mut ViewContext<Self>,
     ) {
-        let Some(sign_in) = self.provider_sign_in.as_mut() else { return };
+        let Some(sign_in) = self.provider_sign_in.as_mut() else {
+            return;
+        };
         if sign_in.generation != generation {
             return;
         }
@@ -264,7 +298,10 @@ impl WorkspaceView {
                 if !sign_in.attempt.exited {
                     return;
                 }
-                pa::Probe { error: Some(error), ..pa::Probe::default() }
+                pa::Probe {
+                    error: Some(error),
+                    ..pa::Probe::default()
+                }
             }
         };
         let was = sign_in.attempt.phase;
@@ -278,10 +315,9 @@ impl WorkspaceView {
             ctx.spawn(
                 warpui::r#async::Timer::after(std::time::Duration::from_millis(pa::AUTO_CLOSE_MS)),
                 move |view, _, ctx| {
-                    let still = view
-                        .provider_sign_in
-                        .as_ref()
-                        .is_some_and(|s| s.generation == generation && s.attempt.phase == Phase::Connected);
+                    let still = view.provider_sign_in.as_ref().is_some_and(|s| {
+                        s.generation == generation && s.attempt.phase == Phase::Connected
+                    });
                     if still {
                         view.close_prompt_agent_install(ctx);
                     }
@@ -298,8 +334,14 @@ impl WorkspaceView {
         });
     }
 
-    pub(crate) fn handle_sign_in_action(&mut self, action: &SignInAction, ctx: &mut ViewContext<Self>) {
-        let Some(sign_in) = self.provider_sign_in.as_mut() else { return };
+    pub(crate) fn handle_sign_in_action(
+        &mut self,
+        action: &SignInAction,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let Some(sign_in) = self.provider_sign_in.as_mut() else {
+            return;
+        };
         match action {
             SignInAction::Retry => {
                 let mut request = sign_in.request.clone();
@@ -324,13 +366,16 @@ impl WorkspaceView {
             }
             SignInAction::CopyLink => {
                 if let Some(url) = sign_in.url.clone() {
-                    ctx.clipboard().write(warpui_core::clipboard::ClipboardContent::plain_text(url));
+                    ctx.clipboard()
+                        .write(warpui_core::clipboard::ClipboardContent::plain_text(url));
                     sign_in.copied = true;
                     ctx.notify();
                 }
             }
             SignInAction::SubmitCode => {
-                let code = sign_in.code.read(ctx, |e, _| e.get_text().trim().to_string());
+                let code = sign_in
+                    .code
+                    .read(ctx, |e, _| e.get_text().trim().to_string());
                 if code.is_empty() {
                     return;
                 }
@@ -358,7 +403,11 @@ impl WorkspaceView {
 }
 
 fn state(states: &RefCell<HashMap<String, MouseStateHandle>>, key: &str) -> MouseStateHandle {
-    states.borrow_mut().entry(format!("sign_in_{key}")).or_default().clone()
+    states
+        .borrow_mut()
+        .entry(format!("sign_in_{key}"))
+        .or_default()
+        .clone()
 }
 
 fn act(action: SignInAction) -> WorkspaceAction {
@@ -403,7 +452,15 @@ fn dot(color: warpui::color::ColorU, size: f32) -> Box<dyn Element> {
 }
 
 pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
-    let SignInProps { view_id, theme, ui, states, sign_in, terminal, code } = props;
+    let SignInProps {
+        view_id,
+        theme,
+        ui,
+        states,
+        sign_in,
+        terminal,
+        code,
+    } = props;
     let provider = &sign_in.request.provider;
     let name = pa::provider_name(provider);
     let attempt = &sign_in.attempt;
@@ -413,7 +470,9 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
     let width = if interactive { 672.0 } else { 440.0 };
 
     // Header: provider tile · dots · Dragent tile.
-    let agent = PromptAgent::ALL.into_iter().find(|a| a.command_key() == provider.as_str());
+    let agent = PromptAgent::ALL
+        .into_iter()
+        .find(|a| a.command_key() == provider.as_str());
     let provider_icon = match agent {
         Some(agent) => super::agent_image(agent, theme, 28.0, 1.0),
         None => render_icon(AppIcon::Agent, theme.sub_text(), 28.0),
@@ -428,7 +487,11 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(6.0);
     for i in 0..5 {
-        dots = dots.with_child(if i == 2 { dot(centre, 6.0) } else { dot(dot_color, 4.0) });
+        dots = dots.with_child(if i == 2 {
+            dot(centre, 6.0)
+        } else {
+            dot(dot_color, 4.0)
+        });
     }
     let graphic = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -436,7 +499,10 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         .with_spacing(10.0)
         .with_child(tile(theme, provider_icon))
         .with_child(dots.finish())
-        .with_child(tile(theme, super::agent_image(PromptAgent::Dragent, theme, 36.0, 1.0)))
+        .with_child(tile(
+            theme,
+            super::agent_image(PromptAgent::Dragent, theme, 36.0, 1.0),
+        ))
         .finish();
     let title = match phase {
         Phase::Waiting if interactive => format!("Sign in to {name}"),
@@ -447,7 +513,9 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         Phase::Unverified => format!("Finished {name}'s sign-in?"),
         Phase::Failed => "The sign-in could not start".to_string(),
     };
-    let instructions = pa::sign_in(provider).map(|s| s.instructions).unwrap_or_default();
+    let instructions = pa::sign_in(provider)
+        .map(|s| s.instructions)
+        .unwrap_or_default();
     let description = match phase {
         Phase::Waiting if interactive && !instructions.is_empty() => instructions.to_string(),
         Phase::Waiting => "Sign in on the page that just opened and allow access. Dragent finishes the connection on its own.".to_string(),
@@ -468,7 +536,10 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
             .with_child(
                 warpui::elements::Text::new(title, ui, crate::theme::type_scale::headline())
                     .with_color(theme.main_text())
-                    .with_style(warpui::fonts::Properties::default().weight(warpui::fonts::Weight::Semibold))
+                    .with_style(
+                        warpui::fonts::Properties::default()
+                            .weight(warpui::fonts::Weight::Semibold),
+                    )
                     .with_alignment(warpui_core::text_layout::TextAlignment::Center)
                     .finish(),
             )
@@ -498,47 +569,76 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
             .finish()
     };
     // A button exactly `w` wide (the shared button hugs its label).
-    let wide = |key: &str, label: &str, primary: bool, action: SignInAction, w: f32| -> Box<dyn Element> {
-        let theme = *theme;
-        let label = label.to_string();
-        warpui_core::elements::Hoverable::new(state(states, key), move |mouse| {
-            let hovered = mouse.is_hovered();
-            let (bg, fg, border) = if primary {
-                (if hovered { mui::alpha(theme.accent, 220) } else { theme.accent }, theme.accent_text(), None)
-            } else {
-                (
-                    if hovered { theme.surface_2() } else { theme.surface_1() },
-                    theme.main_text(),
-                    Some(if hovered { theme.border() } else { theme.outline() }),
-                )
-            };
-            let mut c = Container::new(
-                ConstrainedBox::new(Align::new(mui::medium(ui, label.clone(), 13.0, fg)).finish())
+    let wide =
+        |key: &str, label: &str, primary: bool, action: SignInAction, w: f32| -> Box<dyn Element> {
+            let theme = *theme;
+            let label = label.to_string();
+            warpui_core::elements::Hoverable::new(state(states, key), move |mouse| {
+                let hovered = mouse.is_hovered();
+                let (bg, fg, border) = if primary {
+                    (
+                        if hovered {
+                            mui::alpha(theme.accent, 220)
+                        } else {
+                            theme.accent
+                        },
+                        theme.accent_text(),
+                        None,
+                    )
+                } else {
+                    (
+                        if hovered {
+                            theme.surface_2()
+                        } else {
+                            theme.surface_1()
+                        },
+                        theme.main_text(),
+                        Some(if hovered {
+                            theme.border()
+                        } else {
+                            theme.outline()
+                        }),
+                    )
+                };
+                let mut c = Container::new(
+                    ConstrainedBox::new(
+                        Align::new(mui::medium(ui, label.clone(), 13.0, fg)).finish(),
+                    )
                     .with_width(w)
                     .with_height(mui::CONTROL_HEIGHT)
                     .finish(),
-            )
-            .with_background_color(bg)
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CONTROL)));
-            if let Some(border) = border {
-                c = c.with_border(Border::all(1.0).with_border_color(border));
-            }
-            c.finish()
-        })
-        .with_cursor(warpui_core::platform::Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, act(action.clone())))
-        .finish()
-    };
+                )
+                .with_background_color(bg)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CONTROL)));
+                if let Some(border) = border {
+                    c = c.with_border(Border::all(1.0).with_border_color(border));
+                }
+                c.finish()
+            })
+            .with_cursor(warpui_core::platform::Cursor::PointingHand)
+            .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, act(action.clone())))
+            .finish()
+        };
 
     if phase == Phase::Connected {
         let done = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(8.0)
+            .with_child(wide(
+                "done",
+                "Done",
+                true,
+                SignInAction::Close,
+                width - 64.0,
+            ))
             .with_child(
-                wide("done", "Done", true, SignInAction::Close, width - 64.0),
-            )
-            .with_child(
-                Align::new(mui::text(ui, "This window will close shortly on its own.", 12.0, theme.sub_text())).finish(),
+                Align::new(mui::text(
+                    ui,
+                    "This window will close shortly on its own.",
+                    12.0,
+                    theme.sub_text(),
+                ))
+                .finish(),
             )
             .finish();
         body = body.with_child(
@@ -556,7 +656,11 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         let theme = *theme;
         let label = label.to_string();
         warpui_core::elements::Hoverable::new(state(states, key), move |mouse| {
-            let color = if mouse.is_hovered() { mui::alpha(theme.accent, 190) } else { theme.accent };
+            let color = if mouse.is_hovered() {
+                mui::alpha(theme.accent, 190)
+            } else {
+                theme.accent
+            };
             mui::medium(ui, label.clone(), 12.0, color)
         })
         .with_cursor(warpui_core::platform::Cursor::PointingHand)
@@ -591,7 +695,10 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
         if let Some(ring) = ring {
             c = c.with_border(Border::all(width).with_border_color(ring));
         }
-        ConstrainedBox::new(c.finish()).with_width(22.0).with_height(22.0).finish()
+        ConstrainedBox::new(c.finish())
+            .with_width(22.0)
+            .with_height(22.0)
+            .finish()
     };
     let row = |m: Mark, label: String, trailing: Option<Box<dyn Element>>| -> Box<dyn Element> {
         let color = match m {
@@ -622,31 +729,67 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
     } else {
         "Starting sign-in…"
     };
-    let first_mark = if started || phase != Phase::Waiting { Mark::Done } else { Mark::Current };
+    let first_mark = if started || phase != Phase::Waiting {
+        Mark::Done
+    } else {
+        Mark::Current
+    };
     let first_trailing = sign_in.url.as_ref().map(|_| {
         Flex::row()
             .with_main_axis_size(MainAxisSize::Min)
             .with_spacing(12.0)
             .with_child(link("open", "Open again", SignInAction::OpenLink))
-            .with_child(link("copy", if sign_in.copied { "Copied" } else { "Copy link" }, SignInAction::CopyLink))
+            .with_child(link(
+                "copy",
+                if sign_in.copied {
+                    "Copied"
+                } else {
+                    "Copy link"
+                },
+                SignInAction::CopyLink,
+            ))
             .finish()
     });
     let (second_mark, second_label, clock) = match phase {
-        Phase::Waiting if attempt.exited => (Mark::Current, "Checking the account…".to_string(), false),
-        Phase::Waiting if interactive => (Mark::Current, "Waiting on you to complete the steps below".to_string(), true),
-        Phase::Waiting => (Mark::Current, "Waiting on you to allow access in the browser".to_string(), true),
+        Phase::Waiting if attempt.exited => {
+            (Mark::Current, "Checking the account…".to_string(), false)
+        }
+        Phase::Waiting if interactive => (
+            Mark::Current,
+            "Waiting on you to complete the steps below".to_string(),
+            true,
+        ),
+        Phase::Waiting => (
+            Mark::Current,
+            "Waiting on you to allow access in the browser".to_string(),
+            true,
+        ),
         Phase::Stalled => (Mark::Warning, "No approval yet".to_string(), true),
         _ => (Mark::Warning, "Account not connected".to_string(), false),
     };
-    let second_trailing = clock.then(|| mui::line(ui, pa::elapsed_label(sign_in.elapsed), 12.0, theme.sub_text()));
+    let second_trailing = clock.then(|| {
+        mui::line(
+            ui,
+            pa::elapsed_label(sign_in.elapsed),
+            12.0,
+            theme.sub_text(),
+        )
+    });
     let steps = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(row(first_mark, first_label.to_string(), first_trailing))
         .with_child(hairline(row(second_mark, second_label, second_trailing)))
-        .with_child(hairline(row(Mark::Upcoming(3), format!("{name} ready in Dragent"), None)))
+        .with_child(hairline(row(
+            Mark::Upcoming(3),
+            format!("{name} ready in Dragent"),
+            None,
+        )))
         .finish();
     body = body.with_child(hairline(
-        Container::new(steps).with_padding_left(32.0).with_padding_right(32.0).finish(),
+        Container::new(steps)
+            .with_padding_left(32.0)
+            .with_padding_right(32.0)
+            .finish(),
     ));
 
     // The code form, while the login waits for one.
@@ -655,7 +798,12 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
             let form = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
-                .with_child(mui::text(ui, "Got a code in the browser rather than a redirect? Paste it here.", 12.0, theme.sub_text()))
+                .with_child(mui::text(
+                    ui,
+                    "Got a code in the browser rather than a redirect? Paste it here.",
+                    12.0,
+                    theme.sub_text(),
+                ))
                 .with_child(
                     Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -727,13 +875,23 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
     // Technical details.
     let toggle = {
         let theme = *theme;
-        let label = if sign_in.details_open { "Hide technical details" } else { "Show technical details" };
+        let label = if sign_in.details_open {
+            "Hide technical details"
+        } else {
+            "Show technical details"
+        };
         warpui_core::elements::Hoverable::new(state(states, "details"), move |mouse| {
-            let color = if mouse.is_hovered() { theme.main_text() } else { theme.sub_text() };
+            let color = if mouse.is_hovered() {
+                theme.main_text()
+            } else {
+                theme.sub_text()
+            };
             mui::line(ui, label, 12.0, color)
         })
         .with_cursor(warpui_core::platform::Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, act(SignInAction::ToggleDetails)))
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(view_id, act(SignInAction::ToggleDetails))
+        })
         .finish()
     };
     let mut right = Flex::row()
@@ -791,7 +949,11 @@ pub(crate) fn render(props: SignInProps<'_>) -> Box<dyn Element> {
             None => "this computer".to_string(),
             Some(id) => format!("the machine {id}"),
         };
-        let account = if sign_in.request.label.is_empty() { name.clone() } else { sign_in.request.label.clone() };
+        let account = if sign_in.request.label.is_empty() {
+            name.clone()
+        } else {
+            sign_in.request.label.clone()
+        };
         let caption = format!("This runs on {location} for the {account} account.");
         let height = if interactive { 320.0 } else { 208.0 };
         let terminal = terminal.unwrap_or_else(|| {
@@ -864,4 +1026,3 @@ pub(crate) fn code_field(theme: &Theme, editor: &ViewHandle<InputEditor>) -> Box
         },
     )
 }
-

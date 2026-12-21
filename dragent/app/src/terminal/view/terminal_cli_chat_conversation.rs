@@ -10,7 +10,6 @@ use warpui::elements::{
 use warpui::AppContext;
 
 impl TerminalView {
-
     /// The conversation, in place of the terminal picture.
     pub(crate) fn render_cli_chat(&self, app: &AppContext) -> Box<dyn Element> {
         // Follow the newest line unless the person scrolled up to read.
@@ -35,7 +34,11 @@ impl TerminalView {
             ui,
             mono: self.mono_family,
             now_ms: chrono::Utc::now().timestamp_millis(),
-            open: if self.chat_open.is_empty() { &empty_open } else { &self.chat_open },
+            open: if self.chat_open.is_empty() {
+                &empty_open
+            } else {
+                &self.chat_open
+            },
             you_extras: None,
         };
         let body: Box<dyn Element> = if let Some(acp) = &self.acp_chat {
@@ -47,7 +50,9 @@ impl TerminalView {
                     let lines = layout::layout(&entries, acp.working, acp.permission.is_some());
                     let conversation = with_earlier(
                         hidden,
-                        chat_view::render(&lines, &view, &|_: &()| warpui::elements::Empty::new().finish()),
+                        chat_view::render(&lines, &view, &|_: &()| {
+                            warpui::elements::Empty::new().finish()
+                        }),
                         &view,
                     );
                     match self.render_acp_permission(app) {
@@ -62,55 +67,76 @@ impl TerminalView {
             }
         } else {
             match &self.cli_chat {
-            None => note("Reading the conversation…", &view),
-            Some(chat) if chat.unreadable => {
-                note("This agent's conversation can't be shown as a chat. Switch back to CLI below.", &view)
-            }
-            Some(chat) if chat.rows.is_empty() && self.cli_chat_sent.is_none() => {
-                let name = self.cli_chat_provider(app).map(|p| agent_display_name(&p).to_string()).unwrap_or_else(|| "The agent".into());
-                self.render_agent_welcome(&name, app)
-            }
-            Some(chat) => {
-                let (rows, hidden) = recent_rows(&chat.rows, self.chat_window);
-                let mut entries = steps::entries_from_rows(rows, chat.working);
-                if let Some(sent) = &self.cli_chat_sent {
-                    entries.push(layout::Entry::You {
-                        id: "chat-sending".into(),
-                        text: sent.text.clone(),
-                        at: Some(chrono::Utc::now().timestamp_millis() - sent.at.elapsed().as_millis() as i64),
-                        note: Some(layout::YouNote::Sending),
-                    });
+                None => note("Reading the conversation…", &view),
+                Some(chat) if chat.unreadable => note(
+                    "This agent's conversation can't be shown as a chat. Switch back to CLI below.",
+                    &view,
+                ),
+                Some(chat) if chat.rows.is_empty() && self.cli_chat_sent.is_none() => {
+                    let name = self
+                        .cli_chat_provider(app)
+                        .map(|p| agent_display_name(&p).to_string())
+                        .unwrap_or_else(|| "The agent".into());
+                    self.render_agent_welcome(&name, app)
                 }
-                let lines = layout::layout(&entries, chat.working, chat.waiting);
-                let conversation =
-                    with_earlier(hidden, chat_view::render(&lines, &view, &|_: &()| warpui::elements::Empty::new().finish()), &view);
-                // What the agent waits on closes the conversation, where it
-                // asked: the same card Dragent's own questions use.
-                match self.render_chat_prompt(app) {
-                    Some(card) => Flex::column()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                        .with_spacing(12.0)
-                        .with_child(conversation)
-                        .with_child(card)
-                        .finish(),
-                    None => conversation,
+                Some(chat) => {
+                    let (rows, hidden) = recent_rows(&chat.rows, self.chat_window);
+                    let mut entries = steps::entries_from_rows(rows, chat.working);
+                    if let Some(sent) = &self.cli_chat_sent {
+                        entries.push(layout::Entry::You {
+                            id: "chat-sending".into(),
+                            text: sent.text.clone(),
+                            at: Some(
+                                chrono::Utc::now().timestamp_millis()
+                                    - sent.at.elapsed().as_millis() as i64,
+                            ),
+                            note: Some(layout::YouNote::Sending),
+                        });
+                    }
+                    let lines = layout::layout(&entries, chat.working, chat.waiting);
+                    let conversation = with_earlier(
+                        hidden,
+                        chat_view::render(&lines, &view, &|_: &()| {
+                            warpui::elements::Empty::new().finish()
+                        }),
+                        &view,
+                    );
+                    // What the agent waits on closes the conversation, where it
+                    // asked: the same card Dragent's own questions use.
+                    match self.render_chat_prompt(app) {
+                        Some(card) => Flex::column()
+                            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                            .with_spacing(12.0)
+                            .with_child(conversation)
+                            .with_child(card)
+                            .finish(),
+                        None => conversation,
+                    }
                 }
-            }
             }
         };
         let document = Container::new(
-            Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_child(body).finish(),
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_child(body)
+                .finish(),
         )
         .with_padding_left(lane_side)
         .with_padding_right(lane_side)
-        .with_padding_top(if self.output_viewport_width_px >= CHAT_LANE_WIDE { 8.0 } else { 4.0 })
+        .with_padding_top(if self.output_viewport_width_px >= CHAT_LANE_WIDE {
+            8.0
+        } else {
+            4.0
+        })
         .with_padding_bottom(16.0)
         .finish();
         let selected = self.block_selected_text.clone();
         let pane_view_id = self.pane_view_id;
         let selectable = SelectableArea::new(
             self.block_selectable_handle.clone(),
-            move |args: warpui::elements::SelectionUpdateArgs, event_ctx: &mut warpui::EventContext, _: &AppContext| {
+            move |args: warpui::elements::SelectionUpdateArgs,
+                  event_ctx: &mut warpui::EventContext,
+                  _: &AppContext| {
                 // Highlight to copy, like the terminal output.
                 if let Some(text) = args.selection.clone().filter(|t| !t.is_empty()) {
                     event_ctx.dispatch_typed_action_for(
@@ -124,10 +150,12 @@ impl TerminalView {
         )
         .finish();
         if self.agent_transcript_follow.get() {
-            self.agent_transcript_scroll.scroll_to(warpui_core::units::Pixels::new(f32::MAX));
+            self.agent_transcript_scroll
+                .scroll_to(warpui_core::units::Pixels::new(f32::MAX));
         }
         // Scrolled up to read: a "Latest" button brings the newest line back.
-        let away = !self.agent_transcript_follow.get() && self.agent_transcript_scroll.max_scroll().as_f32() > 0.0;
+        let away = !self.agent_transcript_follow.get()
+            && self.agent_transcript_scroll.max_scroll().as_f32() > 0.0;
         let scroller = Container::new(
             ClippedScrollable::vertical(
                 self.agent_transcript_scroll.clone(),
@@ -145,7 +173,9 @@ impl TerminalView {
         if !away {
             return scroller;
         }
-        use warpui::elements::{ChildAnchor, OffsetPositioning, ParentAnchor, ParentOffsetBounds, Stack};
+        use warpui::elements::{
+            ChildAnchor, OffsetPositioning, ParentAnchor, ParentOffsetBounds, Stack,
+        };
         Box::new(Stack::new().with_child(scroller).with_positioned_child(
             latest_button(&theme, ui),
             OffsetPositioning::offset_from_parent(
@@ -156,7 +186,6 @@ impl TerminalView {
             ),
         ))
     }
-
 }
 
 /// The widest the conversation and its input get; wider panes centre them.
@@ -183,13 +212,23 @@ fn latest_button(theme: &crate::theme::Theme, ui: warpui::fonts::FamilyId) -> Bo
     // A little see-through, so it floats over the conversation without
     // hiding it, with a light ring and a soft shadow so it stands out on
     // every theme.
-    let tint = |color: warpui::color::ColorU, alpha: u8| warpui::color::ColorU::new(color.r, color.g, color.b, alpha);
+    let tint = |color: warpui::color::ColorU, alpha: u8| {
+        warpui::color::ColorU::new(color.r, color.g, color.b, alpha)
+    };
     let pill = Container::new(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(6.0)
-            .with_child(crate::icons::render_icon(crate::icons::AppIcon::ChevronDown, theme.main_text(), 13.0))
-            .with_child(Text::new("Latest", ui, crate::theme::type_scale::body()).with_color(theme.main_text()).finish())
+            .with_child(crate::icons::render_icon(
+                crate::icons::AppIcon::ChevronDown,
+                theme.main_text(),
+                13.0,
+            ))
+            .with_child(
+                Text::new("Latest", ui, crate::theme::type_scale::body())
+                    .with_color(theme.main_text())
+                    .finish(),
+            )
             .finish(),
     )
     .with_background_color(tint(theme.surface_3(), 225))
@@ -234,18 +273,34 @@ pub(crate) fn recent_rows(rows: &[Row], window: usize) -> (&[Row], usize) {
 
 /// The conversation with a "Show earlier messages" row above it when rows
 /// were left out.
-fn with_earlier(hidden: usize, conversation: Box<dyn Element>, view: &chat_view::ChatView<'_>) -> Box<dyn Element> {
+fn with_earlier(
+    hidden: usize,
+    conversation: Box<dyn Element>,
+    view: &chat_view::ChatView<'_>,
+) -> Box<dyn Element> {
     use crate::terminal::view::actions::TerminalAction;
     use warpui::elements::{DispatchEventResult, EventHandler};
     if hidden == 0 {
         return conversation;
     }
-    let label = format!("Show {} earlier message{}", hidden.min(CHAT_WINDOW), if hidden.min(CHAT_WINDOW) == 1 { "" } else { "s" });
+    let label = format!(
+        "Show {} earlier message{}",
+        hidden.min(CHAT_WINDOW),
+        if hidden.min(CHAT_WINDOW) == 1 {
+            ""
+        } else {
+            "s"
+        }
+    );
     let link = EventHandler::new(
-        Container::new(Text::new(label, view.ui, crate::theme::type_scale::body()).with_color(view.theme.accent).finish())
-            .with_padding_top(4.0)
-            .with_padding_bottom(12.0)
-            .finish(),
+        Container::new(
+            Text::new(label, view.ui, crate::theme::type_scale::body())
+                .with_color(view.theme.accent)
+                .finish(),
+        )
+        .with_padding_top(4.0)
+        .with_padding_bottom(12.0)
+        .finish(),
     )
     .on_left_mouse_down(|event_ctx, _, _| {
         event_ctx.dispatch_typed_action(TerminalAction::ShowEarlierChat);
@@ -261,7 +316,9 @@ fn with_earlier(hidden: usize, conversation: Box<dyn Element>, view: &chat_view:
 
 fn note(words: &str, view: &chat_view::ChatView<'_>) -> Box<dyn Element> {
     Container::new(
-        Text::new(words.to_string(), view.ui, crate::theme::type_scale::body()).with_color(view.theme.sub_text()).finish(),
+        Text::new(words.to_string(), view.ui, crate::theme::type_scale::body())
+            .with_color(view.theme.sub_text())
+            .finish(),
     )
     .with_padding_top(24.0)
     .finish()
@@ -272,7 +329,11 @@ mod window_tests {
     use super::*;
 
     fn rows(roles: &[&'static str]) -> Vec<Row> {
-        roles.iter().enumerate().map(|(i, r)| Row::new(i.to_string(), r, String::new())).collect()
+        roles
+            .iter()
+            .enumerate()
+            .map(|(i, r)| Row::new(i.to_string(), r, String::new()))
+            .collect()
     }
 
     #[test]

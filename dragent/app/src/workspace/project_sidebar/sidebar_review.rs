@@ -540,9 +540,13 @@ fn review_pr_header_view(
                     .with_spacing(8.0)
                     .with_child(
                         Container::new(
-                            Text::new(decision_label.to_string(), ui, crate::theme::type_scale::caption())
-                                .with_color(decision_color)
-                                .finish(),
+                            Text::new(
+                                decision_label.to_string(),
+                                ui,
+                                crate::theme::type_scale::caption(),
+                            )
+                            .with_color(decision_color)
+                            .finish(),
                         )
                         .with_border(Border::all(1.0).with_border_color(decision_color))
                         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
@@ -770,13 +774,17 @@ fn review_copy_all_button(
                     11.0,
                 ))
                 .with_child(
-                    Text::new("Copy all".to_string(), ui, crate::theme::type_scale::small())
-                        .with_color(if hovered.is_hovered() {
-                            theme.main_text()
-                        } else {
-                            theme.sub_text()
-                        })
-                        .finish(),
+                    Text::new(
+                        "Copy all".to_string(),
+                        ui,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(if hovered.is_hovered() {
+                        theme.main_text()
+                    } else {
+                        theme.sub_text()
+                    })
+                    .finish(),
                 )
                 .finish(),
         )
@@ -863,15 +871,19 @@ fn review_comment_rows(
             resolve_el = Some(
                 Hoverable::new(resolve_mouse, move |hovered| {
                     Container::new(
-                        Text::new(resolve_label.to_string(), ui, crate::theme::type_scale::caption())
-                            .with_color(if resolving {
-                                theme.disabled_text()
-                            } else if hovered.is_hovered() {
-                                theme.main_text()
-                            } else {
-                                theme.sub_text()
-                            })
-                            .finish(),
+                        Text::new(
+                            resolve_label.to_string(),
+                            ui,
+                            crate::theme::type_scale::caption(),
+                        )
+                        .with_color(if resolving {
+                            theme.disabled_text()
+                        } else if hovered.is_hovered() {
+                            theme.main_text()
+                        } else {
+                            theme.sub_text()
+                        })
+                        .finish(),
                     )
                     .with_padding_left(6.0)
                     .with_padding_right(6.0)
@@ -951,13 +963,17 @@ fn review_comment_rows(
                                     12.0,
                                 ))
                                 .with_child(
-                                    Text::new("Open".to_string(), ui, crate::theme::type_scale::caption())
-                                        .with_color(if hovered.is_hovered() {
-                                            theme.main_text()
-                                        } else {
-                                            theme.sub_text()
-                                        })
-                                        .finish(),
+                                    Text::new(
+                                        "Open".to_string(),
+                                        ui,
+                                        crate::theme::type_scale::caption(),
+                                    )
+                                    .with_color(if hovered.is_hovered() {
+                                        theme.main_text()
+                                    } else {
+                                        theme.sub_text()
+                                    })
+                                    .finish(),
                                 )
                                 .finish(),
                         )
@@ -1006,11 +1022,15 @@ fn review_comment_rows(
                                         .with_child(
                                             Expanded::new(
                                                 1.0,
-                                                Text::new(author, ui, crate::theme::type_scale::small())
-                                                    .with_color(theme.main_text())
-                                                    .soft_wrap(false)
-                                                    .with_clip(ClipConfig::ellipsis())
-                                                    .finish(),
+                                                Text::new(
+                                                    author,
+                                                    ui,
+                                                    crate::theme::type_scale::small(),
+                                                )
+                                                .with_color(theme.main_text())
+                                                .soft_wrap(false)
+                                                .with_clip(ClipConfig::ellipsis())
+                                                .finish(),
                                             )
                                             .finish(),
                                         )
@@ -1119,11 +1139,15 @@ fn review_location_row(
             .with_child(
                 Expanded::new(
                     1.0,
-                    Text::new(location.to_string(), ui, crate::theme::type_scale::caption())
-                        .with_color(theme.disabled_text())
-                        .soft_wrap(false)
-                        .with_clip(ClipConfig::ellipsis())
-                        .finish(),
+                    Text::new(
+                        location.to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.disabled_text())
+                    .soft_wrap(false)
+                    .with_clip(ClipConfig::ellipsis())
+                    .finish(),
                 )
                 .finish(),
             )
@@ -1150,15 +1174,19 @@ fn review_location_row(
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(location_text.clone(), ui, crate::theme::type_scale::caption())
-                            .with_color(if hot {
-                                theme.accent
-                            } else {
-                                theme.disabled_text()
-                            })
-                            .soft_wrap(false)
-                            .with_clip(ClipConfig::ellipsis())
-                            .finish(),
+                        Text::new(
+                            location_text.clone(),
+                            ui,
+                            crate::theme::type_scale::caption(),
+                        )
+                        .with_color(if hot {
+                            theme.accent
+                        } else {
+                            theme.disabled_text()
+                        })
+                        .soft_wrap(false)
+                        .with_clip(ClipConfig::ellipsis())
+                        .finish(),
                     )
                     .finish(),
                 )

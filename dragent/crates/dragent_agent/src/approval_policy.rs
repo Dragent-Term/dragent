@@ -90,7 +90,10 @@ impl McpToolAnnotations {
 /// delegate work that may mutate the workspace.
 pub fn is_mutating_tool(tool_name: &str, command: Option<&str>) -> bool {
     if tool_name == "computer" {
-        return !matches!(command, Some("permissions" | "capabilities" | "apps" | "windows" | "snapshot"));
+        return !matches!(
+            command,
+            Some("permissions" | "capabilities" | "apps" | "windows" | "snapshot")
+        );
     }
     if tool_name == "run_command" {
         return !command.map(is_safe_readonly_command).unwrap_or(false);
@@ -107,8 +110,7 @@ pub fn is_mutating_tool_with_annotations(
     command: Option<&str>,
     annotations: Option<McpToolAnnotations>,
 ) -> bool {
-    is_mutating_tool(tool_name, command)
-        || annotations.is_some_and(|a| a.is_destructive())
+    is_mutating_tool(tool_name, command) || annotations.is_some_and(|a| a.is_destructive())
 }
 
 /// Runtime capability gate shared by all controller modes. Prompt text is
@@ -463,13 +465,7 @@ pub fn approval_required(
     command: Option<&str>,
     out_of_project_read: bool,
 ) -> bool {
-    approval_required_with_annotations(
-        settings,
-        tool_name,
-        command,
-        out_of_project_read,
-        None,
-    )
+    approval_required_with_annotations(settings, tool_name, command, out_of_project_read, None)
 }
 
 /// [`approval_required`] taking the tool's MCP annotations into account.
@@ -494,7 +490,10 @@ pub fn approval_required_with_annotations(
     {
         return true;
     }
-    match (mode, effect_with_annotations(tool_name, command, annotations)) {
+    match (
+        mode,
+        effect_with_annotations(tool_name, command, annotations),
+    ) {
         (_, Effect::Read) | (ApprovalMode::Auto, _) => false,
         (ApprovalMode::AcceptEdits, Effect::Edit) => false,
         _ => true,
@@ -716,9 +715,19 @@ mod tests {
     #[test]
     fn dont_ask_waives_everything_except_out_of_project_reads() {
         let s = settings(ApprovalMode::Auto, true);
-        assert!(!approval_required(&s, "run_command", Some("rm -rf /"), false));
+        assert!(!approval_required(
+            &s,
+            "run_command",
+            Some("rm -rf /"),
+            false
+        ));
         assert!(!approval_required(&s, "write_file", None, false));
-        assert!(!approval_required(&s, "github_create_pull_request", None, false));
+        assert!(!approval_required(
+            &s,
+            "github_create_pull_request",
+            None,
+            false
+        ));
         // Turning off auto-run of safe commands doesn't make Don't ask ask.
         let s = settings(ApprovalMode::Auto, false);
         assert!(!approval_required(&s, "run_command", Some("ls"), false));
@@ -746,9 +755,19 @@ mod tests {
         ] {
             assert!(approval_required(&s, tool, None, false), "{tool}");
         }
-        assert!(approval_required(&s, "run_command", Some("cargo build"), false));
+        assert!(approval_required(
+            &s,
+            "run_command",
+            Some("cargo build"),
+            false
+        ));
         // Read-only commands run while the auto-run grant is on.
-        assert!(!approval_required(&s, "run_command", Some("git diff"), false));
+        assert!(!approval_required(
+            &s,
+            "run_command",
+            Some("git diff"),
+            false
+        ));
         for tool in [
             "read_file",
             "read_multiple_files",
@@ -764,16 +783,32 @@ mod tests {
         }
         // …unless a read reaches outside the project, safe command or not.
         assert!(approval_required(&s, "read_file", None, true));
-        assert!(approval_required(&s, "run_command", Some("find /outside -name docs"), true));
+        assert!(approval_required(
+            &s,
+            "run_command",
+            Some("find /outside -name docs"),
+            true
+        ));
     }
 
     #[test]
     fn accept_edits_runs_edits_and_asks_for_actions() {
         let s = settings(ApprovalMode::AcceptEdits, true);
-        for tool in ["write_file", "edit_file", "batch_edit", "apply_patch", "create_directory"] {
+        for tool in [
+            "write_file",
+            "edit_file",
+            "batch_edit",
+            "apply_patch",
+            "create_directory",
+        ] {
             assert!(!approval_required(&s, tool, None, false), "{tool}");
         }
-        assert!(approval_required(&s, "run_command", Some("npm install"), false));
+        assert!(approval_required(
+            &s,
+            "run_command",
+            Some("npm install"),
+            false
+        ));
         assert!(approval_required(&s, "delete_file", None, false));
         assert!(approval_required(&s, "move_file", None, false));
         assert!(approval_required(&s, "integrations_create", None, false));
@@ -784,7 +819,12 @@ mod tests {
     fn without_auto_run_every_command_asks() {
         let s = settings(ApprovalMode::Ask, false);
         assert!(approval_required(&s, "run_command", Some("ls"), false));
-        assert!(approval_required(&s, "run_command", Some("git status"), false));
+        assert!(approval_required(
+            &s,
+            "run_command",
+            Some("git status"),
+            false
+        ));
         // Non-command tools are unaffected by the auto-run toggle.
         assert!(!approval_required(&s, "read_file", None, false));
     }
@@ -989,6 +1029,11 @@ mod computer_policy_tests {
         assert!(capability_denial("computer", None, true, false).is_some());
         assert!(capability_denial("computer", Some("type"), false, true).is_some());
         let settings = AgentAutonomySettings::default().with_approval_mode(ApprovalMode::Ask);
-        assert!(!approval_required(&settings, "computer", Some("click"), false));
+        assert!(!approval_required(
+            &settings,
+            "computer",
+            Some("click"),
+            false
+        ));
     }
 }
