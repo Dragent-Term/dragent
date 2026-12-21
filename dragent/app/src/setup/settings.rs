@@ -254,8 +254,8 @@ impl UiSettings {
         )
     }
 
-    /// Move a theme that is still an old default to today's default, once
-    /// per file. The theme saved in the file can't say whether it was picked
+    /// Move a theme that is still an old default to today's default, until
+    /// the file is saved at the current revision. The theme saved in the file can't say whether it was picked
     /// or just never changed, so a retired default is taken as never
     /// changed; picking it again afterwards sticks, because the file is
     /// then at the current revision. Returns whether anything changed.
@@ -285,14 +285,11 @@ impl UiSettings {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
 
-        // An upgrade from a version with an older default theme: write the
-        // move back straight away, so it happens once. (Not through `save`:
-        // `load` fills the global snapshot, which `save` refreshes.)
-        if settings.adopt_current_default_theme() {
-            if let Err(error) = settings.write_file() {
-                log::warn!("[settings] could not save the new default theme: {error}");
-            }
-        }
+        // An upgrade from a version with an older default theme. The move
+        // happens in memory only: loading never writes the file, so a read
+        // can't damage it or race a save. The first save records the new
+        // revision, and the move gives the same answer until then.
+        settings.adopt_current_default_theme();
 
         if force_show_onboarding() {
             settings.onboarding_completed = false;
@@ -306,19 +303,15 @@ impl UiSettings {
     }
 
     pub fn save_checked(&self) -> std::io::Result<()> {
-        self.write_file()?;
-        Self::refresh_global(self);
-        Ok(())
-    }
-
-    fn write_file(&self) -> std::io::Result<()> {
         let path = settings_path()
             .ok_or_else(|| std::io::Error::other("Settings directory is unavailable"))?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, json)
+        std::fs::write(path, json)?;
+        Self::refresh_global(self);
+        Ok(())
     }
 
     // ── Global snapshot ───────────────────────────────────────────────────────
