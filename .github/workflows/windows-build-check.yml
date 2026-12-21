@@ -1,0 +1,37 @@
+# Temporary: build the Windows installers exactly as the release workflow
+# does, without publishing anything. Runs on pushes to this branch only.
+name: windows-build-check
+
+on:
+  push:
+    branches: [ci/windows-build-check]
+
+permissions:
+  contents: read
+
+env:
+  DRAGENT_RELEASE_EDITION: "1"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Build & package (${{ matrix.arch }})
+        working-directory: dragent
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Build -Arch ${{ matrix.arch }}
