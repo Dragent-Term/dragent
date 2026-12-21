@@ -258,8 +258,13 @@ jobs:
       - name: Linux system dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev libdbus-1-dev pkg-config
+      # Tests run as the Dev edition, as they do in CI: some assert it (the
+      # secret store must never touch a real keychain in a test). The build
+      # steps below still bake the Release edition.
       - name: Test the headless runtime
         working-directory: dragent
+        env:
+          DRAGENT_RELEASE_EDITION: "0"
         run: cargo test --locked -p dragent_host --lib --test host_tools_run_path
       # Linux servers run what's built here. Debian 11 sets the glibc floor
       # (2.31, matching MIN_GLIBC in dragent_host/src/remote.rs), and SQLite
