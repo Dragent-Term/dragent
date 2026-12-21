@@ -2,8 +2,8 @@
 //! `documents_*` functions, served by the project's machine. Each local
 //! function delegates here when its root is a remote stand-in path, so the
 //! Files tree, editor, and explorer actions are the same UI for both.
-use super::documents_io::{is_visual_asset, FileFingerprint, ReadOnlyDocument};
 use super::documents_entries::validate_entry_name;
+use super::documents_io::{is_visual_asset, FileFingerprint, ReadOnlyDocument};
 use super::project_documents::{IGNORED_DIRECTORIES, IGNORED_FILES};
 use crate::remote_fs;
 use dragent_workspace_model::{DocumentEntry, DocumentRef};
@@ -33,7 +33,10 @@ pub(crate) fn visit_children(root: &Path, current: &Path, entries: &mut Vec<Docu
             return;
         }
     };
-    let base = current.strip_prefix(root).unwrap_or(Path::new("")).to_path_buf();
+    let base = current
+        .strip_prefix(root)
+        .unwrap_or(Path::new(""))
+        .to_path_buf();
     for entry in listing {
         let skipped = if entry.directory {
             IGNORED_DIRECTORIES.contains(&entry.path.as_str())
@@ -106,7 +109,9 @@ pub(crate) fn save_text(
     if let Some(expected) = expected {
         let current = remote_fs::read(&path).map_err(|e| format!("Read file before save: {e}"))?;
         if fingerprint(&current) != expected {
-            return Err("File changed on disk. Compare, overwrite, or revert before saving.".into());
+            return Err(
+                "File changed on disk. Compare, overwrite, or revert before saving.".into(),
+            );
         }
     }
     remote_fs::write(&path, text.as_bytes())?;
@@ -136,7 +141,24 @@ pub(crate) fn create_entry(
     Ok(relative)
 }
 
-pub(crate) fn rename_entry_destination(root: &Path, source: &Path, name: &str) -> Result<PathBuf, String> {
+/// The rename target path, computed without touching the machine:
+/// the UI thread's pre-check on rename confirm (the existence
+/// refusal still happens in the background rename).
+pub(crate) fn rename_destination_path(source: &Path, name: &str) -> Result<PathBuf, String> {
+    inside(source)?;
+    let name = validate_entry_name(name)?;
+    let destination = source
+        .parent()
+        .ok_or_else(|| "Project root cannot be renamed".to_string())?
+        .join(name);
+    Ok(destination)
+}
+
+pub(crate) fn rename_entry_destination(
+    root: &Path,
+    source: &Path,
+    name: &str,
+) -> Result<PathBuf, String> {
     inside(source)?;
     let name = validate_entry_name(name)?;
     let destination = source
@@ -166,9 +188,15 @@ fn unique_destination(root: &Path, directory: &Path, name: &str, is_file: bool) 
     }
     let path = Path::new(name);
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("item");
-    let extension = is_file.then(|| path.extension().and_then(|e| e.to_str())).flatten();
+    let extension = is_file
+        .then(|| path.extension().and_then(|e| e.to_str()))
+        .flatten();
     for index in 1usize.. {
-        let suffix = if index == 1 { " copy".to_string() } else { format!(" copy {index}") };
+        let suffix = if index == 1 {
+            " copy".to_string()
+        } else {
+            format!(" copy {index}")
+        };
         let mut candidate = format!("{stem}{suffix}");
         if let Some(extension) = extension {
             candidate.push('.');
@@ -196,7 +224,8 @@ pub(crate) fn copy_entry(root: &Path, source: &Path, directory: &Path) -> Result
         .ok_or_else(|| "Project root cannot be copied".to_string())?;
     let is_file = !remote_fs::is_dir(&root.join(source));
     let destination = unique_destination(root, directory, name, is_file);
-    remote_fs::copy(&root.join(source), &root.join(&destination)).map_err(|e| format!("Copy entry: {e}"))?;
+    remote_fs::copy(&root.join(source), &root.join(&destination))
+        .map_err(|e| format!("Copy entry: {e}"))?;
     Ok(destination)
 }
 
@@ -218,7 +247,8 @@ pub(crate) fn move_entry(root: &Path, source: &Path, directory: &Path) -> Result
     if remote_fs::exists(&root.join(&destination)) {
         return Err(format!("{} already exists", destination.display()));
     }
-    remote_fs::rename(&root.join(source), &root.join(&destination)).map_err(|e| format!("Move entry: {e}"))?;
+    remote_fs::rename(&root.join(source), &root.join(&destination))
+        .map_err(|e| format!("Move entry: {e}"))?;
     Ok(destination)
 }
 
@@ -228,6 +258,31 @@ pub(crate) fn delete_entry(root: &Path, relative_path: &Path) -> Result<(), Stri
         return Err("Project root cannot be deleted".into());
     }
     remote_fs::remove(&root.join(relative_path)).map_err(|e| format!("Delete entry: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rename_destination_path_joins_the_sibling_name() {
+        assert_eq!(
+            rename_destination_path(Path::new("src/old.rs"), "new.rs").unwrap(),
+            PathBuf::from("src/new.rs")
+        );
+        assert_eq!(
+            rename_destination_path(Path::new("old.txt"), "new.txt").unwrap(),
+            PathBuf::from("new.txt")
+        );
+    }
+
+    #[test]
+    fn rename_destination_path_rejects_escapes_and_root() {
+        assert!(rename_destination_path(Path::new("../old.txt"), "new.txt").is_err());
+        assert!(rename_destination_path(Path::new("old.txt"), "../new.txt").is_err());
+        assert!(rename_destination_path(Path::new(""), "new.txt").is_err());
+        assert!(rename_destination_path(Path::new("old.txt"), "").is_err());
+    }
 }
 
 /// Remote folders change without local filesystem events; poll instead.

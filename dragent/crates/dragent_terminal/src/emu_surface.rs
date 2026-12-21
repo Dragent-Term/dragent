@@ -37,23 +37,33 @@ impl Emulator {
     /// Full interpreter state, including both screens, scrollback, input modes,
     /// keyboard stacks and images. Parser state travels separately on handoff.
     /// No events are replayed: in particular, device replies must not be sent twice.
+    ///
+    /// The bytes start with [`crate::checkpoint_format::HEADER`] so a build
+    /// with a different interpreter layout rejects them cleanly
+    /// ([`crate::checkpoint_format::FOREIGN_CHECKPOINT`]) instead of
+    /// misreading them; callers then continue with a blank screen.
     pub fn display_checkpoint(&self) -> Result<Vec<u8>, String> {
         use bincode::Options;
+        let mut out = crate::checkpoint_format::header();
         bincode::DefaultOptions::new()
             .with_varint_encoding()
             .with_limit(24 * 1024 * 1024)
-            .serialize(&self.interp)
-            .map_err(|error| error.to_string())
+            .serialize_into(&mut out, &self.interp)
+            .map_err(|error| error.to_string())?;
+        Ok(out)
     }
 
     pub fn restore_display_checkpoint(&mut self, bytes: &[u8]) -> Result<(), String> {
         use bincode::Options;
+        let body = crate::checkpoint_format::strip_header(bytes)?;
         let mut interp: Interpreter = bincode::DefaultOptions::new()
             .with_varint_encoding()
             .with_limit(24 * 1024 * 1024)
             .reject_trailing_bytes()
-            .deserialize(bytes)
-            .map_err(|error| error.to_string())?;
+            .deserialize(body)
+            .map_err(|error| {
+                format!("{}: {error}", crate::checkpoint_format::FOREIGN_CHECKPOINT)
+            })?;
         if !interp.screens.grid.valid_checkpoint()
             || !interp.screens.inactive_grid.valid_checkpoint()
             || interp.keyboard_stack.len() > super::emulator::KITTY_KEYBOARD_STACK_MAX
@@ -89,11 +99,46 @@ impl Emulator {
         self.render_revision
     }
 
-    pub fn feed(&mut self, bytes: &[u8]) {
-        if !bytes.is_empty() {
-            self.render_revision = self.render_revision.wrapping_add(1);
+    /// `(OSC 8 id= value, URI)` for a numeric hyperlink id carried by a
+    /// [`StyledSpan`](crate::StyledSpan). `None` for id 0, unknown ids and
+    /// links past the registry cap.
+    pub fn hyperlink(&self, numeric_id: u32) -> Option<(&str, &str)> {
+        self.interp.hyperlink(numeric_id)
+    }
+
+    /// Feed raw PTY bytes through the synchronized-output buffer into the
+    /// parser. Returns how many bytes reached the parser: while DEC 2026
+    /// holds a frame back this is less than `bytes.len()` (zero when the
+    /// whole chunk was held), and an empty `bytes` still drives the
+    /// buffer's timeout flush. The render revision bumps only when bytes
+    /// with actual cell content reach the parser, so holding a frame back
+    /// — and toggling mode 2026 itself — never repaints mid-frame.
+    pub fn feed(&mut self, bytes: &[u8]) -> usize {
+        self.feed_at(bytes, std::time::Instant::now())
+    }
+
+    /// [`feed`](Self::feed) with an explicit clock for the synchronized-
+    /// output deadline (hosts with their own scheduler, tests).
+    pub fn feed_at(&mut self, bytes: &[u8], now: std::time::Instant) -> usize {
+        let emit = self.interp.sync.push(bytes, now);
+        let emitted = emit.len();
+        if emitted > 0 {
+            if crate::sync_output::contains_non_sync_bytes(&emit) {
+                self.render_revision = self.render_revision.wrapping_add(1);
+            }
+            self.parser.feed(&emit, &mut self.interp);
         }
-        self.parser.feed(bytes, &mut self.interp);
+        emitted
+    }
+
+    /// Whether synchronized output (DEC 2026) is holding bytes back.
+    pub fn synchronized_output_active(&self) -> bool {
+        self.interp.synchronized_output_active()
+    }
+
+    /// Bytes currently held by the synchronized-output buffer, when active.
+    pub fn sync_buffered_len(&self) -> Option<usize> {
+        self.interp.sync_buffered_len()
     }
 
     pub fn take_events(&mut self) -> Vec<TermEvent> {
@@ -101,15 +146,30 @@ impl Emulator {
     }
 
     /// Parse once in the daemon and retain the exact operations for clients.
+    /// Bytes held back by synchronized output yield no operations until the
+    /// frame flushes, at which point they arrive in one batch.
     pub fn feed_recorded(&mut self, bytes: &[u8]) -> Vec<crate::operations::Operation> {
-        if !bytes.is_empty() {
+        self.feed_recorded_at(bytes, std::time::Instant::now())
+    }
+
+    /// [`feed_recorded`](Self::feed_recorded) with an explicit clock.
+    pub fn feed_recorded_at(
+        &mut self,
+        bytes: &[u8],
+        now: std::time::Instant,
+    ) -> Vec<crate::operations::Operation> {
+        let emit = self.interp.sync.push(bytes, now);
+        if emit.is_empty() {
+            return Vec::new();
+        }
+        if crate::sync_output::contains_non_sync_bytes(&emit) {
             self.render_revision = self.render_revision.wrapping_add(1);
         }
         let mut recorder = crate::operations::Recorder {
             actor: &mut self.interp,
             operations: Vec::new(),
         };
-        self.parser.feed(bytes, &mut recorder);
+        self.parser.feed(&emit, &mut recorder);
         recorder.operations
     }
 
@@ -145,13 +205,30 @@ impl Emulator {
     }
 
     /// Update a display replica without invoking its byte parser.
+    /// Synchronized-output frames arrive here already coalesced by the
+    /// sender, so they land atomically; the local byte scanner is reset
+    /// since decoded operations carry no byte stream for it to track.
     pub fn apply_operations(&mut self, operations: &[crate::operations::Operation]) {
-        if !operations.is_empty() {
+        use crate::operations::Operation;
+        let contentful = operations.iter().any(|operation| {
+            !matches!(
+                operation,
+                Operation::Csi {
+                    params,
+                    private: Some(b'?'),
+                    intermediates,
+                    action: b'h' | b'l',
+                    ..
+                } if intermediates.is_empty() && params.contains(&2026)
+            )
+        });
+        if contentful {
             self.render_revision = self.render_revision.wrapping_add(1);
         }
         for operation in operations {
             operation.apply(&mut self.interp);
         }
+        self.interp.sync.clear();
     }
 
     // ── Mode access ───────────────────────────────────────────────────────────
@@ -173,8 +250,11 @@ impl Emulator {
     }
 
     /// Reset pointer protocols at a shell command boundary, preserving output.
+    /// Cursor shapes reset too: a foreground app's DECSCUSR shape must not
+    /// survive into the prompt (the user's preference applies again).
     pub fn reset_pointer_modes(&mut self) {
         self.interp.mouse = MouseState::default();
+        self.interp.screens.reset_all_cursor_shapes();
         self.interp.mode.remove(
             TermMode::MOUSE_MODE
                 | TermMode::SGR_MOUSE
@@ -183,6 +263,27 @@ impl Emulator {
                 | TermMode::ALTERNATE_SCROLL
                 | TermMode::COLOR_SCHEME_UPDATES,
         );
+    }
+
+    /// DECSCUSR shape for the currently displayed screen (primary or alt).
+    /// `Default` means no app set one — the user preference applies.
+    pub fn cursor_shape(&self) -> crate::CursorShape {
+        self.interp.screens.active_cursor_shape()
+    }
+
+    /// DECSCUSR shape set while the primary screen was active.
+    pub fn primary_cursor_shape(&self) -> crate::CursorShape {
+        self.interp.screens.primary_cursor_shape
+    }
+
+    /// DECSCUSR shape set while the alternate screen is/was active.
+    pub fn alt_cursor_shape(&self) -> crate::CursorShape {
+        self.interp.screens.alt_cursor_shape
+    }
+
+    /// Forget any app-requested cursor shape on both screens.
+    pub fn reset_cursor_shapes(&mut self) {
+        self.interp.screens.reset_all_cursor_shapes();
     }
 
     pub fn cursor_visible(&self) -> bool {
@@ -260,8 +361,20 @@ impl Emulator {
 
     pub fn resize(&mut self, rows: usize, cols: usize) {
         self.render_revision = self.render_revision.wrapping_add(1);
-        self.interp.screens.grid.resize(rows, cols);
-        self.interp.screens.inactive_grid.resize(rows, cols);
+        // The alternate screen is never reflowed: its owner redraws at the
+        // new size, so only its dimensions change (and its retained
+        // scrollback is dropped). The primary grid always reflows.
+        // `screens.grid` holds whichever screen is currently displayed.
+        if self.interp.screens.alt_active {
+            self.interp.screens.grid.resize_dims_only(rows, cols);
+            self.interp.screens.inactive_grid.resize(rows, cols);
+        } else {
+            self.interp.screens.grid.resize(rows, cols);
+            self.interp
+                .screens
+                .inactive_grid
+                .resize_dims_only(rows, cols);
+        }
     }
 
     pub fn kitty_images(&self) -> &KittyImageStore {

@@ -186,6 +186,7 @@ impl WorkspacePipelineRequest {
             &[],
             "worker",
             &self.launch.contract.tools,
+            &[],
             tx,
         )
     }

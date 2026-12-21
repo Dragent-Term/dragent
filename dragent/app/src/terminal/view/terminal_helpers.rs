@@ -132,6 +132,33 @@ pub(crate) fn list_local_branches(cwd: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
+/// Remote-tracking branches (`origin/feature`), the remote's HEAD alias
+/// left out: any of them can be a new worktree's start point.
+pub(crate) fn list_remote_branches(cwd: &std::path::Path) -> Vec<String> {
+    let cwd_str = cwd.to_str().unwrap_or(".");
+    let out = crate::git_cmd::GitCommand::new()
+        .no_window()
+        .args([
+            "-C",
+            cwd_str,
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "--sort=-committerdate",
+            "refs/remotes",
+        ])
+        .output();
+    let Ok(out) = out else { return Vec::new() };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.ends_with("/HEAD"))
+        .map(str::to_string)
+        .collect()
+}
+
 /// Immediate subdirectories of `cwd`, alphabetical, hidden ones omitted.
 pub(crate) fn list_subdirectories(cwd: &std::path::Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(cwd) else {
@@ -296,7 +323,10 @@ pub(crate) fn generate_commit_message_llm(
     // Commit-message AI can be disabled in Version Control.
     if !crate::settings::git_consumers::commit_ai_enabled() {
         if staged_files.len() == 1 {
-            return format!("chore: update {}", staged_files[0].split('/').last().unwrap_or("file"));
+            return format!(
+                "chore: update {}",
+                staged_files[0].split('/').last().unwrap_or("file")
+            );
         }
         return format!("chore: update {} files", staged_files.len());
     }
@@ -523,6 +553,23 @@ pub(crate) fn built_in_slash_commands() -> Vec<SlashCommand> {
     ]
 }
 
+/// Skills for the slash palette, memoized: the palette asks on every frame
+/// it is open and on every key press, and discovery walks the skill folders
+/// each time. A skill added elsewhere shows up a couple of seconds later.
+fn slash_skills(
+    project_root: &std::path::Path,
+) -> Vec<crate::agent::skill_discovery::DiscoveredSkill> {
+    use crate::settings::render_memo::RenderMemo;
+    use std::sync::LazyLock;
+    const TTL: Duration = Duration::from_secs(2);
+    static SKILLS: LazyLock<
+        RenderMemo<PathBuf, Vec<crate::agent::skill_discovery::DiscoveredSkill>>,
+    > = LazyLock::new(|| RenderMemo::new(TTL));
+    SKILLS.get(&project_root.to_path_buf(), Instant::now(), || {
+        crate::agent::skill_discovery::discover_skills(project_root)
+    })
+}
+
 /// Candidates for the slash-command palette from the live buffer text, or
 /// `None` when the buffer's shape doesn't call for the palette (not a bare
 /// `/`-prefixed token — e.g. it has a space, meaning args or plain text).
@@ -536,7 +583,7 @@ pub(crate) fn slash_command_candidates(
     }
     let mut commands = built_in_slash_commands();
     commands.extend(
-        crate::agent::skill_discovery::discover_skills(project_root)
+        slash_skills(project_root)
             .into_iter()
             .map(|skill| SlashCommand {
                 name: skill.slash_name(),
@@ -781,8 +828,7 @@ pub(crate) fn run_git(root: &std::path::Path, args: &[&str]) -> Result<(), Strin
 
 pub(crate) fn terminal_keystroke_to_pty_bytes(
     keystroke: &Keystroke,
-    app_cursor: bool,
-    app_keypad: bool,
+    mode: TermMode,
 ) -> Option<Vec<u8>> {
     use crate::terminal::input::{apply_mac_option_policy, yen_keystroke_bytes};
     // Strip Option-as-Alt when the pref says so.
@@ -791,7 +837,14 @@ pub(crate) fn terminal_keystroke_to_pty_bytes(
     if let Some(bytes) = yen_keystroke_bytes(&keystroke) {
         return Some(bytes);
     }
-    if keystroke.key == "c" && keystroke.ctrl && !keystroke.alt && !keystroke.cmd {
+    // Ctrl+C interrupts before kitty disambiguation asks for CSI u; with
+    // kitty flags active the encoder reports it as an escape code instead.
+    if keystroke.key == "c"
+        && keystroke.ctrl
+        && !keystroke.alt
+        && !keystroke.cmd
+        && mode.kitty_keyboard_flags() == 0
+    {
         return Some(vec![0x03]);
     }
     if keystroke.key == "c" && keystroke.cmd && !keystroke.alt && !keystroke.ctrl {
@@ -800,20 +853,15 @@ pub(crate) fn terminal_keystroke_to_pty_bytes(
     if keystroke.key == "v" && keystroke.cmd && !keystroke.alt && !keystroke.ctrl {
         return None;
     }
-    let mut mode = TermMode::empty();
-    if app_cursor {
-        mode.insert(TermMode::APP_CURSOR);
-    }
-    if app_keypad {
-        mode.insert(TermMode::APP_KEYPAD);
-    }
     encode_keystroke(&keystroke, mode)
 }
 
+/// The terminal role: the grid, the shell's command line and anything drawn
+/// as terminal text.
 pub(crate) fn load_mono_font(ctx: &mut ViewContext<TerminalView>) -> FamilyId {
     let font_cache = ctx.get_singleton_model_handle::<FontCache>();
     ctx.update_model(&font_cache, |cache: &mut FontCache, _| {
-        crate::fonts::code_family(cache)
+        crate::fonts::terminal_family(cache)
     })
 }
 

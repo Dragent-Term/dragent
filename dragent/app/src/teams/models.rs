@@ -25,7 +25,11 @@ pub(crate) fn choices(agent: PromptAgent, app: &AppContext) -> Vec<(String, Stri
 /// when it has answered (see [`super::live_models`]), else the bundled
 /// catalog. Needs no window.
 pub(crate) fn cli_choices(agent: PromptAgent) -> Vec<(String, String)> {
-    let key = if agent == PromptAgent::Cursor { "cursor-agent" } else { agent.command_key() };
+    let key = if agent == PromptAgent::Cursor {
+        "cursor-agent"
+    } else {
+        agent.command_key()
+    };
     choices_for_key(key)
 }
 
@@ -267,7 +271,6 @@ fn visible_rows(
     rows
 }
 
-
 /// icon tabs, divided search, favorites first, 28px rows, shortcuts and stars.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
@@ -286,7 +289,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
     clear_search: A,
     panel: Option<ModelPanel<A>>,
 ) -> Box<dyn Element> {
-    use crate::icons::{AppIcon, render_icon};
+    use crate::icons::{render_icon, AppIcon};
     use warpui::elements::{
         ConstrainedBox, Container, DispatchEventResult, Empty, EventHandler, Expanded, Text,
     };
@@ -494,7 +497,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(name.clone(), ui, crate::theme::text_size(13.0))
+                            Text::new(name.clone(), ui, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -504,7 +507,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
                     );
                 if let Some(agent) = &from_agent {
                     line = line.with_child(
-                        Text::new(agent.clone(), ui, crate::theme::text_size(11.0))
+                        Text::new(agent.clone(), ui, crate::theme::type_scale::small())
                             .with_color(theme.sub_text())
                             .finish(),
                     );
@@ -523,7 +526,7 @@ pub(crate) fn picker<A: warpui::Action + Clone + 'static>(
                                     index + 1
                                 ),
                                 ui,
-                                crate::theme::text_size(10.0),
+                                crate::theme::type_scale::caption(),
                             )
                             .with_color(theme.sub_text())
                             .finish(),

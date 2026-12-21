@@ -9,11 +9,50 @@ use dragent_workspace_model::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// A terminal colour in semantic form (named/indexed/RGB), mirroring the
+/// emulator's own colour space so saved blocks recolour with the theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PersistedColor {
+    Default,
+    /// One of the 16 standard ANSI colours (0–15).
+    Named(u8),
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+impl Default for PersistedColor {
+    fn default() -> Self {
+        Self::Default
+    }
+}
+
 /// Serializable terminal output for block persistence.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedTextSpan {
     pub text: String,
+    /// Legacy theme-baked RGB foreground (sessions saved before semantic
+    /// storage). New saves also fill this for direct-RGB spans only.
     pub color: Option<[u8; 4]>,
+    /// SGR 58 underline colour. Absent in sessions saved before this field
+    /// existed; those restore with no underline colour (fg fallback).
+    #[serde(default)]
+    pub underline_color: Option<[u8; 4]>,
+    /// Semantic foreground/background/underline colours and SGR flags.
+    /// Absent in legacy sessions, which restore from the baked RGB above.
+    #[serde(default)]
+    pub semantic_fg: Option<PersistedColor>,
+    #[serde(default)]
+    pub semantic_bg: Option<PersistedColor>,
+    /// SGR attribute bits (`dragent_terminal::Flags` layout, incl. INVERSE).
+    #[serde(default)]
+    pub flags: u16,
+    #[serde(default)]
+    pub semantic_underline: Option<PersistedColor>,
+    /// OSC 8 hyperlink (`id=` value + URI); absent when unlinked/legacy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyperlink_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hyperlink_uri: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,6 +62,10 @@ pub struct PersistedColoredLine {
     /// this field existed still load.
     #[serde(default)]
     pub wrapped: bool,
+    /// Whether materialisation applies the word-based error/warn tint
+    /// (non-exact blocks). Legacy rows baked the tint into RGB already.
+    #[serde(default)]
+    pub semantic_fallback: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -183,6 +226,11 @@ pub struct SerializedDocumentSession {
     pub dock_next_id: usize,
     #[serde(default)]
     pub dock_terminals: Vec<SerializedDockedTerminal>,
+    /// Browsers in the right sidebar, in tab order, and the one shown.
+    #[serde(default)]
+    pub dock_browsers: Vec<SerializedDockBrowser>,
+    #[serde(default)]
+    pub dock_browser_active: Option<Uuid>,
     /// Host-owned terminal tabs: daemon session binding per pane uuid.
     /// Relaunch re-attaches live sessions (output replays from the host
     /// ring) instead of spawning fresh shells. Empty for sessions written
@@ -247,6 +295,8 @@ impl Default for SerializedDocumentSession {
             dock_split_id: Default::default(),
             dock_next_id: Default::default(),
             dock_terminals: Default::default(),
+            dock_browsers: Default::default(),
+            dock_browser_active: Default::default(),
             host_terminal_bindings: Default::default(),
             parked_workspace_tabs: Default::default(),
             workspace_tab_order: Default::default(),
@@ -260,6 +310,15 @@ impl Default for SerializedDocumentSession {
             editor_ui: Default::default(),
         }
     }
+}
+
+/// One browser in the right sidebar: its page identity, address and project.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SerializedDockBrowser {
+    pub uuid: Uuid,
+    pub url: String,
+    #[serde(default)]
+    pub project_root: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -312,6 +371,12 @@ pub struct SerializedHostTerminalBinding {
     pub session_id: String,
     #[serde(default)]
     pub agent: bool,
+    /// Extra variables the tab's shell was created with (e.g. an
+    /// action/setup tab's `DRAGENT_*`), so a session recreated after
+    /// an update or crash is spawned with the same environment.
+    /// Absent in bindings saved before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -548,11 +613,15 @@ mod work_item_presentation_tests {
             decoded.workspace_tab_work_items[0].shaping,
             state.workspace_tab_work_items[0].shaping
         );
-        assert_eq!(decoded.workspace_tab_work_items[1].shaping, Default::default());
-        let older: super::SerializedWorkspaceTabWorkItem = serde_json::from_value(serde_json::json!({
-            "owner_tab_id": 1, "work_item_id": first, "open": true
-        }))
-        .unwrap();
+        assert_eq!(
+            decoded.workspace_tab_work_items[1].shaping,
+            Default::default()
+        );
+        let older: super::SerializedWorkspaceTabWorkItem =
+            serde_json::from_value(serde_json::json!({
+                "owner_tab_id": 1, "work_item_id": first, "open": true
+            }))
+            .unwrap();
         assert_eq!(older.shaping, Default::default());
     }
 
@@ -821,5 +890,132 @@ mod workspace_ownership_tests {
                 .collect::<Vec<_>>(),
             vec![11, 21, 31]
         );
+    }
+
+    #[test]
+    fn host_binding_env_survives_recreate_serialization() {
+        // A tab recreated after an app/host restart respawns its
+        // session from this saved binding: the env it was created
+        // with must round-trip, while pre-field bindings still load
+        // with no env.
+        let binding = SerializedHostTerminalBinding {
+            remote_host: None,
+            pane_uuid: Uuid::new_v4(),
+            workspace_id: "ws".into(),
+            home_id: "home".into(),
+            session_id: "session-1".into(),
+            agent: false,
+            env: Some(std::collections::BTreeMap::from([
+                (
+                    "DRAGENT_WORKSPACE_PATH".to_string(),
+                    "/work/tree".to_string(),
+                ),
+                ("DRAGENT_ROOT_PATH".to_string(), "/work/main".to_string()),
+            ])),
+        };
+        let json = serde_json::to_string(&binding).unwrap();
+        let restored: SerializedHostTerminalBinding = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.env, binding.env);
+        assert_eq!(
+            restored
+                .env
+                .as_ref()
+                .unwrap()
+                .get("DRAGENT_WORKSPACE_PATH")
+                .map(String::as_str),
+            Some("/work/tree")
+        );
+
+        let legacy = serde_json::json!({
+            "pane_uuid": binding.pane_uuid,
+            "workspace_id": "ws",
+            "home_id": "home",
+            "session_id": "session-1",
+        });
+        let restored: SerializedHostTerminalBinding = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.env, None);
+        assert!(!restored.agent);
+    }
+}
+
+#[cfg(test)]
+mod persisted_span_tests {
+    use super::{PersistedColor, PersistedColoredLine};
+
+    #[test]
+    fn legacy_span_json_without_semantic_fields_still_loads() {
+        // Shape written before semantic storage: text + baked RGB only.
+        let json = r#"[{
+            "spans": [
+                {"text": "err ", "color": [200, 10, 10, 255]},
+                {"text": "plain", "color": null, "underline_color": [1, 2, 3, 255]}
+            ],
+            "wrapped": true
+        }]"#;
+        let lines: Vec<PersistedColoredLine> = serde_json::from_str(json).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].wrapped);
+        assert!(!lines[0].semantic_fallback);
+        let first = &lines[0].spans[0];
+        assert_eq!(first.color, Some([200, 10, 10, 255]));
+        assert_eq!(first.semantic_fg, None);
+        assert_eq!(first.flags, 0);
+        assert_eq!(first.hyperlink_uri, None);
+    }
+
+    #[test]
+    fn semantic_fields_round_trip_and_skip_when_absent() {
+        let line = PersistedColoredLine {
+            spans: vec![super::PersistedTextSpan {
+                text: "link".into(),
+                color: None,
+                underline_color: None,
+                semantic_fg: Some(PersistedColor::Named(1)),
+                semantic_bg: Some(PersistedColor::Indexed(42)),
+                flags: 1,
+                semantic_underline: Some(PersistedColor::Rgb(9, 8, 7)),
+                hyperlink_id: Some("docs".into()),
+                hyperlink_uri: Some("https://example.com/docs".into()),
+            }],
+            wrapped: false,
+            semantic_fallback: true,
+        };
+        let encoded = serde_json::to_string(&line).unwrap();
+        assert!(encoded.contains("semantic_fg"), "encoded: {encoded}");
+        assert!(encoded.contains("hyperlink_uri"), "encoded: {encoded}");
+        let decoded: PersistedColoredLine = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.spans[0].semantic_fg, Some(PersistedColor::Named(1)));
+        assert_eq!(
+            decoded.spans[0].semantic_bg,
+            Some(PersistedColor::Indexed(42))
+        );
+        assert_eq!(
+            decoded.spans[0].semantic_underline,
+            Some(PersistedColor::Rgb(9, 8, 7))
+        );
+        assert_eq!(
+            decoded.spans[0].hyperlink_uri.as_deref(),
+            Some("https://example.com/docs")
+        );
+        assert!(decoded.semantic_fallback);
+        // Unlinked spans omit the hyperlink fields entirely (compact saves,
+        // and old readers simply never see them).
+        let plain = PersistedColoredLine {
+            spans: vec![super::PersistedTextSpan {
+                text: "x".into(),
+                color: None,
+                underline_color: None,
+                semantic_fg: Some(PersistedColor::Default),
+                semantic_bg: None,
+                flags: 0,
+                semantic_underline: None,
+                hyperlink_id: None,
+                hyperlink_uri: None,
+            }],
+            wrapped: false,
+            semantic_fallback: false,
+        };
+        let encoded = serde_json::to_string(&plain).unwrap();
+        assert!(!encoded.contains("hyperlink"), "encoded: {encoded}");
     }
 }

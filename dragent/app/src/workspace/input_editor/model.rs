@@ -167,7 +167,12 @@ pub(crate) struct EditorViewState {
 
 #[derive(Clone, Debug)]
 pub enum InputEditorEvent {
-    DiffCommentSelection { start: usize, end: usize, start_deleted: bool, end_deleted: bool },
+    DiffCommentSelection {
+        start: usize,
+        end: usize,
+        start_deleted: bool,
+        end_deleted: bool,
+    },
     Changed {
         text: String,
         cursor: usize,
@@ -200,13 +205,20 @@ pub enum InputEditorEvent {
     /// the menu itself, so it must redraw).
     MentionMenuChanged,
     /// A file picked from an agent chat's `@`: attach it to the message.
-    MentionAttach { path: std::path::PathBuf },
+    MentionAttach {
+        path: std::path::PathBuf,
+    },
     /// A command picked at the start of an empty message in an agent chat:
     /// run it (the text is gone from the input).
-    MentionRun { command: String },
+    MentionRun {
+        command: String,
+    },
     /// An action, a kind of linked work or a linked item picked from an
     /// agent chat's `@` menu.
-    MentionPick { kind: crate::console::mention_popup::MentionKind, payload: String },
+    MentionPick {
+        kind: crate::console::mention_popup::MentionKind,
+        payload: String,
+    },
     /// A context-menu command owned by the document workspace rather than the
     /// text buffer itself (for example Markdown preview or the document
     /// terminal). Clipboard and edit commands are executed directly by the
@@ -689,10 +701,44 @@ pub struct ChipSpan {
     pub kind: crate::console::mention_popup::MentionKind,
 }
 
+/// The kind of text an editor holds, as Settings → Appearance → Typography
+/// sizes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextKind {
+    /// Search fields, names, settings: the interface size.
+    #[default]
+    Interface,
+    /// A box people write prompts in: the prompt font and size.
+    Prompt,
+    /// A source file: the code size.
+    Code,
+    /// The shell's command line: the terminal size.
+    Terminal,
+}
+
+impl TextKind {
+    /// How far this kind's size setting has moved its text from the
+    /// default.
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Interface => crate::theme::font_scale(),
+            Self::Prompt => crate::theme::prompt_scale(),
+            Self::Code => crate::theme::code_scale(),
+            Self::Terminal => crate::theme::scaled_mono(1.0),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InputMode {
     Search,
     RenameTab(usize),
+    /// Inline rename of a subgroup (folder) heading; commits via
+    /// `CommitWorkspaceGroupRename`.
+    RenameGroup {
+        root: String,
+        group: String,
+    },
     /// Inline rename of a top-level workspace tab (header strip). Carries
     /// the surface id; commits via `CommitRenameWorkspaceTab`.
     RenameWorkspaceTab(usize),

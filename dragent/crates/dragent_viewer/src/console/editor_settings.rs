@@ -42,6 +42,16 @@ pub const CURSOR_BLINK_RATE_MAX_MS: u32 = 2000;
 pub const AUTO_SAVE_DELAY_MIN_MS: u32 = 100;
 pub const AUTO_SAVE_DELAY_MAX_MS: u32 = 10000;
 
+/// Bounds of the terminal scroll-speed multiplier.
+pub const SCROLL_MULTIPLIER_MIN: f32 = 0.5;
+pub const SCROLL_MULTIPLIER_MAX: f32 = 3.0;
+
+/// Bottom padding INSIDE each block, in pixels, for the two spacing modes.
+/// The padding is part of the block's own height and background: blocks sit
+/// edge to edge with no outside gap between them.
+pub const BLOCK_BOTTOM_PADDING_PX: f32 = 16.0;
+pub const BLOCK_BOTTOM_PADDING_COMPACT_PX: f32 = 8.0;
+
 // Scrollback bounds live in `dragent_terminal` (single source of truth — the
 // grid enforces the same limits); re-exported here for settings UI + tests.
 pub use dragent_terminal::{
@@ -59,6 +69,207 @@ pub enum MacOptionAsAlt {
     False,
     Left,
     Right,
+}
+
+/// How applications running in the terminal may use the clipboard via
+/// OSC 52. `WriteOnly` (the default) keeps copy-from-tmux/vim-over-SSH
+/// working while reads — which would let anything printed in the terminal
+/// exfiltrate the clipboard — stay off until explicitly enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Osc52ClipboardAccess {
+    Off,
+    #[default]
+    WriteOnly,
+    ReadWrite,
+}
+
+impl Osc52ClipboardAccess {
+    /// Every mode, in the order settings menus present them.
+    pub const ALL: [Self; 3] = [Self::Off, Self::WriteOnly, Self::ReadWrite];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::WriteOnly => "Write only",
+            Self::ReadWrite => "Read and write",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::WriteOnly => "write_only",
+            Self::ReadWrite => "read_write",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "off" | "deny" | "none" => Some(Self::Off),
+            "write_only" | "write" | "writeonly" => Some(Self::WriteOnly),
+            "read_write" | "readwrite" | "read_and_write" => Some(Self::ReadWrite),
+            _ => None,
+        }
+    }
+
+    /// Whether an OSC 52 write may replace the clipboard.
+    pub fn allows_write(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+
+    /// Whether an OSC 52 read query is answered from the clipboard.
+    pub fn allows_read(self) -> bool {
+        matches!(self, Self::ReadWrite)
+    }
+}
+
+/// Vertical density of the block list.
+///
+/// `Normal` keeps the standard bottom padding inside each block; `Compact`
+/// halves it so more commands fit in the same pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockSpacing {
+    #[default]
+    Normal,
+    Compact,
+}
+
+impl BlockSpacing {
+    /// Every mode, in the order settings menus present them.
+    pub const ALL: [Self; 2] = [Self::Normal, Self::Compact];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal",
+            Self::Compact => "Compact",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Compact => "compact",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "normal" | "default" => Some(Self::Normal),
+            "compact" | "tight" => Some(Self::Compact),
+            _ => None,
+        }
+    }
+
+    /// Bottom padding inside every block, in pixels.
+    pub fn bottom_padding_px(self) -> f32 {
+        match self {
+            Self::Normal => BLOCK_BOTTOM_PADDING_PX,
+            Self::Compact => BLOCK_BOTTOM_PADDING_COMPACT_PX,
+        }
+    }
+}
+
+/// What a bare right-click does in the terminal output.
+///
+/// Shift+right-click always opens the context menu, whatever this says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RightClickBehavior {
+    /// Open the block options / context menu (the historical behaviour).
+    #[default]
+    ContextMenu,
+    /// Paste the clipboard.
+    Paste,
+    /// Copy the selection when there is one, otherwise paste.
+    CopyOrPaste,
+}
+
+impl RightClickBehavior {
+    /// Every behaviour, in the order settings menus present them.
+    pub const ALL: [Self; 3] = [Self::ContextMenu, Self::Paste, Self::CopyOrPaste];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ContextMenu => "Context menu",
+            Self::Paste => "Paste",
+            Self::CopyOrPaste => "Copy or paste",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ContextMenu => "context_menu",
+            Self::Paste => "paste",
+            Self::CopyOrPaste => "copy_or_paste",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "context_menu" | "menu" | "context" => Some(Self::ContextMenu),
+            "paste" => Some(Self::Paste),
+            "copy_or_paste" | "copy_paste" | "copy_or_paste_selection" => Some(Self::CopyOrPaste),
+            _ => None,
+        }
+    }
+}
+
+/// Where a terminal pane's input sits relative to its blocks.
+///
+/// `PinToBottom` is the classic block-list layout: blocks scroll above an
+/// input that stays glued to the pane's bottom edge. `StartAtTop` starts the
+/// input directly under the last block in an empty pane and lets growing
+/// blocks push it down until it reaches the bottom, where it then stays
+/// pinned. `PinToTop` pins the input to the top with blocks listed below it,
+/// newest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalInputPosition {
+    #[default]
+    PinToBottom,
+    StartAtTop,
+    PinToTop,
+}
+
+impl TerminalInputPosition {
+    /// Every position, in the order settings menus present them.
+    pub const ALL: [Self; 3] = [Self::PinToBottom, Self::StartAtTop, Self::PinToTop];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PinToBottom => "Pin to bottom",
+            Self::StartAtTop => "Start at top",
+            Self::PinToTop => "Pin to top",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PinToBottom => "pin_to_bottom",
+            Self::StartAtTop => "start_at_top",
+            Self::PinToTop => "pin_to_top",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "pin_to_bottom" | "bottom" => Some(Self::PinToBottom),
+            "start_at_top" | "waterfall" | "classic" => Some(Self::StartAtTop),
+            "pin_to_top" | "top" | "reverse" => Some(Self::PinToTop),
+            _ => None,
+        }
+    }
+
+    /// Blocks render newest-first (the inverted list used by `PinToTop`).
+    pub fn is_pinned_to_top(self) -> bool {
+        matches!(self, Self::PinToTop)
+    }
+
+    pub fn is_start_at_top(self) -> bool {
+        matches!(self, Self::StartAtTop)
+    }
 }
 
 impl MacOptionAsAlt {
@@ -162,6 +373,43 @@ pub struct TerminalPrefs {
     /// `0` (the legacy unlimited marker) loads as the default.
     #[serde(default = "default_scrollback_lines")]
     pub scrollback_lines: usize,
+    /// Where the terminal input sits relative to its blocks.
+    #[serde(default)]
+    pub input_position: TerminalInputPosition,
+    /// Whether applications in the terminal may access the clipboard
+    /// via OSC 52 (writes and/or reads). Defaults to write-only.
+    #[serde(default)]
+    pub osc52_clipboard_access: Osc52ClipboardAccess,
+    /// Ring the system bell on BEL. Off by default: a stray BEL from a
+    /// script should not beep unasked.
+    #[serde(default)]
+    pub audible_bell: bool,
+    /// Vertical density of the block list (normal or compact inner padding).
+    #[serde(default)]
+    pub block_spacing: BlockSpacing,
+    /// Hairline at the bottom edge, inside each block (see BlockSpacing).
+    /// On by default: with no outside gap, neighbouring blocks painted with
+    /// the pane background need the line to stay distinguishable.
+    #[serde(default = "default_true")]
+    pub block_divider: bool,
+    /// Forward pointer events to full-screen apps that request them.
+    #[serde(default = "default_true")]
+    pub mouse_reporting_enabled: bool,
+    /// Forward wheel events to full-screen apps that request them.
+    #[serde(default = "default_true")]
+    pub scroll_reporting_enabled: bool,
+    /// Forward focus in/out events to full-screen apps that request them.
+    #[serde(default = "default_true")]
+    pub focus_reporting_enabled: bool,
+    /// Scroll distance multiplier for the mouse wheel, clamped 0.5–3.
+    #[serde(default = "default_scroll_multiplier")]
+    pub scroll_multiplier: f32,
+    /// What a bare right-click does in the terminal output.
+    #[serde(default)]
+    pub right_click_behavior: RightClickBehavior,
+    /// Show the click-hint tooltip when hovering a link.
+    #[serde(default = "default_true")]
+    pub link_tooltip: bool,
 }
 
 fn default_font_size() -> f32 {
@@ -188,6 +436,10 @@ fn default_auto_save_delay_ms() -> u32 {
 
 fn default_scrollback_lines() -> usize {
     SCROLLBACK_LINES_DEFAULT
+}
+
+fn default_scroll_multiplier() -> f32 {
+    1.0
 }
 
 impl TerminalPrefs {
@@ -220,6 +472,17 @@ impl Default for TerminalPrefs {
             word_separator: None,
             middle_click_paste: None,
             scrollback_lines: default_scrollback_lines(),
+            input_position: TerminalInputPosition::PinToBottom,
+            osc52_clipboard_access: Osc52ClipboardAccess::WriteOnly,
+            audible_bell: false,
+            block_spacing: BlockSpacing::Normal,
+            block_divider: true,
+            mouse_reporting_enabled: true,
+            scroll_reporting_enabled: true,
+            focus_reporting_enabled: true,
+            scroll_multiplier: default_scroll_multiplier(),
+            right_click_behavior: RightClickBehavior::ContextMenu,
+            link_tooltip: true,
         }
     }
 }
@@ -262,9 +525,23 @@ impl TerminalPrefs {
 
     /// Extra word-break chars from the word-separator setting, if set.
     pub fn extra_word_separators(&self) -> Option<&str> {
-        self.word_separator
-            .as_deref()
-            .filter(|s| !s.is_empty())
+        self.word_separator.as_deref().filter(|s| !s.is_empty())
+    }
+
+    /// Bottom padding inside every block for the current spacing mode.
+    pub fn block_bottom_padding_px(&self) -> f32 {
+        self.block_spacing.bottom_padding_px()
+    }
+
+    /// Effective scroll multiplier; a stored value outside the bounds
+    /// (hand-edited file) clamps into them.
+    pub fn clamped_scroll_multiplier(&self) -> f32 {
+        if self.scroll_multiplier.is_finite() {
+            self.scroll_multiplier
+                .clamp(SCROLL_MULTIPLIER_MIN, SCROLL_MULTIPLIER_MAX)
+        } else {
+            1.0
+        }
     }
 }
 
@@ -368,6 +645,130 @@ pub struct EditorSettings {
     pub terminal: TerminalPrefs,
     #[serde(default)]
     pub editor: EditorPrefs,
+    #[serde(default)]
+    pub typography: TypographyPrefs,
+}
+
+// ── Typography ───────────────────────────────────────────────────────────────
+
+/// Interface text size bounds and default (the base every interface size
+/// steps from).
+pub const INTERFACE_FONT_SIZE_MIN: f32 = 11.0;
+pub const INTERFACE_FONT_SIZE_MAX: f32 = 18.0;
+pub const INTERFACE_FONT_SIZE_DEFAULT: f32 = 13.0;
+
+/// Four kinds of text, each with its own family and size: the interface,
+/// the prompt box, code (editors, diffs, code blocks) and the terminal.
+/// Families live where they always have: the interface family in
+/// `terminal.ui_font_family`, the terminal family and size in `terminal`,
+/// and the code family in `editor.font_family`. Until `separate` is on, the
+/// prompt follows the interface and code follows the terminal (one
+/// monospace font).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TypographyPrefs {
+    #[serde(default = "default_interface_size")]
+    pub interface_size: f32,
+    #[serde(default)]
+    pub separate: bool,
+    #[serde(default)]
+    pub prompt_family: Option<String>,
+    #[serde(default = "default_interface_size")]
+    pub prompt_size: f32,
+    #[serde(default = "default_font_size")]
+    pub code_size: f32,
+}
+
+fn default_interface_size() -> f32 {
+    INTERFACE_FONT_SIZE_DEFAULT
+}
+
+impl Default for TypographyPrefs {
+    fn default() -> Self {
+        Self {
+            interface_size: default_interface_size(),
+            separate: false,
+            prompt_family: None,
+            prompt_size: default_interface_size(),
+            code_size: default_font_size(),
+        }
+    }
+}
+
+impl EditorSettings {
+    /// The interface family; `None` is the platform's interface font.
+    pub fn interface_family(&self) -> Option<&str> {
+        self.terminal.ui_font_family.as_deref()
+    }
+
+    pub fn interface_size(&self) -> f32 {
+        self.typography
+            .interface_size
+            .clamp(INTERFACE_FONT_SIZE_MIN, INTERFACE_FONT_SIZE_MAX)
+    }
+
+    /// The prompt box's family; `None` follows the interface font.
+    pub fn prompt_family(&self) -> Option<&str> {
+        if self.typography.separate {
+            self.typography
+                .prompt_family
+                .as_deref()
+                .or(self.interface_family())
+        } else {
+            self.interface_family()
+        }
+    }
+
+    pub fn prompt_size(&self) -> f32 {
+        if self.typography.separate {
+            self.typography
+                .prompt_size
+                .clamp(INTERFACE_FONT_SIZE_MIN, INTERFACE_FONT_SIZE_MAX + 2.0)
+        } else {
+            self.interface_size()
+        }
+    }
+
+    /// Code's family (editors, diffs, code blocks); `None` is the platform's
+    /// monospace font.
+    pub fn code_family(&self) -> Option<&str> {
+        if self.typography.separate {
+            self.editor
+                .font_family
+                .as_deref()
+                .or(self.terminal_family())
+        } else {
+            self.terminal_family()
+        }
+    }
+
+    pub fn code_size(&self) -> f32 {
+        if self.typography.separate {
+            self.typography
+                .code_size
+                .clamp(FONT_SIZE_MIN, FONT_SIZE_MAX)
+        } else {
+            self.terminal.clamped_font_size()
+        }
+    }
+
+    pub fn terminal_family(&self) -> Option<&str> {
+        self.terminal.font_family.as_deref()
+    }
+
+    pub fn terminal_size(&self) -> f32 {
+        self.terminal.clamped_font_size()
+    }
+
+    /// Every text size, ready for [`crate::theme::set_typography`].
+    pub fn text_sizes(&self) -> crate::theme::TextSizes {
+        crate::theme::TextSizes {
+            interface: self.interface_size(),
+            prompt: self.prompt_size(),
+            code: self.code_size(),
+            terminal: self.terminal_size(),
+            terminal_line_height: self.terminal.line_height_ratio(),
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -381,6 +782,7 @@ impl Default for EditorSettings {
             input_autodetection_enabled: true,
             terminal: TerminalPrefs::default(),
             editor: EditorPrefs::default(),
+            typography: TypographyPrefs::default(),
         }
     }
 }
@@ -398,10 +800,19 @@ impl EditorSettings {
 
     pub fn load() -> Self {
         let path = Self::config_path();
-        fs::read_to_string(&path)
+        let settings: Self = fs::read_to_string(&path)
             .ok()
             .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        settings.publish_terminal_gates();
+        settings
+    }
+
+    /// Push prefs the terminal emulator reads without a settings handle
+    /// (it lives below this crate) into their process-wide gates. Called
+    /// whenever settings are loaded or saved.
+    fn publish_terminal_gates(&self) {
+        dragent_terminal::bell::set_audible_bell_enabled(self.terminal.audible_bell);
     }
 
     pub fn save(&self) {
@@ -440,6 +851,7 @@ impl EditorSettings {
     }
 
     fn refresh_global(settings: &EditorSettings) {
+        settings.publish_terminal_gates();
         let snapshot = Arc::new(settings.clone());
         match Self::global_cell().write() {
             Ok(mut g) => *g = snapshot,
@@ -508,11 +920,202 @@ mod tests {
     #[test]
     fn the_terminal_cursor_is_a_block_until_one_is_picked() {
         // A file from before the block default says "bar", unchosen.
-        let s: EditorSettings = serde_json::from_str(r#"{"terminal":{"cursor_style":"bar"}}"#).unwrap();
-        assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Block);
         let s: EditorSettings =
-            serde_json::from_str(r#"{"terminal":{"cursor_style":"underline","cursor_style_chosen":true}}"#).unwrap();
+            serde_json::from_str(r#"{"terminal":{"cursor_style":"bar"}}"#).unwrap();
+        assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Block);
+        let s: EditorSettings = serde_json::from_str(
+            r#"{"terminal":{"cursor_style":"underline","cursor_style_chosen":true}}"#,
+        )
+        .unwrap();
         assert_eq!(s.terminal.terminal_cursor(), CursorStyle::Underline);
+    }
+
+    #[test]
+    fn terminal_input_position_default_and_round_trip() {
+        // Legacy files without the key default to pin-to-bottom, as does a
+        // fresh `TerminalPrefs`.
+        let legacy: EditorSettings = serde_json::from_str(r#"{"vim_mode_enabled":true}"#).unwrap();
+        assert_eq!(
+            legacy.terminal.input_position,
+            TerminalInputPosition::PinToBottom
+        );
+        assert_eq!(
+            TerminalPrefs::default().input_position,
+            TerminalInputPosition::PinToBottom
+        );
+        // Stored spellings round-trip, in both snake_case JSON and the
+        // hyphenated spellings accepted from text input.
+        for (json, expected) in [
+            ("pin_to_bottom", TerminalInputPosition::PinToBottom),
+            ("start_at_top", TerminalInputPosition::StartAtTop),
+            ("pin_to_top", TerminalInputPosition::PinToTop),
+        ] {
+            let p: TerminalPrefs =
+                serde_json::from_str(&format!(r#"{{"input_position":"{json}"}}"#)).unwrap();
+            assert_eq!(p.input_position, expected);
+            assert_eq!(p.input_position.as_str(), json);
+            assert_eq!(expected.label().is_empty(), false);
+        }
+        assert_eq!(
+            TerminalInputPosition::parse("pin-to-bottom"),
+            Some(TerminalInputPosition::PinToBottom)
+        );
+        assert_eq!(
+            TerminalInputPosition::parse(" Start-At-Top "),
+            Some(TerminalInputPosition::StartAtTop)
+        );
+        assert_eq!(
+            TerminalInputPosition::parse("top"),
+            Some(TerminalInputPosition::PinToTop)
+        );
+        assert_eq!(TerminalInputPosition::parse("middle"), None);
+        assert!(TerminalInputPosition::StartAtTop.is_start_at_top());
+        assert!(TerminalInputPosition::PinToTop.is_pinned_to_top());
+        assert!(!TerminalInputPosition::PinToBottom.is_pinned_to_top());
+    }
+
+    #[test]
+    fn osc52_clipboard_access_default_and_round_trip() {
+        // Default is write-only, including for legacy files without the key.
+        assert_eq!(
+            TerminalPrefs::default().osc52_clipboard_access,
+            Osc52ClipboardAccess::WriteOnly
+        );
+        let legacy: EditorSettings = serde_json::from_str(r#"{"vim_mode_enabled":true}"#).unwrap();
+        assert_eq!(
+            legacy.terminal.osc52_clipboard_access,
+            Osc52ClipboardAccess::WriteOnly
+        );
+        // Each mode round-trips and gates reads/writes as labelled.
+        let matrix = [
+            (Osc52ClipboardAccess::Off, false, false),
+            (Osc52ClipboardAccess::WriteOnly, true, false),
+            (Osc52ClipboardAccess::ReadWrite, true, true),
+        ];
+        for (mode, writes, reads) in matrix {
+            assert_eq!(mode.allows_write(), writes, "{mode:?}");
+            assert_eq!(mode.allows_read(), reads, "{mode:?}");
+            let p: TerminalPrefs = serde_json::from_str(&format!(
+                r#"{{"osc52_clipboard_access":"{}"}}"#,
+                mode.as_str()
+            ))
+            .unwrap();
+            assert_eq!(p.osc52_clipboard_access, mode);
+            assert_eq!(Osc52ClipboardAccess::parse(mode.as_str()), Some(mode));
+            assert!(!mode.label().is_empty());
+        }
+        assert_eq!(
+            Osc52ClipboardAccess::parse("deny"),
+            Some(Osc52ClipboardAccess::Off)
+        );
+        assert_eq!(Osc52ClipboardAccess::parse("bogus"), None);
+    }
+
+    #[test]
+    fn terminal_reporting_and_behavior_prefs_default_and_round_trip() {
+        // Defaults, including for legacy files without the keys.
+        let legacy: EditorSettings = serde_json::from_str(r#"{"vim_mode_enabled":true}"#).unwrap();
+        let defaults = TerminalPrefs::default();
+        assert!(!defaults.audible_bell);
+        assert!(!legacy.terminal.audible_bell);
+        assert_eq!(defaults.block_spacing, BlockSpacing::Normal);
+        assert_eq!(legacy.terminal.block_spacing, BlockSpacing::Normal);
+        // Divider is on by default, including for legacy files.
+        assert!(defaults.block_divider);
+        assert!(legacy.terminal.block_divider);
+        for enabled in [
+            defaults.mouse_reporting_enabled,
+            defaults.scroll_reporting_enabled,
+            defaults.focus_reporting_enabled,
+            legacy.terminal.mouse_reporting_enabled,
+            legacy.terminal.scroll_reporting_enabled,
+            legacy.terminal.focus_reporting_enabled,
+        ] {
+            assert!(enabled);
+        }
+        assert_eq!(defaults.scroll_multiplier, 1.0);
+        assert_eq!(defaults.clamped_scroll_multiplier(), 1.0);
+        assert_eq!(
+            defaults.right_click_behavior,
+            RightClickBehavior::ContextMenu
+        );
+        assert!(defaults.link_tooltip);
+        assert!(legacy.terminal.link_tooltip);
+
+        // Everything round-trips through JSON.
+        let mut p = TerminalPrefs::default();
+        p.audible_bell = true;
+        p.block_spacing = BlockSpacing::Compact;
+        p.mouse_reporting_enabled = false;
+        p.scroll_reporting_enabled = false;
+        p.focus_reporting_enabled = false;
+        p.scroll_multiplier = 2.5;
+        p.right_click_behavior = RightClickBehavior::CopyOrPaste;
+        p.block_divider = false;
+        p.link_tooltip = false;
+        let json = serde_json::to_string(&p).unwrap();
+        let back: TerminalPrefs = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, p);
+
+        // Spacing drives the padding inside each block.
+        assert_eq!(
+            BlockSpacing::Normal.bottom_padding_px(),
+            BLOCK_BOTTOM_PADDING_PX
+        );
+        assert_eq!(
+            BlockSpacing::Compact.bottom_padding_px(),
+            BLOCK_BOTTOM_PADDING_COMPACT_PX
+        );
+        assert_eq!(p.block_bottom_padding_px(), BLOCK_BOTTOM_PADDING_COMPACT_PX);
+        assert_eq!(
+            TerminalPrefs::default().block_bottom_padding_px(),
+            BLOCK_BOTTOM_PADDING_PX
+        );
+
+        // The multiplier clamps into 0.5–3 and rejects non-finite values.
+        p.scroll_multiplier = 0.0;
+        assert_eq!(p.clamped_scroll_multiplier(), SCROLL_MULTIPLIER_MIN);
+        p.scroll_multiplier = 99.0;
+        assert_eq!(p.clamped_scroll_multiplier(), SCROLL_MULTIPLIER_MAX);
+        p.scroll_multiplier = f32::NAN;
+        assert_eq!(p.clamped_scroll_multiplier(), 1.0);
+
+        // Select and right-click spellings round-trip, in both the stored
+        // snake_case form and the hyphenated CLI form.
+        for spacing in BlockSpacing::ALL {
+            assert!(!spacing.label().is_empty());
+            assert_eq!(BlockSpacing::parse(spacing.as_str()), Some(spacing));
+            assert_eq!(
+                BlockSpacing::parse(&spacing.as_str().replace('_', "-")),
+                Some(spacing)
+            );
+        }
+        assert_eq!(BlockSpacing::parse("bogus"), None);
+        for behavior in RightClickBehavior::ALL {
+            assert!(!behavior.label().is_empty());
+            assert_eq!(RightClickBehavior::parse(behavior.as_str()), Some(behavior));
+            assert_eq!(
+                RightClickBehavior::parse(&behavior.as_str().replace('_', "-")),
+                Some(behavior)
+            );
+        }
+        assert_eq!(RightClickBehavior::parse("bogus"), None);
+    }
+
+    #[test]
+    fn block_divider_defaults_on_and_round_trips() {
+        // Missing key (legacy file) loads as on, as does a fresh default.
+        let legacy: EditorSettings = serde_json::from_str(r#"{"terminal":{}}"#).unwrap();
+        assert!(legacy.terminal.block_divider);
+        assert!(TerminalPrefs::default().block_divider);
+        // Off round-trips through JSON.
+        let off: TerminalPrefs = serde_json::from_str(r#"{"block_divider":false}"#).unwrap();
+        assert!(!off.block_divider);
+        let mut p = TerminalPrefs::default();
+        p.block_divider = false;
+        let back: TerminalPrefs =
+            serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
     }
 
     #[test]
@@ -531,6 +1134,7 @@ mod tests {
         s.terminal.copy_trims_gutter = false;
         s.terminal.word_separator = Some(":".into());
         s.terminal.middle_click_paste = Some(true);
+        s.terminal.input_position = TerminalInputPosition::StartAtTop;
         let json = serde_json::to_string(&s).unwrap();
         let r: EditorSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(r.terminal, s.terminal);
@@ -540,8 +1144,7 @@ mod tests {
     #[test]
     fn terminal_input_legacy_json_and_helpers() {
         // Partial terminal JSON from older files still loads with new defaults.
-        let s: EditorSettings =
-            serde_json::from_str(r#"{"terminal":{"font_size":14.0}}"#).unwrap();
+        let s: EditorSettings = serde_json::from_str(r#"{"terminal":{"font_size":14.0}}"#).unwrap();
         assert_eq!(s.terminal.mac_option_as_alt, MacOptionAsAlt::Auto);
         assert!(s.terminal.copy_trims_gutter);
         assert!(s.terminal.word_separator.is_none());

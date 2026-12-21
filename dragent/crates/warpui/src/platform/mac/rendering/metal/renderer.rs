@@ -433,24 +433,20 @@ impl<'a> Frame<'a> {
             0.,
             vec2f(0.0, 0.0).into(),
         ));
-        let per_rect_uniforms_buffer = new_metal_buffer(
-            self.ctx.device,
-            &per_rect_uniforms,
-            MTLResourceOptions::StorageModeManaged,
-        );
-
         let uniforms = shader::Uniforms::new(self.ctx.drawable_size.into());
         let uniforms_ptr = NonNull::from(&uniforms).cast::<c_void>();
         let uniforms_len = mem::size_of::<shader::Uniforms>();
 
-        // SAFETY: the per-rect uniform buffer and `uniforms` value outlive this encoded draw
-        // call, and the bound buffer/byte sizes and indices match the shader bindings.
+        // Small uniform arrays go inline with the draw (Metal copies them);
+        // only large ones need a buffer. Allocating a GPU buffer for every
+        // image, icon and rect batch on every frame was a visible share of
+        // frame time.
+        let _per_rect_uniforms_buffer =
+            bind_rect_uniforms(self.command_encoder, self.ctx.device, &per_rect_uniforms);
+
+        // SAFETY: the per-rect uniforms (inline or buffer) and `uniforms` value outlive this
+        // encoded draw call, and the bound byte sizes and indices match the shader bindings.
         unsafe {
-            self.command_encoder.setVertexBuffer_offset_atIndex(
-                Some(&per_rect_uniforms_buffer),
-                0,
-                1,
-            );
             self.command_encoder
                 .setVertexBytes_length_atIndex(uniforms_ptr, uniforms_len, 2);
             self.command_encoder
@@ -658,24 +654,20 @@ impl<'a> Frame<'a> {
                 gap_lengths.into(),
             ));
         }
-        let per_rect_uniforms_buffer = new_metal_buffer(
-            self.ctx.device,
-            &per_rect_uniforms,
-            MTLResourceOptions::StorageModeManaged,
-        );
-
         let uniforms = shader::Uniforms::new(self.ctx.drawable_size.into());
         let uniforms_ptr = NonNull::from(&uniforms).cast::<c_void>();
         let uniforms_len = mem::size_of::<shader::Uniforms>();
 
-        // SAFETY: the per-rect uniform buffer and `uniforms` value outlive this encoded draw
-        // call, and the bound buffer/byte sizes and indices match the shader bindings.
+        // Small uniform arrays go inline with the draw (Metal copies them);
+        // only large ones need a buffer. Allocating a GPU buffer for every
+        // image, icon and rect batch on every frame was a visible share of
+        // frame time.
+        let _per_rect_uniforms_buffer =
+            bind_rect_uniforms(self.command_encoder, self.ctx.device, &per_rect_uniforms);
+
+        // SAFETY: the per-rect uniforms (inline or buffer) and `uniforms` value outlive this
+        // encoded draw call, and the bound byte sizes and indices match the shader bindings.
         unsafe {
-            self.command_encoder.setVertexBuffer_offset_atIndex(
-                Some(&per_rect_uniforms_buffer),
-                0,
-                1,
-            );
             self.command_encoder
                 .setVertexBytes_length_atIndex(uniforms_ptr, uniforms_len, 2);
             self.command_encoder
@@ -834,6 +826,39 @@ impl<'a> Frame<'a> {
 impl Drop for Frame<'_> {
     fn drop(&mut self) {
         self.resources.texture_cache.end_frame();
+    }
+}
+
+/// Largest uniform array passed inline with `setVertexBytes` (Metal's limit
+/// for inline data is 4 KB).
+const MAX_INLINE_UNIFORM_BYTES: usize = 4096;
+
+/// Bind `data` as the rect shader's per-rect uniforms (vertex buffer 1, a
+/// `constant` pointer): inline when small, else in a new buffer, which is
+/// returned so it outlives the encoded draw.
+fn bind_rect_uniforms<T>(
+    encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+    device: &ProtocolObject<dyn MTLDevice>,
+    data: &[T],
+) -> Option<Retained<ProtocolObject<dyn MTLBuffer>>> {
+    let len = std::mem::size_of_val(data);
+    if len <= MAX_INLINE_UNIFORM_BYTES {
+        // SAFETY: `data` points to `len` initialized bytes; Metal copies them during this call.
+        unsafe {
+            encoder.setVertexBytes_length_atIndex(
+                NonNull::new(data.as_ptr() as *mut c_void).expect("uniform data is non-null"),
+                len,
+                1,
+            );
+        }
+        None
+    } else {
+        let buffer = new_metal_buffer(device, data, MTLResourceOptions::StorageModeManaged);
+        // SAFETY: the buffer is returned to the caller, which keeps it alive past the draw.
+        unsafe {
+            encoder.setVertexBuffer_offset_atIndex(Some(&buffer), 0, 1);
+        }
+        Some(buffer)
     }
 }
 

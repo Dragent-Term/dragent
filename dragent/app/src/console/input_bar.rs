@@ -84,8 +84,12 @@ pub fn render_input_bar(
             .finish(),
         )
         .with_child(Box::new(
-            Text::new(hint_text, mono, crate::theme::text_size(INPUT_FONT_SIZE))
-                .with_color(theme.sub_text()),
+            Text::new(
+                hint_text,
+                crate::fonts::ui_role(mono),
+                crate::theme::text_size(INPUT_FONT_SIZE),
+            )
+            .with_color(theme.sub_text()),
         ));
 
     let input_box = Container::new(
@@ -135,6 +139,55 @@ pub fn abbrev_path(path: &Path) -> String {
 // TerminalView (which needs hover state for tooltips). Both read these, so
 // the two paths can't drift into slightly different pills.
 /// Chip label size.
+/// Shared measures of a pane's input bar, so a shell pane's input and an AI
+/// CLI pane's rich input stand the same height side by side. The chip row on
+/// top and the text area under it each hold at least this much.
+pub const INPUT_HEADER_HEIGHT: f32 = 46.0;
+pub const INPUT_EDITOR_HEIGHT: f32 = 44.0;
+/// The text area's insets, shared by both inputs.
+pub const INPUT_EDITOR_PAD_TOP: f32 = 12.0;
+pub const INPUT_EDITOR_PAD_BOTTOM: f32 = 12.0;
+/// Least room kept above and below a band's content when it outgrows the band.
+const INPUT_BAND_PAD_Y: f32 = 6.0;
+
+/// One row of a pane's input (the chip row or the text area): exactly
+/// `height` tall with its content centred, so a shell input and an AI input
+/// side by side match to the point whatever font or buttons each holds. It
+/// only grows when the content needs more (a second line, a notice). The
+/// optional rule on top sits inside the height.
+pub fn input_band(
+    content: Box<dyn Element>,
+    height: f32,
+    background: ColorU,
+    top_rule: Option<ColorU>,
+) -> Box<dyn Element> {
+    let rule = if top_rule.is_some() { 1.0 } else { 0.0 };
+    let centred = warpui::elements::Flex::column()
+        .with_cross_axis_alignment(warpui::elements::CrossAxisAlignment::Stretch)
+        .with_main_axis_alignment(warpui::elements::MainAxisAlignment::Center)
+        .with_main_axis_size(warpui::elements::MainAxisSize::Min)
+        .align_within_min_size()
+        .with_child(
+            warpui::elements::Container::new(content)
+                .with_padding_left(12.0)
+                .with_padding_right(12.0)
+                .with_padding_top(INPUT_BAND_PAD_Y)
+                .with_padding_bottom(INPUT_BAND_PAD_Y)
+                .finish(),
+        )
+        .finish();
+    let mut band = warpui::elements::Container::new(
+        warpui::elements::ConstrainedBox::new(centred)
+            .with_min_height((height - rule).max(0.0))
+            .finish(),
+    )
+    .with_background_color(background);
+    if let Some(color) = top_rule {
+        band = band.with_border(warpui_core::scene::Border::top(1.0).with_border_color(color));
+    }
+    band.finish()
+}
+
 pub const CHIP_FONT: f32 = 12.0;
 /// Horizontal chip padding.
 pub const CHIP_PAD_X: f32 = 9.0;
@@ -246,8 +299,12 @@ fn render_git_status_chips_inner(
             .with_spacing(4.0)
             .with_child(render_icon(AppIcon::Folder, theme.sub_text(), ICON_SIZE_MD))
             .with_child(Box::new(
-                Text::new(label, mono, crate::theme::text_size(CHIP_FONT))
-                    .with_color(theme.sub_text()),
+                Text::new(
+                    label,
+                    crate::fonts::ui_role(mono),
+                    crate::theme::text_size(CHIP_FONT),
+                )
+                .with_color(theme.sub_text()),
             ))
             .finish();
         row = row.with_child(make_chip(cwd_inner, theme));
@@ -413,8 +470,8 @@ pub fn render_history_search_hint(theme: &Theme, mono: FamilyId) -> Box<dyn Elem
     Container::new(Box::new(
         Text::new(
             "Ctrl+R \u{2014} history search active \u{00B7} ESC to close".to_string(),
-            mono,
-            crate::theme::text_size(11.0),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
         )
         .with_color(theme.disabled_text()),
     ))
@@ -426,8 +483,8 @@ pub fn render_workflow_search_hint(theme: &Theme, mono: FamilyId) -> Box<dyn Ele
     Container::new(Box::new(
         Text::new(
             "Ctrl/Cmd+Shift+P \u{2014} workflow search \u{00B7} Esc to close".to_string(),
-            mono,
-            crate::theme::text_size(11.0),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
         )
         .with_color(theme.disabled_text()),
     ))
@@ -446,8 +503,8 @@ pub fn render_workflow_session_hint(
             format!(
                 "Workflow: {name} \u{00B7} Shift+Tab cycles args \u{00B7} editing `{arg_name}`"
             ),
-            mono,
-            crate::theme::text_size(11.0),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
         )
         .with_color(theme.sub_text()),
     ))
@@ -468,7 +525,12 @@ pub fn render_vim_mode_badge(
     };
     Container::new(
         Container::new(Box::new(
-            Text::new(label, mono, crate::theme::text_size(CHIP_FONT)).with_color(theme.background),
+            Text::new(
+                label,
+                crate::fonts::ui_role(mono),
+                crate::theme::text_size(CHIP_FONT),
+            )
+            .with_color(theme.background),
         ))
         .with_background_color(theme.accent)
         .with_padding_left(6.0)
@@ -499,7 +561,12 @@ pub fn render_input_mode_indicator(
     };
     Container::new(
         Container::new(Box::new(
-            Text::new(label.to_string(), mono, crate::theme::text_size(10.0)).with_color(color),
+            Text::new(
+                label.to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::caption(),
+            )
+            .with_color(color),
         ))
         .with_padding_left(5.0)
         .with_padding_right(5.0)
@@ -557,7 +624,12 @@ pub fn render_accent_hint_row(hint: &str, theme: &Theme, mono: FamilyId) -> Box<
 
 fn render_hint_row(hint: &str, color: ColorU, mono: FamilyId) -> Box<dyn Element> {
     Container::new(Box::new(
-        Text::new(hint.to_string(), mono, crate::theme::text_size(11.0)).with_color(color),
+        Text::new(
+            hint.to_string(),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
+        )
+        .with_color(color),
     ))
     .with_padding_top(4.0)
     .finish()

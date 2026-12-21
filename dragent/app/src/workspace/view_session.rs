@@ -287,10 +287,7 @@ impl WorkspaceView {
 
     pub(crate) fn apply_editor_settings_all(&mut self, ctx: &mut ViewContext<Self>) {
         let settings = crate::console::editor_settings::EditorSettings::global();
-        crate::theme::set_terminal_typography(
-            settings.terminal.clamped_font_size(),
-            settings.terminal.line_height_ratio(),
-        );
+        crate::theme::set_typography(settings.text_sizes());
         for tab in &self.tabs {
             if let WorkspacePane::Terminal(terminal) = &tab.pane {
                 ctx.update_view(terminal, |tv, tctx| tv.sync_editor_settings(tctx));
@@ -300,6 +297,24 @@ impl WorkspaceView {
             if let WorkspacePane::Terminal(terminal) = &tab.pane {
                 ctx.update_view(terminal, |tv, tctx| tv.sync_editor_settings(tctx));
             }
+        }
+        // Terminals in the other workspaces and tabs of this window too:
+        // otherwise they keep the old settings (input position, fonts…)
+        // until something else refreshes them.
+        let parked: Vec<_> = self
+            .parked_workspace_tabs
+            .iter()
+            .flat_map(|surface| surface.panes.iter())
+            .filter_map(|tab| match &tab.pane {
+                WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
+                _ => None,
+            })
+            .collect();
+        for terminal in parked {
+            ctx.update_view(&terminal, |tv, tctx| tv.sync_editor_settings(tctx));
+        }
+        if let Some(terminal) = self.prompt_install_terminal.clone() {
+            ctx.update_view(&terminal, |tv, tctx| tv.sync_editor_settings(tctx));
         }
         let font_cache = ctx.get_singleton_model_handle::<FontCache>();
         let mono_font = ctx.update_model(&font_cache, |cache, _| {
@@ -336,9 +351,10 @@ impl WorkspaceView {
             &self.ports_editor,
             &self.attention_response_editor,
         ] {
+            // Families are font roles that follow the settings by themselves,
+            // and sizes follow each editor's kind of text; only the menus'
+            // font is set here.
             ctx.update_view(editor, |input, input_ctx| {
-                let size = input.font_size();
-                input.set_font(mono_font, size, input_ctx);
                 input.set_menu_font(self.ui_font, input_ctx);
             });
         }

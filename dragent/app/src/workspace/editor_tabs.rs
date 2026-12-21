@@ -11,8 +11,8 @@ use dragent_workspace_model::{WorkItemId, WorkStatus};
 use warpui::elements::{
     AcceptedByDropTarget, Align, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox,
     Container, CrossAxisAlignment, DispatchEventResult, DragAxis, Draggable, DraggableState,
-    DropTarget, DropTargetData, Element, EventHandler, Expanded, Flex, Image, MainAxisSize,
-    ParentElement, SavePosition, ScrollbarWidth, Text,
+    DropTarget, DropTargetData, Element, EventHandler, Expanded, Flex, Image, MainAxisAlignment,
+    MainAxisSize, ParentElement, SavePosition, ScrollbarWidth, Text,
 };
 use warpui::fonts::FamilyId;
 use warpui::EntityId;
@@ -20,7 +20,7 @@ use warpui_core::assets::asset_cache::AssetSource;
 use warpui_core::elements::{Clipped, Hoverable, MouseStateHandle};
 use warpui_core::image_cache::CacheOption;
 use warpui_core::platform::Cursor;
-use warpui_core::scene::Border;
+use warpui_core::scene::{Border, CornerRadius, Radius};
 use warpui_core::text_layout::ClipConfig;
 
 use crate::icons::{render_icon, AppIcon};
@@ -116,7 +116,42 @@ pub fn render(
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(0.0);
 
-    for tab in tabs {
+    // Rounded chips like the header's tabs: a short divider between two
+    // idle tabs, hidden beside the open or hovered one.
+    let lit: Vec<bool> = tabs
+        .iter()
+        .map(|tab| {
+            tab.active
+                || states
+                    .borrow()
+                    .get(&format!("editor_tab:{}", tab.path.display()))
+                    .and_then(|mouse| mouse.lock().ok().map(|state| state.is_hovered()))
+                    .unwrap_or(false)
+        })
+        .collect();
+    for (index, tab) in tabs.into_iter().enumerate() {
+        if index > 0 {
+            let show = !lit[index - 1] && !lit[index];
+            row = row.with_child(
+                Container::new(
+                    ConstrainedBox::new(
+                        Container::new(warpui::elements::Empty::new().finish())
+                            .with_background_color(if show {
+                                ide_chrome::tab_divider(theme)
+                            } else {
+                                warpui::color::ColorU::new(0, 0, 0, 0)
+                            })
+                            .finish(),
+                    )
+                    .with_width(1.0)
+                    .with_height(IdeMetrics::TAB_DIVIDER_HEIGHT)
+                    .finish(),
+                )
+                .with_padding_left((IdeMetrics::TAB_CHIP_GAP - 1.0) / 2.0)
+                .with_padding_right((IdeMetrics::TAB_CHIP_GAP - 1.0) / 2.0)
+                .finish(),
+            );
+        }
         let path = tab.path;
         let active = tab.active;
         let dirty = tab.dirty;
@@ -188,9 +223,13 @@ pub fn render(
                 // keeps the shared 34px bar height instead of shrinking.
                 ConstrainedBox::new(
                     Align::new(
-                        Text::new("●".to_string(), editor_font, crate::theme::text_size(10.0))
-                            .with_color(theme.ui_yellow())
-                            .finish(),
+                        Text::new(
+                            "●".to_string(),
+                            editor_font,
+                            crate::theme::type_scale::caption(),
+                        )
+                        .with_color(theme.ui_yellow())
+                        .finish(),
                     )
                     .finish(),
                 )
@@ -227,7 +266,7 @@ pub fn render(
                     Expanded::new(
                         1.0,
                         Clipped::new(
-                            Text::new(label.clone(), editor_font, crate::theme::text_size(12.0))
+                            Text::new(label.clone(), editor_font, crate::theme::type_scale::body())
                                 .with_color(color)
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -239,29 +278,33 @@ pub fn render(
                 )
                 .with_child(trailing)
                 .finish();
-            let background = ide_chrome::tab_background(&theme, active, hovered);
-            // File tabs never paint the accent rail: the active file reads
-            // from the tab background alone. The top geometry is still
-            // reserved so every tab keeps one height and selecting a tab
-            // never shifts its label.
-            let rail = if active && (work_item.is_some() || agent.is_some()) {
-                ide_chrome::tab_active_rail(&theme, true)
-            } else {
-                warpui::color::ColorU::new(0, 0, 0, 0)
-            };
-            let body = Container::new(content)
-                .with_padding_left(IdeMetrics::TAB_PAD_LEFT)
-                .with_padding_right(IdeMetrics::TAB_PAD_RIGHT)
-                .with_padding_top(IdeMetrics::TAB_PAD_Y)
-                .with_padding_bottom(IdeMetrics::TAB_PAD_Y)
-                .with_background_color(background)
-                .with_border(Border::top(IdeMetrics::TAB_ACTIVE_RAIL).with_border_color(rail))
+            // Same chip as the header's tabs: the open file sits on the
+            // pane's surface with a faint edge, a hovered one on the hover
+            // colour, the rest on the bar.
+            let centered = Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_main_axis_alignment(MainAxisAlignment::Center)
+                .with_child(
+                    Container::new(content)
+                        .with_padding_left(IdeMetrics::TAB_PAD_LEFT)
+                        .with_padding_right(IdeMetrics::TAB_PAD_RIGHT)
+                        .finish(),
+                )
                 .finish();
-            // The divider is a separate outer edge: it stays one pixel, spans
-            // the complete tab height, and remains visible for the sole tab.
-            Container::new(body)
-                .with_background_color(background)
-                .with_border(Border::right(1.0).with_border_color(ide_chrome::tab_divider(&theme)))
+            let body = Container::new(centered).with_corner_radius(CornerRadius::with_all(
+                Radius::Pixels(IdeMetrics::TAB_CHIP_RADIUS),
+            ));
+            let body = if active {
+                body.with_background_color(theme.content_background())
+                    .with_border(Border::all(1.0).with_border_color(theme.border()))
+            } else if hovered {
+                body.with_background_color(theme.surface_1())
+            } else {
+                body
+            };
+            ConstrainedBox::new(body.finish())
+                .with_height(IdeMetrics::TAB_CHIP_HEIGHT)
                 .finish()
         })
         .with_cursor(Cursor::PointingHand)
@@ -315,7 +358,7 @@ pub fn render(
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(ghost_label, editor_font, crate::theme::text_size(12.0))
+                            Text::new(ghost_label, editor_font, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
                                 .soft_wrap(false)
                                 .with_clip(ClipConfig::ellipsis())
@@ -327,13 +370,15 @@ pub fn render(
             )
             .with_padding_left(IdeMetrics::TAB_PAD_LEFT)
             .with_padding_right(IdeMetrics::TAB_PAD_LEFT)
-            .with_padding_top(IdeMetrics::TAB_PAD_Y)
-            .with_padding_bottom(IdeMetrics::TAB_PAD_Y)
             .with_background_color(theme.surface_2())
             .with_border(Border::all(1.0).with_border_color(theme.accent))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                IdeMetrics::TAB_CHIP_RADIUS,
+            )))
             .finish(),
         )
         .with_width(IdeMetrics::TAB_WIDTH)
+        .with_height(IdeMetrics::TAB_CHIP_HEIGHT)
         .finish();
 
         let draggable = Draggable::new(drag_state, Box::new(tab_element))
@@ -388,7 +433,12 @@ pub fn render(
     Container::new(
         ClippedScrollable::horizontal(
             scroll_state,
-            row.finish(),
+            Container::new(row.finish())
+                .with_padding_left(IdeMetrics::TAB_STRIP_INSET)
+                .with_padding_right(IdeMetrics::TAB_STRIP_INSET)
+                .with_padding_top(0.5)
+                .with_padding_bottom(0.5)
+                .finish(),
             ScrollbarWidth::None,
             transparent.into(),
             transparent.into(),

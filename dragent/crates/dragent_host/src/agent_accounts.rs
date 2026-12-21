@@ -66,8 +66,10 @@ impl CredentialKind {
     }
 }
 
-/// Unknown/custom providers are deliberately system-only, never inferred from
-/// a settings directory or from another provider's environment variable.
+/// The providers with a verified account adapter keep each account's
+/// login in its own private folder; unknown/custom providers stay
+/// system-only, never inferred from a settings directory or from another
+/// provider's environment variable.
 pub fn capability(provider: &str) -> Capability {
     let (supported, reason, source) = match provider {
         "claude" => (
@@ -80,20 +82,15 @@ pub fn capability(provider: &str) -> Capability {
             "Native CODEX_HOME isolation. Authentication and history remain in the chosen profile. Administrator authentication requirements still apply.",
             "https://developers.openai.com/codex/auth",
         ),
-        "opencode" => (
-            false,
-            "A config-directory override does not isolate auth.json. Independent credential and inherited-provider isolation has not been verified.",
-            "https://opencode.ai/docs/providers/",
+        "cursor-agent" | "agent" | "devin" | "agy" | "grok" | "droid" | "opencode" | "pi" | "omp" => (
+            true,
+            "Each account runs with its own private home and file-based credential storage; the provider's own login writes there.",
+            "",
         ),
         "gemini" => (
             false,
             "OAuth, API-key and Vertex credentials have different storage. Complete credential and policy isolation has not been verified.",
             "https://geminicli.com/docs/get-started/authentication/",
-        ),
-        "agent" | "cursor-agent" => (
-            false,
-            "Native browser login and API-key authentication are documented; independent browser credential storage has not been verified.",
-            "https://cursor.com/docs/cli/reference/authentication",
         ),
         "muse" => (
             false,
@@ -123,14 +120,175 @@ pub fn capability(provider: &str) -> Capability {
     }
 }
 
+/// Per-account launch settings. Every field is optional; empty means the
+/// account's own private folder and the provider's CLI on PATH.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountConfig {
+    /// A folder the account uses instead of its private one: Codex's
+    /// `CODEX_HOME`, Claude's config directory, other providers' profile
+    /// directory. Dragent never moves, copies or deletes anything in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// Claude only: a separate credential directory
+    /// (`CLAUDE_SECURESTORAGE_CONFIG_DIR`); the config folder otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secure_storage_dir: Option<String>,
+    /// The CLI to run instead of the one on PATH.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binary_path: Option<String>,
+    /// The account's terminal command instead of the derived one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli_alias: Option<String>,
+}
+
+impl AccountConfig {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// One launch variable of an account. A sensitive value is never sent back
+/// to a viewer: it comes back with `value: None`, and an edit that leaves it
+/// `None` keeps the stored value.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvVar {
+    pub name: String,
+    #[serde(default)]
+    pub value: Option<String>,
+    #[serde(default)]
+    pub sensitive: bool,
+}
+
+impl std::fmt::Debug for EnvVar {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let value = if self.sensitive {
+            "[redacted]"
+        } else {
+            self.value.as_deref().unwrap_or("")
+        };
+        write!(f, "{}={value}", self.name)
+    }
+}
+
+impl EnvVar {
+    /// The copy a viewer gets: sensitive values left out.
+    pub fn redacted(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            value: if self.sensitive {
+                None
+            } else {
+                self.value.clone()
+            },
+            sensitive: self.sensitive,
+        }
+    }
+
+    /// `NAME`: a letter or `_`, then letters, digits and `_`, at most 128.
+    pub fn valid_name(name: &str) -> bool {
+        let mut chars = name.chars();
+        name.len() <= 128
+            && chars
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    }
+}
+
+/// The default account's own settings: the provider's machine login, shown
+/// with the provider's name unless the person named it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemAccount {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+impl Default for SystemAccount {
+    fn default() -> Self {
+        Self {
+            label: None,
+            accent: None,
+            enabled: true,
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// A change to one account; `None` leaves a field as it is.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AccountPatch {
+    #[serde(default)]
+    pub label: Option<String>,
+    /// `Some(None)` clears the accent.
+    #[serde(default)]
+    pub accent: Option<Option<String>>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub config: Option<AccountConfig>,
+    #[serde(default)]
+    pub environment: Option<Vec<EnvVar>>,
+}
+
+/// One extra account. `id` names its private folder and is what sessions,
+/// workers and automations bind to; `instance_id` is the readable ID people
+/// see and type (`claude_work`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Profile {
     pub id: Uuid,
     pub provider: String,
+    /// The account's name ("Work").
     pub label: String,
     pub machine_id: Uuid,
     #[serde(default)]
     pub kind: CredentialKind,
+    /// Filled in on load for accounts made before IDs existed.
+    #[serde(default)]
+    pub instance_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "AccountConfig::is_empty")]
+    pub config: AccountConfig,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub environment: Vec<EnvVar>,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            id: Uuid::nil(),
+            provider: String::new(),
+            label: String::new(),
+            machine_id: Uuid::nil(),
+            kind: CredentialKind::default(),
+            instance_id: String::new(),
+            accent: None,
+            enabled: true,
+            config: AccountConfig::default(),
+            environment: Vec::new(),
+        }
+    }
+}
+
+impl Profile {
+    /// Its terminal command (`claude-work`).
+    pub fn command(&self) -> String {
+        crate::provider_accounts::command_name(
+            &self.provider,
+            &self.instance_id,
+            false,
+            self.config.cli_alias.as_deref(),
+        )
+    }
 }
 /// Immutable selection captured with a conversation. Missing profiles fail
 /// closed; the label is a launch-time snapshot, never a claim about identity.
@@ -161,12 +319,15 @@ pub struct Registry {
     /// Canonical project root -> provider -> selection. Local to this host.
     #[serde(default)]
     pub projects: BTreeMap<PathBuf, BTreeMap<String, Selection>>,
+    /// Each provider's default account (its machine login), when changed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub system: BTreeMap<String, SystemAccount>,
 }
 pub(crate) fn root() -> PathBuf {
     dragent_paths::home().join("agent-accounts")
 }
 fn io_error(_: impl std::fmt::Display) -> String {
-    "Could not access the private agent account store".into()
+    "Could not access the private provider account store".into()
 }
 fn private_dir(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
@@ -437,8 +598,21 @@ fn write_claude_api_helper(dir: &Path) -> Result<(), String> {
 impl Registry {
     pub fn load() -> Result<Self, String> {
         match fs::read(root().join("accounts.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map_err(|_| "Agent account metadata is invalid; launch refused".into()),
+            Ok(bytes) => serde_json::from_slice::<Self>(&bytes)
+                .map(Self::migrated)
+                .map_err(|_| "Provider account metadata is invalid; launch refused".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(io_error(e)),
+        }
+    }
+    /// [`Registry::load`] for hot UI paths: the parsed registry is reused
+    /// until `accounts.json` changes on disk.
+    pub fn load_cached() -> Result<Self, String> {
+        match crate::file_memo::parsed(&root().join("accounts.json"), |bytes| {
+            serde_json::from_slice::<Self>(bytes).ok()
+        }) {
+            Ok(Some(registry)) => Ok((*registry).clone().migrated()),
+            Ok(None) => Err("Provider account metadata is invalid; launch refused".into()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(io_error(e)),
         }
@@ -460,12 +634,107 @@ impl Registry {
         registry.machine_id.get_or_insert_with(Uuid::new_v4);
         let result = change(&mut registry)?;
         write_json(&root().join("accounts.json"), &registry)?;
+        refresh_commands_for(&registry);
         Ok(result)
     }
+    /// Accounts made before readable IDs existed get one from their name,
+    /// in list order, so every load gives the same IDs until the next save
+    /// writes them down. Folders, names and default choices are untouched.
+    pub fn migrated(mut self) -> Self {
+        for index in 0..self.profiles.len() {
+            if !self.profiles[index].instance_id.is_empty() {
+                continue;
+            }
+            let provider = self.profiles[index].provider.clone();
+            let derived =
+                crate::provider_accounts::derive_account_id(&provider, &self.profiles[index].label);
+            let id = if derived != crate::provider_accounts::id_prefix(&provider)
+                && crate::provider_accounts::validate_account_id(&derived, &|id| self.id_taken(id))
+                    .is_ok()
+            {
+                derived.clone()
+            } else {
+                let base = if derived == crate::provider_accounts::id_prefix(&provider) {
+                    format!("{derived}_account")
+                } else {
+                    derived
+                };
+                (1..)
+                    .map(|n| {
+                        if n == 1 {
+                            base.clone()
+                        } else {
+                            format!("{base}_{n}")
+                        }
+                    })
+                    .find(|id| !self.id_taken(id))
+                    .expect("a free ID")
+            };
+            self.profiles[index].instance_id = id;
+        }
+        self
+    }
+
+    /// Whether an account ID is in use: another account's, or any
+    /// provider's default account (its name).
+    pub fn id_taken(&self, id: &str) -> bool {
+        crate::provider_accounts::PROVIDERS
+            .iter()
+            .any(|p| crate::provider_accounts::id_prefix(p).eq_ignore_ascii_case(id))
+            || self
+                .profiles
+                .iter()
+                .any(|p| p.instance_id.eq_ignore_ascii_case(id))
+    }
+
+    /// Every account's terminal command, the default accounts' included,
+    /// except `skip`'s.
+    pub fn commands_except(&self, skip: Option<Uuid>) -> Vec<String> {
+        let mut out: Vec<String> = crate::provider_accounts::PROVIDERS
+            .iter()
+            .map(|p| crate::provider_accounts::cli(p).to_string())
+            .collect();
+        out.extend(
+            self.profiles
+                .iter()
+                .filter(|p| Some(p.id) != skip)
+                .map(Profile::command),
+        );
+        out
+    }
+
     pub fn add(
         &mut self,
         provider: &str,
         label: &str,
+        kind: CredentialKind,
+    ) -> Result<Profile, String> {
+        let label = label.trim();
+        let derived = crate::provider_accounts::derive_account_id(provider, label);
+        let instance_id = if self.id_taken(&derived) {
+            crate::provider_accounts::import_account_id(provider, &|id| self.id_taken(id))
+        } else {
+            derived
+        };
+        self.create(
+            provider,
+            label,
+            &instance_id,
+            None,
+            AccountConfig::default(),
+            kind,
+        )
+    }
+
+    /// Add an account with its chosen ID. `config.dir` points it at a folder
+    /// that already exists instead of a new private one.
+    pub fn create(
+        &mut self,
+        provider: &str,
+        label: &str,
+        instance_id: &str,
+        accent: Option<String>,
+        config: AccountConfig,
         kind: CredentialKind,
     ) -> Result<Profile, String> {
         let cap = capability(provider);
@@ -473,25 +742,44 @@ impl Registry {
             return Err(cap.reason);
         }
         let label = label.trim();
-        if label.is_empty() || label.chars().count() > 64 || label.chars().any(char::is_control) {
+        if label.chars().count() > 64 || label.chars().any(char::is_control) {
             return Err(
                 "Account names must contain 1–64 characters without control characters".into(),
             );
         }
+        let instance_id = instance_id.trim();
+        crate::provider_accounts::validate_account_id(instance_id, &|id| self.id_taken(id))?;
+        let label = if label.is_empty() {
+            crate::provider_accounts::fallback_label(provider, instance_id, false)
+        } else {
+            label.to_string()
+        };
         if self
             .profiles
             .iter()
-            .any(|p| p.provider == provider && p.label.eq_ignore_ascii_case(label))
+            .any(|p| p.provider == provider && p.label.eq_ignore_ascii_case(&label))
         {
             return Err("An account with this name already exists for this agent".into());
         }
+        let config = clean_config(config)?;
         let profile = Profile {
             id: Uuid::new_v4(),
             provider: provider.into(),
-            label: label.into(),
+            label,
             machine_id: *self.machine_id.get_or_insert_with(Uuid::new_v4),
             kind,
+            instance_id: instance_id.into(),
+            accent: accent.filter(|a| !a.trim().is_empty()),
+            enabled: true,
+            config,
+            environment: Vec::new(),
         };
+        if let Err(error) = crate::provider_accounts::validate_command(
+            &profile.command(),
+            &self.commands_except(None),
+        ) {
+            return Err(error.into());
+        }
         let dir = root().join(profile.id.to_string());
         private_dir(&dir)?;
         if provider == "claude" && kind == CredentialKind::ApiKey {
@@ -535,6 +823,90 @@ impl Registry {
         self.profiles[index].label = label.into();
         Ok(())
     }
+    /// Change an extra account: name, accent, on/off, launch settings and
+    /// variables. A sensitive variable sent back without a value keeps the
+    /// stored one.
+    pub fn update_profile(&mut self, id: Uuid, patch: AccountPatch) -> Result<(), String> {
+        let index = self
+            .profiles
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or("Account no longer exists")?;
+        if let Some(label) = &patch.label {
+            let label = label.trim();
+            let label = if label.is_empty() {
+                let p = &self.profiles[index];
+                crate::provider_accounts::fallback_label(&p.provider, &p.instance_id, false)
+            } else {
+                label.to_string()
+            };
+            self.rename(id, &label)?;
+        }
+        if let Some(config) = patch.config {
+            let config = clean_config(config)?;
+            let mut probe = self.profiles[index].clone();
+            probe.config = config.clone();
+            if let Err(error) = crate::provider_accounts::validate_command(
+                &probe.command(),
+                &self.commands_except(Some(id)),
+            ) {
+                return Err(error.into());
+            }
+            self.profiles[index].config = config;
+        }
+        let profile = &mut self.profiles[index];
+        if let Some(accent) = patch.accent {
+            profile.accent = accent.filter(|a| !a.trim().is_empty());
+        }
+        if let Some(enabled) = patch.enabled {
+            profile.enabled = enabled;
+        }
+        if let Some(environment) = patch.environment {
+            profile.environment = merge_environment(&profile.environment, environment)?;
+        }
+        Ok(())
+    }
+
+    /// Change a provider's default account (its machine login).
+    pub fn update_system(&mut self, provider: &str, patch: AccountPatch) -> Result<(), String> {
+        let entry = self.system.entry(provider.to_string()).or_default();
+        if let Some(label) = patch.label {
+            let label = label.trim();
+            entry.label = (!label.is_empty()
+                && label != crate::provider_accounts::provider_name(provider))
+            .then(|| label.to_string());
+        }
+        if let Some(accent) = patch.accent {
+            entry.accent = accent.filter(|a| !a.trim().is_empty());
+        }
+        if let Some(enabled) = patch.enabled {
+            entry.enabled = enabled;
+        }
+        if *entry == SystemAccount::default() {
+            self.system.remove(provider);
+        }
+        Ok(())
+    }
+
+    /// Forget a default account's accent and on/off choice.
+    pub fn reset_system(&mut self, provider: &str) {
+        if let Some(entry) = self.system.get_mut(provider) {
+            entry.accent = None;
+            entry.enabled = true;
+            if *entry == SystemAccount::default() {
+                self.system.remove(provider);
+            }
+        }
+    }
+
+    /// Whether the account a selection names is switched on.
+    pub fn enabled(&self, provider: &str, selection: &Selection) -> bool {
+        match selection {
+            Selection::Profile(id) => self.profiles.iter().any(|p| p.id == *id && p.enabled),
+            _ => self.system.get(provider).is_none_or(|s| s.enabled),
+        }
+    }
+
     pub fn resolve(
         &self,
         provider: &str,
@@ -556,12 +928,17 @@ impl Registry {
             .unwrap_or(Selection::System);
         match selection {
             Selection::Profile(id) => {
-                let p =
-                    self.profiles.iter().find(|p| p.id == id).ok_or(
-                        "Selected agent account was removed. Choose an account explicitly.",
-                    )?;
+                let p = self.profiles.iter().find(|p| p.id == id).ok_or(
+                    "Selected provider account was removed. Choose an account explicitly.",
+                )?;
                 if p.provider != provider || Some(p.machine_id) != self.machine_id {
                     return Err("Account belongs to a different provider or machine".into());
+                }
+                if !p.enabled {
+                    return Err(format!(
+                        "The account {} is turned off. Turn it on in Settings → Provider accounts.",
+                        p.label
+                    ));
                 }
                 if !capability(provider).isolated {
                     return Err(capability(provider).reason);
@@ -603,6 +980,240 @@ impl Registry {
         Ok(())
     }
 }
+/// `~/x` → the home folder's `x`; anything else as typed.
+pub fn expand_home(path: &str) -> PathBuf {
+    let path = path.trim();
+    match path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+        Some(rest) => dirs::home_dir()
+            .map(|home| home.join(rest))
+            .unwrap_or_else(|| PathBuf::from(path)),
+        None if path == "~" => dirs::home_dir().unwrap_or_else(|| PathBuf::from(path)),
+        None => PathBuf::from(path),
+    }
+}
+
+/// Trim the settings and refuse folders that aren't absolute.
+fn clean_config(config: AccountConfig) -> Result<AccountConfig, String> {
+    let tidy = |value: Option<String>| {
+        value
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let config = AccountConfig {
+        dir: tidy(config.dir),
+        secure_storage_dir: tidy(config.secure_storage_dir),
+        binary_path: tidy(config.binary_path),
+        cli_alias: tidy(config.cli_alias),
+    };
+    for dir in [&config.dir, &config.secure_storage_dir]
+        .into_iter()
+        .flatten()
+    {
+        if !expand_home(dir).is_absolute() {
+            return Err("Use a full folder path, such as ~/.claude-work.".into());
+        }
+    }
+    Ok(config)
+}
+
+/// The new variables, with stored sensitive values kept where the edit
+/// left them out.
+fn merge_environment(old: &[EnvVar], new: Vec<EnvVar>) -> Result<Vec<EnvVar>, String> {
+    let mut out: Vec<EnvVar> = Vec::new();
+    for mut var in new {
+        var.name = var.name.trim().to_string();
+        if !EnvVar::valid_name(&var.name) {
+            return Err(format!(
+                "{} isn't a variable name. Use letters, digits and _, starting with a letter or _.",
+                var.name
+            ));
+        }
+        if out.iter().any(|v| v.name == var.name) {
+            return Err(format!("{} is listed twice.", var.name));
+        }
+        if var.value.is_none() && var.sensitive {
+            var.value = old
+                .iter()
+                .find(|v| v.name == var.name)
+                .and_then(|v| v.value.clone());
+        }
+        out.push(var);
+    }
+    Ok(out)
+}
+
+/// Where an account keeps its login: the folder it was pointed at, else its
+/// own private folder under the account store.
+pub fn account_dir(profile: &Profile) -> PathBuf {
+    match &profile.config.dir {
+        Some(dir) => expand_home(dir),
+        None => root().join(profile.id.to_string()),
+    }
+}
+
+/// [`account_dir`] by ID, from the store on disk.
+pub fn account_dir_of(id: Uuid) -> PathBuf {
+    Registry::load_cached()
+        .ok()
+        .and_then(|r| r.profiles.into_iter().find(|p| p.id == id))
+        .map(|p| account_dir(&p))
+        .unwrap_or_else(|| root().join(id.to_string()))
+}
+
+/// Credential variables each provider's accounts must never inherit from
+/// the machine: another login would win over the account's own.
+fn provider_secret_keys(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "cursor-agent" | "agent" => &["CURSOR_API_KEY", "CURSOR_AUTH_TOKEN", "CURSOR_CONFIG_DIR"],
+        "agy" => &[
+            "GOOGLE_API_KEY",
+            "GEMINI_API_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "GOOGLE_GENAI_USE_VERTEXAI",
+            "GOOGLE_CLOUD_PROJECT",
+            "GEMINI_ENCRYPTED_FILE_STORAGE",
+            "GEMINI_FORCE_ENCRYPTED_FILE_STORAGE",
+        ],
+        "grok" => &["XAI_API_KEY", "GROK_API_KEY", "GROK_HOME", "GROK_AUTH_PATH"],
+        "droid" => &["FACTORY_API_KEY"],
+        "devin" => &["WINDSURF_API_KEY", "DEVIN_API_KEY"],
+        "opencode" | "pi" | "omp" => &[
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "OPENAI_API_KEY",
+            "AZURE_OPENAI_API_KEY",
+            "GOOGLE_API_KEY",
+            "GEMINI_API_KEY",
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "DEEPSEEK_API_KEY",
+            "GROQ_API_KEY",
+            "CEREBRAS_API_KEY",
+            "XAI_API_KEY",
+            "OPENROUTER_API_KEY",
+            "COPILOT_GITHUB_TOKEN",
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "AI_GATEWAY_API_KEY",
+            "ZAI_API_KEY",
+            "MISTRAL_API_KEY",
+            "MINIMAX_API_KEY",
+            "MOONSHOT_API_KEY",
+            "HF_TOKEN",
+            "FIREWORKS_API_KEY",
+            "OPENCODE_API_KEY",
+            "KIMI_API_KEY",
+            "CLOUDFLARE_API_TOKEN",
+            "PI_CODING_AGENT_DIR",
+            "OMP_CODING_AGENT_DIR",
+        ],
+        _ => &[],
+    }
+}
+
+/// Every account but Claude's and Codex's: a private home, so the
+/// provider's login lands in the account's folder, with the switches that
+/// keep its credentials in files instead of the system keychain.
+fn generic_env(provider: &str, dir: &str) -> LaunchEnv {
+    let path = Path::new(dir);
+    let sub = |rel: &str| path.join(rel).to_string_lossy().into_owned();
+    let mut set: Vec<(String, String)> = Vec::new();
+    let mut put = |key: &str, value: String| set.push((key.into(), value));
+    match provider {
+        // Pi keeps everything in its agent folder; HOME stays the person's.
+        "pi" | "omp" => put("PI_CODING_AGENT_DIR", sub("agent")),
+        _ => {
+            put("HOME", dir.to_string());
+            if cfg!(windows) {
+                put("USERPROFILE", dir.to_string());
+                put("APPDATA", sub("AppData/Roaming"));
+                put("LOCALAPPDATA", sub("AppData/Local"));
+            }
+            put("XDG_CONFIG_HOME", sub(".config"));
+            put("XDG_DATA_HOME", sub(".local/share"));
+            put("XDG_STATE_HOME", sub(".local/state"));
+            put("XDG_CACHE_HOME", sub(".cache"));
+        }
+    }
+    match provider {
+        "cursor-agent" | "agent" => {
+            put("CURSOR_CONFIG_DIR", sub(".cursor"));
+            put("AGENT_CLI_CREDENTIAL_STORE", "file".into());
+        }
+        "agy" => {
+            put("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "true".into());
+            put("GEMINI_FORCE_FILE_STORAGE", "true".into());
+        }
+        "grok" => {
+            put("GROK_HOME", sub(".grok"));
+            put("GROK_AUTH_PATH", sub(".grok/auth.json"));
+        }
+        _ => {}
+    }
+    let set_keys: Vec<String> = set.iter().map(|(k, _)| k.clone()).collect();
+    LaunchEnv {
+        unset: provider_secret_keys(provider)
+            .iter()
+            .filter(|key| !set_keys.iter().any(|k| k == *key))
+            .map(|k| k.to_string())
+            .collect(),
+        set,
+    }
+}
+
+/// The sign-in file a provider writes inside an account folder, for the
+/// providers whose login is a plain file. None: the provider can't be
+/// asked whether it's signed in.
+fn sign_in_file(provider: &str, dir: &Path) -> Option<PathBuf> {
+    Some(match provider {
+        "cursor-agent" | "agent" => dir.join(".cursor").join("auth.json"),
+        "grok" => dir.join(".grok").join("auth.json"),
+        "opencode" => dir
+            .join(".local")
+            .join("share")
+            .join("opencode")
+            .join("auth.json"),
+        "pi" | "omp" => dir.join("agent").join("auth.json"),
+        _ => return None,
+    })
+}
+
+/// The same file for the machine's own login.
+fn system_sign_in_file(provider: &str) -> Option<PathBuf> {
+    let home = dirs::home_dir()?;
+    Some(match provider {
+        "cursor-agent" | "agent" => home.join(".cursor").join("auth.json"),
+        "grok" => std::env::var_os("GROK_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".grok"))
+            .join("auth.json"),
+        "opencode" => std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local").join("share"))
+            .join("opencode")
+            .join("auth.json"),
+        "pi" => home.join(".pi").join("agent").join("auth.json"),
+        "omp" => home.join(".omp").join("agent").join("auth.json"),
+        _ => return None,
+    })
+}
+
+fn non_empty_file(path: &Path) -> bool {
+    fs::metadata(path)
+        .map(|m| m.is_file() && m.len() > 2)
+        .unwrap_or(false)
+}
+
+/// The account's own variables, last, so they win.
+fn with_account_environment(mut env: LaunchEnv, profile: &Profile) -> LaunchEnv {
+    for var in &profile.environment {
+        let Some(value) = &var.value else { continue };
+        env.set.retain(|(k, _)| *k != var.name);
+        env.unset.retain(|k| *k != var.name);
+        env.set.push((var.name.clone(), value.clone()));
+    }
+    env
+}
+
 /// The environment a remote launch needs for an account: variables to set
 /// and variables to remove. No credential ever appears here.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -617,20 +1228,36 @@ pub fn launch_env(binding: &Binding) -> Result<LaunchEnv, String> {
     if binding.selection == Selection::System {
         return Ok(LaunchEnv::default());
     }
-    Registry::load()?.validate(binding)?;
+    let registry = Registry::load()?;
+    registry.validate(binding)?;
     let Selection::Profile(id) = binding.selection else {
         return Err("Unresolved account selection".into());
     };
-    let dir = root().join(id.to_string());
-    if !dir.is_dir() {
-        return Err("Account storage is missing; launch refused".into());
+    let profile = registry
+        .profiles
+        .iter()
+        .find(|p| p.id == id)
+        .ok_or("Account no longer exists")?;
+    let dir = account_dir(profile);
+    if profile.config.dir.is_some() {
+        // A folder the person chose: used as it is, never re-permissioned.
+        if !dir.is_dir() {
+            return Err(format!(
+                "The account folder {} doesn't exist; launch refused",
+                dir.display()
+            ));
+        }
+    } else {
+        if !dir.is_dir() {
+            return Err("Account storage is missing; launch refused".into());
+        }
+        private_dir(&dir)?;
     }
-    private_dir(&dir)?;
     // Plain `C:\…` on Windows, not `\\?\C:\…`: the CLIs report this path
     // back and the isolation check compares it.
     let dir = dunce::canonicalize(dir).map_err(io_error)?;
     let dir = dir.to_string_lossy().into_owned();
-    match binding.provider.as_str() {
+    let env = match binding.provider.as_str() {
         "claude" => {
             // Routing/provider overrides are rejected instead of bypassing
             // an administrator's cloud/gateway requirements.
@@ -644,8 +1271,20 @@ pub fn launch_env(binding: &Binding) -> Result<LaunchEnv, String> {
                     return Err("Selected Claude profile conflicts with inherited provider routing; use system login or a separately configured host".into());
                 }
             }
-            Ok(LaunchEnv {
-                set: vec![("CLAUDE_CONFIG_DIR".into(), dir)],
+            // CLAUDE_SECURESTORAGE_CONFIG_DIR names the account's own
+            // Keychain item (`Claude Code-credentials-<hash of this dir>`),
+            // so accounts never share or overwrite each other's login.
+            let secure = profile
+                .config
+                .secure_storage_dir
+                .as_deref()
+                .map(|d| expand_home(d).to_string_lossy().into_owned())
+                .unwrap_or_else(|| dir.clone());
+            LaunchEnv {
+                set: vec![
+                    ("CLAUDE_CONFIG_DIR".into(), dir),
+                    ("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), secure),
+                ],
                 unset: [
                     "ANTHROPIC_API_KEY",
                     "ANTHROPIC_AUTH_TOKEN",
@@ -656,17 +1295,35 @@ pub fn launch_env(binding: &Binding) -> Result<LaunchEnv, String> {
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),
-            })
+            }
         }
-        "codex" => Ok(LaunchEnv {
+        "codex" => LaunchEnv {
             set: vec![("CODEX_HOME".into(), dir)],
             unset: ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_AUTH_JSON"]
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),
-        }),
-        _ => Err("Account adapter unavailable".into()),
-    }
+        },
+        provider if crate::provider_accounts::supported(provider) || provider == "agent" => {
+            let env = generic_env(provider, &dir);
+            if profile.config.dir.is_none() {
+                // The private home's own folders, private too, before the
+                // CLI can look at them.
+                for (key, value) in &env.set {
+                    if key.starts_with("XDG_")
+                        || key == "CURSOR_CONFIG_DIR"
+                        || key == "GROK_HOME"
+                        || key == "PI_CODING_AGENT_DIR"
+                    {
+                        private_dir(Path::new(value))?;
+                    }
+                }
+            }
+            env
+        }
+        _ => return Err("Account adapter unavailable".into()),
+    };
+    Ok(with_account_environment(env, profile))
 }
 
 /// Prefix a POSIX remote launch line, e.g.
@@ -884,12 +1541,25 @@ pub fn sign_in_command(
     target: Option<Uuid>,
     shell: ShellKind,
 ) -> Result<String, String> {
+    let login = |binary: Option<&str>| -> Result<String, String> {
+        let profile =
+            crate::provider_accounts::sign_in(provider).ok_or("Native sign-in unavailable")?;
+        let program = binary.unwrap_or(crate::provider_accounts::cli(provider));
+        let program = if binary.is_some() {
+            match shell {
+                ShellKind::Posix => posix_quote(program),
+                ShellKind::PowerShell => format!("& {}", powershell_quote(program)),
+            }
+        } else {
+            program.to_string()
+        };
+        Ok(std::iter::once(program)
+            .chain(profile.args.iter().map(|a| a.to_string()))
+            .collect::<Vec<_>>()
+            .join(" "))
+    };
     match target {
-        None => match (provider, shell) {
-            ("claude", _) => Ok("claude auth login".into()),
-            ("codex", _) => Ok("codex login".into()),
-            _ => Err("Native sign-in unavailable".into()),
-        },
+        None => login(None),
         Some(id) => {
             let registry = Registry::load()?;
             let profile = registry
@@ -900,17 +1570,64 @@ pub fn sign_in_command(
             if profile.provider != provider {
                 return Err("Account belongs to a different provider".into());
             }
-            let dir = dunce::canonicalize(root().join(id.to_string())).map_err(io_error)?;
-            sign_in_command_for_profile(provider, profile.kind, &dir, shell)
+            let plain = profile.config.secure_storage_dir.is_none()
+                && profile.config.binary_path.is_none()
+                && profile.environment.is_empty();
+            if matches!(provider, "claude" | "codex")
+                && (plain || profile.kind == CredentialKind::ApiKey)
+            {
+                let dir = dunce::canonicalize(account_dir(profile)).map_err(io_error)?;
+                return sign_in_command_for_profile(provider, profile.kind, &dir, shell);
+            }
+            // The account's launch environment around the provider's own
+            // login. Sensitive variables stay off the command line.
+            let binding = registry.resolve(provider, None, &Selection::Profile(id))?;
+            let mut env = launch_env(&binding)?;
+            for var in profile.environment.iter().filter(|v| v.sensitive) {
+                env.set.retain(|(k, _)| *k != var.name);
+            }
+            let command = login(profile.config.binary_path.as_deref())?;
+            Ok(match shell {
+                ShellKind::Posix => format!("{}{command}", posix_prefix(&env)),
+                ShellKind::PowerShell => powershell_wrap(&env, &command),
+            })
         }
     }
+}
+
+/// `command` with `env` applied for its run only, restoring every variable
+/// it touched afterwards (PowerShell has no `env` prefix).
+fn powershell_wrap(env: &LaunchEnv, command: &str) -> String {
+    let mut keys: Vec<&str> = env.set.iter().map(|(k, _)| k.as_str()).collect();
+    keys.extend(env.unset.iter().map(String::as_str));
+    let mut out = String::from("& { ");
+    for (index, key) in keys.iter().enumerate() {
+        out.push_str(&format!("$p{index} = $env:{key}; "));
+    }
+    for key in &env.unset {
+        out.push_str(&format!(
+            "Remove-Item Env:{key} -ErrorAction SilentlyContinue; "
+        ));
+    }
+    for (key, value) in &env.set {
+        out.push_str(&format!("$env:{key} = {}; ", powershell_quote(value)));
+    }
+    out.push_str(command);
+    out.push_str("; ");
+    for (index, key) in keys.iter().enumerate() {
+        out.push_str(&format!(
+            "if ($null -eq $p{index}) {{ Remove-Item Env:{key} -ErrorAction SilentlyContinue }} else {{ $env:{key} = $p{index} }}; "
+        ));
+    }
+    out.push('}');
+    out
 }
 
 /// POSIX API-key sign-in scripts, run as `sh -c '<script>' sh <dir>`: the
 /// profile dir arrives as `"$1"`, so these stay constant. They contain no
 /// single quotes and no backslashes — only double-quoted prompts — so the
 /// outer shell (bash, zsh, dash or fish) only ever quotes them once.
-const CLAUDE_API_KEY_POSIX_SCRIPT: &str = "echo \"Type or paste your key, then press Enter. It stays hidden.\"; printf %s \"Anthropic API key (hidden): \"; stty -echo 2>/dev/null; trap \"stty echo 2>/dev/null\" EXIT INT TERM; read -r K; stty echo 2>/dev/null; trap - EXIT INT TERM; echo; [ -n \"$K\" ] || { echo \"API key is empty; sign-in cancelled\" >&2; unset K; exit 1; }; echo \"Received ${#K} characters.\"; umask 077; printf \"%s\" \"$K\" > \"$1/api-key\"; unset K; CLAUDE_CONFIG_DIR=\"$1\" claude auth status >/dev/null && echo Signed in";
+const CLAUDE_API_KEY_POSIX_SCRIPT: &str = "echo \"Type or paste your key, then press Enter. It stays hidden.\"; printf %s \"Anthropic API key (hidden): \"; stty -echo 2>/dev/null; trap \"stty echo 2>/dev/null\" EXIT INT TERM; read -r K; stty echo 2>/dev/null; trap - EXIT INT TERM; echo; [ -n \"$K\" ] || { echo \"API key is empty; sign-in cancelled\" >&2; unset K; exit 1; }; echo \"Received ${#K} characters.\"; umask 077; printf \"%s\" \"$K\" > \"$1/api-key\"; unset K; CLAUDE_CONFIG_DIR=\"$1\" CLAUDE_SECURESTORAGE_CONFIG_DIR=\"$1\" claude auth status >/dev/null && echo Signed in";
 const CODEX_API_KEY_POSIX_SCRIPT: &str = "echo \"Type or paste your key, then press Enter. It stays hidden.\"; printf %s \"OpenAI API key (hidden): \"; stty -echo 2>/dev/null; trap \"stty echo 2>/dev/null\" EXIT INT TERM; read -r K; stty echo 2>/dev/null; trap - EXIT INT TERM; echo; [ -n \"$K\" ] || { echo \"API key is empty; sign-in cancelled\" >&2; unset K; exit 1; }; echo \"Received ${#K} characters.\"; printf \"%s\" \"$K\" | CODEX_HOME=\"$1\" codex login --with-api-key; rc=$?; unset K; exit $rc";
 
 pub(crate) fn sign_in_command_for_profile(
@@ -922,14 +1639,14 @@ pub(crate) fn sign_in_command_for_profile(
     let dir_str = dir.to_string_lossy().into_owned();
     match (provider, kind, shell) {
         ("claude", CredentialKind::Subscription, ShellKind::Posix) => Ok(format!(
-            "CLAUDE_CONFIG_DIR={} claude auth login",
-            posix_quote(&dir_str)
+            "CLAUDE_CONFIG_DIR={dir} CLAUDE_SECURESTORAGE_CONFIG_DIR={dir} claude auth login",
+            dir = posix_quote(&dir_str)
         )),
         ("codex", CredentialKind::Subscription, ShellKind::Posix) => {
             Ok(format!("CODEX_HOME={} codex login", posix_quote(&dir_str)))
         }
         ("claude", CredentialKind::Subscription, ShellKind::PowerShell) => Ok(format!(
-            "$prevClaudeConfigDir = $env:CLAUDE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR={dir_q}; claude auth login; if ($null -eq $prevClaudeConfigDir) {{ Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue }} else {{ $env:CLAUDE_CONFIG_DIR = $prevClaudeConfigDir }}",
+            "$prevClaudeConfigDir = $env:CLAUDE_CONFIG_DIR; $prevClaudeSecureDir = $env:CLAUDE_SECURESTORAGE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR={dir_q}; $env:CLAUDE_SECURESTORAGE_CONFIG_DIR={dir_q}; claude auth login; if ($null -eq $prevClaudeConfigDir) {{ Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue }} else {{ $env:CLAUDE_CONFIG_DIR = $prevClaudeConfigDir }}; if ($null -eq $prevClaudeSecureDir) {{ Remove-Item Env:CLAUDE_SECURESTORAGE_CONFIG_DIR -ErrorAction SilentlyContinue }} else {{ $env:CLAUDE_SECURESTORAGE_CONFIG_DIR = $prevClaudeSecureDir }}",
             dir_q = powershell_quote(&dir_str),
         )),
         ("codex", CredentialKind::Subscription, ShellKind::PowerShell) => Ok(format!(
@@ -967,7 +1684,7 @@ pub(crate) fn sign_in_command_for_profile(
         ("claude", CredentialKind::ApiKey, ShellKind::PowerShell) => {
             let key_path = powershell_quote(&dir.join("api-key").to_string_lossy());
             Ok(format!(
-                "& {{ $k = Read-Host 'Anthropic API key (type or paste, then press Enter)' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($k)); if ([string]::IsNullOrEmpty($p)) {{ Write-Error 'API key is empty; sign-in cancelled'; return }}; Set-Content -NoNewline -LiteralPath {key_path} -Value $p; $p = $null; $k = $null; $prevClaudeConfigDir = $env:CLAUDE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR={dir_q}; claude auth status | Out-Null; $c = $LASTEXITCODE; if ($null -eq $prevClaudeConfigDir) {{ Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue }} else {{ $env:CLAUDE_CONFIG_DIR = $prevClaudeConfigDir }}; if ($c -eq 0) {{ echo Signed in }} else {{ Write-Error 'Sign-in failed' }} }}",
+                "& {{ $k = Read-Host 'Anthropic API key (type or paste, then press Enter)' -AsSecureString; $p = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($k)); if ([string]::IsNullOrEmpty($p)) {{ Write-Error 'API key is empty; sign-in cancelled'; return }}; Set-Content -NoNewline -LiteralPath {key_path} -Value $p; $p = $null; $k = $null; $prevClaudeConfigDir = $env:CLAUDE_CONFIG_DIR; $prevClaudeSecureDir = $env:CLAUDE_SECURESTORAGE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR={dir_q}; $env:CLAUDE_SECURESTORAGE_CONFIG_DIR={dir_q}; claude auth status | Out-Null; $c = $LASTEXITCODE; if ($null -eq $prevClaudeConfigDir) {{ Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue }} else {{ $env:CLAUDE_CONFIG_DIR = $prevClaudeConfigDir }}; if ($null -eq $prevClaudeSecureDir) {{ Remove-Item Env:CLAUDE_SECURESTORAGE_CONFIG_DIR -ErrorAction SilentlyContinue }} else {{ $env:CLAUDE_SECURESTORAGE_CONFIG_DIR = $prevClaudeSecureDir }}; if ($c -eq 0) {{ echo Signed in }} else {{ Write-Error 'Sign-in failed' }} }}",
                 dir_q = powershell_quote(&dir_str),
             ))
         }
@@ -1052,6 +1769,78 @@ fn probe(mut command: Command) -> Result<(bool, Vec<u8>), String> {
         }
     }
 }
+/// Like [`probe`], but keeps stderr too: some CLIs (cursor-agent on
+/// Windows/Linux in particular) report their sign-in state there, and
+/// the text answer is all the caller parses. Same drain-and-cap and
+/// deadline behaviour as `probe`.
+fn probe_combined(mut command: Command) -> Result<(bool, Vec<u8>), String> {
+    use std::{
+        io::Read,
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| "Agent CLI is unavailable on this host")?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("Agent status output unavailable")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("Agent status output unavailable")?;
+    let drain = |mut stream: std::process::ChildStdout| {
+        let mut bytes = Vec::new();
+        let mut chunk = [0; 4096];
+        while let Ok(n) = stream.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            if bytes.len() < 65536 {
+                bytes.extend_from_slice(&chunk[..n]);
+            }
+        }
+        bytes
+    };
+    let out_reader = std::thread::spawn(move || drain(stdout));
+    let err_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let mut stderr = stderr;
+        let mut chunk = [0; 4096];
+        while let Ok(n) = stderr.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            if bytes.len() < 65536 {
+                bytes.extend_from_slice(&chunk[..n]);
+            }
+        }
+        bytes
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut bytes = out_reader.join().unwrap_or_default();
+                let mut err = err_reader.join().unwrap_or_default();
+                bytes.push(b'\n');
+                bytes.append(&mut err);
+                return Ok((status.success(), bytes));
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(30)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Agent status check timed out or failed".into());
+            }
+        }
+    }
+}
+
 fn native_command(binding: &Binding, executable: &Path) -> Result<Command, String> {
     // npm installs agents as `.cmd` shims on Windows, which a bare name
     // misses. An app opened from the Finder has only the system folders on
@@ -1080,7 +1869,22 @@ pub fn status(binding: &Binding, executable: &Path) -> Result<&'static str, Stri
         "codex" => {
             command.args(["login", "status"]);
         }
-        _ => return Err("Native status unavailable".into()),
+        "cursor-agent" | "agent" => {
+            let who = identity(binding, executable)?;
+            return Ok(if who.signed_in {
+                "Signed in"
+            } else {
+                "Sign-in required"
+            });
+        }
+        provider => {
+            let who = generic_identity(binding, provider);
+            return Ok(if who.signed_in {
+                "Signed in"
+            } else {
+                "Sign-in required"
+            });
+        }
     }
     let (success, bytes) = probe(command)?;
     if !success {
@@ -1093,7 +1897,7 @@ pub fn status(binding: &Binding, executable: &Path) -> Result<&'static str, Stri
         let Selection::Profile(id) = binding.selection else {
             return Err("Account selection is unresolved".into());
         };
-        let expected = dunce::canonicalize(root().join(id.to_string())).map_err(io_error)?;
+        let expected = dunce::canonicalize(account_dir_of(id)).map_err(io_error)?;
         if value
             .get("configDirectory")
             .and_then(|v| v.as_str())
@@ -1136,6 +1940,23 @@ pub struct Identity {
     /// only — files are never opened — so a change means fresh credentials.
     /// None for the system login or when none of the files exist.
     pub credentials_changed_at: Option<u64>,
+    /// The provider can't be asked whether it's signed in.
+    pub unknown: bool,
+}
+
+/// Signed in or not for the providers whose login is a file: the file's
+/// presence, never its contents. The others can't be asked.
+fn generic_identity(binding: &Binding, provider: &str) -> Identity {
+    let file = match binding.selection {
+        Selection::Profile(id) => sign_in_file(provider, &account_dir_of(id)),
+        _ => system_sign_in_file(provider),
+    };
+    Identity {
+        signed_in: file.as_deref().is_some_and(non_empty_file),
+        unknown: file.is_none(),
+        credentials_changed_at: credentials_changed_at(binding),
+        ..Identity::default()
+    }
 }
 
 /// Newest sign-in file change (unix seconds) for a profile. Metadata only:
@@ -1145,24 +1966,30 @@ pub fn credentials_changed_at(binding: &Binding) -> Option<u64> {
     let Selection::Profile(id) = binding.selection else {
         return None;
     };
-    credentials_changed_at_in(&root(), &binding.provider, Some(id))
+    credentials_changed_at_dir(&binding.provider, &account_dir_of(id))
 }
 
+#[cfg(test)]
 pub(crate) fn credentials_changed_at_in(
     store_root: &Path,
     provider: &str,
     target: Option<Uuid>,
 ) -> Option<u64> {
-    let id = target?;
-    let names: &[&str] = match provider {
-        "claude" => &["api-key", ".credentials.json", ".claude.json"],
-        "codex" => &["auth.json"],
-        _ => return None,
+    credentials_changed_at_dir(provider, &store_root.join(target?.to_string()))
+}
+
+fn credentials_changed_at_dir(provider: &str, dir: &Path) -> Option<u64> {
+    let names: Vec<PathBuf> = match provider {
+        "claude" => ["api-key", ".credentials.json", ".claude.json"]
+            .iter()
+            .map(|n| dir.join(n))
+            .collect(),
+        "codex" => vec![dir.join("auth.json")],
+        other => vec![sign_in_file(other, dir)?],
     };
-    let dir = store_root.join(id.to_string());
     names
         .iter()
-        .filter_map(|name| fs::metadata(dir.join(name)).ok())
+        .filter_map(|path| fs::metadata(path).ok())
         .filter(|meta| meta.is_file())
         .filter_map(|meta| meta.modified().ok())
         .filter_map(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
@@ -1185,6 +2012,7 @@ pub fn identity(binding: &Binding, executable: &Path) -> Result<Identity, String
                     plan: None,
                     kind: Some(CredentialKind::ApiKey),
                     credentials_changed_at: credentials_changed_at(binding),
+                    unknown: false,
                 });
             }
             let mut command = native_command(binding, executable)?;
@@ -1217,6 +2045,7 @@ pub fn identity(binding: &Binding, executable: &Path) -> Result<Identity, String
                 plan: text("subscriptionType").or_else(|| text("planTier")),
                 kind,
                 credentials_changed_at: credentials_changed_at(binding),
+                unknown: false,
             })
         }
         "codex" => {
@@ -1237,6 +2066,34 @@ pub fn identity(binding: &Binding, executable: &Path) -> Result<Identity, String
                 credentials_changed_at: credentials_changed_at(binding),
                 ..claims
             })
+        }
+        "cursor-agent" | "agent" => {
+            // Cursor keeps its tokens in the OS credential store, not in
+            // a file the identity check could stat, so ask the CLI
+            // itself (in the account's environment) whether it is
+            // signed in, like the reference provider probe does.
+            let mut command = native_command(binding, executable)?;
+            command.args(["status"]);
+            let (success, bytes) = probe_combined(command)?;
+            let (signed_in, email, unknown) = crate::provider_accounts::parse_cursor_status(
+                &String::from_utf8_lossy(&bytes),
+                success,
+            );
+            let kind = match binding.selection {
+                Selection::Profile(id) => Some(profile_kind_for_status(id)),
+                _ => None,
+            };
+            Ok(Identity {
+                signed_in,
+                email,
+                kind,
+                credentials_changed_at: credentials_changed_at(binding),
+                unknown,
+                ..Identity::default()
+            })
+        }
+        provider if crate::provider_accounts::supported(provider) => {
+            Ok(generic_identity(binding, provider))
         }
         _ => Err("Native status unavailable".into()),
     }
@@ -1271,6 +2128,7 @@ fn codex_claims(auth: &[u8]) -> Option<Identity> {
         // The claims alone don't say which profile was read; the caller
         // fills this in from the binding it probed.
         credentials_changed_at: None,
+        unknown: false,
     })
 }
 
@@ -1281,21 +2139,124 @@ pub fn login(id: Uuid) -> Result<i32, String> {
         .iter()
         .find(|p| p.id == id)
         .ok_or("Account no longer exists")?;
+    let sign_in =
+        crate::provider_accounts::sign_in(&profile.provider).ok_or("Native sign-in unavailable")?;
+    run(id, sign_in.args.iter().map(|a| a.to_string()).collect())
+}
+
+/// Run an account's CLI with `args` in its environment: what its terminal
+/// command (`claude-work`) does. Returns the CLI's exit code.
+pub fn run(id: Uuid, args: Vec<String>) -> Result<i32, String> {
+    let registry = Registry::load()?;
+    let profile = registry
+        .profiles
+        .iter()
+        .find(|p| p.id == id)
+        .ok_or("Account no longer exists")?;
     let binding = registry.resolve(&profile.provider, None, &Selection::Profile(id))?;
-    let mut command = native_command(&binding, Path::new(&profile.provider))?;
-    match profile.provider.as_str() {
-        "claude" => {
-            command.args(["auth", "login"]);
-        }
-        "codex" => {
-            command.arg("login");
-        }
-        _ => return Err("Native sign-in unavailable".into()),
+    let program = profile
+        .config
+        .binary_path
+        .clone()
+        .unwrap_or_else(|| crate::provider_accounts::cli(&profile.provider).to_string());
+    let mut command = native_command(&binding, Path::new(&program))?;
+    command.args(args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let error = command.exec();
+        Err(format!("Could not start {program}: {error}"))
     }
+    #[cfg(not(unix))]
     command
         .status()
         .map(|s| s.code().unwrap_or(1))
-        .map_err(|_| "Could not start native sign-in".into())
+        .map_err(|_| format!("Could not start {program}"))
+}
+
+/// Bring the accounts' terminal commands up to date. Best effort: a
+/// failure leaves the commands as they were and never fails a change.
+pub fn refresh_commands() {
+    if let Ok(registry) = Registry::load() {
+        refresh_commands_for(&registry);
+    }
+}
+
+fn refresh_commands_for(registry: &Registry) {
+    #[cfg(not(target_family = "wasm"))]
+    if let Ok(helper) = crate::agent_sessions::helper_executable() {
+        let bin = dragent_paths::organisation_dir().join("bin");
+        if let Err(error) = sync_commands(registry, &bin, &helper) {
+            log::warn!("Provider account commands: {error}");
+        }
+    }
+    #[cfg(target_family = "wasm")]
+    let _ = registry;
+}
+
+/// First line of every terminal command Dragent writes for an account, so
+/// only those are ever replaced or removed.
+const COMMAND_MARK: &str = "dragent-provider-account";
+
+/// Write each enabled extra account's terminal command (`claude-work`)
+/// into the folder Dragent terminals put on PATH, and remove the ones of
+/// accounts that are gone, off or renamed. Each runs the app's helper,
+/// which applies the account's environment: no secret is in the file.
+pub fn sync_commands(registry: &Registry, bin: &Path, helper: &Path) -> Result<(), String> {
+    fs::create_dir_all(bin).map_err(io_error)?;
+    let mut wanted: BTreeMap<String, String> = BTreeMap::new();
+    for profile in registry.profiles.iter().filter(|p| p.enabled) {
+        let command = profile.command();
+        if crate::provider_accounts::validate_command(&command, &[]).is_err() {
+            continue;
+        }
+        let helper = helper.to_string_lossy();
+        let (file, body) = if cfg!(windows) {
+            (
+                format!("{command}.cmd"),
+                format!("@echo off\r\nrem {COMMAND_MARK}\r\n\"{helper}\" --dragent-account-run {} %*\r\n", profile.id),
+            )
+        } else {
+            (
+                command,
+                format!(
+                    "#!/bin/sh\n# {COMMAND_MARK}\nexec {} --dragent-account-run {} \"$@\"\n",
+                    posix_quote(&helper),
+                    profile.id
+                ),
+            )
+        };
+        wanted.insert(file, body);
+    }
+    for entry in fs::read_dir(bin).map_err(io_error)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if wanted.contains_key(&name) {
+            continue;
+        }
+        let ours = fs::read_to_string(entry.path())
+            .is_ok_and(|body| body.lines().take(2).any(|l| l.contains(COMMAND_MARK)));
+        if ours {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    for (file, body) in wanted {
+        let path = bin.join(&file);
+        if path.exists() {
+            let ours = fs::read_to_string(&path)
+                .is_ok_and(|b| b.lines().take(2).any(|l| l.contains(COMMAND_MARK)));
+            // Never replace a program Dragent didn't write.
+            if !ours || fs::read_to_string(&path).is_ok_and(|b| b == body) {
+                continue;
+            }
+        }
+        fs::write(&path, body).map_err(io_error)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(io_error)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1377,7 +2338,7 @@ mod credential_tests {
         .unwrap();
         assert_eq!(
             claude,
-            "CLAUDE_CONFIG_DIR='/tmp/profiles/abc' claude auth login"
+            "CLAUDE_CONFIG_DIR='/tmp/profiles/abc' CLAUDE_SECURESTORAGE_CONFIG_DIR='/tmp/profiles/abc' claude auth login"
         );
         let codex = sign_in_command_for_profile(
             "codex",
@@ -1396,7 +2357,7 @@ mod credential_tests {
         .unwrap();
         assert_eq!(
             claude_ps,
-            "$prevClaudeConfigDir = $env:CLAUDE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR='C:\\p\\abc'; claude auth login; if ($null -eq $prevClaudeConfigDir) { Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue } else { $env:CLAUDE_CONFIG_DIR = $prevClaudeConfigDir }"
+            "$prevClaudeConfigDir = $env:CLAUDE_CONFIG_DIR; $prevClaudeSecureDir = $env:CLAUDE_SECURESTORAGE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR='C:\\p\\abc'; $env:CLAUDE_SECURESTORAGE_CONFIG_DIR='C:\\p\\abc'; claude auth login; if ($null -eq $prevClaudeConfigDir) { Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue } else { $env:CLAUDE_CONFIG_DIR = $prevClaudeConfigDir }; if ($null -eq $prevClaudeSecureDir) { Remove-Item Env:CLAUDE_SECURESTORAGE_CONFIG_DIR -ErrorAction SilentlyContinue } else { $env:CLAUDE_SECURESTORAGE_CONFIG_DIR = $prevClaudeSecureDir }"
         );
         let codex_ps = sign_in_command_for_profile(
             "codex",
@@ -1532,7 +2493,7 @@ mod credential_tests {
         // The env var is saved first and restored after, never deleted
         // when the person already had a value.
         assert!(claude.contains(
-            "$prevClaudeConfigDir = $env:CLAUDE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR='C:\\p\\abc'"
+            "$prevClaudeConfigDir = $env:CLAUDE_CONFIG_DIR; $prevClaudeSecureDir = $env:CLAUDE_SECURESTORAGE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR='C:\\p\\abc'; $env:CLAUDE_SECURESTORAGE_CONFIG_DIR='C:\\p\\abc'"
         ));
         assert!(claude.contains("Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue"));
         assert!(claude.contains("} else { $env:CLAUDE_CONFIG_DIR = $prevClaudeConfigDir }"));
@@ -1680,6 +2641,7 @@ mod credential_tests {
             label: "keys".into(),
             machine_id: registry.machine_id.unwrap(),
             kind: CredentialKind::ApiKey,
+            ..Profile::default()
         };
         let subscription = Profile {
             id: Uuid::new_v4(),
@@ -1687,6 +2649,7 @@ mod credential_tests {
             label: "sub".into(),
             machine_id: registry.machine_id.unwrap(),
             kind: CredentialKind::Subscription,
+            ..Profile::default()
         };
         registry.profiles.push(api_key.clone());
         registry.profiles.push(subscription.clone());
@@ -1884,6 +2847,411 @@ mod credential_tests {
     }
 
     #[test]
+    fn claude_account_env_always_names_its_own_secure_storage() {
+        let label = format!("Secure {}", Uuid::new_v4());
+        let profile =
+            Registry::update(|r| r.add("claude", &label, CredentialKind::Subscription)).unwrap();
+        let binding = Registry::load()
+            .unwrap()
+            .resolve("claude", None, &Selection::Profile(profile.id))
+            .unwrap();
+        let env = launch_env(&binding);
+        let _ = Registry::update(|r| r.remove(profile.id));
+        let env = env.unwrap();
+        let value = |key: &str| {
+            env.set
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
+        let config = value("CLAUDE_CONFIG_DIR").expect("config dir");
+        assert_eq!(
+            value("CLAUDE_SECURESTORAGE_CONFIG_DIR").as_deref(),
+            Some(config.as_str())
+        );
+        // Remote launches carry it too.
+        assert!(posix_prefix(&env).contains("CLAUDE_SECURESTORAGE_CONFIG_DIR="));
+        // And every Claude sign-in command.
+        let dir = Path::new("/tmp/p");
+        for kind in [CredentialKind::Subscription, CredentialKind::ApiKey] {
+            for shell in [ShellKind::Posix, ShellKind::PowerShell] {
+                let command = sign_in_command_for_profile("claude", kind, dir, shell).unwrap();
+                assert!(
+                    command.contains("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
+                    "{kind:?} {shell:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn old_accounts_migrate_keeping_folders_names_and_defaults() {
+        let raw = serde_json::json!({
+            "machine_id": "11111111-1111-1111-1111-111111111111",
+            "profiles": [
+                {"id": "22222222-2222-2222-2222-222222222222", "provider": "claude", "label": "Work", "machine_id": "11111111-1111-1111-1111-111111111111"},
+                {"id": "33333333-3333-3333-3333-333333333333", "provider": "codex", "label": "Work", "machine_id": "11111111-1111-1111-1111-111111111111", "kind": "api_key"},
+                {"id": "44444444-4444-4444-4444-444444444444", "provider": "claude", "label": "!!!", "machine_id": "11111111-1111-1111-1111-111111111111"},
+                {"id": "55555555-5555-5555-5555-555555555555", "provider": "claude", "label": "work!", "machine_id": "11111111-1111-1111-1111-111111111111"}
+            ],
+            "defaults": {"claude": {"kind": "profile", "id": "22222222-2222-2222-2222-222222222222"}},
+            "projects": {}
+        });
+        let registry = serde_json::from_value::<Registry>(raw).unwrap().migrated();
+        let ids: Vec<&str> = registry
+            .profiles
+            .iter()
+            .map(|p| p.instance_id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "claude_work",
+                "codex_work",
+                "claude_account",
+                "claude_work_2"
+            ]
+        );
+        // Folders are keyed by the unchanged UUID; names, kind and the
+        // default choice are kept; every account starts switched on.
+        assert_eq!(
+            registry.profiles[0].id.to_string(),
+            "22222222-2222-2222-2222-222222222222"
+        );
+        assert_eq!(registry.profiles[0].label, "Work");
+        assert_eq!(registry.profiles[1].kind, CredentialKind::ApiKey);
+        assert!(registry.profiles.iter().all(|p| p.enabled));
+        assert_eq!(
+            registry.defaults.get("claude"),
+            Some(&Selection::Profile(
+                "22222222-2222-2222-2222-222222222222".parse().unwrap()
+            ))
+        );
+        assert_eq!(
+            account_dir(&registry.profiles[0]),
+            root().join("22222222-2222-2222-2222-222222222222")
+        );
+        // Same answer every load, and a saved one is kept.
+        let again = serde_json::from_value::<Registry>(serde_json::to_value(&registry).unwrap())
+            .unwrap()
+            .migrated();
+        assert_eq!(again.profiles[3].instance_id, "claude_work_2");
+        assert_eq!(registry.profiles[0].command(), "claude-work");
+    }
+
+    #[test]
+    fn account_env_names_its_own_folders_and_variables() {
+        let home = std::env::temp_dir().join(format!("dragent-env-{}", Uuid::new_v4()));
+        let custom = home.join("claude-work");
+        fs::create_dir_all(&custom).unwrap();
+        let secure = home.join("secure");
+        let (claude, cursor) = Registry::update(|r| {
+            let claude = r.create(
+                "claude",
+                "Env",
+                &format!("claude_env_{}", Uuid::new_v4().simple()),
+                Some("blue".into()),
+                AccountConfig {
+                    dir: Some(custom.to_string_lossy().into_owned()),
+                    secure_storage_dir: Some(secure.to_string_lossy().into_owned()),
+                    ..AccountConfig::default()
+                },
+                CredentialKind::Subscription,
+            )?;
+            r.update_profile(
+                claude.id,
+                AccountPatch {
+                    environment: Some(vec![
+                        EnvVar {
+                            name: "PLAIN".into(),
+                            value: Some("one".into()),
+                            sensitive: false,
+                        },
+                        EnvVar {
+                            name: "TOKEN".into(),
+                            value: Some("secret".into()),
+                            sensitive: true,
+                        },
+                    ]),
+                    ..AccountPatch::default()
+                },
+            )?;
+            // A redacted edit keeps the stored secret.
+            r.update_profile(
+                claude.id,
+                AccountPatch {
+                    environment: Some(vec![
+                        EnvVar {
+                            name: "PLAIN".into(),
+                            value: Some("two".into()),
+                            sensitive: false,
+                        },
+                        EnvVar {
+                            name: "TOKEN".into(),
+                            value: None,
+                            sensitive: true,
+                        },
+                    ]),
+                    ..AccountPatch::default()
+                },
+            )?;
+            let cursor = r.create(
+                "cursor-agent",
+                "Env",
+                &format!("cursor_env_{}", Uuid::new_v4().simple()),
+                None,
+                AccountConfig::default(),
+                CredentialKind::Subscription,
+            )?;
+            Ok((claude, cursor))
+        })
+        .unwrap();
+        let registry = Registry::load().unwrap();
+        let env_of = |p: &Profile| {
+            launch_env(
+                &registry
+                    .resolve(&p.provider, None, &Selection::Profile(p.id))
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let value = |env: &LaunchEnv, key: &str| {
+            env.set
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        };
+        let env = env_of(&claude);
+        let canonical = dunce::canonicalize(&custom)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            value(&env, "CLAUDE_CONFIG_DIR").as_deref(),
+            Some(canonical.as_str())
+        );
+        assert_eq!(
+            value(&env, "CLAUDE_SECURESTORAGE_CONFIG_DIR").as_deref(),
+            Some(secure.to_string_lossy().as_ref())
+        );
+        assert_eq!(value(&env, "PLAIN").as_deref(), Some("two"));
+        assert_eq!(value(&env, "TOKEN").as_deref(), Some("secret"));
+        assert!(env.unset.contains(&"ANTHROPIC_API_KEY".to_string()));
+        // Viewers never get the secret back.
+        let stored = registry
+            .profiles
+            .iter()
+            .find(|p| p.id == claude.id)
+            .unwrap();
+        assert!(stored
+            .environment
+            .iter()
+            .find(|v| v.name == "TOKEN")
+            .unwrap()
+            .redacted()
+            .value
+            .is_none());
+        assert!(!format!("{:?}", stored.environment).contains("secret"));
+        // Cursor: a private home with file-based credentials, and the
+        // machine's Cursor key never inherited.
+        let env = env_of(&cursor);
+        let home_dir = value(&env, "HOME").unwrap();
+        assert!(home_dir.ends_with(&cursor.id.to_string()));
+        assert_eq!(
+            value(&env, "AGENT_CLI_CREDENTIAL_STORE").as_deref(),
+            Some("file")
+        );
+        assert!(value(&env, "CURSOR_CONFIG_DIR")
+            .unwrap()
+            .starts_with(&home_dir));
+        assert!(env.unset.contains(&"CURSOR_API_KEY".to_string()));
+        // A turned-off account refuses to launch.
+        Registry::update(|r| {
+            r.update_profile(
+                cursor.id,
+                AccountPatch {
+                    enabled: Some(false),
+                    ..AccountPatch::default()
+                },
+            )
+        })
+        .unwrap();
+        assert!(Registry::load()
+            .unwrap()
+            .resolve("cursor-agent", None, &Selection::Profile(cursor.id))
+            .is_err());
+        let _ = Registry::update(|r| {
+            r.remove(claude.id)?;
+            r.remove(cursor.id)
+        });
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn create_checks_ids_and_terminal_commands() {
+        let mut registry = Registry {
+            machine_id: Some(Uuid::new_v4()),
+            ..Registry::default()
+        };
+        let work = registry
+            .create(
+                "claude",
+                "Work",
+                "claude_work",
+                None,
+                AccountConfig::default(),
+                CredentialKind::Subscription,
+            )
+            .unwrap();
+        assert_eq!(work.command(), "claude-work");
+        // The same ID, a default account's ID, or a bad one are refused.
+        for (id, error) in [
+            (
+                "claude_work",
+                "The ID 'claude_work' is already used by another account.",
+            ),
+            (
+                "codex",
+                "The ID 'codex' is already used by another account.",
+            ),
+            ("9lives", crate::provider_accounts::ID_INVALID),
+        ] {
+            let result = registry.create(
+                "claude",
+                "Other",
+                id,
+                None,
+                AccountConfig::default(),
+                CredentialKind::Subscription,
+            );
+            assert_eq!(result.unwrap_err(), error);
+        }
+        // A command override can't take another account's command.
+        let other = registry
+            .create(
+                "claude",
+                "Other",
+                "claude_other",
+                None,
+                AccountConfig::default(),
+                CredentialKind::Subscription,
+            )
+            .unwrap();
+        let clash = AccountPatch {
+            config: Some(AccountConfig {
+                cli_alias: Some("claude-work".into()),
+                ..AccountConfig::default()
+            }),
+            ..AccountPatch::default()
+        };
+        assert_eq!(
+            registry.update_profile(other.id, clash).unwrap_err(),
+            crate::provider_accounts::COMMAND_TAKEN
+        );
+        let codex_cli = AccountPatch {
+            config: Some(AccountConfig {
+                cli_alias: Some("codex".into()),
+                ..AccountConfig::default()
+            }),
+            ..AccountPatch::default()
+        };
+        assert!(registry.update_profile(other.id, codex_cli).is_err());
+        let fine = AccountPatch {
+            config: Some(AccountConfig {
+                cli_alias: Some("cw".into()),
+                ..AccountConfig::default()
+            }),
+            ..AccountPatch::default()
+        };
+        registry.update_profile(other.id, fine).unwrap();
+        // Relative folders are refused.
+        let relative = AccountPatch {
+            config: Some(AccountConfig {
+                dir: Some("work".into()),
+                ..AccountConfig::default()
+            }),
+            ..AccountPatch::default()
+        };
+        assert!(registry.update_profile(other.id, relative).is_err());
+        // The default account's name, accent and switch.
+        registry
+            .update_system(
+                "claude",
+                AccountPatch {
+                    label: Some("Mine".into()),
+                    enabled: Some(false),
+                    ..AccountPatch::default()
+                },
+            )
+            .unwrap();
+        assert!(!registry.enabled("claude", &Selection::System));
+        registry.reset_system("claude");
+        assert!(registry.enabled("claude", &Selection::System));
+        assert_eq!(
+            registry
+                .system
+                .get("claude")
+                .and_then(|s| s.label.clone())
+                .as_deref(),
+            Some("Mine")
+        );
+        for (id, _) in [(work.id, ()), (other.id, ())] {
+            let _ = fs::remove_dir_all(root().join(id.to_string()));
+        }
+    }
+
+    #[test]
+    fn terminal_commands_are_written_and_only_ours_removed() {
+        let base = std::env::temp_dir().join(format!("dragent-cmds-{}", Uuid::new_v4()));
+        let bin = base.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(
+            bin.join("claude-old"),
+            "#!/bin/sh\n# dragent-provider-account\n",
+        )
+        .unwrap();
+        fs::write(bin.join("dragent"), "#!/bin/sh\nexec app\n").unwrap();
+        let mut registry = Registry {
+            machine_id: Some(Uuid::new_v4()),
+            ..Registry::default()
+        };
+        registry.profiles.push(Profile {
+            id: Uuid::new_v4(),
+            provider: "claude".into(),
+            label: "Work".into(),
+            instance_id: "claude_work".into(),
+            ..Profile::default()
+        });
+        registry.profiles.push(Profile {
+            id: Uuid::new_v4(),
+            provider: "codex".into(),
+            label: "Off".into(),
+            instance_id: "codex_off".into(),
+            enabled: false,
+            ..Profile::default()
+        });
+        sync_commands(&registry, &bin, Path::new("/opt/Dragent helper")).unwrap();
+        let file = if cfg!(windows) {
+            "claude-work.cmd"
+        } else {
+            "claude-work"
+        };
+        let body = fs::read_to_string(bin.join(file)).unwrap();
+        assert!(body.contains("--dragent-account-run"));
+        assert!(body.contains(&registry.profiles[0].id.to_string()));
+        assert!(!bin.join("claude-old").exists(), "stale command removed");
+        assert!(
+            !bin.join("codex-off").exists(),
+            "turned-off account has no command"
+        );
+        assert!(
+            bin.join("dragent").exists(),
+            "never removes what it didn't write"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn rename_refuses_a_name_another_account_already_uses() {
         let mut registry = Registry {
             machine_id: Some(Uuid::new_v4()),
@@ -1896,6 +3264,7 @@ mod credential_tests {
             label: label.into(),
             machine_id: machine,
             kind: CredentialKind::Subscription,
+            ..Profile::default()
         };
         let work = named("claude", "Work");
         let play = named("claude", "Play");

@@ -279,7 +279,7 @@ pub fn render_overlay(
         Some(ms) => format!("input {ms:.1}ms key→frame"),
         None => "input …".to_string(),
     };
-    let size = crate::theme::text_size(11.0);
+    let size = crate::theme::type_scale::small();
     let col = Flex::column()
         .with_child(
             Text::new(frame_line, ui_font, size)

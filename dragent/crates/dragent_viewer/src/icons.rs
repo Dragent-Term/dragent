@@ -40,6 +40,9 @@ pub enum AppIcon {
     ArrowDown,
     Folder,
     FolderOpen,
+    /// The machine's own file manager (Finder / File Explorer / Files),
+    /// drawn in its real colours; the folder glyph until it is found.
+    FileManager,
     GitBranch,
     ClaudeLogo,
     GeminiLogo,
@@ -69,6 +72,8 @@ pub enum AppIcon {
     User,
     Key,
     Server,
+    /// A mast sending signal: the status bar's port forwarding.
+    RadioTower,
     /// Language-server health and management.
     Bolt,
     Palette,
@@ -85,6 +90,9 @@ pub enum AppIcon {
     Restore,
     PanelMaximize,
     PanelRestore,
+    /// Top panel with a down chevron: the Environment card's show/hide
+    /// toggle on the creation screen.
+    PanelTopOpen,
     CaptionClose,
     /// Discard-changes / revert-file glyph — same curved-undo-arrow shape as
     /// VS Code's and Cursor's "Discard Changes" action in Source Control.
@@ -110,6 +118,13 @@ pub enum AppIcon {
     Plug,
     Download,
     Play,
+    /// Pin (outline) and pinned (filled): the sidebar pin affordance.
+    Pin,
+    PinFilled,
+    /// Stop (a plain square): ends a running dev server.
+    Square,
+    EyeOff,
+    ExternalLink,
     Home,
     Trash,
     CircleCheck,
@@ -164,7 +179,7 @@ impl AppIcon {
             AppIcon::ArrowUp => "icons/arrow-up.svg",
             AppIcon::ArrowDown => "icons/arrow-down.svg",
             AppIcon::Folder => "icons/folder.svg",
-            AppIcon::FolderOpen => "icons/folder-open.svg",
+            AppIcon::FolderOpen | AppIcon::FileManager => "icons/folder-open.svg",
             AppIcon::GitBranch => "icons/git-branch.svg",
             AppIcon::ClaudeLogo => "icons/claude-logo.svg",
             AppIcon::GeminiLogo => "icons/gemini-logo.svg",
@@ -188,11 +203,17 @@ impl AppIcon {
             AppIcon::User => "icons/user.svg",
             AppIcon::Key => "icons/key.svg",
             AppIcon::Server => "icons/server.svg",
+            AppIcon::RadioTower => "icons/radio-tower.svg",
             AppIcon::Activity => "icons/activity.svg",
             AppIcon::Ellipsis => "icons/ellipsis.svg",
             AppIcon::Plug => "icons/plug.svg",
             AppIcon::Download => "icons/download.svg",
             AppIcon::Play => "icons/play.svg",
+            AppIcon::Pin => "icons/pin.svg",
+            AppIcon::PinFilled => "icons/pin-filled.svg",
+            AppIcon::Square => "icons/square.svg",
+            AppIcon::EyeOff => "icons/eye-off.svg",
+            AppIcon::ExternalLink => "icons/external-link.svg",
             AppIcon::Home => "icons/house.svg",
             AppIcon::Trash => "icons/trash-2.svg",
             AppIcon::CircleCheck => "icons/circle-check.svg",
@@ -223,6 +244,7 @@ impl AppIcon {
             AppIcon::Restore => "icons/restore.svg",
             AppIcon::PanelMaximize => "icons/panel-maximize.svg",
             AppIcon::PanelRestore => "icons/panel-restore.svg",
+            AppIcon::PanelTopOpen => "icons/panel-top-open.svg",
             AppIcon::CaptionClose => "icons/caption-close.svg",
             AppIcon::Undo2 => "icons/undo-2.svg",
             AppIcon::Check => "icons/check.svg",
@@ -243,6 +265,21 @@ impl AppIcon {
 
 /// Renders a monochrome SVG icon at the given size.
 pub fn render_icon(icon: AppIcon, color: ColorU, size: f32) -> Box<dyn Element> {
+    if let AppIcon::FileManager = icon {
+        if let Some(path) = crate::system_icons::file_manager_icon_path() {
+            return ConstrainedBox::new(
+                warpui::elements::Image::new(
+                    warpui_core::assets::asset_cache::AssetSource::LocalFile { path },
+                    warpui_core::image_cache::CacheOption::BySize,
+                )
+                .contain()
+                .finish(),
+            )
+            .with_width(size)
+            .with_height(size)
+            .finish();
+        }
+    }
     ConstrainedBox::new(Icon::new(icon.path(), color).finish())
         .with_width(size)
         .with_height(size)

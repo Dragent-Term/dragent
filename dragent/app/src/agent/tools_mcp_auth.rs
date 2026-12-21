@@ -348,25 +348,22 @@ pub(crate) fn mcp_file_save(path: &std::path::Path, json: &str) -> Result<(), St
 // native-only, so on wasm these are unreachable no-ops kept only for type-checking.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn mcp_keychain_save(server_name: &str, json: &str) {
-    if let Ok(entry) = keyring::Entry::new(
+    if let Err(e) = dragent_host::secrets::set(
         dragent_paths::keychain_service(),
         &format!("mcp_token:{server_name}"),
+        json,
     ) {
-        if let Err(e) = entry.set_password(json) {
-            log::debug!("[mcp_auth] keychain save skipped for {server_name}: {e}");
-        }
+        log::debug!("[mcp_auth] keychain save skipped for {server_name}: {e}");
     }
 }
 
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn mcp_keychain_load(server_name: &str) -> Option<serde_json::Value> {
-    let json = keyring::Entry::new(
+    let json = dragent_host::secrets::get(
         dragent_paths::keychain_service(),
         &format!("mcp_token:{server_name}"),
     )
-    .ok()?
-    .get_password()
-    .ok()?;
+    .ok()??;
     serde_json::from_str(&json).ok()
 }
 
@@ -405,12 +402,10 @@ pub fn clear_mcp_token(server_name: &str) {
         let _ = std::fs::remove_file(path);
     }
     #[cfg(not(target_family = "wasm"))]
-    if let Ok(entry) = keyring::Entry::new(
+    let _ = dragent_host::secrets::delete(
         dragent_paths::keychain_service(),
         &format!("mcp_token:{server_name}"),
-    ) {
-        let _ = entry.delete_credential();
-    }
+    );
 }
 
 /// Load a previously stored MCP OAuth token.

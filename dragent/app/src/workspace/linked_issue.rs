@@ -50,7 +50,7 @@ impl WorkspaceView {
                 ))
                 .with_child(
                     ConstrainedBox::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(11.5))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::small())
                             .with_color(text)
                             .soft_wrap(false)
                             .with_clip(ClipConfig::ellipsis())
@@ -61,7 +61,7 @@ impl WorkspaceView {
                 );
             if more > 0 {
                 row = row.with_child(
-                    Text::new(format!("+{more}"), ui, crate::theme::text_size(11.0))
+                    Text::new(format!("+{more}"), ui, crate::theme::type_scale::small())
                         .with_color(theme.disabled_text())
                         .finish(),
                 );

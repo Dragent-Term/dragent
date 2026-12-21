@@ -46,6 +46,8 @@ pub enum Variant {
     Secondary,
     Destructive,
     Ghost,
+    /// Inline text action in the accent colour ("Where to find it").
+    Link,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,14 +77,24 @@ pub fn text(ui: FamilyId, value: impl Into<String>, size: f32, color: ColorU) ->
         .finish()
 }
 
-pub fn medium(ui: FamilyId, value: impl Into<String>, size: f32, color: ColorU) -> Box<dyn Element> {
+pub fn medium(
+    ui: FamilyId,
+    value: impl Into<String>,
+    size: f32,
+    color: ColorU,
+) -> Box<dyn Element> {
     Text::new(value.into(), ui, crate::theme::text_size(size))
         .with_color(color)
         .with_style(Properties::default().weight(Weight::Medium))
         .finish()
 }
 
-pub fn semibold(ui: FamilyId, value: impl Into<String>, size: f32, color: ColorU) -> Box<dyn Element> {
+pub fn semibold(
+    ui: FamilyId,
+    value: impl Into<String>,
+    size: f32,
+    color: ColorU,
+) -> Box<dyn Element> {
     Text::new(value.into(), ui, crate::theme::text_size(size))
         .with_color(color)
         .with_style(Properties::default().weight(Weight::Semibold))
@@ -139,28 +151,62 @@ pub fn button<A: warpui::Action + Clone>(
         let red = theme.ui_red();
         let (bg, fg, border) = match variant {
             Variant::Primary => (
-                if hovered { lighten(theme.accent, 16) } else { theme.accent },
-                theme.accent_text(),
+                if hovered {
+                    theme.solid_button_hover()
+                } else {
+                    theme.solid_button_background()
+                },
+                theme.solid_button_text(),
                 None,
             ),
             Variant::Secondary => (
-                if hovered { theme.surface_2() } else { theme.surface_1() },
+                theme.button_secondary_background(hovered),
                 theme.main_text(),
-                Some(if hovered { theme.border() } else { theme.outline() }),
+                None,
             ),
             Variant::Destructive => (
-                if hovered { alpha(red, 40) } else { alpha(red, 22) },
-                red,
-                Some(alpha(red, if hovered { 150 } else { 90 })),
+                if hovered { alpha(red, 230) } else { red },
+                theme.on_ui_red(),
+                None,
             ),
             Variant::Ghost => (
-                if hovered { theme.surface_2() } else { ColorU::transparent_black() },
-                if hovered { theme.main_text() } else { theme.sub_text() },
+                if hovered {
+                    theme.button_secondary_background(true)
+                } else {
+                    ColorU::transparent_black()
+                },
+                if hovered {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                },
+                None,
+            ),
+            Variant::Link => (
+                ColorU::transparent_black(),
+                if hovered {
+                    theme.main_text()
+                } else {
+                    theme.accent
+                },
                 None,
             ),
         };
-        let fg = if enabled { fg } else { alpha(fg, 110) };
-        let bg = if enabled { bg } else { alpha(bg, bg.a / 2) };
+        // Disabled dimming is one canonical 0.64 pass over the whole
+        // control (fill, label/icon ink, and border alike).
+        let fg = if enabled { fg } else { alpha(fg, 163) };
+        let bg = if enabled {
+            bg
+        } else {
+            alpha(bg, (bg.a as f32 * 0.64) as u8)
+        };
+        let border = border.map(|b| {
+            if enabled {
+                b
+            } else {
+                alpha(b, (b.a as f32 * 0.64) as u8)
+            }
+        });
         let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Min)
@@ -208,7 +254,7 @@ pub fn button<A: warpui::Action + Clone>(
 pub fn status_color(theme: &Theme, status: MachineStatus) -> ColorU {
     match status {
         MachineStatus::Connected => theme.ui_green(),
-        MachineStatus::Connecting => theme.accent,
+        MachineStatus::Connecting | MachineStatus::Reconnecting => theme.accent,
         MachineStatus::Error => theme.ui_red(),
         MachineStatus::Idle => theme.disabled_text(),
     }
@@ -239,12 +285,16 @@ pub fn status_dot(theme: &Theme, status: MachineStatus, size: f32) -> Box<dyn El
 /// A machine's identity: the server glyph on a rounded tile, with its
 /// connection status as a ringed dot on the bottom-right corner.
 pub fn machine_avatar(theme: &Theme, status: MachineStatus, size: f32) -> Box<dyn Element> {
-    let tile = icon_tile(theme, AppIcon::Server, size, None);
+    let tile = icon_tile(theme, AppIcon::Monitor, size, None);
     let dot_size = (size * 0.26).round().max(8.0);
     Stack::new()
         .with_child(tile)
         .with_positioned_child(
-            dot(status_color(theme, status), dot_size, Some(theme.background)),
+            dot(
+                status_color(theme, status),
+                dot_size,
+                Some(theme.background),
+            ),
             OffsetPositioning::offset_from_parent(
                 vec2f(3.0, 3.0),
                 ParentOffsetBounds::Unbounded,
@@ -257,12 +307,20 @@ pub fn machine_avatar(theme: &Theme, status: MachineStatus, size: f32) -> Box<dy
 
 /// Kept for compact places (menu rows): the avatar at small sizes.
 pub fn status_icon(theme: &Theme, status: MachineStatus, size: f32) -> Box<dyn Element> {
-    let glyph = sized(render_icon(AppIcon::Server, theme.sub_text(), size), size + 3.0, size + 3.0);
+    let glyph = sized(
+        render_icon(AppIcon::Monitor, theme.sub_text(), size),
+        size + 3.0,
+        size + 3.0,
+    );
     let dot_size = (size * 0.42).round().max(6.0);
     Stack::new()
         .with_child(glyph)
         .with_positioned_child(
-            dot(status_color(theme, status), dot_size, Some(theme.sidebar_menu_background())),
+            dot(
+                status_color(theme, status),
+                dot_size,
+                Some(theme.sidebar_menu_background()),
+            ),
             OffsetPositioning::offset_from_parent(
                 vec2f(1.0, 1.0),
                 ParentOffsetBounds::Unbounded,
@@ -275,18 +333,29 @@ pub fn status_icon(theme: &Theme, status: MachineStatus, size: f32) -> Box<dyn E
 
 /// An icon on a rounded square tile. `accent` tints the tile with the
 /// brand colour (dialog headers); otherwise it is a quiet surface tile.
-pub fn icon_tile(theme: &Theme, icon: AppIcon, size: f32, accent: Option<bool>) -> Box<dyn Element> {
+pub fn icon_tile(
+    theme: &Theme,
+    icon: AppIcon,
+    size: f32,
+    accent: Option<bool>,
+) -> Box<dyn Element> {
     let accented = accent.unwrap_or(false);
     let (bg, fg, border) = if accented {
         (theme.accent_bg(), theme.accent, alpha(theme.accent, 70))
     } else {
         (theme.surface_2(), theme.sub_text(), theme.outline())
     };
-    Container::new(sized(render_icon(icon, fg, (size * 0.48).round()), size, size))
-        .with_background_color(bg)
-        .with_border(Border::all(1.0).with_border_color(border))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels((size * 0.28).round())))
-        .finish()
+    Container::new(sized(
+        render_icon(icon, fg, (size * 0.48).round()),
+        size,
+        size,
+    ))
+    .with_background_color(bg)
+    .with_border(Border::all(1.0).with_border_color(border))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+        (size * 0.28).round(),
+    )))
+    .finish()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,30 +384,28 @@ pub fn pill(theme: &Theme, ui: FamilyId, label: &str, tone: Tone) -> Box<dyn Ele
         Tone::Neutral => (theme.surface_2(), theme.outline()),
         _ => (alpha(color, 26), alpha(color, 60)),
     };
-    hug(
-        Container::new(
-            ConstrainedBox::new(
-                Align::new(
-                    Flex::row()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_main_axis_size(MainAxisSize::Min)
-                        .with_spacing(6.0)
-                        .with_child(dot(color, 6.0, None))
-                        .with_child(medium(ui, label, 11.5, color))
-                        .finish(),
-                )
-                .finish(),
+    hug(Container::new(
+        ConstrainedBox::new(
+            Align::new(
+                Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_main_axis_size(MainAxisSize::Min)
+                    .with_spacing(6.0)
+                    .with_child(dot(color, 6.0, None))
+                    .with_child(medium(ui, label, 11.5, color))
+                    .finish(),
             )
-            .with_height(22.0)
             .finish(),
         )
-        .with_background_color(bg)
-        .with_border(Border::all(1.0).with_border_color(border))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(11.0)))
-        .with_padding_left(8.0)
-        .with_padding_right(9.0)
+        .with_height(22.0)
         .finish(),
     )
+    .with_background_color(bg)
+    .with_border(Border::all(1.0).with_border_color(border))
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(11.0)))
+    .with_padding_left(8.0)
+    .with_padding_right(9.0)
+    .finish())
 }
 
 /// A bordered card, matching Dragent's border-only settings cards.
@@ -447,6 +514,44 @@ pub fn tab<A: warpui::Action + Clone>(
     active: bool,
     action: A,
 ) -> Box<dyn Element> {
+    tab_sized(
+        theme, ui, view_id, hover, icon, label, count, active, action, false,
+    )
+}
+
+/// [`tab`] with tighter padding, gaps and icon so six of them share one row.
+pub fn tab_compact<A: warpui::Action + Clone>(
+    theme: &Theme,
+    ui: FamilyId,
+    view_id: EntityId,
+    hover: MouseStateHandle,
+    icon: AppIcon,
+    label: &str,
+    active: bool,
+    action: A,
+) -> Box<dyn Element> {
+    tab_sized(
+        theme, ui, view_id, hover, icon, label, None, active, action, true,
+    )
+}
+
+fn tab_sized<A: warpui::Action + Clone>(
+    theme: &Theme,
+    ui: FamilyId,
+    view_id: EntityId,
+    hover: MouseStateHandle,
+    icon: AppIcon,
+    label: &str,
+    count: Option<usize>,
+    active: bool,
+    action: A,
+    compact: bool,
+) -> Box<dyn Element> {
+    let (gap, icon_size, pad, font) = if compact {
+        (4.0, 12.0, 3.0, 12.0)
+    } else {
+        (7.0, 14.0, 12.0, 13.0)
+    };
     let theme = *theme;
     let label = label.to_string();
     Hoverable::new(hover, move |state| {
@@ -458,9 +563,13 @@ pub fn tab<A: warpui::Action + Clone>(
         let mut content = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Min)
-            .with_spacing(7.0)
-            .with_child(render_icon(icon, if active { theme.accent } else { color }, 14.0))
-            .with_child(medium(ui, label.clone(), 13.0, color));
+            .with_spacing(gap)
+            .with_child(render_icon(
+                icon,
+                if active { theme.accent } else { color },
+                icon_size,
+            ))
+            .with_child(medium(ui, label.clone(), font, color));
         if let Some(count) = count.filter(|n| *n > 0) {
             content = content.with_child(
                 Container::new(medium(ui, count.to_string(), 11.0, theme.sub_text()))
@@ -474,8 +583,8 @@ pub fn tab<A: warpui::Action + Clone>(
             );
         }
         Container::new(content.finish())
-            .with_padding_left(12.0)
-            .with_padding_right(12.0)
+            .with_padding_left(pad)
+            .with_padding_right(pad)
             .with_padding_top(10.0)
             .with_padding_bottom(10.0)
             .with_border(Border::bottom(2.0).with_border_color(if active {
@@ -610,7 +719,15 @@ pub fn switch<A: warpui::Action + Clone>(
 ) -> Box<dyn Element> {
     let theme = *theme;
     Hoverable::new(hover, move |_| {
-        let knob = dot(if on { theme.accent_text() } else { theme.main_text() }, 14.0, None);
+        let knob = dot(
+            if on {
+                theme.accent_text()
+            } else {
+                theme.main_text()
+            },
+            14.0,
+            None,
+        );
         let track = if on {
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -664,7 +781,13 @@ pub fn segmented<A: warpui::Action + Clone>(
     }
     for segment in segments {
         let theme_c = *theme;
-        let Segment { hover, icon, label, selected, action } = segment;
+        let Segment {
+            hover,
+            icon,
+            label,
+            selected,
+            action,
+        } = segment;
         let item = Hoverable::new(hover, move |state| {
             let color = if selected || state.is_hovered() {
                 theme_c.main_text()
@@ -703,7 +826,11 @@ pub fn segmented<A: warpui::Action + Clone>(
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, action.clone()))
         .finish();
-        row = row.with_child(if fill { Expanded::new(1.0, item).finish() } else { item });
+        row = row.with_child(if fill {
+            Expanded::new(1.0, item).finish()
+        } else {
+            item
+        });
     }
     let control = Container::new(row.finish())
         .with_background_color(theme.surface_1())
@@ -965,7 +1092,7 @@ pub fn dialog<A: warpui::Action + Clone>(
         .with_border(Border::all(1.0).with_border_color(theme.border()))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(RADIUS_DIALOG)))
         .with_drop_shadow(DropShadow {
-            color: ColorU::new(0, 0, 0, 110),
+            color: theme.shadow(110),
             offset: vec2f(0.0, 18.0),
             blur_radius: 36.0,
             spread_radius: 0.0,
@@ -976,7 +1103,7 @@ pub fn dialog<A: warpui::Action + Clone>(
         .finish();
     // The margin bounds the panel's height to the window, less a gap.
     let scrim = Container::new(Align::new(panel).finish())
-        .with_background_color(ColorU::new(0, 0, 0, 160))
+        .with_background_color(theme.scrim(160))
         .with_padding_top(DIALOG_MARGIN)
         .with_padding_bottom(DIALOG_MARGIN)
         .finish();
@@ -992,7 +1119,10 @@ pub fn dialog<A: warpui::Action + Clone>(
 
 /// A dialog footer: an optional left-side control, then right-aligned
 /// actions with the primary one last.
-pub fn dialog_footer(left: Option<Box<dyn Element>>, actions: Vec<Box<dyn Element>>) -> Box<dyn Element> {
+pub fn dialog_footer(
+    left: Option<Box<dyn Element>>,
+    actions: Vec<Box<dyn Element>>,
+) -> Box<dyn Element> {
     let mut right = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_main_axis_size(MainAxisSize::Min)
@@ -1022,7 +1152,7 @@ pub fn menu_panel(theme: &Theme, rows: Vec<Box<dyn Element>>, width: f32) -> Box
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
         .with_uniform_padding(5.0)
         .with_drop_shadow(DropShadow {
-            color: ColorU::new(0, 0, 0, 90),
+            color: theme.shadow(90),
             offset: vec2f(0.0, 10.0),
             blur_radius: 24.0,
             spread_radius: 0.0,
@@ -1077,7 +1207,11 @@ pub fn menu_row<A: warpui::Action + Clone>(
         if let Some(leading) = leading.take() {
             row = row.with_child(sized(leading, 18.0, 18.0));
         }
-        let color = if destructive { theme.ui_red() } else { theme.main_text() };
+        let color = if destructive {
+            theme.ui_red()
+        } else {
+            theme.main_text()
+        };
         let mut labels = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_spacing(2.0)
@@ -1108,7 +1242,11 @@ pub fn menu_row<A: warpui::Action + Clone>(
 }
 
 /// Anchor `menu` under the bottom-right (or bottom-left) corner of `anchor`.
-pub fn with_menu(anchor: Box<dyn Element>, menu: Option<Box<dyn Element>>, align_right: bool) -> Box<dyn Element> {
+pub fn with_menu(
+    anchor: Box<dyn Element>,
+    menu: Option<Box<dyn Element>>,
+    align_right: bool,
+) -> Box<dyn Element> {
     let Some(menu) = menu else {
         return anchor;
     };
@@ -1185,6 +1323,7 @@ pub fn status_pill(theme: &Theme, ui: FamilyId, status: MachineStatus) -> Box<dy
     match status {
         MachineStatus::Connected => pill(theme, ui, "Connected", Tone::Success),
         MachineStatus::Connecting => pill(theme, ui, "Connecting", Tone::Info),
+        MachineStatus::Reconnecting => pill(theme, ui, "Reconnecting", Tone::Info),
         MachineStatus::Error => pill(theme, ui, "Unreachable", Tone::Error),
         MachineStatus::Idle => pill(theme, ui, "Not connected", Tone::Neutral),
     }
@@ -1248,9 +1387,11 @@ pub fn with_tooltip(
     }
     let styles = UiComponentStyles {
         font_family_id: Some(ui),
-        font_size: Some(crate::theme::text_size(11.5)),
+        font_size: Some(crate::theme::type_scale::small()),
         font_color: Some(theme.main_text()),
-        background: Some(warpui_core::elements::Fill::Solid(theme.sidebar_menu_background())),
+        background: Some(warpui_core::elements::Fill::Solid(
+            theme.sidebar_menu_background(),
+        )),
         border_color: Some(warpui_core::elements::Fill::Solid(theme.border())),
         border_width: Some(1.0),
         border_radius: Some(CornerRadius::with_all(Radius::Pixels(6.0))),
@@ -1281,6 +1422,7 @@ pub fn status_tooltip(machine: &str, status: MachineStatus) -> String {
     let state = match status {
         MachineStatus::Connected => "Connected",
         MachineStatus::Connecting => "Connecting…",
+        MachineStatus::Reconnecting => "Reconnecting…",
         MachineStatus::Error => "Unreachable",
         MachineStatus::Idle => "Not connected",
     };
@@ -1391,7 +1533,10 @@ mod dialog_tests {
         // Scrolling moves the body under the fixed title and footer.
         let [title_after, scrolled, footer_after] = layout(2_000.0, 500.0);
         assert_eq!((title_after, footer_after), (title, footer));
-        assert!((body.min_y() - scrolled.min_y() - 500.0).abs() < 0.5, "{body:?} -> {scrolled:?}");
+        assert!(
+            (body.min_y() - scrolled.min_y() - 500.0).abs() < 0.5,
+            "{body:?} -> {scrolled:?}"
+        );
     }
 
     #[test]
@@ -1400,6 +1545,9 @@ mod dialog_tests {
         // Header padding, the body and its padding, the footer's border and
         // padding: the dialog is no taller than its content.
         let gap = footer.min_y() - title.max_y();
-        assert!((gap - (18.0 + 100.0 + DIALOG_PAD + 1.0 + 14.0)).abs() < 0.5, "gap {gap}");
+        assert!(
+            (gap - (18.0 + 100.0 + DIALOG_PAD + 1.0 + 14.0)).abs() < 0.5,
+            "gap {gap}"
+        );
     }
 }

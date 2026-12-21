@@ -291,7 +291,7 @@ export default function DashboardPage() {
   if (!ready) {
     return (
       <Center>
-        <Loader2 className="w-6 h-6 animate-spin text-[#19aad8]" />
+        <Loader2 className="w-6 h-6 animate-spin text-[#f2612d]" />
       </Center>
     );
   }
@@ -310,7 +310,7 @@ export default function DashboardPage() {
     <div className="flex min-h-screen w-full">
       {handoff && (
         <div className="fixed inset-x-0 top-0 z-50 flex justify-center px-4 pt-4">
-          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0b0b0e] p-4 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#1d1d1d] p-4 shadow-2xl">
             <div className="mb-3 flex items-start justify-between gap-3">
               <p className="text-sm text-white/70">
                 You signed in from the Dragent app. Open it to finish linking.
@@ -331,7 +331,7 @@ export default function DashboardPage() {
         </div>
       )}
       {/* Sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col overflow-y-auto border-r border-white/8 bg-[#070709] px-3 py-5 md:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 self-start flex-col overflow-y-auto border-r border-white/8 bg-[#151515] px-3 py-5 md:flex">
         <div className="flex items-center gap-2.5 px-2 mb-5">
           <img src="/dragent-icon.png" alt="" className="w-7 h-7 rounded-[22%]" />
           <span className="font-[family-name:var(--font-outfit)] font-semibold tracking-tight text-[1.05rem]">
@@ -351,11 +351,11 @@ export default function DashboardPage() {
               onClick={() => setSection(n.key)}
               className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
                 section === n.key
-                  ? "bg-[#19aad8]/12 text-white border border-[#19aad8]/25"
+                  ? "bg-[#f2612d]/12 text-white border border-[#f2612d]/25"
                   : "text-white/55 hover:text-white hover:bg-white/[0.04] border border-transparent"
               }`}
             >
-              <n.icon className={`w-4 h-4 ${section === n.key ? "text-[#4fd4f6]" : ""}`} />
+              <n.icon className={`w-4 h-4 ${section === n.key ? "text-[#ffb08a]" : ""}`} />
               {n.label}
             </button>
           ))}
@@ -381,7 +381,7 @@ export default function DashboardPage() {
       {/* Main */}
       <main className="min-h-screen min-w-0 flex-1">
         {/* Top bar */}
-        <div className="sticky top-0 z-20 flex items-center gap-3 border-b border-white/8 bg-[#030303]/80 backdrop-blur-xl px-5 sm:px-8 h-16">
+        <div className="sticky top-0 z-20 flex items-center gap-3 border-b border-white/8 bg-[#111111]/80 backdrop-blur-xl px-5 sm:px-8 h-16">
           <h1 className="font-[family-name:var(--font-outfit)] text-lg font-semibold capitalize">
             {NAV.find((n) => n.key === section)?.label}
           </h1>
@@ -389,7 +389,7 @@ export default function DashboardPage() {
             <TierBadge tier={tier} />
             {account && (
               <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1 text-xs text-white/60">
-                <Wallet className="w-3.5 h-3.5 text-[#4fd4f6]" />
+                <Wallet className="w-3.5 h-3.5 text-[#ffb08a]" />
                 {toCredits(account.usage.deposit_balance_mc)} credits
               </span>
             )}
@@ -403,7 +403,7 @@ export default function DashboardPage() {
               key={n.key}
               onClick={() => setSection(n.key)}
               className={`shrink-0 rounded-lg px-3 py-1.5 text-[13px] ${
-                section === n.key ? "bg-[#19aad8]/15 text-white" : "text-white/50"
+                section === n.key ? "bg-[#f2612d]/15 text-white" : "text-white/50"
               }`}
             >
               {n.label}
@@ -558,7 +558,7 @@ function UsageSection({ account }: { account: Account }) {
 
       <Card>
         <div className="flex items-center gap-2 mb-4">
-          <Cpu className="w-4 h-4 text-[#4fd4f6]" />
+          <Cpu className="w-4 h-4 text-[#ffb08a]" />
           <h3 className="font-[family-name:var(--font-outfit)] font-semibold">Available models</h3>
           <span className="text-xs text-white/40">({activeModels.length})</span>
         </div>
@@ -573,7 +573,7 @@ function UsageSection({ account }: { account: Account }) {
                 {fmtCtx(m.context_window)}
               </span>
               {m.min_tier !== "free" && (
-                <span className="text-[10px] rounded-full bg-[#19aad8]/15 text-[#9be7ff] px-2 py-0.5 capitalize">
+                <span className="text-[10px] rounded-full bg-[#f2612d]/15 text-[#ffb08a] px-2 py-0.5 capitalize">
                   {m.min_tier}
                 </span>
               )}
@@ -647,14 +647,14 @@ function BillingSection({
               }`}
             >
               {featured && (
-                <span className="absolute -top-3 left-5 rounded-full bg-gradient-to-r from-[#2fd4c8] to-[#19aad8] px-2.5 py-0.5 text-[11px] font-semibold text-[#05070a]">
+                <span className="absolute -top-3 left-5 rounded-full bg-gradient-to-r from-[#ff8a4d] to-[#d4471a] px-2.5 py-0.5 text-[11px] font-semibold text-[#111111]">
                   Popular
                 </span>
               )}
               <div className="flex items-baseline justify-between">
                 <h3 className="font-medium capitalize">{p.tier}</h3>
                 {savePct > 0 && (
-                  <span className="text-[11px] rounded-full bg-[#19aad8]/15 text-[#9be7ff] px-2 py-0.5">Save {savePct}%</span>
+                  <span className="text-[11px] rounded-full bg-[#f2612d]/15 text-[#ffb08a] px-2 py-0.5">Save {savePct}%</span>
                 )}
               </div>
               <div className="mt-3 mb-1">
@@ -674,7 +674,7 @@ function BillingSection({
                   disabled={!p.purchasable || busy === p.id}
                   className={`mt-auto inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-40 ${
                     featured
-                      ? "bg-gradient-to-r from-[#19aad8] to-[#3f7fe0] text-white"
+                      ? "bg-gradient-to-r from-[#f2612d] to-[#d4471a] text-white"
                       : "bg-white/10 hover:bg-white/15 text-white"
                   }`}
                   title={p.purchasable ? "" : "Not available yet"}
@@ -710,7 +710,7 @@ function CreditsSection({
           <p className="text-sm text-white/45 mt-1">One-time top-ups that never expire and stack on your plan.</p>
         </div>
         <span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-1.5 text-sm text-white/60">
-          <Coins className="w-4 h-4 text-[#4fd4f6]" /> Balance {toCredits(depositBalance)} credits
+          <Coins className="w-4 h-4 text-[#ffb08a]" /> Balance {toCredits(depositBalance)} credits
         </span>
       </div>
 
@@ -816,7 +816,7 @@ function StatCard({
 }) {
   return (
     <div className={`rounded-2xl border p-5 ${accent ? "ribbon-border" : "border-white/8 bg-white/[0.02]"}`}>
-      <div className={`flex items-center gap-2 text-sm mb-3 ${accent ? "text-[#4fd4f6]" : "text-white/40"}`}>
+      <div className={`flex items-center gap-2 text-sm mb-3 ${accent ? "text-[#ffb08a]" : "text-white/40"}`}>
         {icon}
         {label}
       </div>
@@ -830,9 +830,9 @@ function ActionCard({ icon, title, desc, onClick }: { icon: React.ReactNode; tit
   return (
     <button
       onClick={onClick}
-      className="group text-left rounded-2xl border border-white/8 bg-white/[0.02] p-5 hover:border-[#19aad8]/30 hover:bg-white/[0.04] transition-colors"
+      className="group text-left rounded-2xl border border-white/8 bg-white/[0.02] p-5 hover:border-[#f2612d]/30 hover:bg-white/[0.04] transition-colors"
     >
-      <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-[#4fd4f6] mb-3">
+      <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-[#ffb08a] mb-3">
         {icon}
       </div>
       <div className="text-sm font-medium">{title}</div>
@@ -851,7 +851,7 @@ function Meter({ label, used, cap, muted }: { label: string; used: number; cap: 
       </div>
       <div className="h-2 rounded-full bg-white/[0.06] overflow-hidden">
         <div
-          className={`h-full rounded-full ${muted ? "bg-white/25" : "bg-gradient-to-r from-[#2fd4c8] to-[#19aad8]"}`}
+          className={`h-full rounded-full ${muted ? "bg-white/25" : "bg-gradient-to-r from-[#ff8a4d] to-[#d4471a]"}`}
           style={{ width: `${p}%` }}
         />
       </div>
@@ -866,7 +866,7 @@ function Avatar({ u, size = 36 }: { u?: Account["user"]; size?: number }) {
   }
   return (
     <span
-      className="inline-flex items-center justify-center rounded-full bg-gradient-to-br from-[#2fd4c8]/30 to-[#6b5bd6]/30 text-[#9be7ff] font-semibold"
+      className="inline-flex items-center justify-center rounded-full bg-gradient-to-br from-[#ff8a4d]/30 to-[#d4471a]/30 text-[#ffb08a] font-semibold"
       style={{ width: size, height: size, fontSize: size * 0.36 }}
     >
       {initials(u?.display_name ?? "", u?.email ?? "")}
@@ -879,7 +879,7 @@ function TierBadge({ tier }: { tier: string }) {
   return (
     <span
       className={`text-xs font-medium rounded-full px-3 py-1 border capitalize ${
-        paid ? "border-[#19aad8]/40 bg-[#19aad8]/15 text-[#9be7ff]" : "border-white/15 text-white/50"
+        paid ? "border-[#f2612d]/40 bg-[#f2612d]/15 text-[#ffb08a]" : "border-white/15 text-white/50"
       }`}
     >
       {tier}
@@ -895,7 +895,7 @@ function IntervalToggle({ value, onChange }: { value: "monthly" | "annual"; onCh
           key={opt}
           onClick={() => onChange(opt)}
           className={`px-3 py-1 rounded-md capitalize transition ${
-            value === opt ? "bg-[#19aad8]/15 text-white" : "text-white/40 hover:text-white/70"
+            value === opt ? "bg-[#f2612d]/15 text-white" : "text-white/40 hover:text-white/70"
           }`}
         >
           {opt}

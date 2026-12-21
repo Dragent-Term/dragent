@@ -196,6 +196,7 @@ impl Harness {
                 shell: TERMINAL_SHELL,
                 allow_new_shell: false,
                 helper: Some(&helper()),
+                env: None,
             },
         )
     }
@@ -284,6 +285,11 @@ if args[:1]==['create-chat']:
     minted=str(uuid.uuid4())
     open(os.path.join(here,'minted'),'a').write(minted+'\n')
     print(minted,flush=True)
+    sys.exit(0)
+# Codex's config probe (`codex -c … features list`) loads the overrides and
+# exits: it starts no session, so it fires no hook.
+if provider=='codex' and args[-2:]==['features','list']:
+    print('hooks stable true',flush=True)
     sys.exit(0)
 id=None
 for flag in ['--resume','--session','-s','--session-id']:

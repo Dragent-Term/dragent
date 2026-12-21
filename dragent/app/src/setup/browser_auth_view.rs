@@ -82,12 +82,12 @@ pub(crate) fn render_code(theme: &Theme, ui_font: FamilyId, code: &str) -> Box<d
                 Text::new(
                     "YOUR CODE".to_string(),
                     ui_font,
-                    crate::theme::text_size(11.0),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.sub_text()),
             ))
             .with_child(Box::new(
-                Text::new(spaced, ui_font, crate::theme::text_size(28.0))
+                Text::new(spaced, ui_font, crate::theme::type_scale::hero())
                     .with_color(theme.foreground),
             ))
             .with_child(Box::new(

@@ -14,6 +14,8 @@ mod traits;
 // tokio). Gated out on wasm, where `wasm_stub` supplies their public API.
 #[cfg(not(target_family = "wasm"))]
 mod event_loop;
+#[cfg(not(target_family = "wasm"))]
+mod login_env;
 #[cfg(unix)]
 mod mio_channel;
 #[cfg(not(target_family = "wasm"))]
@@ -57,6 +59,8 @@ pub use platform::{LineEnding, SessionPlatform};
 pub use event_loop::{
     FeedCallback, PtyFeedStats, SyncBufferLenCallback, WakeupCallback, READ_BUFFER_SIZE,
 };
+#[cfg(not(target_family = "wasm"))]
+pub use login_env::prewarm_login_environment;
 #[cfg(unix)]
 pub use session::{adopt_interactive, adopt_interactive_paused};
 #[cfg(not(target_family = "wasm"))]
@@ -64,10 +68,10 @@ pub use session::{
     execute_command, spawn_interactive, spawn_interactive_with_args, CommandResult, PtyConfig,
     PtySessionHandle,
 };
-#[cfg(not(target_family = "wasm"))]
-pub use shell_env::{available_shells, configure_std_shell_command, resolve_shell, ShellChoice};
 #[cfg(windows)]
 pub use shell_env::fresh_windows_path;
+#[cfg(not(target_family = "wasm"))]
+pub use shell_env::{available_shells, configure_std_shell_command, resolve_shell, ShellChoice};
 
 #[cfg(target_family = "wasm")]
 pub use wasm_stub::{

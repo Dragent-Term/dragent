@@ -8,6 +8,7 @@ pub use dragent_viewer::terminal::model::{
     BLOCK_HEADER_HEIGHT_PX, COMPLETED_BLOCK_MAX_LINES, LIVE_BLOCK_MAX_RENDER_LINES,
 };
 
+pub mod block_height_cache;
 pub mod block_height_tree;
 pub mod block_share;
 mod session_core_blocks;
@@ -26,3 +27,8 @@ pub use events::TerminalEvent;
 pub use size::{SizeInfo, SizeReason, SizeUpdate};
 pub use terminal_model::TerminalModel;
 pub use terminal_session_core::{ShellLinkStatus, TerminalSessionCore};
+
+#[cfg(test)]
+mod block_height_index_tests;
+#[cfg(test)]
+mod host_resume_snapshot_tests;

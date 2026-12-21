@@ -37,6 +37,15 @@ impl TerminalModel {
                 SessionEffect::Ui(TerminalEvent::OutputAppended) => saw_output = true,
                 SessionEffect::Ui(event) => ctx.emit(event),
                 SessionEffect::PtyWrite(bytes) => ctx.emit(TerminalEvent::PtyWrite(bytes)),
+                // An OSC 52 read the policy allowed: answer from this
+                // machine's clipboard. The reply rides the normal PtyWrite
+                // path, which drops it for shared-session mirrors.
+                SessionEffect::ClipboardReadRequest(targets) => {
+                    let text = ctx.clipboard().read().plain_text;
+                    ctx.emit(TerminalEvent::PtyWrite(
+                        dragent_terminal::osc52_read_report(&targets, &text),
+                    ));
+                }
             }
         }
         if saw_output {
@@ -160,6 +169,25 @@ impl TerminalModel {
         self.drain_core_effects(ctx);
     }
 
+    /// Reduce the viewport clear gap from incrementally maintained
+    /// after-anchor totals (see `TerminalSessionCore::
+    /// shrink_active_clear_gap_totals`). Used by the height index's
+    /// per-output-tick sync, which must not rebuild whole height maps.
+    pub fn shrink_active_clear_gap_totals(
+        &mut self,
+        after_height_px: f32,
+        after_count: usize,
+        live_prompt_height: f32,
+        ctx: &mut ModelContext<Self>,
+    ) {
+        self.core.lock().shrink_active_clear_gap_totals(
+            after_height_px,
+            after_count,
+            live_prompt_height,
+        );
+        self.drain_core_effects(ctx);
+    }
+
     pub fn end_running_command(
         &mut self,
         theme: &crate::theme::Theme,
@@ -172,7 +200,7 @@ impl TerminalModel {
     pub fn apply_size_update(
         &mut self,
         update: SizeUpdate,
-        send_sigwinch: impl FnOnce(u16, u16),
+        send_sigwinch: impl FnMut(u16, u16),
         ctx: &mut ModelContext<Self>,
     ) {
         self.core.lock().apply_size_update(update, send_sigwinch);
@@ -306,17 +334,10 @@ pub fn completed_block_snapshot(
     if !block.status.is_completed() {
         return None;
     }
-    let tail_lines = block
-        .lines
-        .iter()
+    let tail_lines = (0..block.finished.line_count())
         .rev()
         .take(40)
-        .map(|line| {
-            line.spans
-                .iter()
-                .map(|s| s.text.as_str())
-                .collect::<String>()
-        })
+        .map(|i| block.finished.line_text(i).to_string())
         .filter(|l| !l.trim().is_empty())
         .collect();
     Some(BlockSnapshot { tail_lines })

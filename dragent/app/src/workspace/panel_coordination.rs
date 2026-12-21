@@ -3,27 +3,59 @@
 //! cards that say who each workspace is for and what its agents do. Every
 //! other workspace keeps the ordinary row.
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 use warpui::color::ColorU;
 use warpui::elements::{
-    ChildAnchor, OffsetPositioning, ParentAnchor, ParentOffsetBounds, Stack,
-    Align, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex,
-    MainAxisSize, ParentElement, SavePosition, Text,
+    Align, ChildAnchor, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded,
+    Flex, MainAxisSize, OffsetPositioning, ParentAnchor, ParentElement, ParentOffsetBounds,
+    SavePosition, Stack, Text,
 };
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::vector::vec2f;
 use warpui::EntityId;
-use warpui_core::elements::{DispatchEventResult, EventHandler, Hoverable, MouseStateHandle};
+use warpui_core::elements::{
+    AcceptedByDropTarget, DispatchEventResult, Draggable, DraggableState, DropTarget,
+    DropTargetData, EventHandler, Hoverable, MouseStateHandle,
+};
 use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 use warpui_core::text_layout::ClipConfig;
 
 use dragent_host::team::{TaskStatus, TeamStatus};
 
-use super::left_panel::{sidebar_mouse, tab_mouse, LeftPanelAction, TabData};
+use super::left_panel::{sidebar_mouse, tab_drag, tab_mouse, LeftPanelAction, TabData};
+
+/// A coordination group section a dragged heading can land on to reorder
+/// the groups within their project.
+#[derive(Debug, Clone)]
+pub(crate) struct SidebarCoordinationDropTarget {
+    pub project_key: String,
+    pub team_id: String,
+}
+
+impl DropTargetData for SidebarCoordinationDropTarget {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// A coordination member card a dragged member can land on to reorder the
+/// members within their group.
+#[derive(Debug, Clone)]
+pub(crate) struct SidebarCoordinationMemberDropTarget {
+    pub team_id: String,
+    pub tab_id: usize,
+}
+
+impl DropTargetData for SidebarCoordinationMemberDropTarget {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
 use super::worktree_status::{SidebarAgent, WorktreeAgentStatus};
 use super::WorkspaceAction;
 use crate::icons::{render_icon, AppIcon};
@@ -86,7 +118,10 @@ fn same_folder(a: &str, b: &std::path::Path) -> bool {
 }
 
 fn unfinished(task: &GroupTask) -> bool {
-    !matches!(task.status, TaskStatus::Done | TaskStatus::Failed | TaskStatus::Cancelled)
+    !matches!(
+        task.status,
+        TaskStatus::Done | TaskStatus::Failed | TaskStatus::Cancelled
+    )
 }
 
 /// Put each workspace row that belongs to a coordination into its group:
@@ -96,26 +131,42 @@ pub(crate) fn assign(groups: &[CoordinationGroup], tabs: &[TabData]) -> Vec<Side
     let mut taken: HashSet<usize> = HashSet::new();
     let mut out = Vec::new();
     for group in groups {
-        let has_pane = |tab: &TabData, pane: &str| tab.agents.iter().any(|agent| agent.pane_id.to_string() == pane);
+        let has_pane = |tab: &TabData, pane: &str| {
+            tab.agents
+                .iter()
+                .any(|agent| agent.pane_id.to_string() == pane)
+        };
         let mut members: Vec<CoordinationMember> = Vec::new();
         for tab in tabs {
             if tab.workspace_id.is_none() || taken.contains(&tab.id) {
                 continue;
             }
-            let lead = group.lead_pane.as_deref().is_some_and(|pane| has_pane(tab, pane));
+            let lead = group
+                .lead_pane
+                .as_deref()
+                .is_some_and(|pane| has_pane(tab, pane));
             let tasks: Vec<&GroupTask> = group
                 .tasks
                 .iter()
                 .filter(|task| {
-                    task.workspace.as_deref().is_some_and(|folder| same_folder(&tab.cwd, folder))
-                        || task.worker_pane.as_deref().is_some_and(|pane| has_pane(tab, pane))
+                    task.workspace
+                        .as_deref()
+                        .is_some_and(|folder| same_folder(&tab.cwd, folder))
+                        || task
+                            .worker_pane
+                            .as_deref()
+                            .is_some_and(|pane| has_pane(tab, pane))
                 })
                 .collect();
             if !lead && tasks.is_empty() {
                 continue;
             }
             // The task it is on now, else the last it worked on.
-            let current = tasks.iter().find(|task| unfinished(task)).or(tasks.last()).copied();
+            let current = tasks
+                .iter()
+                .find(|task| unfinished(task))
+                .or(tasks.last())
+                .copied();
             let (title, badge) = match (lead, current) {
                 (true, _) => (format!("Lead · {}", lead_doing(group)), "Lead".to_string()),
                 (false, Some(task)) => (task.title.clone(), task.id.clone()),
@@ -123,13 +174,24 @@ pub(crate) fn assign(groups: &[CoordinationGroup], tabs: &[TabData]) -> Vec<Side
             };
             let tasks = tasks
                 .iter()
-                .map(|task| TaskLine { id: task.id.clone(), title: task.title.clone(), status: task.status })
+                .map(|task| TaskLine {
+                    id: task.id.clone(),
+                    title: task.title.clone(),
+                    status: task.status,
+                })
                 .collect();
             taken.insert(tab.id);
             let at_work = lead
                 && matches!(group.status, TeamStatus::Planning | TeamStatus::Running)
                 && group.needs_you == 0;
-            members.push(CoordinationMember { tab_id: tab.id, lead, at_work, title, badge, tasks });
+            members.push(CoordinationMember {
+                tab_id: tab.id,
+                lead,
+                at_work,
+                title,
+                badge,
+                tasks,
+            });
         }
         if members.is_empty() {
             continue;
@@ -140,16 +202,27 @@ pub(crate) fn assign(groups: &[CoordinationGroup], tabs: &[TabData]) -> Vec<Side
                 return 0;
             }
             let id = member.badge.split_whitespace().next().unwrap_or_default();
-            1 + group.tasks.iter().position(|task| task.id == id).unwrap_or(usize::MAX - 1)
+            1 + group
+                .tasks
+                .iter()
+                .position(|task| task.id == id)
+                .unwrap_or(usize::MAX - 1)
         };
         members.sort_by_key(order);
         let project_key = tabs
             .iter()
             .find(|tab| tab.id == members[0].tab_id)
             .and_then(|tab| tab.project_key.clone());
-        let done = group.tasks.iter().filter(|task| task.status == TaskStatus::Done).count();
+        let done = group
+            .tasks
+            .iter()
+            .filter(|task| task.status == TaskStatus::Done)
+            .count();
         let state = if group.needs_you > 0
-            || group.tasks.iter().any(|task| task.status == TaskStatus::NeedsDecision)
+            || group
+                .tasks
+                .iter()
+                .any(|task| task.status == TaskStatus::NeedsDecision)
         {
             CoordinationState::NeedsYou
         } else {
@@ -178,7 +251,10 @@ pub(crate) fn assign(groups: &[CoordinationGroup], tabs: &[TabData]) -> Vec<Side
 /// finished work being checked.
 pub(crate) fn lead_doing(group: &CoordinationGroup) -> String {
     let asks = group.needs_you > 0
-        || group.tasks.iter().any(|task| task.status == TaskStatus::NeedsDecision);
+        || group
+            .tasks
+            .iter()
+            .any(|task| task.status == TaskStatus::NeedsDecision);
     match group.status {
         TeamStatus::Planning => "writes the plan".into(),
         TeamStatus::Done => "done".into(),
@@ -190,14 +266,27 @@ pub(crate) fn lead_doing(group: &CoordinationGroup) -> String {
                 .iter()
                 .filter(|task| matches!(task.status, TaskStatus::Starting | TaskStatus::Running))
                 .collect();
-            let ids = |tasks: &[&GroupTask]| tasks.iter().map(|task| task.id.as_str()).collect::<Vec<_>>().join(", ");
-            let reviews: Vec<&GroupTask> = under_way.iter().copied().filter(|task| task.review).collect();
+            let ids = |tasks: &[&GroupTask]| {
+                tasks
+                    .iter()
+                    .map(|task| task.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let reviews: Vec<&GroupTask> = under_way
+                .iter()
+                .copied()
+                .filter(|task| task.review)
+                .collect();
             if !reviews.is_empty() && reviews.len() == under_way.len() {
                 format!("checks {}", ids(&reviews))
             } else if !under_way.is_empty() {
                 format!("runs {}", ids(&under_way))
             } else if !group.tasks.is_empty()
-                && group.tasks.iter().all(|task| matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled))
+                && group
+                    .tasks
+                    .iter()
+                    .all(|task| matches!(task.status, TaskStatus::Done | TaskStatus::Cancelled))
             {
                 "checks the work".into()
             } else {
@@ -216,31 +305,103 @@ pub(crate) struct CoordinationRender<'a> {
     pub active_tab_id: Option<usize>,
     pub menu_tab_id: Option<usize>,
     pub collapsed: bool,
+    /// The group is pinned to the front of its project.
+    pub pinned: bool,
+    /// Drag state for reordering this group by its heading (`None` in
+    /// previews, where dragging does nothing).
+    pub drag_state: Option<DraggableState>,
     pub panel_width: f32,
     pub tab_mouse_states: &'a RefCell<HashMap<usize, MouseStateHandle>>,
+    pub tab_drag_states: &'a RefCell<HashMap<usize, DraggableState>>,
     pub sidebar_mouse_states: &'a RefCell<HashMap<String, MouseStateHandle>>,
 }
 
 /// The group: its heading, then a card per workspace (unless folded).
-pub(crate) fn render_group(group: &SidebarCoordination, props: &CoordinationRender<'_>) -> Box<dyn Element> {
+/// Like a workspace group, the heading drags to reorder the group, the
+/// whole section accepts heading drops, and member cards drag onto each
+/// other to reorder within the group.
+pub(crate) fn render_group(
+    group: &SidebarCoordination,
+    props: &CoordinationRender<'_>,
+) -> Box<dyn Element> {
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(render_heading(group, props));
     if !props.collapsed {
         for member in &group.members {
             if let Some(tab) = props.tabs.iter().find(|tab| tab.id == member.tab_id) {
+                let card = ConstrainedBox::new(render_card(member, tab, props))
+                    .with_width(props.panel_width)
+                    .finish();
+                let team = group.team_id.clone();
+                let own_tab = tab.id;
+                let member_drag = Draggable::new(tab_drag(props.tab_drag_states, tab.id), card)
+                    .with_keep_original_visible(true)
+                    .with_drop_target_at_pointer()
+                    .with_accepted_by_drop_target_fn({
+                        let team = team.clone();
+                        move |data, _app| match data
+                            .as_any()
+                            .downcast_ref::<SidebarCoordinationMemberDropTarget>()
+                        {
+                            Some(target) if target.team_id == team && target.tab_id != own_tab => {
+                                AcceptedByDropTarget::Yes
+                            }
+                            _ => AcceptedByDropTarget::No,
+                        }
+                    })
+                    .on_drop({
+                        let team = team.clone();
+                        move |event_ctx, _app, _rect, data| {
+                            if let Some(target) = data.and_then(|data| {
+                                data.as_any()
+                                    .downcast_ref::<SidebarCoordinationMemberDropTarget>()
+                            }) {
+                                event_ctx.dispatch_typed_action(
+                                    LeftPanelAction::CommitCoordinationMemberDrop {
+                                        team_id: team.clone(),
+                                        source_tab_id: own_tab,
+                                        target_tab_id: target.tab_id,
+                                    },
+                                );
+                            }
+                        }
+                    })
+                    .finish();
                 column = column.with_child(
-                    ConstrainedBox::new(render_card(member, tab, props)).with_width(props.panel_width).finish(),
+                    DropTarget::new(
+                        member_drag,
+                        SidebarCoordinationMemberDropTarget {
+                            team_id: team,
+                            tab_id: tab.id,
+                        },
+                    )
+                    .finish(),
                 );
             }
         }
     }
-    Container::new(column.finish()).with_padding_bottom(8.0).finish()
+    let section = Container::new(column.finish())
+        .with_padding_bottom(8.0)
+        .finish();
+    match &group.project_key {
+        Some(project_key) => DropTarget::new(
+            section,
+            SidebarCoordinationDropTarget {
+                project_key: project_key.clone(),
+                team_id: group.team_id.clone(),
+            },
+        )
+        .finish(),
+        None => section,
+    }
 }
 
 fn state_color(state: CoordinationState, theme: &Theme) -> ColorU {
     match state {
-        CoordinationState::Working | CoordinationState::Planning => super::worktree_status::WORKING_AMBER,
+        CoordinationState::Working | CoordinationState::Planning => {
+            super::worktree_status::WORKING_AMBER
+        }
         CoordinationState::NeedsYou => super::worktree_status::needs_input_color(theme),
         CoordinationState::Done => theme.ui_green(),
         CoordinationState::Stopped => theme.disabled_text(),
@@ -262,9 +423,17 @@ fn render_heading(group: &SidebarCoordination, props: &CoordinationRender<'_>) -
         _ => format!("{}/{}", group.done, group.total),
     };
     let team = group.team_id.clone();
-    let open_mouse = sidebar_mouse(props.sidebar_mouse_states, format!("coordination_open:{team}"));
+    let open_mouse = sidebar_mouse(
+        props.sidebar_mouse_states,
+        format!("coordination_open:{team}"),
+    );
+    let pin_mouse = sidebar_mouse(
+        props.sidebar_mouse_states,
+        format!("coordination_pin:{team}"),
+    );
+    let pinned = props.pinned;
     let toggle_team = team.clone();
-    Hoverable::new(
+    let heading = Hoverable::new(
         sidebar_mouse(props.sidebar_mouse_states, format!("coordination:{team}")),
         move |state_mouse| {
             let hovered = state_mouse.is_hovered();
@@ -273,7 +442,11 @@ fn render_heading(group: &SidebarCoordination, props: &CoordinationRender<'_>) -
                 Hoverable::new(open_mouse.clone(), move |mouse| {
                     let button = Container::new(render_icon(
                         AppIcon::ArrowRight,
-                        if mouse.is_hovered() { theme.main_text() } else { theme.sub_text() },
+                        if mouse.is_hovered() {
+                            theme.main_text()
+                        } else {
+                            theme.disabled_text()
+                        },
                         11.0,
                     ))
                     .with_padding_left(4.0)
@@ -281,28 +454,104 @@ fn render_heading(group: &SidebarCoordination, props: &CoordinationRender<'_>) -
                     .with_padding_top(3.0)
                     .with_padding_bottom(3.0)
                     .finish();
-                    crate::machine_ui::with_tooltip(&theme, ui, button, mouse.is_hovered(), "Open in Agent Coordination")
+                    crate::machine_ui::with_tooltip(
+                        &theme,
+                        ui,
+                        button,
+                        mouse.is_hovered(),
+                        "Open in Agent Coordination",
+                    )
                 })
                 .with_cursor(Cursor::PointingHand)
                 .on_click(move |ctx, _, _| {
-                    ctx.dispatch_typed_action_for(workspace_id, WorkspaceAction::OpenTeams { team: Some(team.clone()) })
+                    ctx.dispatch_typed_action_for(
+                        workspace_id,
+                        WorkspaceAction::OpenTeams {
+                            team: Some(team.clone()),
+                        },
+                    )
                 })
                 .finish()
             } else {
-                Text::new(progress.clone(), ui, crate::theme::text_size(10.5))
-                    .with_color(if state == CoordinationState::NeedsYou { super::worktree_status::needs_input_color(&theme) } else { theme.sub_text() })
+                Text::new(progress.clone(), ui, crate::theme::type_scale::caption())
+                    .with_color(if state == CoordinationState::NeedsYou {
+                        super::worktree_status::needs_input_color(&theme)
+                    } else {
+                        theme.disabled_text()
+                    })
                     .finish()
             };
-            Container::new(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_spacing(6.0)
-                    .with_child(render_icon(
-                        if collapsed { AppIcon::ChevronRight } else { AppIcon::ChevronDown },
-                        theme.disabled_text(),
-                        10.0,
+            // Pin first, but only while pinned or hovered: at rest it takes
+            // no space and the Layers mark leads the row. The chevron sits
+            // at the far right, after the trailing progress/open button.
+            let pin: Box<dyn Element> = if pinned || hovered {
+                let pin_team = team.clone();
+                Hoverable::new(pin_mouse.clone(), move |pin_state| {
+                    Container::new(render_icon(
+                        if pinned {
+                            AppIcon::PinFilled
+                        } else {
+                            AppIcon::Pin
+                        },
+                        if pinned {
+                            theme.accent
+                        } else if pin_state.is_hovered() {
+                            theme.main_text()
+                        } else {
+                            theme.disabled_text()
+                        },
+                        11.0,
                     ))
-                    .with_child(render_icon(AppIcon::Layers, state_color(state, &theme), 10.5))
+                    .with_padding_left(3.0)
+                    .with_padding_right(3.0)
+                    .with_padding_top(3.0)
+                    .with_padding_bottom(3.0)
+                    .finish()
+                })
+                .with_cursor(Cursor::PointingHand)
+                .on_click(move |ctx, _, _| {
+                    ctx.dispatch_typed_action(LeftPanelAction::TogglePinCoordinationGroup {
+                        team_id: pin_team.clone(),
+                    })
+                })
+                .finish()
+            } else {
+                Empty::new().finish()
+            };
+            // Collapsed, the heading stands alone for its hidden members:
+            // while the team works it carries the same rotating arc loader
+            // as the rail, around its Layers mark, so a folded group still
+            // says work is happening inside it.
+            let layers: Box<dyn Element> = {
+                let glyph = render_icon(AppIcon::Layers, state_color(state, &theme), 10.5);
+                if collapsed
+                    && matches!(
+                        state,
+                        CoordinationState::Working | CoordinationState::Planning
+                    )
+                {
+                    Box::new(super::app_rail::WorkingArc::new_sized(
+                        glyph,
+                        super::worktree_status::WORKING_AMBER,
+                        theme.app_rail_ring_track(),
+                        19.0,
+                    ))
+                } else {
+                    glyph
+                }
+            };
+            // The pin joins the row only when shown: at rest its empty
+            // slot would still eat a 6px spacing gap and push the Layers
+            // mark right of the folder icons' line.
+            let mut heading_row = Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(6.0);
+            if pinned || hovered {
+                heading_row = heading_row.with_child(pin);
+            }
+            Container::new(
+                heading_row
+                    .with_child(layers)
                     .with_child(
                         Expanded::new(
                             1.0,
@@ -312,12 +561,16 @@ fn render_heading(group: &SidebarCoordination, props: &CoordinationRender<'_>) -
                                 .with_child(
                                     warpui::elements::Shrinkable::new(
                                         1.0,
-                                        Text::new(title.clone(), ui, crate::theme::text_size(12.5))
-                                            .with_color(theme.main_text())
-                                            .with_style(Properties::default().weight(Weight::Semibold))
-                                            .soft_wrap(false)
-                                            .with_clip(ClipConfig::ellipsis())
-                                            .finish(),
+                                        Text::new(
+                                            title.clone(),
+                                            ui,
+                                            crate::theme::type_scale::body(),
+                                        )
+                                        .with_color(theme.main_text())
+                                        .with_style(Properties::default().weight(Weight::Semibold))
+                                        .soft_wrap(false)
+                                        .with_clip(ClipConfig::ellipsis())
+                                        .finish(),
                                     )
                                     .finish(),
                                 )
@@ -326,23 +579,113 @@ fn render_heading(group: &SidebarCoordination, props: &CoordinationRender<'_>) -
                         .finish(),
                     )
                     .with_child(trailing)
+                    .with_child(render_icon(
+                        if collapsed {
+                            AppIcon::ChevronRight
+                        } else {
+                            AppIcon::ChevronDown
+                        },
+                        theme.disabled_text(),
+                        10.0,
+                    ))
                     .finish(),
             )
-            .with_background_color(if hovered { theme.sidebar_row_hover() } else { ColorU::transparent_black() })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
-            .with_padding_left(super::panel_nav::tree_lead(1))
-            .with_padding_right(10.0)
-            .with_padding_top(8.0)
-            .with_padding_bottom(6.0)
+            // A plain heading row starting under the project icon
+            // (like the folders'): no border, transparent at rest so
+            // it never reads as the active card; the wash is hover-only.
+            .with_background_color(if hovered {
+                theme.sidebar_row_hover()
+            } else {
+                warpui::color::ColorU::transparent_black()
+            })
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+            .with_padding_left(8.0)
+            .with_padding_right(8.0)
+            .with_padding_top(5.0)
+            .with_padding_bottom(5.0)
+            .with_margin_left(14.0)
+            .with_margin_right(8.0)
+            .with_margin_bottom(4.0)
             .finish()
         },
     )
     .with_defer_events_to_children()
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _, _| {
-        ctx.dispatch_typed_action(LeftPanelAction::ToggleCoordinationGroup { team_id: toggle_team.clone() })
+        ctx.dispatch_typed_action(LeftPanelAction::ToggleCoordinationGroup {
+            team_id: toggle_team.clone(),
+        })
     })
-    .finish()
+    .finish();
+    // Drag the heading onto another subgroup in its project (a
+    // coordination group, a folder, or the ungrouped workspaces) to
+    // reorder the project's blocks; a click still folds it.
+    match props.drag_state.clone() {
+        Some(drag_state) => {
+            let own_team = group.team_id.clone();
+            let drop_team = own_team.clone();
+            let own_project = group.project_key.clone();
+            let drop_project = own_project.clone();
+            Draggable::new(drag_state, heading)
+                .with_drag_axis(warpui_core::elements::DragAxis::VerticalOnly)
+                .with_keep_original_visible(true)
+                .with_drop_target_at_pointer()
+                .with_accepted_by_drop_target_fn(move |data, _app| {
+                    if let Some(target) = data
+                        .as_any()
+                        .downcast_ref::<SidebarCoordinationDropTarget>()
+                    {
+                        return if Some(target.project_key.as_str()) == own_project.as_deref()
+                            && target.team_id != own_team
+                        {
+                            AcceptedByDropTarget::Yes
+                        } else {
+                            AcceptedByDropTarget::No
+                        };
+                    }
+                    match data
+                        .as_any()
+                        .downcast_ref::<super::panel_nav::SidebarGroupDropTarget>()
+                    {
+                        Some(target)
+                            if Some(target.project_key.as_str()) == own_project.as_deref() =>
+                        {
+                            AcceptedByDropTarget::Yes
+                        }
+                        _ => AcceptedByDropTarget::No,
+                    }
+                })
+                .on_drop(move |event_ctx, _app, _rect, data| {
+                    let target = data.and_then(|data| {
+                        if let Some(target) = data
+                            .as_any()
+                            .downcast_ref::<SidebarCoordinationDropTarget>()
+                        {
+                            Some(format!("coord:{}", target.team_id))
+                        } else if let Some(target) =
+                            data.as_any()
+                                .downcast_ref::<super::panel_nav::SidebarGroupDropTarget>()
+                        {
+                            Some(match &target.group {
+                                Some(name) => format!("folder:{name}"),
+                                None => "ungrouped".to_string(),
+                            })
+                        } else {
+                            None
+                        }
+                    });
+                    if let (Some(project_key), Some(target)) = (drop_project.as_ref(), target) {
+                        event_ctx.dispatch_typed_action(LeftPanelAction::CommitSubgroupDrop {
+                            project_key: project_key.clone(),
+                            source: format!("coord:{drop_team}"),
+                            target,
+                        });
+                    }
+                })
+                .finish()
+        }
+        None => heading,
+    }
 }
 
 /// The agent's own mark: its artwork, else its brand icon.
@@ -355,13 +698,22 @@ fn agent_glyph(agent: Option<&SidebarAgent>, theme: &Theme) -> Box<dyn Element> 
         None => None,
     });
     let glyph = match source {
-        Some(source) => warpui::elements::Image::new(source, CacheOption::BySize).contain().finish(),
+        Some(source) => warpui::elements::Image::new(source, CacheOption::BySize)
+            .contain()
+            .finish(),
         None => match agent.and_then(|agent| agent.tool) {
-            Some(tool) => render_icon(crate::console::ai_toolbar::brand_icon(tool), theme.main_text(), 9.5),
-            None => render_icon(AppIcon::Agent, theme.sub_text(), 9.5),
+            Some(tool) => render_icon(
+                crate::console::ai_toolbar::brand_icon(tool),
+                theme.main_text(),
+                9.5,
+            ),
+            None => render_icon(AppIcon::Agent, theme.disabled_text(), 9.5),
         },
     };
-    ConstrainedBox::new(Align::new(glyph).finish()).with_width(10.5).with_height(10.5).finish()
+    ConstrainedBox::new(Align::new(glyph).finish())
+        .with_width(10.5)
+        .with_height(10.5)
+        .finish()
 }
 
 /// A task's state as a small mark: a tick when done, a cross when it
@@ -376,10 +728,15 @@ fn task_mark(status: TaskStatus, theme: &Theme) -> Box<dyn Element> {
     let dot = |color: ColorU| -> Box<dyn Element> {
         ConstrainedBox::new(
             Align::new(
-                Container::new(ConstrainedBox::new(Empty::new().finish()).with_width(5.0).with_height(5.0).finish())
-                    .with_background_color(color)
-                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(2.5)))
-                    .finish(),
+                Container::new(
+                    ConstrainedBox::new(Empty::new().finish())
+                        .with_width(5.0)
+                        .with_height(5.0)
+                        .finish(),
+                )
+                .with_background_color(color)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(2.5)))
+                .finish(),
             )
             .finish(),
         )
@@ -392,14 +749,12 @@ fn task_mark(status: TaskStatus, theme: &Theme) -> Box<dyn Element> {
         TaskStatus::Failed => icon(AppIcon::XClose, theme.ui_red()),
         TaskStatus::Cancelled => icon(AppIcon::XClose, theme.disabled_text()),
         TaskStatus::Running | TaskStatus::Starting => dot(super::worktree_status::WORKING_AMBER),
-        TaskStatus::Blocked | TaskStatus::NeedsDecision => dot(super::worktree_status::needs_input_color(theme)),
+        TaskStatus::Blocked | TaskStatus::NeedsDecision => {
+            dot(super::worktree_status::needs_input_color(theme))
+        }
         TaskStatus::Pending => dot(theme.disabled_text()),
     }
 }
-
-/// Trial (2026-11-13): every card keeps the hover background, not only the
-/// one under the pointer. `false` restores hover-only.
-const ALWAYS_HOVER_BACKGROUND: bool = true;
 
 /// Agents shown in a card's stack; more show as "+N".
 const MAX_STACKED_AGENTS: usize = 3;
@@ -421,7 +776,8 @@ pub(crate) fn one_per_kind(agents: &[SidebarAgent]) -> Vec<SidebarAgent> {
         let key = kind(agent);
         match out.iter_mut().find(|(seen, _)| *seen == key) {
             Some((_, kept)) => {
-                let higher = WorktreeAgentStatus::pick_higher(kept.status.clone(), agent.status.clone());
+                let higher =
+                    WorktreeAgentStatus::pick_higher(kept.status.clone(), agent.status.clone());
                 if higher != kept.status {
                     *kept = agent.clone();
                 }
@@ -433,7 +789,11 @@ pub(crate) fn one_per_kind(agents: &[SidebarAgent]) -> Vec<SidebarAgent> {
 }
 
 /// A workspace's card: what it's for, then its agents, branch and changes.
-fn render_card(member: &CoordinationMember, tab: &TabData, props: &CoordinationRender<'_>) -> Box<dyn Element> {
+fn render_card(
+    member: &CoordinationMember,
+    tab: &TabData,
+    props: &CoordinationRender<'_>,
+) -> Box<dyn Element> {
     let theme = *props.theme;
     let ui = props.ui_font;
     let workspace_id = props.workspace_id;
@@ -446,24 +806,37 @@ fn render_card(member: &CoordinationMember, tab: &TabData, props: &CoordinationR
     // While the team works, the lead's tile shows it working, its own turns
     // or not (it waits on tasks between them).
     let status = match tab.agent_status.clone() {
-        WorktreeAgentStatus::Idle if member.at_work => WorktreeAgentStatus::Working { label: String::new() },
+        WorktreeAgentStatus::Idle if member.at_work => WorktreeAgentStatus::Working {
+            label: String::new(),
+        },
         status => status,
     };
     let branch = tab.branch.clone().unwrap_or_default();
     let (added, deleted) = (tab.diff_added, tab.diff_deleted);
     let agents: Vec<SidebarAgent> = one_per_kind(&tab.agents);
     // The other tasks done in this checkout (the current one is the title).
-    let tasks: Vec<TaskLine> = member.tasks.iter().filter(|task| task.id != member.badge).cloned().collect();
+    let tasks: Vec<TaskLine> = member
+        .tasks
+        .iter()
+        .filter(|task| task.id != member.badge)
+        .cloned()
+        .collect();
     let menu_mouse = sidebar_mouse(props.sidebar_mouse_states, format!("menu_{tab_id}"));
     let close_mouse = sidebar_mouse(props.sidebar_mouse_states, format!("close_{tab_id}"));
     let agent_mice: Vec<MouseStateHandle> = agents
         .iter()
-        .map(|agent| sidebar_mouse(props.sidebar_mouse_states, format!("coordination_agent:{}", agent.pane_id)))
+        .map(|agent| {
+            sidebar_mouse(
+                props.sidebar_mouse_states,
+                format!("coordination_agent:{}", agent.pane_id),
+            )
+        })
         .collect();
     let workspace_root = std::path::PathBuf::from(&tab.cwd);
     // The same details card as every workspace row, beside the card.
     let hover_tab = tab.clone();
-    let hover_branch_mouse = sidebar_mouse(props.sidebar_mouse_states, format!("hover_branch_{tab_id}"));
+    let hover_branch_mouse =
+        sidebar_mouse(props.sidebar_mouse_states, format!("hover_branch_{tab_id}"));
     let git_root = tab.git_root.clone();
     let card = Hoverable::new(tab_mouse(props.tab_mouse_states, tab_id), move |state| {
         let hovered = state.is_hovered();
@@ -488,7 +861,11 @@ fn render_card(member: &CoordinationMember, tab: &TabData, props: &CoordinationR
                 workspace_root: &workspace_root,
                 depth: 1,
             },
-            &CardMice { menu: &menu_mouse, close: &close_mouse, agents: &agent_mice },
+            &CardMice {
+                menu: &menu_mouse,
+                close: &close_mouse,
+                agents: &agent_mice,
+            },
         );
         if hovered && !menu_open {
             Stack::new()
@@ -517,13 +894,21 @@ fn render_card(member: &CoordinationMember, tab: &TabData, props: &CoordinationR
     .on_hover(move |hovered, ctx, _, _| {
         // Fresh branch and changes for the card while it's looked at.
         if let Some(root) = git_root.as_ref().filter(|_| hovered) {
-            ctx.dispatch_typed_action_for(workspace_id, WorkspaceAction::RefreshWorktreeDetails { root: root.clone() });
+            ctx.dispatch_typed_action_for(
+                workspace_id,
+                WorkspaceAction::RefreshWorktreeDetails { root: root.clone() },
+            );
         }
     })
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _, _| {
         if let Some(workspace) = navigation {
-            ctx.dispatch_typed_action_for(workspace_id, WorkspaceAction::SelectProjectWorkspace { workspace_id: workspace });
+            ctx.dispatch_typed_action_for(
+                workspace_id,
+                WorkspaceAction::SelectProjectWorkspace {
+                    workspace_id: workspace,
+                },
+            );
         }
     })
     .finish();
@@ -531,7 +916,6 @@ fn render_card(member: &CoordinationMember, tab: &TabData, props: &CoordinationR
         .on_left_mouse_down(|_, _, _| DispatchEventResult::StopPropagation)
         .finish()
 }
-
 
 /// What a workspace card shows. Coordination members and every ordinary
 /// workspace row share the card, so the sidebar reads as one list.
@@ -592,11 +976,6 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
         depth,
     } = *face;
     let (menu_mouse, close_mouse, agent_mice) = (mice.menu, mice.close, mice.agents);
-    let selection = {
-        let mut selection = theme;
-        selection.accent = accent;
-        selection
-    };
     let text = |text: String, size: f32, color: ColorU| -> Box<dyn Element> {
         Text::new(text, ui, crate::theme::text_size(size))
             .with_color(color)
@@ -609,10 +988,14 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
     // the row actions on hover.
     // The workspace tile the ordinary rows use (lap while working,
     // corner mark), with a crown for the lead.
-    let tile_bg = if is_active { selection.accent_bg() } else { theme.surface_2() };
+    let tile_bg = theme.surface_2();
     let mark = super::workspace_activity::workspace_icon_tile(
-        if lead { AppIcon::Crown } else { AppIcon::GitBranch },
-        if is_active { accent } else { theme.main_text() },
+        if lead {
+            AppIcon::Crown
+        } else {
+            AppIcon::GitBranch
+        },
+        theme.main_text(),
         tile_bg,
         status,
         theme.accent,
@@ -622,7 +1005,11 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
         let menu = Hoverable::new(menu_mouse.clone(), move |_| {
             Container::new(render_icon(
                 AppIcon::DotsVertical,
-                if menu_open { theme.main_text() } else { theme.sub_text() },
+                if menu_open {
+                    theme.main_text()
+                } else {
+                    theme.disabled_text()
+                },
                 12.0,
             ))
             .with_padding_left(3.0)
@@ -635,7 +1022,7 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
         })
         .finish();
         let close = Hoverable::new(close_mouse.clone(), move |_| {
-            Container::new(render_icon(AppIcon::XClose, theme.sub_text(), 11.0))
+            Container::new(render_icon(AppIcon::XClose, theme.disabled_text(), 11.0))
                 .with_padding_left(2.0)
                 .with_padding_right(2.0)
                 .finish()
@@ -645,7 +1032,9 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
             if let Some(workspace) = navigation {
                 ctx.dispatch_typed_action_for(
                     workspace_id,
-                    WorkspaceAction::CloseProjectWorkspace { workspace_id: workspace },
+                    WorkspaceAction::CloseProjectWorkspace {
+                        workspace_id: workspace,
+                    },
                 );
             }
         })
@@ -678,7 +1067,13 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
             .finish(),
     );
     // Drawn right to left, so the first agent sits on top.
-    for (index, (agent, mouse)) in agents.iter().zip(agent_mice.iter()).take(shown).enumerate().rev() {
+    for (index, (agent, mouse)) in agents
+        .iter()
+        .zip(agent_mice.iter())
+        .take(shown)
+        .enumerate()
+        .rev()
+    {
         let pane = agent.pane_id.to_string();
         let root = workspace_root.to_path_buf();
         let agent = agent.clone();
@@ -701,7 +1096,10 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
         .on_click(move |ctx, _, _| {
             ctx.dispatch_typed_action_for(
                 workspace_id,
-                WorkspaceAction::OpenCoordinationPane { pane: pane.clone(), workspace: Some(root.clone()) },
+                WorkspaceAction::OpenCoordinationPane {
+                    pane: pane.clone(),
+                    workspace: Some(root.clone()),
+                },
             )
         })
         .finish();
@@ -715,13 +1113,15 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
             ),
         );
     }
-    let mut agents_row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(4.0);
+    let mut agents_row = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(4.0);
     if shown > 0 {
         agents_row = agents_row.with_child(pile.finish());
     }
     if extra > 0 {
         agents_row = agents_row.with_child(
-            Container::new(text(format!("+{extra}"), 10.0, theme.sub_text()))
+            Container::new(text(format!("+{extra}"), 10.0, theme.disabled_text()))
                 .with_padding_left(4.0)
                 .with_padding_right(4.0)
                 .with_padding_top(1.0)
@@ -736,18 +1136,30 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
         .with_main_axis_size(MainAxisSize::Max)
         .with_spacing(5.0);
     if !agents.is_empty() {
-        meta = meta.with_child(Container::new(agents_row.finish()).with_margin_right(3.0).finish());
+        meta = meta.with_child(
+            Container::new(agents_row.finish())
+                .with_margin_right(3.0)
+                .finish(),
+        );
     }
     if !branch.is_empty() {
         meta = meta
             .with_child(render_icon(AppIcon::GitBranch, theme.disabled_text(), 10.0))
-            .with_child(Expanded::new(1.0, text(branch.to_string(), 11.0, theme.sub_text())).finish());
+            .with_child(
+                Expanded::new(1.0, text(branch.to_string(), 11.0, theme.disabled_text())).finish(),
+            );
     } else {
         meta = meta.with_child(Expanded::new(1.0, Empty::new().finish()).finish());
     }
     if added + deleted > 0 {
         // Never wider than its slot: big counts shorten.
-        let short = |count: usize| if count >= 10_000 { format!("{}k", count / 1000) } else { count.to_string() };
+        let short = |count: usize| {
+            if count >= 10_000 {
+                format!("{}k", count / 1000)
+            } else {
+                count.to_string()
+            }
+        };
         meta = meta.with_child(
             Flex::row()
                 .with_spacing(3.0)
@@ -761,7 +1173,12 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(4.0)
         .with_child(title_row)
-        .with_child(Container::new(meta.finish()).with_padding_left(21.0).with_padding_top(2.0).finish());
+        .with_child(
+            Container::new(meta.finish())
+                .with_padding_left(21.0)
+                .with_padding_top(2.0)
+                .finish(),
+        );
 
     // Other tasks in this checkout: one quiet line each.
     for task in tasks {
@@ -772,7 +1189,10 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_spacing(5.0)
                     .with_child(task_mark(task.status, &theme))
-                    .with_child(Expanded::new(1.0, text(task.title.clone(), 11.0, theme.sub_text())).finish())
+                    .with_child(
+                        Expanded::new(1.0, text(task.title.clone(), 11.0, theme.disabled_text()))
+                            .finish(),
+                    )
                     .finish(),
             )
             .with_padding_left(21.0)
@@ -780,15 +1200,13 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
         );
     }
 
-    let background = if is_active {
-        selection.accent_overlay()
-    } else if hovered {
+    // The active card takes the hover wash, not the accent tint.
+    let background = if is_active || hovered {
         theme.sidebar_row_hover()
-    } else if ALWAYS_HOVER_BACKGROUND {
-        // 70% of the hover colour, so the one under the pointer still stands out.
-        let hover = theme.sidebar_row_hover();
-        ColorU::new(hover.r, hover.g, hover.b, (f32::from(hover.a) * 0.7).round() as u8)
     } else {
+        // At rest a card is clear on the sidebar, solid or translucent:
+        // only the active or hovered card is washed, so the active one is
+        // the only filled card in the list.
         ColorU::transparent_black()
     };
     Container::new(body.finish())
@@ -798,21 +1216,39 @@ pub(crate) fn workspace_card(face: &CardFace<'_>, mice: &CardMice<'_>) -> Box<dy
         .with_padding_right(8.0)
         .with_padding_top(7.0)
         .with_padding_bottom(7.0)
-        // The tile lines up with the workspace rows' icons.
-        .with_margin_left(super::panel_nav::tree_lead(depth) - 8.0)
+        // The card's edge starts under the project icon at depth 0;
+        // each deeper level indents one more step (12px), so the
+        // hierarchy reads project → group → workspace.
+        .with_margin_left(super::panel_nav::tree_lead(depth))
         .with_margin_right(8.0)
         .with_margin_bottom(CARD_GAP)
         .finish()
 }
 
 /// A sample coordination at sidebar width, for the screen previews.
-pub(crate) fn preview(ui_font: FamilyId, theme: &Theme, workspace_id: EntityId) -> Box<dyn Element> {
+pub(crate) fn preview(
+    ui_font: FamilyId,
+    theme: &Theme,
+    workspace_id: EntityId,
+) -> Box<dyn Element> {
     use crate::console::ai_toolbar::AiTool;
-    let (lead, w1, w2, w3) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
-    let row = |id: usize, label: &str, cwd: &str, branch: &str, agents: Vec<(Uuid, AiTool, WorktreeAgentStatus)>, diff: (usize, usize)| {
-        let status = agents.iter().fold(WorktreeAgentStatus::Idle, |all, (_, _, status)| {
-            WorktreeAgentStatus::pick_higher(all, status.clone())
-        });
+    let (lead, w1, w2, w3) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let row = |id: usize,
+               label: &str,
+               cwd: &str,
+               branch: &str,
+               agents: Vec<(Uuid, AiTool, WorktreeAgentStatus)>,
+               diff: (usize, usize)| {
+        let status = agents
+            .iter()
+            .fold(WorktreeAgentStatus::Idle, |all, (_, _, status)| {
+                WorktreeAgentStatus::pick_higher(all, status.clone())
+            });
         TabData {
             id,
             workspace_id: Some(id),
@@ -851,20 +1287,55 @@ pub(crate) fn preview(ui_font: FamilyId, theme: &Theme, workspace_id: EntityId) 
             is_shared: false,
         }
     };
-    let working = || WorktreeAgentStatus::Working { label: String::new() };
+    let working = || WorktreeAgentStatus::Working {
+        label: String::new(),
+    };
     let tabs = vec![
-        row(1, "Add sign-in with GitHub", "/work/dragent", "main", vec![
-            (lead, AiTool::OpenCode, working()),
-            (Uuid::new_v4(), AiTool::Claude, WorktreeAgentStatus::Review),
-            (Uuid::new_v4(), AiTool::Codex, WorktreeAgentStatus::Idle),
-            (Uuid::new_v4(), AiTool::Gemini, WorktreeAgentStatus::Idle),
-            (Uuid::new_v4(), AiTool::CursorAgent, WorktreeAgentStatus::Idle),
-            (Uuid::new_v4(), AiTool::Copilot, WorktreeAgentStatus::Idle),
-        ], (190, 68)),
-        row(2, "auth-provider", "/work/wt/auth", "auth-provider-t1-3f2a", vec![(w1, AiTool::Codex, WorktreeAgentStatus::Review)], (214, 18)),
-        row(3, "login-screen", "/work/wt/login", "login-screen-t2-3f2a", vec![(w2, AiTool::OpenCode, working()), (w3, AiTool::Claude, WorktreeAgentStatus::Permission)], (96, 4)),
+        row(
+            1,
+            "Add sign-in with GitHub",
+            "/work/dragent",
+            "main",
+            vec![
+                (lead, AiTool::OpenCode, working()),
+                (Uuid::new_v4(), AiTool::Claude, WorktreeAgentStatus::Review),
+                (Uuid::new_v4(), AiTool::Codex, WorktreeAgentStatus::Idle),
+                (Uuid::new_v4(), AiTool::Gemini, WorktreeAgentStatus::Idle),
+                (
+                    Uuid::new_v4(),
+                    AiTool::CursorAgent,
+                    WorktreeAgentStatus::Idle,
+                ),
+                (Uuid::new_v4(), AiTool::Copilot, WorktreeAgentStatus::Idle),
+            ],
+            (190, 68),
+        ),
+        row(
+            2,
+            "auth-provider",
+            "/work/wt/auth",
+            "auth-provider-t1-3f2a",
+            vec![(w1, AiTool::Codex, WorktreeAgentStatus::Review)],
+            (214, 18),
+        ),
+        row(
+            3,
+            "login-screen",
+            "/work/wt/login",
+            "login-screen-t2-3f2a",
+            vec![
+                (w2, AiTool::OpenCode, working()),
+                (w3, AiTool::Claude, WorktreeAgentStatus::Permission),
+            ],
+            (96, 4),
+        ),
     ];
-    let task = |id: &str, title: &str, status: TaskStatus, workspace: &str, pane: Option<Uuid>, review: bool| GroupTask {
+    let task = |id: &str,
+                title: &str,
+                status: TaskStatus,
+                workspace: &str,
+                pane: Option<Uuid>,
+                review: bool| GroupTask {
         id: id.into(),
         title: title.into(),
         status,
@@ -879,15 +1350,44 @@ pub(crate) fn preview(ui_font: FamilyId, theme: &Theme, workspace_id: EntityId) 
         needs_you: 0,
         lead_pane: Some(lead.to_string()),
         tasks: vec![
-            task("t1", "OAuth provider and token storage", TaskStatus::Done, "/work/wt/auth", Some(w1), false),
-            task("t2", "Sign-in screen and session restore", TaskStatus::Running, "/work/wt/login", Some(w2), false),
-            task("t3", "Review the sign-in screen", TaskStatus::Running, "/work/wt/login", Some(w3), true),
-            task("t4", "QA the whole sign-in flow", TaskStatus::Pending, "/work/wt/qa", None, true),
+            task(
+                "t1",
+                "OAuth provider and token storage",
+                TaskStatus::Done,
+                "/work/wt/auth",
+                Some(w1),
+                false,
+            ),
+            task(
+                "t2",
+                "Sign-in screen and session restore",
+                TaskStatus::Running,
+                "/work/wt/login",
+                Some(w2),
+                false,
+            ),
+            task(
+                "t3",
+                "Review the sign-in screen",
+                TaskStatus::Running,
+                "/work/wt/login",
+                Some(w3),
+                true,
+            ),
+            task(
+                "t4",
+                "QA the whole sign-in flow",
+                TaskStatus::Pending,
+                "/work/wt/qa",
+                None,
+                true,
+            ),
         ],
     };
     let groups = assign(&[group], &tabs);
     let members: Vec<&TabData> = tabs.iter().collect();
     let tab_mice = RefCell::new(HashMap::new());
+    let tab_drags = RefCell::new(HashMap::new());
     let mice = RefCell::new(HashMap::new());
     let width = crate::theme::DEFAULT_LEFT_PANEL_WIDTH;
     let rendered = render_group(
@@ -900,28 +1400,63 @@ pub(crate) fn preview(ui_font: FamilyId, theme: &Theme, workspace_id: EntityId) 
             active_tab_id: Some(3),
             menu_tab_id: None,
             collapsed: false,
+            pinned: false,
+            drag_state: None,
             panel_width: width,
             tab_mouse_states: &tab_mice,
+            tab_drag_states: &tab_drags,
             sidebar_mouse_states: &mice,
         },
     );
     // Project headings: one with its own picture, one with its letter.
     let heading = |key: &str, label: &str, icon: Option<std::path::PathBuf>| {
         super::panel_nav::render_project_group_header(
-            workspace_id, ui_font, theme, key, label, 3, false, &mice, None, None, icon,
+            workspace_id,
+            ui_font,
+            theme,
+            key,
+            label,
+            3,
+            false,
+            &mice,
+            None,
+            None,
+            icon,
+            false,
+            false,
         )
     };
-    let picture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/dragent/agent-images/ampcode.svg");
+    let picture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("assets/dragent/agent-images/ampcode.svg");
     // Ordinary workspaces wear the same card: one waits on the person.
     let plain = [
-        row(7, "fix-retry-errors", "/work/wt/retry", "fix/retry-errors", vec![(Uuid::new_v4(), AiTool::Claude, WorktreeAgentStatus::Permission)], (42, 7)),
-        row(8, "docs-refresh", "/work/wt/docs", "docs/refresh", vec![(Uuid::new_v4(), AiTool::OpenCode, WorktreeAgentStatus::Idle)], (0, 0)),
+        row(
+            7,
+            "fix-retry-errors",
+            "/work/wt/retry",
+            "fix/retry-errors",
+            vec![(
+                Uuid::new_v4(),
+                AiTool::Claude,
+                WorktreeAgentStatus::Permission,
+            )],
+            (42, 7),
+        ),
+        row(
+            8,
+            "docs-refresh",
+            "/work/wt/docs",
+            "docs/refresh",
+            vec![(Uuid::new_v4(), AiTool::OpenCode, WorktreeAgentStatus::Idle)],
+            (0, 0),
+        ),
     ];
     let (menu, close) = (MouseStateHandle::default(), MouseStateHandle::default());
     let mut ordinary = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
     for tab in &plain {
         let agents = one_per_kind(&tab.agents);
-        let agent_mice: Vec<MouseStateHandle> = agents.iter().map(|_| MouseStateHandle::default()).collect();
+        let agent_mice: Vec<MouseStateHandle> =
+            agents.iter().map(|_| MouseStateHandle::default()).collect();
         let root = std::path::PathBuf::from(&tab.cwd);
         let branch = tab.branch.clone().unwrap_or_default();
         ordinary = ordinary.with_child(workspace_card(
@@ -943,17 +1478,43 @@ pub(crate) fn preview(ui_font: FamilyId, theme: &Theme, workspace_id: EntityId) 
                 agents: &agents,
                 tasks: &[],
                 workspace_root: &root,
-                depth: 1,
+                depth: 0,
             },
-            &CardMice { menu: &menu, close: &close, agents: &agent_mice },
+            &CardMice {
+                menu: &menu,
+                close: &close,
+                agents: &agent_mice,
+            },
         ));
     }
+    // The same group folded: its heading alone carries the working loader.
+    let mut collapsed_group = groups[0].clone();
+    collapsed_group.title = "Payments retry".into();
+    let collapsed_rendered = render_group(
+        &collapsed_group,
+        &CoordinationRender {
+            ui_font,
+            theme,
+            workspace_id,
+            tabs: &members,
+            active_tab_id: None,
+            menu_tab_id: None,
+            collapsed: true,
+            pinned: false,
+            drag_state: None,
+            panel_width: width,
+            tab_mouse_states: &tab_mice,
+            tab_drag_states: &tab_drags,
+            sidebar_mouse_states: &mice,
+        },
+    );
     let rendered = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(heading("/work/amp", "amp-project", Some(picture)))
         .with_child(heading("/work/myapp", "myapp", None))
         .with_child(ordinary.finish())
         .with_child(rendered)
+        .with_child(collapsed_rendered)
         .finish();
     Container::new(ConstrainedBox::new(rendered).with_width(width).finish())
         .with_background_color(theme.sidebar_background())
@@ -1007,7 +1568,12 @@ mod tests {
         }
     }
 
-    fn task(id: &str, status: TaskStatus, workspace: Option<&str>, pane: Option<Uuid>) -> GroupTask {
+    fn task(
+        id: &str,
+        status: TaskStatus,
+        workspace: Option<&str>,
+        pane: Option<Uuid>,
+    ) -> GroupTask {
         GroupTask {
             id: id.into(),
             title: format!("Task {id}"),
@@ -1040,11 +1606,24 @@ mod tests {
         };
         let groups = assign(&[group], &tabs);
         assert_eq!(groups.len(), 1);
-        let members: Vec<(usize, &str)> =
-            groups[0].members.iter().map(|m| (m.tab_id, m.badge.as_str())).collect();
-        assert_eq!(members, vec![(1, "Lead"), (2, "t1"), (3, "t2")], "the unrelated workspace stays out");
-        assert_eq!(groups[0].members[1].title, "Task t1", "a task's card says what it's for");
-        assert_eq!(groups[0].members[0].title, "Lead · runs t1", "the lead's card says what it does");
+        let members: Vec<(usize, &str)> = groups[0]
+            .members
+            .iter()
+            .map(|m| (m.tab_id, m.badge.as_str()))
+            .collect();
+        assert_eq!(
+            members,
+            vec![(1, "Lead"), (2, "t1"), (3, "t2")],
+            "the unrelated workspace stays out"
+        );
+        assert_eq!(
+            groups[0].members[1].title, "Task t1",
+            "a task's card says what it's for"
+        );
+        assert_eq!(
+            groups[0].members[0].title, "Lead · runs t1",
+            "the lead's card says what it does"
+        );
         assert!(groups[0].members[0].at_work && !groups[0].members[1].at_work);
         assert_eq!(groups[0].members[1].tasks.len(), 1);
         assert_eq!(groups[0].project_key.as_deref(), Some("/work/app"));
@@ -1067,7 +1646,11 @@ mod tests {
         };
         let groups = assign(&[group], &tabs);
         assert_eq!(groups[0].members[0].badge, "t2");
-        let ids: Vec<&str> = groups[0].members[0].tasks.iter().map(|task| task.id.as_str()).collect();
+        let ids: Vec<&str> = groups[0].members[0]
+            .tasks
+            .iter()
+            .map(|task| task.id.as_str())
+            .collect();
         assert_eq!(ids, vec!["t1", "t2"], "a shared checkout lists each task");
         assert_eq!(groups[0].members[0].title, "Task t2");
         assert_eq!(groups[0].state, CoordinationState::NeedsYou);
@@ -1085,7 +1668,9 @@ mod tests {
             cli: true,
             activity_known: true,
         };
-        let working = WorktreeAgentStatus::Working { label: String::new() };
+        let working = WorktreeAgentStatus::Working {
+            label: String::new(),
+        };
         let shown = one_per_kind(&[
             agent(AiTool::OpenCode, WorktreeAgentStatus::Idle),
             agent(AiTool::OpenCode, working.clone()),
@@ -1093,7 +1678,10 @@ mod tests {
             agent(AiTool::Codex, WorktreeAgentStatus::Review),
             agent(AiTool::Claude, WorktreeAgentStatus::Idle),
         ]);
-        let kinds: Vec<_> = shown.iter().map(|agent| (agent.tool, agent.status.clone())).collect();
+        let kinds: Vec<_> = shown
+            .iter()
+            .map(|agent| (agent.tool, agent.status.clone()))
+            .collect();
         assert_eq!(
             kinds,
             vec![
@@ -1115,7 +1703,10 @@ mod tests {
             lead_pane: None,
             tasks: vec![task("t1", TaskStatus::Done, Some("/work/wt/a"), None)],
         };
-        let none = CoordinationGroup { tasks: Vec::new(), ..make("empty") };
+        let none = CoordinationGroup {
+            tasks: Vec::new(),
+            ..make("empty")
+        };
         let groups = assign(&[make("first"), make("second"), none], &tabs);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].team_id, "first");
@@ -1134,7 +1725,12 @@ pub(crate) fn marketing_sidebar(
 ) -> Box<dyn Element> {
     use crate::console::ai_toolbar::AiTool;
     let mice = RefCell::new(HashMap::new());
-    let card = |id: usize, label: &str, branch: &str, agent: Option<(AiTool, WorktreeAgentStatus)>, diff: (usize, usize), active: bool| {
+    let card = |id: usize,
+                label: &str,
+                branch: &str,
+                agent: Option<(AiTool, WorktreeAgentStatus)>,
+                diff: (usize, usize),
+                active: bool| {
         let status = agent.as_ref().map(|(_, s)| s.clone()).unwrap_or_default();
         let agents: Vec<SidebarAgent> = agent
             .into_iter()
@@ -1148,7 +1744,8 @@ pub(crate) fn marketing_sidebar(
                 activity_known: true,
             })
             .collect();
-        let agent_mice: Vec<MouseStateHandle> = agents.iter().map(|_| MouseStateHandle::default()).collect();
+        let agent_mice: Vec<MouseStateHandle> =
+            agents.iter().map(|_| MouseStateHandle::default()).collect();
         let (menu, close) = (MouseStateHandle::default(), MouseStateHandle::default());
         workspace_card(
             &CardFace {
@@ -1171,15 +1768,33 @@ pub(crate) fn marketing_sidebar(
                 workspace_root: std::path::Path::new("/work"),
                 depth: 1,
             },
-            &CardMice { menu: &menu, close: &close, agents: &agent_mice },
+            &CardMice {
+                menu: &menu,
+                close: &close,
+                agents: &agent_mice,
+            },
         )
     };
     let heading = |key: &str, label: &str, count: usize, collapsed: bool| {
         super::panel_nav::render_project_group_header(
-            workspace_id, ui_font, theme, key, label, count, collapsed, &mice, None, None, None,
+            workspace_id,
+            ui_font,
+            theme,
+            key,
+            label,
+            count,
+            collapsed,
+            &mice,
+            None,
+            None,
+            None,
+            false,
+            false,
         )
     };
-    let working = WorktreeAgentStatus::Working { label: String::new() };
+    let working = WorktreeAgentStatus::Working {
+        label: String::new(),
+    };
     let column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(super::panel_nav::render_sidebar_nav(
@@ -1187,9 +1802,6 @@ pub(crate) fn marketing_sidebar(
             theme,
             workspace_id,
             &mice,
-            0,
-            0,
-            super::panel_nav::SidebarNavActive::None,
         ))
         .with_child(super::panel_nav::render_projects_header(
             ui_font,
@@ -1197,14 +1809,35 @@ pub(crate) fn marketing_sidebar(
             workspace_id,
             false,
             false,
-            super::left_panel::SidebarSortMode::Manual,
+            false,
             search,
             &mice,
         ))
         .with_child(heading("/work/acme-web", "Acme Web", 3, false))
-        .with_child(card(1, "Review the product tour", "review/product-tour", Some((AiTool::Codex, working)), (0, 0), true))
-        .with_child(card(2, "Team invitations", "feat/team-invites", Some((AiTool::Claude, WorktreeAgentStatus::Review)), (184, 22), false))
-        .with_child(card(3, "Faster checkout", "fix/checkout", Some((AiTool::OpenCode, WorktreeAgentStatus::Idle)), (46, 11), false))
+        .with_child(card(
+            1,
+            "Review the product tour",
+            "review/product-tour",
+            Some((AiTool::Codex, working)),
+            (0, 0),
+            true,
+        ))
+        .with_child(card(
+            2,
+            "Team invitations",
+            "feat/team-invites",
+            Some((AiTool::Claude, WorktreeAgentStatus::Review)),
+            (184, 22),
+            false,
+        ))
+        .with_child(card(
+            3,
+            "Faster checkout",
+            "fix/checkout",
+            Some((AiTool::OpenCode, WorktreeAgentStatus::Idle)),
+            (46, 11),
+            false,
+        ))
         .with_child(heading("/work/acme-api", "Acme API", 2, true))
         .with_child(heading("/work/acme-mobile", "Acme Mobile", 1, true))
         .finish();

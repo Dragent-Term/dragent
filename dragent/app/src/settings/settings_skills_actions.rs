@@ -23,7 +23,7 @@ impl SettingsView {
                             InputEditor::new(
                                 placeholder,
                                 ui,
-                                crate::theme::text_size(12.5),
+                                crate::theme::type_scale::body(),
                                 theme.main_text(),
                                 theme.disabled_text(),
                                 theme.accent,
@@ -40,7 +40,7 @@ impl SettingsView {
                     InputEditor::new_secure(
                         "Add skill instructions…",
                         ui,
-                        crate::theme::text_size(12.5),
+                        crate::theme::type_scale::body(),
                         theme.main_text(),
                         theme.disabled_text(),
                         theme.accent,
@@ -109,9 +109,14 @@ impl SettingsView {
                     ctx.notify();
                 }
             }
-            SettingsAction::CloseSkillMenu => { self.open_picker = None; ctx.notify(); }
+            SettingsAction::CloseSkillMenu => {
+                self.open_picker = None;
+                ctx.notify();
+            }
             SettingsAction::ToggleSkillGroup(group) => {
-                if !self.skill_groups_expanded.remove(group) { self.skill_groups_expanded.insert(group.clone()); }
+                if !self.skill_groups_expanded.remove(group) {
+                    self.skill_groups_expanded.insert(group.clone());
+                }
                 self.open_picker = None;
                 ctx.notify();
             }

@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::path::PathBuf;
 
 use dragent_workspace_model::{
@@ -7,633 +6,15 @@ use dragent_workspace_model::{
     WorkItemId,
 };
 use warpui::color::ColorU;
-use warpui::elements::DropTargetData;
 
+use super::action_enums::*;
 use super::sidebar::SidebarViewMode;
 
-/// What "Anyone with the link" grants in the share sheet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LinkAccess {
-    /// Only people explicitly invited can join (the link alone grants nothing).
-    None,
-    /// Anyone with the link can watch.
-    View,
-    /// Anyone with the link can edit (still must sign in).
-    Edit,
-}
-
-/// Agent chosen in the project prompt. The full CLI catalog stays visible even
-/// when a binary is missing; installation status controls selection in the UI.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PromptAgent {
-    Dragent,
-    Claude,
-    Codex,
-    Gemini,
-    OpenCode,
-    Amp,
-    Copilot,
-    Antigravity,
-    Auggie,
-    Autohand,
-    Charm,
-    Cline,
-    CodeBuddy,
-    Codebuff,
-    CommandCode,
-    Continue,
-    Cursor,
-    Devin,
-    Droid,
-    Freebuff,
-    Goose,
-    Grok,
-    Hermes,
-    Jules,
-    Junie,
-    Kilocode,
-    Kimi,
-    Kiro,
-    Letta,
-    MiMoCode,
-    Mistral,
-    Muse,
-    OhMyPi,
-    Pi,
-    PrimeAgent,
-    Qoder,
-    Qwen,
-    Rovo,
-    Zero,
-}
-
-impl PromptAgent {
-    pub const ALL: [PromptAgent; 39] = [
-        PromptAgent::Dragent,
-        PromptAgent::Claude,
-        PromptAgent::Codex,
-        PromptAgent::Gemini,
-        PromptAgent::OpenCode,
-        PromptAgent::Amp,
-        PromptAgent::Copilot,
-        PromptAgent::Antigravity,
-        PromptAgent::Auggie,
-        PromptAgent::Autohand,
-        PromptAgent::Charm,
-        PromptAgent::Cline,
-        PromptAgent::CodeBuddy,
-        PromptAgent::Codebuff,
-        PromptAgent::CommandCode,
-        PromptAgent::Continue,
-        PromptAgent::Cursor,
-        PromptAgent::Devin,
-        PromptAgent::Droid,
-        PromptAgent::Freebuff,
-        PromptAgent::Goose,
-        PromptAgent::Grok,
-        PromptAgent::Hermes,
-        PromptAgent::Jules,
-        PromptAgent::Junie,
-        PromptAgent::Kilocode,
-        PromptAgent::Kimi,
-        PromptAgent::Kiro,
-        PromptAgent::Letta,
-        PromptAgent::MiMoCode,
-        PromptAgent::Mistral,
-        PromptAgent::Muse,
-        PromptAgent::OhMyPi,
-        PromptAgent::Pi,
-        PromptAgent::PrimeAgent,
-        PromptAgent::Qoder,
-        PromptAgent::Qwen,
-        PromptAgent::Rovo,
-        PromptAgent::Zero,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            PromptAgent::Dragent => "Dragent",
-            PromptAgent::Claude => "Claude Code",
-            PromptAgent::Codex => "Codex",
-            PromptAgent::Gemini => "Gemini CLI",
-            PromptAgent::OpenCode => "OpenCode",
-            PromptAgent::Amp => "Amp",
-            PromptAgent::Copilot => "GitHub Copilot",
-            PromptAgent::Antigravity => "Antigravity",
-            PromptAgent::Auggie => "Auggie",
-            PromptAgent::Autohand => "Autohand Code",
-            PromptAgent::Charm => "Charm",
-            PromptAgent::Cline => "Cline",
-            PromptAgent::CodeBuddy => "CodeBuddy Code",
-            PromptAgent::Codebuff => "Codebuff",
-            PromptAgent::CommandCode => "Command Code",
-            PromptAgent::Continue => "Continue",
-            PromptAgent::Cursor => "Cursor",
-            PromptAgent::Devin => "Devin",
-            PromptAgent::Droid => "Droid",
-            PromptAgent::Freebuff => "Freebuff",
-            PromptAgent::Goose => "Goose",
-            PromptAgent::Grok => "Grok",
-            PromptAgent::Hermes => "Hermes Agent",
-            PromptAgent::Jules => "Jules",
-            PromptAgent::Junie => "Junie",
-            PromptAgent::Kilocode => "Kilocode",
-            PromptAgent::Kimi => "Kimi",
-            PromptAgent::Kiro => "Kiro (AWS)",
-            PromptAgent::Letta => "Letta",
-            PromptAgent::MiMoCode => "MiMo Code",
-            PromptAgent::Mistral => "Mistral Vibe",
-            PromptAgent::Muse => "Muse Code",
-            PromptAgent::OhMyPi => "Oh My Pi",
-            PromptAgent::Pi => "Pi",
-            PromptAgent::PrimeAgent => "Prime Agent",
-            PromptAgent::Qoder => "Qoder CLI",
-            PromptAgent::Qwen => "Qwen Code",
-            PromptAgent::Rovo => "Rovo Dev",
-            PromptAgent::Zero => "Zero",
-        }
-    }
-
-    pub fn image_path(self, is_dark: bool) -> Option<&'static str> {
-        match self {
-            PromptAgent::Dragent => Some("icons/dragent-icon.png"),
-            PromptAgent::Claude => Some("agent-images/agents/claude.svg"),
-            PromptAgent::Codex => Some(if is_dark {
-                "agent-images/agents/codex-white.svg"
-            } else {
-                "agent-images/agents/codex.svg"
-            }),
-            PromptAgent::Gemini => Some("agent-images/agents/gemini.svg"),
-            PromptAgent::OpenCode => Some(if is_dark {
-                "agent-images/agents/opencode-white.svg"
-            } else {
-                "agent-images/agents/opencode.svg"
-            }),
-            PromptAgent::Amp => Some("agent-images/agents/amp.svg"),
-            PromptAgent::Copilot => Some(if is_dark {
-                "agent-images/agents/copilot-white.svg"
-            } else {
-                "agent-images/agents/copilot.svg"
-            }),
-            PromptAgent::Antigravity => Some("agent-images/agents/antigravity.svg"),
-            PromptAgent::Auggie => Some(if is_dark {
-                "agent-images/Auggie-white.svg"
-            } else {
-                "agent-images/Auggie.svg"
-            }),
-            PromptAgent::Autohand => Some(if is_dark {
-                "agent-images/autohand-white.svg"
-            } else {
-                "agent-images/autohand.svg"
-            }),
-            PromptAgent::Charm => Some("agent-images/charm.png"),
-            PromptAgent::Cline => Some("agent-images/cline.png"),
-            PromptAgent::CodeBuddy => Some("agent-images/codebuddy.svg"),
-            PromptAgent::Codebuff => Some("agent-images/codebuff.png"),
-            PromptAgent::CommandCode => Some("agent-images/commandcode.svg"),
-            PromptAgent::Continue => Some("agent-images/continue.png"),
-            PromptAgent::Cursor => Some(if is_dark {
-                "agent-images/cursor-white.svg"
-            } else {
-                "agent-images/cursor.svg"
-            }),
-            PromptAgent::Devin => Some(if is_dark {
-                "agent-images/agents/devin-white.svg"
-            } else {
-                "agent-images/agents/devin.svg"
-            }),
-            PromptAgent::Droid => Some(if is_dark {
-                "agent-images/agents/droid-white.svg"
-            } else {
-                "agent-images/agents/droid.svg"
-            }),
-            PromptAgent::Freebuff => Some("agent-images/codebuff.png"),
-            PromptAgent::Goose => Some("agent-images/goose.png"),
-            PromptAgent::Grok => Some(if is_dark {
-                "agent-images/agents/grok-white.svg"
-            } else {
-                "agent-images/agents/grok.svg"
-            }),
-            PromptAgent::Hermes => Some("agent-images/agents/hermes.png"),
-            PromptAgent::Jules => Some("agent-images/jules.svg"),
-            PromptAgent::Junie => Some("agent-images/junie-color.png"),
-            PromptAgent::Kilocode => Some("agent-images/kilocode.png"),
-            PromptAgent::Kimi => Some(if is_dark {
-                "agent-images/agents/kimi-white.svg"
-            } else {
-                "agent-images/agents/kimi.svg"
-            }),
-            PromptAgent::Kiro => Some("agent-images/agents/kiro.svg"),
-            PromptAgent::Letta => Some(if is_dark {
-                "agent-images/letta-white.svg"
-            } else {
-                "agent-images/letta.svg"
-            }),
-            PromptAgent::MiMoCode => Some(if is_dark {
-                "agent-images/mimocode-white.svg"
-            } else {
-                "agent-images/mimocode.svg"
-            }),
-            PromptAgent::Mistral => Some("agent-images/agents/vibe.svg"),
-            PromptAgent::Muse => Some("agent-images/agents/muse.png"),
-            PromptAgent::OhMyPi | PromptAgent::Pi => Some(if is_dark {
-                "agent-images/agents/pi-white.svg"
-            } else {
-                "agent-images/agents/pi.svg"
-            }),
-            PromptAgent::PrimeAgent => Some(if is_dark {
-                "agent-images/prime-agent-white.svg"
-            } else {
-                "agent-images/prime-agent.svg"
-            }),
-            PromptAgent::Qoder => Some("agent-images/qoder.svg"),
-            PromptAgent::Qwen => Some("agent-images/qwen.svg"),
-            PromptAgent::Rovo => Some("agent-images/atlassian.png"),
-            PromptAgent::Zero => Some("agent-images/zero.svg"),
-        }
-    }
-
-    pub fn cli(self) -> Option<&'static str> {
-        match self {
-            PromptAgent::Dragent => None,
-            PromptAgent::Claude => Some("claude"),
-            PromptAgent::Codex => Some("codex"),
-            PromptAgent::Gemini => Some("gemini"),
-            PromptAgent::OpenCode => Some("opencode"),
-            PromptAgent::Amp => Some("amp"),
-            PromptAgent::Copilot => Some("copilot"),
-            PromptAgent::Antigravity => Some("agy"),
-            PromptAgent::Auggie => Some("auggie"),
-            PromptAgent::Autohand => Some("autohand"),
-            PromptAgent::Charm => Some("crush"),
-            PromptAgent::Cline => Some("cline"),
-            PromptAgent::CodeBuddy => Some("codebuddy"),
-            PromptAgent::Codebuff => Some("codebuff"),
-            PromptAgent::CommandCode => Some("command-code"),
-            PromptAgent::Continue => Some("cn"),
-            PromptAgent::Cursor => Some("cursor-agent"),
-            PromptAgent::Devin => Some("devin"),
-            PromptAgent::Droid => Some("droid"),
-            PromptAgent::Freebuff => Some("freebuff"),
-            PromptAgent::Goose => Some("goose"),
-            PromptAgent::Grok => Some("grok"),
-            PromptAgent::Hermes => Some("hermes"),
-            PromptAgent::Jules => Some("jules"),
-            PromptAgent::Junie => Some("junie"),
-            PromptAgent::Kilocode => Some("kilo"),
-            PromptAgent::Kimi => Some("kimi"),
-            PromptAgent::Kiro => Some("kiro-cli"),
-            PromptAgent::Letta => Some("letta"),
-            PromptAgent::MiMoCode => Some("mimo"),
-            PromptAgent::Mistral => Some("vibe"),
-            PromptAgent::Muse => Some("muse"),
-            PromptAgent::OhMyPi => Some("omp"),
-            PromptAgent::Pi => Some("pi"),
-            PromptAgent::PrimeAgent => Some("prime-agent"),
-            PromptAgent::Qoder => Some("qodercli"),
-            PromptAgent::Qwen => Some("qwen"),
-            PromptAgent::Rovo => Some("rovodev"),
-            PromptAgent::Zero => Some("zero"),
-        }
-    }
-
-    pub fn command_key(self) -> &'static str {
-        self.cli().unwrap_or("dragent")
-    }
-
-    pub fn install_command(self) -> Option<&'static str> {
-        if cfg!(target_os = "windows") {
-            self.windows_install_command()
-        } else {
-            self.unix_install_command()
-        }
-    }
-
-    /// Official native installers run through Windows PowerShell explicitly,
-    /// so they work whichever shell the installer terminal opens. The
-    /// progress bar is off: Windows PowerShell's `Invoke-WebRequest` slows
-    /// to a crawl redrawing it, and the installers download 50-100 MB.
-    /// `Set-Variable` avoids a `$` the outer shell would expand.
-    fn windows_install_command(self) -> Option<&'static str> {
-        match self {
-            PromptAgent::Claude => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://claude.ai/install.ps1 | iex""#,
-            ),
-            PromptAgent::Antigravity => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://antigravity.google/cli/install.ps1 | iex""#,
-            ),
-            PromptAgent::Cursor => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm 'https://cursor.com/install?win32=true' | iex""#,
-            ),
-            PromptAgent::Devin => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://static.devin.ai/cli/setup.ps1 | iex""#,
-            ),
-            PromptAgent::Droid => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://app.factory.ai/cli/windows | iex""#,
-            ),
-            PromptAgent::Goose => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; Invoke-WebRequest -Uri https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1 -OutFile download_cli.ps1; .\download_cli.ps1; Remove-Item download_cli.ps1""#,
-            ),
-            PromptAgent::Grok => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://x.ai/cli/install.ps1 | iex""#,
-            ),
-            PromptAgent::Hermes => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://hermes-agent.nousresearch.com/install.ps1 | iex""#,
-            ),
-            PromptAgent::Junie => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://junie.jetbrains.com/install.ps1 | iex""#,
-            ),
-            PromptAgent::Kimi => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://code.kimi.com/kimi-code/install.ps1 | iex""#,
-            ),
-            PromptAgent::Kiro => Some(
-                r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Variable ProgressPreference SilentlyContinue; irm https://cli.kiro.dev/install.ps1 | iex""#,
-            ),
-            PromptAgent::Codex => Some("npm install -g @openai/codex"),
-            PromptAgent::Gemini => Some("npm install -g @google/gemini-cli"),
-            PromptAgent::OpenCode => Some("npm install -g opencode-ai"),
-            PromptAgent::Amp => Some("npm install -g @ampcode/cli"),
-            PromptAgent::Copilot => Some("npm install -g @github/copilot"),
-            PromptAgent::Auggie => Some("npm install -g @augmentcode/auggie"),
-            PromptAgent::Autohand => Some("npm install -g autohand-cli"),
-            PromptAgent::Charm => Some("npm install -g @charmland/crush"),
-            PromptAgent::Cline => Some("npm install -g cline"),
-            PromptAgent::CodeBuddy => Some("npm install -g @tencent-ai/codebuddy-code"),
-            PromptAgent::Codebuff => Some("npm install -g codebuff"),
-            PromptAgent::CommandCode => Some("npm install -g command-code"),
-            PromptAgent::Continue => Some("npm install -g @continuedev/cli"),
-            PromptAgent::Freebuff => Some("npm install -g freebuff"),
-            PromptAgent::Jules => Some("npm install -g @google/jules"),
-            PromptAgent::Kilocode => Some("npm install -g @kilocode/cli"),
-            PromptAgent::Letta => Some("npm install -g @letta-ai/letta-code"),
-            PromptAgent::MiMoCode => Some("npm install -g @mimo-ai/cli"),
-            PromptAgent::Pi => Some("npm install -g @earendil-works/pi-coding-agent"),
-            PromptAgent::Qoder => Some("npm install -g @qoder-ai/qodercli"),
-            PromptAgent::Qwen => Some("npm install -g @qwen-code/qwen-code"),
-            PromptAgent::Zero => Some("npm install -g @gitlawb/zero"),
-            _ => None,
-        }
-    }
-
-    /// The installer for macOS and Linux, including remote machines, whatever
-    /// this computer runs.
-    pub fn unix_install_command(self) -> Option<&'static str> {
-        match self {
-            PromptAgent::Claude => Some("curl -fsSL https://claude.ai/install.sh | bash"),
-            PromptAgent::Codex => Some("npm install -g @openai/codex"),
-            PromptAgent::Gemini => Some("npm install -g @google/gemini-cli"),
-            PromptAgent::OpenCode => Some("npm install -g opencode-ai"),
-            PromptAgent::Amp => Some("npm install -g @ampcode/cli"),
-            PromptAgent::Copilot => Some("npm install -g @github/copilot"),
-            PromptAgent::Antigravity => Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
-            PromptAgent::Auggie => Some("npm install -g @augmentcode/auggie"),
-            PromptAgent::Autohand => Some("npm install -g autohand-cli"),
-            PromptAgent::Charm => Some("npm install -g @charmland/crush"),
-            PromptAgent::Cline => Some("npm install -g cline"),
-            PromptAgent::CodeBuddy => Some("npm install -g @tencent-ai/codebuddy-code"),
-            PromptAgent::Codebuff => Some("npm install -g codebuff"),
-            PromptAgent::CommandCode => Some("npm install -g command-code"),
-            PromptAgent::Continue => Some("npm install -g @continuedev/cli"),
-            PromptAgent::Cursor => Some("curl https://cursor.com/install -fsS | bash"),
-            PromptAgent::Devin => Some("curl -fsSL https://cli.devin.ai/install.sh | bash"),
-            PromptAgent::Droid => Some("curl -fsSL https://app.factory.ai/cli | sh"),
-            PromptAgent::Freebuff => Some("npm install -g freebuff"),
-            PromptAgent::Goose => Some("curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash"),
-            PromptAgent::Grok => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
-            PromptAgent::Hermes => Some("curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"),
-            PromptAgent::Jules => Some("npm install -g @google/jules"),
-            PromptAgent::Junie => Some("curl -fsSL https://junie.jetbrains.com/install.sh | bash"),
-            PromptAgent::Kilocode => Some("npm install -g @kilocode/cli"),
-            PromptAgent::Kimi => Some("curl -LsSf https://code.kimi.com/install.sh | bash"),
-            PromptAgent::Kiro => Some("curl -fsSL https://cli.kiro.dev/install | bash"),
-            PromptAgent::Letta => Some("npm install -g @letta-ai/letta-code"),
-            PromptAgent::MiMoCode => Some("npm install -g @mimo-ai/cli"),
-            PromptAgent::Mistral => Some("curl -LsSf https://mistral.ai/vibe/install.sh | bash"),
-            PromptAgent::Muse => Some("curl -fsSL https://dev.meta.ai/install.sh | bash"),
-            PromptAgent::OhMyPi => Some("curl -fsSL https://omp.sh/install | sh"),
-            PromptAgent::Pi => Some("npm install -g @earendil-works/pi-coding-agent"),
-            PromptAgent::PrimeAgent => Some("curl -fsSL https://app.primeintellect.ai/prime-agent/install.sh | sh"),
-            PromptAgent::Qoder => Some("npm install -g @qoder-ai/qodercli"),
-            PromptAgent::Qwen => Some("npm install -g @qwen-code/qwen-code"),
-            PromptAgent::Rovo => Some("acli rovodev auth login"),
-            PromptAgent::Zero => Some("npm install -g @gitlawb/zero"),
-            _ => None,
-        }
-    }
-
-    pub fn from_saved(value: &str) -> Self {
-        match value {
-            "Dragent" => PromptAgent::Dragent,
-            "Claude" => PromptAgent::Claude,
-            "Codex" => PromptAgent::Codex,
-            "Gemini" => PromptAgent::Gemini,
-            "OpenCode" => PromptAgent::OpenCode,
-            "Amp" => PromptAgent::Amp,
-            "Copilot" => PromptAgent::Copilot,
-            "Antigravity" => PromptAgent::Antigravity,
-            "Auggie" => PromptAgent::Auggie,
-            "Autohand" => PromptAgent::Autohand,
-            "Charm" => PromptAgent::Charm,
-            "Cline" => PromptAgent::Cline,
-            "CodeBuddy" => PromptAgent::CodeBuddy,
-            "Codebuff" => PromptAgent::Codebuff,
-            "CommandCode" => PromptAgent::CommandCode,
-            "Continue" => PromptAgent::Continue,
-            "Cursor" => PromptAgent::Cursor,
-            "Devin" => PromptAgent::Devin,
-            "Droid" => PromptAgent::Droid,
-            "Freebuff" => PromptAgent::Freebuff,
-            "Goose" => PromptAgent::Goose,
-            "Grok" => PromptAgent::Grok,
-            "Hermes" => PromptAgent::Hermes,
-            "Jules" => PromptAgent::Jules,
-            "Junie" => PromptAgent::Junie,
-            "Kilocode" => PromptAgent::Kilocode,
-            "Kimi" => PromptAgent::Kimi,
-            "Kiro" => PromptAgent::Kiro,
-            "Letta" => PromptAgent::Letta,
-            "MiMoCode" => PromptAgent::MiMoCode,
-            "Mistral" => PromptAgent::Mistral,
-            "Muse" => PromptAgent::Muse,
-            "OhMyPi" => PromptAgent::OhMyPi,
-            "Pi" => PromptAgent::Pi,
-            "PrimeAgent" => PromptAgent::PrimeAgent,
-            "Qoder" => PromptAgent::Qoder,
-            "Qwen" => PromptAgent::Qwen,
-            "Rovo" => PromptAgent::Rovo,
-            "Zero" => PromptAgent::Zero,
-            "None" => PromptAgent::Dragent,
-            _ => PromptAgent::Claude,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PromptMenu {
-    Add,
-    /// Coordinate agents: who leads, which agents it may use, and models.
-    Team,
-    LeadModel,
-    Links(super::project_links::LinkKind),
-    Agent,
-    Device,
-    Project,
-    Worktree,
-    Branch,
-}
-
-pub struct PromptWorktree {
-    pub path: PathBuf,
-    pub branch: String,
-}
-
-/// Navigation request kinds shared by the editor context menu and workspace
-/// LSP coordinator. These map to distinct LSP requests, not text searches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LanguageNavigationKind {
-    Definition,
-    TypeDefinition,
-    Implementation,
-    References,
-}
-
-/// The operation that should continue after a native folder selection (and,
-/// when necessary, the workspace trust gate).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProjectFolderIntent {
-    OpenFolder,
-    NewWork,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShapeRecordEditTarget {
-    WorkBriefOutcome,
-    WorkBriefSummary,
-    NewRequirement,
-    Requirement(RequirementId),
-    NewDecision,
-    Decision(DecisionId),
-    /// Resolve an open decision inline with resolution text (sets status to
-    /// Resolved via UpsertDecision). Distinct from Decision, which rewords
-    /// the question and never resolves it.
-    DecisionResolution(DecisionId),
-    NewAcceptanceCriterion,
-    AcceptanceCriterion(AcceptanceCriterionId),
-    NewArtifact,
-    Artifact(ArtifactId),
-    NewPlanTask,
-    PlanTask(PlanTaskId),
-    RoleMission(WorkContractId),
-    RoleCapabilities(WorkContractId),
-    RoleTools(WorkContractId),
-    RoleWriteScope(WorkContractId),
-    RolePermissions(WorkContractId),
-    RoleExpectedOutputs(WorkContractId),
-    RoleInputArtifacts(WorkContractId),
-    RoleSuccessCriteria(WorkContractId),
-    RoleEscalationRules(WorkContractId),
-    RoleExecutionLocation(WorkContractId),
-    RoleModelRoute(WorkContractId),
-    RoleBudget(WorkContractId),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShapePlanTaskMove {
-    Up,
-    Down,
-}
-
-/// Presentation route within one stable work-item editor surface. This is
-/// deliberately independent from canonical lifecycle state and app layouts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WorkItemView {
-    Conversation,
-    Plan,
-    Coordinate,
-    Changes,
-    Knowledge,
-    Review,
-    Agent,
-}
-
-impl WorkItemView {
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Conversation => "Conversation",
-            Self::Plan => "Plan",
-            Self::Coordinate => "Coordinate",
-            Self::Changes => "Changes",
-            Self::Knowledge => "Knowledge",
-            Self::Review => "Review",
-            Self::Agent => "Agent",
-        }
-    }
-
-    pub const fn persistence_key(self) -> &'static str {
-        match self {
-            Self::Conversation => "conversation",
-            Self::Plan => "plan",
-            Self::Coordinate => "coordinate",
-            Self::Changes => "changes",
-            Self::Knowledge => "knowledge",
-            Self::Review => "review",
-            Self::Agent => "agent",
-        }
-    }
-
-    pub fn from_persistence_key(key: Option<&str>) -> Self {
-        match key {
-            Some("plan") => Self::Plan,
-            Some("coordinate") => Self::Coordinate,
-            Some("changes") => Self::Changes,
-            Some("knowledge") => Self::Knowledge,
-            Some("review") => Self::Review,
-            Some("agent") => Self::Agent,
-            _ => Self::Conversation,
-        }
-    }
-}
-
-/// Which share-sheet dropdown is open.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ShareDropdown {
-    /// The role selector next to the email-invite field.
-    InviteRole,
-    /// The "Anyone with the link" access selector.
-    LinkAccess,
-    /// A specific participant's access selector (keyed by participant id).
-    Participant(String),
-}
-
-/// Which edge of a pane a tab was dropped on, used to pick split axis/position.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DropSide {
-    Left,
-    Right,
-    Top,
-    Bottom,
-}
-
-/// Payload carried by each pane-edge drop zone. `Draggable::on_drop` downcasts the
-/// hovered `DropTarget`'s data to this to learn which pane + edge received the tab.
-#[derive(Debug, Clone, Copy)]
-pub struct PaneDropZone {
-    pub target_tab_id: usize,
-    pub side: DropSide,
-}
-
-impl DropTargetData for PaneDropZone {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct WorkspaceAgentTabId {
-    pub work_item_id: WorkItemId,
-    pub task_id: PlanTaskId,
-    pub attempt_id: Option<ExecutionAttemptId>,
-}
+pub use super::action_enums::{
+    CreationRepoAction, DropSide, LanguageNavigationKind, LinkAccess, PaneDropZone,
+    ProjectFolderIntent, PromptAgent, PromptMenu, PromptWorktree, PublishAction, ShapePlanTaskMove,
+    ShapeRecordEditTarget, ShareDropdown, WorkItemView, WorkspaceAgentTabId,
+};
 
 #[derive(Debug, Clone)]
 pub enum WorkspaceAction {
@@ -794,14 +175,13 @@ pub enum WorkspaceAction {
     ShowMachines,
     Remote(super::remote_project::RemoteAction),
     AddProject(super::add_project::AddProjectAction),
+    WorkspaceMove(super::workspace_move::WorkspaceMoveAction),
     ConnectSshDestination {
         destination: super::ssh::SshDestination,
     },
     CloseProjectStartForm,
     SubmitProjectStartForm,
     ConnectGitHub,
-    /// Navbar Review chevron dropdown.
-    ToggleReviewMenu,
     CloseReviewMenu,
     /// Create a pull request for the active work (interactive `gh` terminal).
     CreatePullRequest,
@@ -869,6 +249,12 @@ pub enum WorkspaceAction {
     OpenPromptMenu {
         menu: PromptMenu,
     },
+    /// The same menu, opened from the creation screen's Environment card:
+    /// it anchors to that card's row, not to the input chip, while both
+    /// read and write the same selection state.
+    OpenEnvironmentPromptMenu {
+        menu: PromptMenu,
+    },
     ClosePromptMenus,
     ClearPromptAgentSearch,
     SelectPromptAgent {
@@ -886,6 +272,27 @@ pub enum WorkspaceAction {
         agent: PromptAgent,
         model: Option<String>,
     },
+    /// Permission level the creation prompt launches its agent with
+    /// (`None` keeps the launch config's own flags — full access).
+    SetPromptAccess {
+        access: Option<crate::terminal::view::agent_launch_choices::Access>,
+    },
+    SetPromptModeChat {
+        chat: bool,
+    },
+    /// Account the creation prompt launches with (system login unless
+    /// a saved profile was picked in the agent menu).
+    SetPromptAgentAccount {
+        account: dragent_host::agent_accounts::Selection,
+    },
+    /// Model the creation prompt launches with (`None` = agent default).
+    SetPromptModel {
+        model: Option<String>,
+    },
+    PromptEffortPointer {
+        x: f32,
+    },
+    ResetPromptEffort,
     TogglePromptModelFavorite {
         favorite: crate::settings::AgentModelFavorite,
     },
@@ -906,6 +313,8 @@ pub enum WorkspaceAction {
         agent_id: String,
     },
     ClosePromptAgentInstall,
+    /// The provider-account sign-in dialog.
+    ProviderSignIn(super::provider_sign_in::SignInAction),
     /// A click in the pop-up terminal sheet: its terminal takes the keyboard.
     FocusPopupTerminal,
     CheckPromptAgentInstall,
@@ -924,13 +333,94 @@ pub enum WorkspaceAction {
     OpenProjectInFinder {
         root: PathBuf,
     },
+    /// Pin or unpin a project (it floats to the front of the list).
+    TogglePinProject {
+        root: PathBuf,
+    },
+    /// Pin or unpin a workspace (it moves to the Pinned section).
+    TogglePinWorkspace {
+        root: PathBuf,
+    },
+    CopyProjectPath {
+        root: PathBuf,
+    },
+    CopyWorkspaceBranch {
+        root: PathBuf,
+    },
+    OpenProjectInTerminal {
+        root: PathBuf,
+    },
+    OpenProjectKanban {
+        root: PathBuf,
+    },
+    /// A Kanban draft card dropped on another draft card (or its column,
+    /// `target_tab_id: None`): reorder the drafts.
+    ReorderKanbanDraft {
+        source_tab_id: usize,
+        target_tab_id: Option<usize>,
+    },
+    /// Open Project settings for this project (Settings → Projects with
+    /// the project selected; the full page is built on this entry point).
+    OpenProjectSettings {
+        root: PathBuf,
+    },
+    EditProject {
+        root: PathBuf,
+    },
+    SubmitProjectRename,
+    CancelProjectRename,
+    StartProjectDev {
+        root: PathBuf,
+    },
+    StopProjectDev {
+        root: PathBuf,
+    },
+    OpenDevServer {
+        root: PathBuf,
+    },
+    SubmitProjectDev,
+    CancelProjectDev,
     NewProjectGroup {
         root: PathBuf,
     },
     CancelProjectGroup,
+    /// Right-click menu on a subgroup (folder) heading.
+    ToggleWorkspaceGroupContextMenu {
+        root: String,
+        group: String,
+    },
+    ToggleWorkspaceGroupColorMenu,
+    StartRenameWorkspaceGroup {
+        root: String,
+        group: String,
+    },
+    CommitWorkspaceGroupRename {
+        root: String,
+        group: String,
+    },
+    CancelWorkspaceGroupRename,
+    SetWorkspaceGroupColor {
+        root: String,
+        group: String,
+        color: Option<String>,
+    },
+    HideWorkspaceGroup {
+        root: String,
+        group: String,
+    },
+    ShowWorkspaceGroup {
+        root: String,
+        group: String,
+    },
     RemoveProjectGroup {
         root: PathBuf,
         group: String,
+    },
+    /// A folder heading dropped on another subgroup: the project's
+    /// groups in their new order (persisted).
+    ReorderProjectGroup {
+        root: PathBuf,
+        groups: Vec<String>,
     },
     SubmitProjectGroup,
     MoveWorkspaceToGroup {
@@ -1123,6 +613,28 @@ pub enum WorkspaceAction {
         agent_id: String,
     },
     CloseAgentAccountPicker,
+    /// Launch-picker selections (see `agent_launch_picker`): account strip,
+    /// model rows, effort slider, and the Chat/Terminal launch row.
+    AgentPickerSelectAccount {
+        account: dragent_host::agent_accounts::Selection,
+    },
+    AgentPickerSelectModel {
+        model: Option<String>,
+    },
+    AgentPickerEffortPointer {
+        x: f32,
+    },
+    AgentPickerResetEffort,
+    AgentPickerToggleFavorite {
+        favorite: crate::settings::AgentModelFavorite,
+    },
+    AgentPickerClearSearch,
+    AgentPickerLaunch {
+        chat: bool,
+    },
+    AgentPickerSelectModelIndex {
+        index: usize,
+    },
     OpenAgentInNewWorkspaceTab {
         /// Stable agent-registry id (`"claude"`, `"dragent"`,
         /// `"custom:<slug>"`, …). The handler resolves the definition, so
@@ -1154,6 +666,89 @@ pub enum WorkspaceAction {
     },
     SelectTab {
         tab_id: usize,
+    },
+    /// A clicked sidebar setup card: review this worktree's setup
+    /// script before anything runs.
+    ReviewSetup {
+        root: PathBuf,
+    },
+    /// Run a trusted worktree's setup now (sidebar card).
+    RunSetup {
+        root: PathBuf,
+    },
+    /// Dismiss the setup card for this exact script content.
+    DismissSetupCard {
+        root: PathBuf,
+    },
+    /// Show the dismissed setup card again.
+    RestoreSetupCard {
+        root: PathBuf,
+    },
+    /// Close the setup review dialog without deciding.
+    CloseSetupReview,
+    /// Trust this exact script content and run it.
+    TrustAndRunSetup,
+    /// Run the reviewed script once, without trusting it.
+    RunSetupOnce,
+    /// Save the detected setup offered in the review dialog.
+    SaveDetectedSetup,
+    /// The setup dialog's When-to-run choice (`None` = ask every time).
+    SetSetupReviewPolicy {
+        policy: Option<String>,
+    },
+    /// Run one named project action in the sidebar Scripts section.
+    RunProjectAction {
+        root: PathBuf,
+        id: String,
+    },
+    /// Stop one running named project action (close its terminal).
+    StopProjectAction {
+        root: PathBuf,
+        id: String,
+    },
+    /// Open one named action's preview page in a browser tab.
+    OpenProjectActionPreview {
+        root: PathBuf,
+        id: String,
+    },
+    /// Run the named action with this id in the active workspace
+    /// (the dynamic `script.<id>.run` keybinding command).
+    RunScriptById {
+        id: String,
+    },
+    /// Save the sidebar's suggested dev script as the `dev` project
+    /// action at `root`, then run it (the Scripts section fallback
+    /// row for projects with no saved actions yet).
+    RunSuggestedDevScript {
+        root: PathBuf,
+        command: String,
+    },
+    /// Open Settings → Projects for `root` with the new-action form
+    /// already open (the Scripts section's "Add script" row).
+    OpenNewProjectAction {
+        root: PathBuf,
+    },
+    /// An agent turn finished in this pane, reported by a provider hook
+    /// (`Stop`/`Failed` activity). Runs the workspace's settle hooks once
+    /// for that turn; `at_ms` is the report's instant, so repeated
+    /// reports of one turn dedupe.
+    AgentTurnSettled {
+        pane: uuid::Uuid,
+        at_ms: i64,
+    },
+    /// Start one named launch profile (sidebar Scripts section).
+    StartLaunchProfile {
+        root: PathBuf,
+        profile: String,
+    },
+    /// Stop one named launch profile.
+    StopLaunchProfile {
+        root: PathBuf,
+        profile: String,
+    },
+    /// A clicked agent notification: select the tab holding this pane.
+    OpenAgentPane {
+        pane: String,
     },
     /// Click inside a split pane: mosaic-style focus move. Same project =
     /// focus + active-tab bookkeeping only (no work-item park/unpark, no
@@ -1205,8 +800,70 @@ pub enum WorkspaceAction {
     SwitchTabNext,
     SwitchTabPrev,
     ToggleLeftPanel,
+    /// Header back / forward: the previous / next place in the window's
+    /// history (screen, workspace, tab).
+    NavBack,
+    NavForward,
+    /// The header magnifier / its shortcut: open search.
+    OpenSearch,
+    /// Inside the search window.
+    SearchPalette(super::search_palette_view::SearchPaletteAction),
     ToggleRightPanel,
+    /// Switch what the Environment column shows.
+    SetEnvironmentPage {
+        page: super::environment_panel::EnvironmentPage,
+    },
+    /// The docked editor fills the main panes' space, or gives it back.
+    ToggleEditorExpanded,
+    /// Show or hide the Environment overlay (the summary card).
+    ToggleEnvironmentOverlay,
+    /// Show or hide the right sidebar (Files or Changes, with the editor).
+    ToggleRightSidebar,
     TogglePortsPanel,
+    /// Show or hide the Environment overlay on the creation (prompt) screen.
+    ToggleCreationEnvironment,
+    /// Open the in-app editor surface straight from the creation screen's
+    /// Environment card (no terminal tab exists yet).
+    OpenCreationEditorView {
+        root: PathBuf,
+    },
+    /// Commit (and optionally push) from the creation screen's Environment
+    /// card commit box.
+    CommitCreationGit {
+        push: bool,
+    },
+    /// Initialise a git repository at the creation screen's project folder.
+    /// Only ever runs from the Environment card's button press — never
+    /// automatically, and never on a multi-repo anchor.
+    InitCreationRepository {
+        root: PathBuf,
+    },
+    /// Create the pull request for the creation screen's project (the
+    /// Environment card's PR action).
+    CreateCreationPullRequest {
+        root: PathBuf,
+    },
+    /// Fold or unfold one repository's actions in the creation overlay
+    /// (`key` is its root path).
+    ToggleCreationRepository {
+        key: String,
+    },
+    /// Keep one repository's row visible in the creation overlay's
+    /// repository section (picked from "Other repositories…").
+    PinCreationRepository {
+        key: String,
+    },
+    /// The creation overlay's repository sections.
+    CreationRepository(CreationRepoAction),
+    /// First-run tour: start it again, go to the next step, back, or leave.
+    TourStart,
+    TourNext,
+    TourBack,
+    TourDismiss,
+    /// Fold or unfold the sidebar's Scripts section.
+    ToggleScripts,
+    /// The Publish repository dialog.
+    PublishRepository(PublishAction),
     /// Show or hide the host agents panel (agent runs across open projects).
     ToggleAgentsPanel,
     /// Dev-only: show or hide the performance overlay (frame time, memory,
@@ -1594,6 +1251,17 @@ pub enum WorkspaceAction {
     SetProjectSidebarTab {
         tab: super::project_sidebar::SidebarTab,
     },
+    /// A sidebar tab was dragged onto another: move it there and remember
+    /// the order.
+    MoveSidebarTab {
+        source: super::project_sidebar::SidebarTab,
+        target: super::project_sidebar::SidebarTab,
+    },
+    /// Close one open sidebar tab (a neighbour activates); toggle or
+    /// dismiss the sidebar strip's add-tab menu.
+    CloseSidebarTab(super::project_sidebar::SidebarTab),
+    ToggleSidebarTabMenu,
+    CloseSidebarTabMenu,
     /// Pull the active terminal repository's current branch from origin.
     PullActiveGitBranch,
     /// Push the active terminal repository's current branch to origin.
@@ -1661,6 +1329,10 @@ pub enum WorkspaceAction {
     CloseNewTabPicker,
     OpenSettings,
     CloseSettings,
+    /// The rail's Home: leave whichever full-window screen is showing
+    /// (Tasks, Code reviews, Automations, Agent Coordination, Settings) and
+    /// show the workspace as it was left.
+    GoHome,
     /// Show / leave the Automations page.
     OpenAutomations,
     CloseAutomations,
@@ -1691,25 +1363,55 @@ pub enum WorkspaceAction {
     /// Show one automation run (a clicked run alert).
     OpenAutomationRun(String),
     SignInFromHeader,
-    /// Toggle the signed-in account menu hanging off the header avatar.
-    ToggleAccountMenu,
-    CloseAccountMenu,
-    /// The header Usage popover: agents, their accounts and plan limits.
+    /// The Usage popover (from the rail's Usage button): agents, their
+    /// accounts and plan limits.
     ToggleUsageMenu,
+    /// The pointer entered or left an app-rail usage ring (`tag` is its
+    /// saved position): its card shows while the ring or the card is hovered.
+    RailUsageHover {
+        tag: String,
+        hovered: bool,
+    },
+    /// The pointer entered or left the open usage card.
+    RailUsageCardHover(bool),
+    /// Fold or unfold the usage card's Details (remembered).
+    ToggleRailUsageDetails,
+    /// A usage ring was clicked: Settings → Usage.
+    OpenRailUsageSettings,
     CloseUsageMenu,
     /// The status bar's Stay awake popover.
     ToggleAwakeMenu,
     CloseAwakeMenu,
     /// The Ports sheet's top edge was dragged by `delta` pixels (down is
     /// positive).
-    PortsSheetResized { delta: f32 },
+    PortsSheetResized {
+        delta: f32,
+    },
     /// Fold or unfold the Ports tray's External ports.
     ToggleExternalPorts,
+    /// Show or hide the Ports tray's popover of local listening ports.
+    ToggleLocalPorts,
     /// Forward a port a workspace program listens on (Running here → Share).
-    SharePort { port: u16 },
+    SharePort {
+        port: u16,
+    },
     /// Stop the program behind a listening port: the first press asks, the
     /// second stops it.
-    StopListeningPort { pid: u32 },
+    StopListeningPort {
+        pid: u32,
+    },
+    /// The Environment overlay's Local servers list.
+    LocalServers(super::local_servers::ServersAction),
+    /// Open a server listening on a remote machine (forward, then browse).
+    OpenRemoteServer {
+        machine_id: String,
+        port: u16,
+    },
+    /// Stop forwarding a remote machine's port.
+    StopRemoteServerForward {
+        machine_id: String,
+        port: u16,
+    },
     /// The status bar's Disk space panel.
     ToggleDiskMenu,
     CloseDiskMenu,
@@ -1722,7 +1424,9 @@ pub enum WorkspaceAction {
     ToggleLoadMenu,
     CloseLoadMenu,
     /// Open an agent's tab from the Load panel.
-    LoadOpenAgent { tab_id: usize },
+    LoadOpenAgent {
+        tab_id: usize,
+    },
     /// Put these agents to sleep (each still has to pass every rule).
     LoadSleepAgents(Vec<uuid::Uuid>),
     /// The status bar's Updates popover.
@@ -1793,8 +1497,11 @@ pub enum WorkspaceAction {
     RemoveFeedbackAttachment {
         index: usize,
     },
-    /// Check for an app update, or restart when an update is ready.
+    /// The app update control (or the Help menu's update row) clicked:
+    /// restart into a ready update, retry after an error, or check now.
     UpdateAppFromHeader,
+    /// Close the notice a manual update check showed.
+    DismissUpdateNotice,
     /// Stage a single hunk.
     StageGitHunk {
         rel_path: String,
@@ -1813,31 +1520,4 @@ pub enum WorkspaceAction {
     },
     ConfirmDiscardGitHunk,
     CancelDiscardGitHunk,
-}
-
-#[cfg(test)]
-mod work_item_view_tests {
-    use super::WorkItemView;
-
-    #[test]
-    fn work_item_view_persistence_keys_round_trip() {
-        for view in [
-            WorkItemView::Conversation,
-            WorkItemView::Plan,
-            WorkItemView::Coordinate,
-            WorkItemView::Changes,
-            WorkItemView::Knowledge,
-            WorkItemView::Review,
-            WorkItemView::Agent,
-        ] {
-            assert_eq!(
-                WorkItemView::from_persistence_key(Some(view.persistence_key())),
-                view
-            );
-        }
-        assert_eq!(
-            WorkItemView::from_persistence_key(Some("unknown-future-view")),
-            WorkItemView::Conversation
-        );
-    }
 }

@@ -114,7 +114,7 @@ pub(crate) fn chip_for_pane<C: ReadView>(
 ) -> SurfaceChip {
     let mut chip = unlabelled_chip_for_pane(tab, ctx, customs, is_dark);
     #[cfg(not(target_family = "wasm"))]
-    if let Some(record) = dragent_host::agent_sessions::load(tab.pane.pane_uuid(ctx)) {
+    if let Some(record) = dragent_host::agent_sessions::load_cached(tab.pane.pane_uuid(ctx)) {
         if let Some(suffix) = login_suffix_for_session(&record) {
             chip.label = format!("{} · {}", chip.label, suffix);
         }
@@ -155,7 +155,7 @@ pub(crate) fn provider_has_multiple_identities(provider: &str) -> bool {
     if provider == "dragent" {
         return false;
     }
-    match dragent_host::agent_accounts::Registry::load() {
+    match dragent_host::agent_accounts::Registry::load_cached() {
         Ok(registry) => registry
             .profiles
             .iter()
@@ -278,27 +278,8 @@ impl WorkspaceView {
     /// global in slice 1); parked surfaces resolve from their own panes.
     pub(crate) fn surface_chip<C: ReadView>(&self, ctx: &C, surface_id: usize) -> SurfaceChip {
         if surface_id == self.active_workspace_tab_id {
-            if self.editor_shows_active_file() {
-                if let Some(path) = self
-                    .document_requested_path
-                    .clone()
-                    .or_else(|| self.document_open_paths.last().cloned())
-                {
-                    let name = path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("Editor")
-                        .to_string();
-                    let asset = dragent_editor::FileKind::from_path(&path).icon_asset();
-                    return self.apply_custom_chip_name(
-                        surface_id,
-                        SurfaceChip {
-                            label: name,
-                            icon: SurfaceChipIcon::Asset(asset),
-                        },
-                    );
-                }
-            }
+            // The editor lives in the right sidebar with its own tabs: a
+            // main tab names its terminal (or agent), never the open file.
             let chip = self
                 .tabs
                 .iter()
@@ -315,15 +296,12 @@ impl WorkspaceView {
             .iter()
             .find(|tab| tab.id == surface_id)
         {
-            let chip = if tab.active_tab_id == EDITOR_PANE_ID {
-                SurfaceChip {
-                    label: "Editor".to_string(),
-                    icon: SurfaceChipIcon::App(AppIcon::Code),
-                }
-            } else {
+            // A surface parked with the editor focused still names its pane.
+            let chip = {
                 tab.panes
                     .iter()
                     .find(|pane| pane.id == tab.active_tab_id)
+                    .or_else(|| tab.panes.first())
                     .map(|pane| self.full_pane_chip(pane, ctx))
                     .unwrap_or(SurfaceChip {
                         label: "Empty".to_string(),
@@ -701,17 +679,6 @@ impl WorkspaceView {
         None
     }
 
-    /// The editor owns the active context when its pane is focused and a
-    /// document is actually shown (fullscreen center or a loaded file).
-    fn editor_shows_active_file(&self) -> bool {
-        if self.active_tab_id == EDITOR_PANE_ID {
-            return true;
-        }
-        self.editor_pane_focused
-            && (self.document_center_open
-                || self.document_requested_path.is_some()
-                || !self.document_open_paths.is_empty())
-    }
     /// Agent lifecycle for a top-level surface: highest-priority status
     /// across its panes (active surface reads live panes, parked reads its
     /// stored panes best-effort). Drives the header glow + dot so the tab
@@ -765,11 +732,48 @@ impl WorkspaceView {
         let view_id = self.workspace_view_id;
         let theme_owned = *theme;
         let mut row = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_main_axis_size(MainAxisSize::Min)
             .with_spacing(0.0);
 
-        for (surface_id, _name, active) in self.ordered_workspace_tab_rows() {
+        // Rounded chips a little apart; a short divider between two idle
+        // tabs, hidden beside the open or hovered one.
+        let tab_rows = self.ordered_workspace_tab_rows();
+        let lit: Vec<bool> = tab_rows
+            .iter()
+            .map(|(surface_id, _, active)| {
+                *active
+                    || self
+                        .header_mouse_states
+                        .borrow()
+                        .get(&format!("workspace_tab_{surface_id}"))
+                        .and_then(|mouse| mouse.lock().ok().map(|state| state.is_hovered()))
+                        .unwrap_or(false)
+            })
+            .collect();
+        for (index, (surface_id, _name, active)) in tab_rows.into_iter().enumerate() {
+            if index > 0 {
+                let show = !lit[index - 1] && !lit[index];
+                row = row.with_child(
+                    Container::new(
+                        ConstrainedBox::new(
+                            Container::new(warpui::elements::Empty::new().finish())
+                                .with_background_color(if show {
+                                    ide_chrome::tab_divider(&theme_owned)
+                                } else {
+                                    warpui::color::ColorU::new(0, 0, 0, 0)
+                                })
+                                .finish(),
+                        )
+                        .with_width(1.0)
+                        .with_height(IdeMetrics::TAB_DIVIDER_HEIGHT)
+                        .finish(),
+                    )
+                    .with_padding_left((IdeMetrics::TAB_CHIP_GAP - 1.0) / 2.0)
+                    .with_padding_right((IdeMetrics::TAB_CHIP_GAP - 1.0) / 2.0)
+                    .finish(),
+                );
+            }
             let key = format!("workspace_tab_{surface_id}");
             let mouse = self
                 .header_mouse_states
@@ -830,14 +834,13 @@ impl WorkspaceView {
                                 .finish(),
                         )
                         .with_background_color(theme_owned.surface_2())
-                        .with_border(
-                            Border::top(IdeMetrics::TAB_ACTIVE_RAIL)
-                                .with_border_color(theme_owned.accent),
-                        )
+                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                            IdeMetrics::TAB_CHIP_RADIUS,
+                        )))
                         .finish(),
                     )
                     .with_width(IdeMetrics::TAB_WIDTH)
-                    .with_height(crate::theme::HEADER_BAR_HEIGHT),
+                    .with_height(IdeMetrics::TAB_CHIP_HEIGHT),
                 )
             } else {
                 Box::new(
@@ -985,7 +988,7 @@ impl WorkspaceView {
                                         Text::new(
                                             label.clone(),
                                             ui_font,
-                                            crate::theme::text_size(12.0),
+                                            crate::theme::type_scale::body(),
                                         )
                                         .with_color(color)
                                         .soft_wrap(false)
@@ -998,24 +1001,10 @@ impl WorkspaceView {
                             )
                             .with_child(trailing)
                             .finish();
-                        // Full header height with no vertical inset: the
-                        // active chip's bottom edge lands directly on the
-                        // header's border line instead of floating as a
-                        // separate card. Content stays vertically centered.
-                        let background = if active {
-                            theme_owned.pane_surface()
-                        } else if hovered {
-                            theme_owned.surface_2()
-                        } else {
-                            warpui::color::ColorU::new(0, 0, 0, 0)
-                        };
-                        // Live agent status overrides the active rail so a
-                        // working tab glows even when it is not selected.
-                        let rail = if !status_idle {
-                            status_color
-                        } else {
-                            ide_chrome::tab_active_rail(&theme_owned, active)
-                        };
+                        // A rounded chip centred in the bar: the open tab sits
+                        // on the pane's own surface with a faint edge, a
+                        // hovered one on the hover colour. A working agent
+                        // shows through its icon tint and trailing dot.
                         let centered = Flex::column()
                             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                             .with_main_axis_size(MainAxisSize::Max)
@@ -1024,28 +1013,26 @@ impl WorkspaceView {
                                 Container::new(content)
                                     .with_padding_left(IdeMetrics::TAB_PAD_LEFT)
                                     .with_padding_right(IdeMetrics::TAB_PAD_RIGHT)
-                                    .with_background_color(background)
                                     .finish(),
                             )
                             .finish();
-                        let body = Container::new(centered)
-                            .with_background_color(background)
-                            .with_border(
-                                Border::top(IdeMetrics::TAB_ACTIVE_RAIL).with_border_color(rail),
-                            )
-                            .finish();
-                        ConstrainedBox::new(
-                            Container::new(body)
-                                .with_background_color(background)
+                        let body = Container::new(centered).with_corner_radius(
+                            CornerRadius::with_all(Radius::Pixels(IdeMetrics::TAB_CHIP_RADIUS)),
+                        );
+                        let body = if active {
+                            body.with_background_color(theme_owned.content_background())
                                 .with_border(
-                                    Border::right(1.0)
-                                        .with_border_color(ide_chrome::tab_divider(&theme_owned)),
+                                    Border::all(1.0).with_border_color(theme_owned.border()),
                                 )
-                                .finish(),
-                        )
-                        .with_width(IdeMetrics::TAB_WIDTH)
-                        .with_height(crate::theme::HEADER_BAR_HEIGHT)
-                        .finish()
+                        } else if hovered {
+                            body.with_background_color(theme_owned.surface_1())
+                        } else {
+                            body
+                        };
+                        ConstrainedBox::new(body.finish())
+                            .with_width(IdeMetrics::TAB_WIDTH)
+                            .with_height(IdeMetrics::TAB_CHIP_HEIGHT)
+                            .finish()
                     })
                     .with_cursor(Cursor::PointingHand)
                     .on_click(move |ctx, _, _| {
@@ -1111,7 +1098,10 @@ impl WorkspaceView {
         let clear = warpui::color::ColorU::new(0, 0, 0, 0);
         let scroller = ClippedScrollable::horizontal(
             self.workspace_tab_strip_scroll.clone(),
-            row.finish(),
+            Container::new(row.finish())
+                .with_padding_left(IdeMetrics::TAB_STRIP_INSET)
+                .with_padding_right(IdeMetrics::TAB_STRIP_INSET)
+                .finish(),
             ScrollbarWidth::None,
             clear.into(),
             clear.into(),
@@ -1190,7 +1180,7 @@ impl WorkspaceView {
                         warpui::color::ColorU::new(0, 0, 0, 0)
                     };
                     Container::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -1254,13 +1244,13 @@ impl WorkspaceView {
                     Text::new(
                         format!("Close \u{201c}{name}\u{201d}?"),
                         ui,
-                        crate::theme::text_size(15.0),
+                        crate::theme::type_scale::heading(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
                 )
                 .with_child(
-                    Text::new(body, ui, crate::theme::text_size(13.0))
+                    Text::new(body, ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )

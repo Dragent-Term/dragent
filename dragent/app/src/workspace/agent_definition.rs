@@ -98,9 +98,7 @@ impl AgentDefinition {
             cli: agent.cli().map(str::to_string),
             install_command: agent.install_command().map(str::to_string),
             builtin: Some(agent),
-            session_recovery: agent
-                .cli()
-                .and_then(dragent_host::agent_recovery::builtin),
+            session_recovery: agent.cli().and_then(dragent_host::agent_recovery::builtin),
         }
     }
 
@@ -158,13 +156,14 @@ pub fn stage_custom_recovery(pane: uuid::Uuid, command: &str, settings: &UiSetti
     let Some(recovery) = custom.session_recovery.as_ref() else {
         return;
     };
-    if let Err(error) = dragent_host::agent_sessions::stage_custom_agent(
+    match dragent_host::agent_sessions::stage_custom_agent(
         pane,
         &custom_id(&custom.id),
         name,
         recovery,
     ) {
-        log::warn!("custom agent recovery not staged pane={pane}: {error}");
+        Ok(()) => crate::remote_agent_sync::push_state_file(pane, "custom-agent.json", None),
+        Err(error) => log::warn!("custom agent recovery not staged pane={pane}: {error}"),
     }
 }
 
@@ -180,10 +179,7 @@ pub fn is_custom_id(id: &str) -> bool {
 
 /// All definitions: every built-in plus every custom in `customs`. Pure —
 /// safe to call from render paths.
-pub fn all_definitions(
-    customs: &[CustomAgentDefinition],
-    is_dark: bool,
-) -> Vec<AgentDefinition> {
+pub fn all_definitions(customs: &[CustomAgentDefinition], is_dark: bool) -> Vec<AgentDefinition> {
     let mut defs: Vec<AgentDefinition> = PromptAgent::ALL
         .into_iter()
         .map(|agent| AgentDefinition::builtin(agent, is_dark))

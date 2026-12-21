@@ -51,11 +51,27 @@ bitflags::bitflags! {
         /// underline colour / prompt marker). Set automatically by `Cell`.
         const HAS_EXTRA         = 1 << 14;
 
-        // bit 15 reserved for future use
+        // ── Underline-style discriminator (SGR 4:4 / 4:5) ────────────────────
+        /// Dotted/dashed underline discriminator. The underline style is a
+        /// 6-state value carried by a fixed bit pattern (see
+        /// `Flags::underline_style` in `cell.rs`): this bit together with
+        /// `UNDERLINE` means dotted, and with `UNDERLINE|DOUBLE_UNDERLINE`
+        /// means dashed. Old combos without this bit keep their legacy
+        /// meaning (curly > double > single), and dotted/dashed patterns
+        /// include `UNDERLINE` so pre-existing painters degrade to single.
+        const UNDERLINE_DOTTED  = 1 << 15;
     }
 }
 
 impl Flags {
+    /// Every bit participating in the underline-style pattern.
+    pub const UNDERLINE_BITS_MASK: Self = Self::from_bits_truncate(
+        Self::UNDERLINE.bits()
+            | Self::DOUBLE_UNDERLINE.bits()
+            | Self::UNDERCURL.bits()
+            | Self::UNDERLINE_DOTTED.bits(),
+    );
+
     /// All SGR attribute flags (excludes layout / extra flags).
     pub const SGR_MASK: Self = Self::from_bits_truncate(
         Self::BOLD.bits()
@@ -68,6 +84,7 @@ impl Flags {
             | Self::HIDDEN.bits()
             | Self::STRIKEOUT.bits()
             | Self::BLINKING.bits()
-            | Self::OVERLINE.bits(),
+            | Self::OVERLINE.bits()
+            | Self::UNDERLINE_DOTTED.bits(),
     );
 }

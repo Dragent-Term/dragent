@@ -97,8 +97,11 @@ void sendNotificationWithErrorHandler(NSString *title, NSString *body, NSString 
               [UNTimeIntervalNotificationTrigger triggerWithTimeInterval:1 repeats:NO];
 
           // Create the request object.
+          // Unique per notification: a shared identifier makes each new
+          // request replace the previous pending one, clobbering alerts
+          // that arrive in quick succession.
           UNNotificationRequest *request =
-              [UNNotificationRequest requestWithIdentifier:@"CUSTOMIZED_NOTIFICATION"
+              [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString]
                                                    content:content
                                                    trigger:trigger];
 

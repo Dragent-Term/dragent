@@ -131,9 +131,67 @@ pub enum ScrollbarWidth {
 impl ScrollbarWidth {
     pub const fn as_f32(&self) -> f32 {
         match *self {
-            ScrollbarWidth::Auto => 8.,
+            ScrollbarWidth::Auto => 6.,
             ScrollbarWidth::None => 0.,
             ScrollbarWidth::Custom(width) => width,
+        }
+    }
+}
+
+/// One scrollbar look for the whole app. When the app sets it (from its
+/// theme), every visible thumb uses these colours and tracks stay clear,
+/// whatever colours a scroll view was built with. Thumbs a view hides on
+/// purpose (no fill or fully transparent) stay hidden.
+pub mod scrollbar_style {
+    use super::Fill;
+    use pathfinder_color::ColorU;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+    static SET: AtomicBool = AtomicBool::new(false);
+    static THUMB: AtomicU32 = AtomicU32::new(0);
+    static THUMB_HOVER: AtomicU32 = AtomicU32::new(0);
+
+    fn pack(c: ColorU) -> u32 {
+        u32::from_be_bytes([c.r, c.g, c.b, c.a])
+    }
+    fn unpack(v: u32) -> ColorU {
+        let [r, g, b, a] = v.to_be_bytes();
+        ColorU::new(r, g, b, a)
+    }
+
+    /// Set the app-wide thumb colours (resting and hovered).
+    pub fn set(thumb: ColorU, thumb_hover: ColorU) {
+        THUMB.store(pack(thumb), Ordering::Relaxed);
+        THUMB_HOVER.store(pack(thumb_hover), Ordering::Relaxed);
+        SET.store(true, Ordering::Relaxed);
+    }
+
+    fn visible(fill: &Fill) -> bool {
+        match fill {
+            Fill::None => false,
+            Fill::Solid(c) => c.a > 0,
+            _ => true,
+        }
+    }
+
+    /// The thumb fill to paint: the app's colour in place of a visible one.
+    pub fn thumb(fill: Fill, hovered: bool) -> Fill {
+        if !SET.load(Ordering::Relaxed) || !visible(&fill) {
+            return fill;
+        }
+        Fill::Solid(unpack(if hovered {
+            THUMB_HOVER.load(Ordering::Relaxed)
+        } else {
+            THUMB.load(Ordering::Relaxed)
+        }))
+    }
+
+    /// The track fill to paint: clear once the app has set a style.
+    pub fn track(fill: Fill) -> Fill {
+        if SET.load(Ordering::Relaxed) {
+            Fill::None
+        } else {
+            fill
         }
     }
 }
@@ -514,7 +572,7 @@ impl Element for Scrollable {
         } else if self.overlayed_scrollbar {
             scrollbar.with_background(Fill::Solid(ColorU::transparent_black()));
         } else {
-            scrollbar.with_background(self.scrollbar_track_background);
+            scrollbar.with_background(scrollbar_style::track(self.scrollbar_track_background));
         }
 
         let scrollbar_size_percentage = self.scrollbar_size_percentage.unwrap();
@@ -537,9 +595,9 @@ impl Element for Scrollable {
             let hovered = self.state().hovered;
             let child_hovered = self.state().child_hovered;
             let background = if hovered {
-                self.active_scrollbar_thumb_background
+                scrollbar_style::thumb(self.active_scrollbar_thumb_background, true)
             } else if child_hovered {
-                self.nonactive_scrollbar_thumb_background
+                scrollbar_style::thumb(self.nonactive_scrollbar_thumb_background, false)
             } else {
                 Fill::None
             };

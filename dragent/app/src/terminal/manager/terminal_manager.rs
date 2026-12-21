@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use dragent_pty::{
-    resolve_shell, spawn_interactive, FeedCallback, PtyConfig, PtyEvent, PtySessionHandle,
-    Receiver, SyncBufferLenCallback, WakeupCallback,
+    resolve_shell, spawn_interactive_with_args, FeedCallback, PtyConfig, PtyEvent,
+    PtySessionHandle, Receiver, SyncBufferLenCallback, WakeupCallback,
 };
 use dragent_shell_hooks::ShellKind;
 
@@ -28,6 +28,20 @@ impl TerminalManager {
         sync_buffer_len: SyncBufferLenCallback,
         on_wakeup: WakeupCallback,
     ) -> Result<(Self, Receiver<PtyEvent>), TerminalManagerError> {
+        Self::spawn_with_env(shell, cwd, Vec::new(), feed, sync_buffer_len, on_wakeup)
+    }
+
+    /// Like [`Self::spawn`], with extra variables in the shell's
+    /// environment.
+    #[cfg(any(test, feature = "performance-harness"))]
+    pub fn spawn_with_env(
+        shell: Option<String>,
+        cwd: impl AsRef<Path>,
+        env: Vec<(String, String)>,
+        feed: FeedCallback,
+        sync_buffer_len: SyncBufferLenCallback,
+        on_wakeup: WakeupCallback,
+    ) -> Result<(Self, Receiver<PtyEvent>), TerminalManagerError> {
         let config = PtyConfig {
             shell: shell.clone(),
             cwd: Some(cwd.as_ref().to_path_buf()),
@@ -36,8 +50,13 @@ impl TerminalManager {
             ..PtyConfig::default()
         };
 
-        let (handle, rx) = spawn_interactive(config, feed, sync_buffer_len, on_wakeup)
-            .map_err(|e| TerminalManagerError::SpawnFailed(e.to_string()))?;
+        let env_refs: Vec<(&str, String)> = env
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.clone()))
+            .collect();
+        let (handle, rx) =
+            spawn_interactive_with_args(config, &[], &env_refs, feed, sync_buffer_len, on_wakeup)
+                .map_err(|e| TerminalManagerError::SpawnFailed(e.to_string()))?;
         install_shell_hooks(&handle, shell.as_deref());
 
         Ok((Self::new(handle), rx))

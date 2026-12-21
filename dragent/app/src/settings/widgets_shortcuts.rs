@@ -26,9 +26,13 @@ use crate::settings::widgets_rows::key_chip;
 
 fn hint_chip(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(label.to_string(), ui_font, crate::theme::text_size(11.0))
-            .with_color(theme.sub_text())
-            .finish(),
+        Text::new(
+            label.to_string(),
+            ui_font,
+            crate::theme::type_scale::small(),
+        )
+        .with_color(theme.sub_text())
+        .finish(),
     )
     .with_padding_left(10.0)
     .with_padding_right(10.0)
@@ -82,7 +86,7 @@ pub fn shortcut_binding_display(
     for (i, alt) in alternatives.iter().enumerate() {
         if i > 0 {
             alt_row = alt_row.with_child(
-                Text::new("/".to_string(), ui_font, crate::theme::text_size(11.0))
+                Text::new("/".to_string(), ui_font, crate::theme::type_scale::small())
                     .with_color(theme.disabled_text())
                     .finish(),
             );
@@ -108,7 +112,7 @@ pub fn search_input_mock(theme: &Theme, ui_font: FamilyId) -> Box<dyn Element> {
                 Text::new(
                     "Search by name or by keys (ex. \"cmd...\")".to_string(),
                     ui_font,
-                    crate::theme::text_size(11.0),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.disabled_text())
                 .finish(),
@@ -130,21 +134,30 @@ pub fn shortcuts_table_header(theme: &Theme, ui_font: FamilyId) -> Box<dyn Eleme
         Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    Text::new("Command".to_string(), ui_font, crate::theme::text_size(12.0))
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        "Command".to_string(),
+                        ui_font,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .finish(),
             )
             .with_child(Shrinkable::new(1.0, search_input_mock(theme, ui_font)).finish())
             .with_child(
-                Text::new("Shortcut".to_string(), ui_font, crate::theme::text_size(12.0))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    "Shortcut".to_string(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .finish(),
     )
@@ -164,9 +177,13 @@ pub fn shortcuts_section_header(
     first: bool,
 ) -> Box<dyn Element> {
     let mut container = Container::new(
-        Text::new(title.to_uppercase(), ui_font, crate::theme::text_size(10.0))
-            .with_color(theme.disabled_text())
-            .finish(),
+        Text::new(
+            title.to_uppercase(),
+            ui_font,
+            crate::theme::type_scale::caption(),
+        )
+        .with_color(theme.disabled_text())
+        .finish(),
     )
     .with_padding_left(SHORTCUT_ROW_PADDING_X)
     .with_padding_right(SHORTCUT_ROW_PADDING_X)
@@ -199,13 +216,18 @@ pub fn shortcut_row(
             Flex::row()
                 .with_main_axis_size(MainAxisSize::Max)
                 .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(command.to_string(), ui_font, crate::theme::text_size(13.0))
-                            .with_color(theme.main_text())
-                            .finish(),
+                        Text::new(
+                            command.to_string(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme.main_text())
+                        .finish(),
                     )
                     .finish(),
                 )
@@ -250,7 +272,7 @@ pub fn shortcuts_table(
         .with_spacing(8.0)
         .with_child(
             Container::new(
-                Text::new(title.to_string(), ui_font, crate::theme::text_size(13.0))
+                Text::new(title.to_string(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )

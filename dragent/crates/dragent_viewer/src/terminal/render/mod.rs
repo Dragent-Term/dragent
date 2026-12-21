@@ -6,6 +6,8 @@
 pub mod alt_screen_element;
 pub mod block_grid_painter;
 pub mod block_output;
+pub mod block_render_context;
+pub mod cell_painter;
 pub mod color_sampler;
 pub mod dir_listing_paint;
 pub mod glyph_cache;
@@ -17,12 +19,13 @@ pub mod markdown_blocks;
 pub mod markdown_inline;
 pub mod markdown_tables;
 pub mod mermaid_render;
+pub mod native_glyphs;
 pub mod scrim_overlay;
 pub mod term_colors;
 pub mod terminal_size_element;
 
-pub use alt_screen_element::build_alt_screen_ui;
-pub use block_output::{BlockRenderContext, DiagramCanvasState, NoEditor};
+pub use alt_screen_element::{build_alt_screen_ui, build_alt_screen_ui_with_cursor_shape};
+pub use block_render_context::{BlockRenderContext, DiagramCanvasState, NoEditor};
 pub use color_sampler::{sample_ai_chrome, AiChromeColors};
 pub use glyph_cache::CellGlyphCache;
 pub use grid_metrics::{

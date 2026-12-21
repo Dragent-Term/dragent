@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use super::alt_screen_state::AltScreenState;
 use super::block::Block;
-use super::block_context::block_context_from_lines;
+use super::block_context::block_context_from_plain;
 use super::block_list::BlockList;
 use super::events::TerminalEvent;
 use super::input_mode::InputMode;
@@ -24,11 +24,50 @@ use std::sync::Arc;
 
 /// The daemon answered this query when it parsed the frame, in order with the
 /// app's other queries. Replay must never answer it again.
+///
+/// OSC 52 is deliberately absent: a clipboard read on a host-backed tab is
+/// answered from *this* machine's clipboard by the replaying client (when
+/// the user's clipboard-access policy allows reads), and a write replaces
+/// this machine's clipboard under the same policy.
 fn answered_by_daemon(event: &TermEvent) -> bool {
     matches!(
         event,
         TermEvent::Reply(_) | TermEvent::ColorQuery { .. } | TermEvent::ColorSchemeQuery
     )
+}
+
+/// The user's OSC 52 clipboard-access policy (Settings → Terminal).
+fn osc52_policy() -> crate::console::editor_settings::Osc52ClipboardAccess {
+    crate::console::editor_settings::EditorSettings::global()
+        .terminal
+        .osc52_clipboard_access
+}
+
+/// The effect for an OSC 52 write under `access`, or `None` when writes are
+/// off. Pure so the policy matrix is testable without a settings file.
+fn osc52_write_effect(
+    text: String,
+    access: crate::console::editor_settings::Osc52ClipboardAccess,
+) -> Option<SessionEffect> {
+    if access.allows_write() {
+        Some(SessionEffect::Ui(TerminalEvent::ClipboardWrite(text)))
+    } else {
+        None
+    }
+}
+
+/// The effect for an OSC 52 read query under `access`, or `None` when reads
+/// are not enabled (the query is then left unanswered, as the protocol
+/// expects of a terminal that denies clipboard access).
+fn osc52_read_effect(
+    targets: String,
+    access: crate::console::editor_settings::Osc52ClipboardAccess,
+) -> Option<SessionEffect> {
+    if access.allows_read() {
+        Some(SessionEffect::ClipboardReadRequest(targets))
+    } else {
+        None
+    }
 }
 
 impl super::session_core_types::TerminalSessionCore {
@@ -45,8 +84,8 @@ impl super::session_core_types::TerminalSessionCore {
         resume: &dragent_host::screen_protocol::TerminalResume,
         theme: &Theme,
     ) -> Result<(), String> {
-        let emulator = Self::decode_host_resume(resume, self.size.rows, self.size.cols)?;
-        self.apply_host_resume(resume, emulator, theme)
+        let screen = Self::decode_host_resume(resume, self.size.rows, self.size.cols)?;
+        self.apply_host_resume(resume, screen, theme)
     }
 
     /// Decode a resume's display checkpoint. Needs no session state, so
@@ -55,25 +94,79 @@ impl super::session_core_types::TerminalSessionCore {
         resume: &dragent_host::screen_protocol::TerminalResume,
         rows: u16,
         cols: u16,
-    ) -> Result<Emulator, String> {
-        let mut emulator = Emulator::with_scrollback(
-            rows as usize,
-            cols as usize,
-            crate::console::editor_settings::EditorSettings::global()
-                .terminal
-                .clamped_scrollback_lines(),
-        );
-        emulator.restore_display_checkpoint(&resume.display)?;
-        Ok(emulator)
+    ) -> Result<HostResumeScreen, String> {
+        Self::decode_host_resume_with_snapshot(resume, rows, cols, None)
+    }
+
+    /// Decode a resume, falling back to a version-independent screen snapshot
+    /// when the checkpoint came from another build. The snapshot is seeded
+    /// through the ordinary VT path (`terminal_seed_lenient`), so alt-screen
+    /// entry, modes and cursor land exactly as live output would leave them;
+    /// `apply_host_resume` then treats the result as a real screen, not blank.
+    /// Without a usable snapshot the historic blank-screen behaviour stands.
+    pub(crate) fn decode_host_resume_with_snapshot(
+        resume: &dragent_host::screen_protocol::TerminalResume,
+        rows: u16,
+        cols: u16,
+        snapshot: Option<&dragent_host::screen_protocol::TerminalScreen>,
+    ) -> Result<HostResumeScreen, String> {
+        let scrollback = crate::console::editor_settings::EditorSettings::global()
+            .terminal
+            .clamped_scrollback_lines();
+        let mut emulator = Emulator::with_scrollback(rows as usize, cols as usize, scrollback);
+        if let Err(error) = emulator.restore_display_checkpoint(&resume.display) {
+            if !dragent_terminal::checkpoint_format::is_foreign(&error) {
+                return Err(error);
+            }
+            if let Some(screen) = snapshot {
+                if let Ok(seed) = dragent_host::screen_protocol::terminal_seed_lenient(screen) {
+                    let mut seeded = Emulator::with_scrollback(
+                        screen.rows as usize,
+                        screen.cols as usize,
+                        scrollback,
+                    );
+                    seeded.feed(&seed);
+                    // Seed-generated events (title, queries) must not be
+                    // replayed as live output; the resume apply below emits
+                    // the restore effects itself.
+                    let _ = seeded.take_events();
+                    log::info!("[host-tab] restored screen from snapshot (foreign checkpoint)");
+                    return Ok(HostResumeScreen {
+                        emulator: seeded,
+                        blank: false,
+                        from_snapshot: true,
+                    });
+                }
+            }
+            // Written by a terminal service from another build: its screen
+            // can't be read here, but the session itself is fine. Continue
+            // on a blank screen; `apply_host_resume` asks for a repaint.
+            log::warn!("[host-tab] continuing with a blank screen: {error}");
+            return Ok(HostResumeScreen {
+                emulator,
+                blank: true,
+                from_snapshot: false,
+            });
+        }
+        Ok(HostResumeScreen {
+            emulator,
+            blank: false,
+            from_snapshot: false,
+        })
     }
 
     /// Adopt a resume whose checkpoint [`Self::decode_host_resume`] decoded.
     pub(crate) fn apply_host_resume(
         &mut self,
         resume: &dragent_host::screen_protocol::TerminalResume,
-        emulator: Emulator,
+        screen: HostResumeScreen,
         theme: &Theme,
     ) -> Result<(), String> {
+        let HostResumeScreen {
+            emulator,
+            blank,
+            from_snapshot,
+        } = screen;
         // An older, unintegrated shell cannot distinguish an idle prompt from
         // a running interactive program. Treating its missing command as idle
         // would complete the block and route keystrokes into our input editor.
@@ -90,34 +183,92 @@ impl super::session_core_types::TerminalSessionCore {
         self.size.rows = rows as u16;
         self.size.cols = cols as u16;
         self.host_resize_gate = super::session_core_types::HostResizeGate::AwaitingView;
+        // A snapshot-seeded alt screen also asks for the one-time size-jiggle
+        // repaint (see `apply_size_update`): the seed draws the grid, but the
+        // program's own redraw is what re-syncs any state the lenient seed
+        // had to drop (e.g. an unfinished sequence at the snapshot offset).
+        self.host_repaint_pending = blank || (from_snapshot && emulator.alt_screen_active());
         self.suppress_startup_output = false;
+        // Was this core already live before this resume? A first attach has
+        // not bootstrapped yet, and a command submitted into it is queued
+        // behind the starting shell — its block must stay open. On a
+        // RECONNECT the core was live: an idle checkpoint then means the
+        // shell already ran (and finished) whatever was submitted, and no
+        // precmd will ever be replayed for it, so the optimistic block
+        // would otherwise report "running" — and hide the input — forever.
+        let was_bootstrapped = self.bootstrapped;
         self.bootstrapped = true;
-        if !resume.cwd.is_empty() { self.cwd = self.local_cwd(PathBuf::from(&resume.cwd)); }
+        if !resume.cwd.is_empty() {
+            self.cwd = self.local_cwd(PathBuf::from(&resume.cwd));
+        }
         if let Some(command) = &resume.command {
             self.submitted_unseen = false;
             let command = dragent_terminal::shell_integration::agent_display_command(command);
             self.on_preexec(command.to_owned());
             self.input_mode = InputMode::from_submitted_command(command);
+            let mut emulator = Some(emulator);
             if let Some(block) = self.active_block_id.and_then(|id| self.blocks.get_mut(id)) {
-                block.emulator = Some(Box::new(emulator));
+                // An unreadable checkpoint never wipes what the pane already
+                // shows: keep it and let the repaint bring it up to date.
+                if !blank || block.emulator.is_none() {
+                    block.emulator = emulator.take().map(Box::new);
+                }
                 block.sync_live_line_count();
             }
-            // The shell's previous display cannot retain an obsolete alt flag.
-            self.session = Emulator::with_scrollback(
-                self.size.rows as usize,
-                self.size.cols as usize,
-                crate::console::editor_settings::EditorSettings::global()
-                    .terminal
-                    .clamped_scrollback_lines(),
-            );
+            match emulator {
+                // No block owns the restored screen (a mirror core, whose
+                // blocks arrive as host snapshots): the session display IS
+                // the restored screen, alt flag included. Dropping it here
+                // left the pane out of the alt screen — block list and its
+                // scrollbar — while the remote program was full-screen.
+                Some(restored) => self.session = restored,
+                // The shell's previous display cannot retain an obsolete alt flag.
+                None => {
+                    self.session = Emulator::with_scrollback(
+                        self.size.rows as usize,
+                        self.size.cols as usize,
+                        crate::console::editor_settings::EditorSettings::global()
+                            .terminal
+                            .clamped_scrollback_lines(),
+                    );
+                }
+            }
         } else {
             // A command the app just submitted that the shell hasn't run yet
             // is still queued behind this checkpoint, so its block stays open
-            // for its own hooks. Any other running block ended unseen.
-            if self.active_block_id.is_some() && !self.submitted_unseen {
+            // for its own hooks. Any other running block ended unseen. A
+            // block still holding an alt screen the checkpoint no longer has
+            // has also ended unseen (its program exited while detached), so
+            // it closes too — otherwise its stale full-screen picture would
+            // keep the pane in the alt screen over the prompt.
+            let stale_alt_owner = self.alt_screen_active() && !emulator.alt_screen_active();
+            // A reconnect's idle, ready checkpoint is authoritative (see
+            // `was_bootstrapped` above): even a just-submitted block whose
+            // preexec this core never saw has already ended unseen.
+            let reconnect_idle = was_bootstrapped && resume.starting.is_none();
+            if self.active_block_id.is_some()
+                && (!self.submitted_unseen || stale_alt_owner || reconnect_idle)
+            {
                 self.on_precmd(None, None, theme);
             }
-            self.session = emulator;
+            if reconnect_idle {
+                self.submitted_unseen = false;
+            }
+            if !blank {
+                self.session = emulator;
+            } else {
+                // Keep the prompt screen the pane already has (see above).
+                self.session.resize(rows, cols);
+                // An idle, ready checkpoint leaves no full-screen program
+                // running, so an alt screen the kept session may still hold
+                // is stale: dropping it is what lets the pane (and its
+                // input) return to the block list instead of staying in
+                // the alt path with no live output left to exit it.
+                if resume.starting.is_none() && self.session.alt_screen_active() {
+                    self.session.feed(b"\x1b[?1049l");
+                    let _ = self.session.take_events();
+                }
+            }
             if self.active_block_id.is_none() {
                 self.input_mode = InputMode::Idle;
             }
@@ -128,16 +279,34 @@ impl super::session_core_types::TerminalSessionCore {
         self.app_colors = resume.answered_colors;
         self.sync_alt_screen_edges();
         self.alt_ui.bump_paint();
-        self.pending_effects.push(SessionEffect::Ui(TerminalEvent::StatusChanged));
-        self.pending_effects.push(SessionEffect::Ui(TerminalEvent::BlocksChanged));
-        self.pending_effects.push(SessionEffect::Ui(TerminalEvent::OutputAppended));
-        self.pending_effects.push(SessionEffect::Ui(TerminalEvent::HostStateRestored));
+        self.pending_effects
+            .push(SessionEffect::Ui(TerminalEvent::StatusChanged));
+        self.pending_effects
+            .push(SessionEffect::Ui(TerminalEvent::BlocksChanged));
+        self.pending_effects
+            .push(SessionEffect::Ui(TerminalEvent::OutputAppended));
+        self.pending_effects
+            .push(SessionEffect::Ui(TerminalEvent::HostStateRestored));
         Ok(())
     }
 
     /// Process PTY output bytes. Emits events; does not touch the view layer.
     pub fn feed_pty_bytes(&mut self, bytes: &[u8], theme: &Theme) -> PtyFeedStats {
         self.feed_output(bytes, None, theme)
+    }
+
+    /// Bytes held back by synchronized output (DEC 2026) in the emulator
+    /// that owns live output, when active. The PTY reader queries this to
+    /// suppress wakeups mid-frame and to tick the deadline flush.
+    pub(crate) fn sync_buffered_len(&self) -> Option<usize> {
+        if let Some(id) = self.active_block_id.or(self.draining_block_id) {
+            if let Some(block) = self.blocks.get(id) {
+                if let Some(emulator) = block.emulator.as_ref() {
+                    return emulator.sync_buffered_len();
+                }
+            }
+        }
+        self.session.sync_buffered_len()
     }
 
     /// Host output is already parsed. Keep the display interpreter and effects
@@ -157,9 +326,9 @@ impl super::session_core_types::TerminalSessionCore {
         operations: Option<&[dragent_terminal::operations::Operation]>,
         theme: &Theme,
     ) -> PtyFeedStats {
-        if bytes.is_empty() {
-            return PtyFeedStats { bytes_processed: 0 };
-        }
+        // An empty `bytes` with no operations is the PTY reader's expiry
+        // tick for synchronized output: it still reaches the emulator
+        // below, which flushes held bytes whose deadline has passed.
         let now = web_time::Instant::now();
         if self
             .output_at
@@ -177,10 +346,20 @@ impl super::session_core_types::TerminalSessionCore {
         };
 
         let fed_block_id = self.active_block_id;
+        // Bytes that actually reached the parser. While synchronized
+        // output holds a frame this is 0 (or just the toggle), and the
+        // caller uses it to suppress wakeups until the frame flushes.
+        let mut emitted = bytes.len();
         if let Some(operations) = operations {
             self.apply_and_process(operations, theme);
         } else {
-            self.feed_and_process(bytes, theme);
+            emitted = self.feed_and_process(bytes, theme);
+        }
+        if emitted == 0 {
+            // Fully held by synchronized output, or an expiry tick with
+            // nothing due: nothing was parsed, so there is nothing to
+            // repaint or broadcast yet.
+            return PtyFeedStats { bytes_processed: 0 };
         }
 
         // ── Feed diagnostics ───────────────────────────────────────────────────
@@ -198,7 +377,12 @@ impl super::session_core_types::TerminalSessionCore {
             }
             let dur = t0.elapsed();
             let blocks = self.blocks.blocks().len();
-            let buffered_lines: usize = self.blocks.blocks().iter().map(|b| b.lines.len()).sum();
+            let buffered_lines: usize = self
+                .blocks
+                .blocks()
+                .iter()
+                .map(|b| b.finished.line_count())
+                .sum();
             PTY_STATS.with(|s| {
                 let mut s = s.borrow_mut();
                 s.0 += 1;
@@ -248,7 +432,7 @@ impl super::session_core_types::TerminalSessionCore {
                     .push(SessionEffect::Ui(TerminalEvent::OutputAppended));
             }
             return PtyFeedStats {
-                bytes_processed: bytes.len(),
+                bytes_processed: emitted,
             };
         }
 
@@ -259,13 +443,16 @@ impl super::session_core_types::TerminalSessionCore {
             .push(SessionEffect::Ui(TerminalEvent::OutputAppended));
         // Ride the same effect path so a shared session can mirror this pane's
         // output. The view broadcasts it only when this pane is being shared.
-        self.pending_effects
-            .push(SessionEffect::Ui(TerminalEvent::OutputChunk {
-                block_id: fed_block_id,
-                bytes: bytes.to_vec(),
-            }));
+        // An expiry-tick flush has no new source bytes to mirror.
+        if !bytes.is_empty() {
+            self.pending_effects
+                .push(SessionEffect::Ui(TerminalEvent::OutputChunk {
+                    block_id: fed_block_id,
+                    bytes: bytes.to_vec(),
+                }));
+        }
         return PtyFeedStats {
-            bytes_processed: bytes.len(),
+            bytes_processed: emitted,
         };
     }
 
@@ -298,7 +485,8 @@ impl super::session_core_types::TerminalSessionCore {
         let mut start = 0;
         for (index, operation) in operations.iter().enumerate() {
             if matches!(operation, dragent_terminal::operations::Operation::Osc(payload)
-                if payload.starts_with(b"7979;") || payload.starts_with(b"133;")) {
+                if payload.starts_with(b"7979;") || payload.starts_with(b"133;"))
+            {
                 let events = self.apply_active_operations(&operations[start..=index], theme);
                 self.process_events(events, theme);
                 start = index + 1;
@@ -310,12 +498,16 @@ impl super::session_core_types::TerminalSessionCore {
 
     /// Remember what the running program was told when it asked for colours.
     fn note_colors_answered(&mut self, events: &[TermEvent], theme: &Theme) {
-        if events.iter().any(|e| matches!(e, TermEvent::ColorQuery { .. })) {
+        if events
+            .iter()
+            .any(|e| matches!(e, TermEvent::ColorQuery { .. }))
+        {
             let current = self.reply_theme.as_ref().unwrap_or(theme);
             let rgb = |c: warpui::color::ColorU| (c.r, c.g, c.b);
+            let (foreground, background) = current.reported_colors();
             self.app_colors = Some(dragent_host::screen_protocol::TerminalColors {
-                foreground: rgb(current.foreground),
-                background: rgb(current.background),
+                foreground: rgb(foreground),
+                background: rgb(background),
                 is_dark: current.is_dark,
             });
         }
@@ -336,16 +528,20 @@ impl super::session_core_types::TerminalSessionCore {
                     let events: Vec<TermEvent> = emu.take_events();
                     block.sync_live_line_count();
                     self.note_colors_answered(&events, theme);
-                    return events.into_iter()
-                        .filter(|event| !answered_by_daemon(event)).collect();
+                    return events
+                        .into_iter()
+                        .filter(|event| !answered_by_daemon(event))
+                        .collect();
                 }
             }
         }
         self.session.apply_operations(operations);
         let events: Vec<TermEvent> = self.session.take_events();
         self.note_colors_answered(&events, theme);
-        events.into_iter()
-            .filter(|event| !answered_by_daemon(event)).collect()
+        events
+            .into_iter()
+            .filter(|event| !answered_by_daemon(event))
+            .collect()
     }
 
     /// Feed PTY bytes to whichever emulator owns them and process the events.
@@ -356,14 +552,14 @@ impl super::session_core_types::TerminalSessionCore {
     /// an ACTIVE block because a fast command's `precmd` and fence arrive in
     /// the same chunk — waiting for the drain state to exist would feed the
     /// prompt bytes into the block first.
-    fn feed_and_process(&mut self, bytes: &[u8], theme: &Theme) {
+    fn feed_and_process(&mut self, bytes: &[u8], theme: &Theme) -> usize {
         #[cfg(windows)]
         if self.draining_block_id.is_some() || self.active_block_id.is_some() {
-            self.feed_split_at_fence(bytes, theme);
-            return;
+            return self.feed_split_at_fence(bytes, theme);
         }
-        let events = self.feed_active_emulator(bytes);
+        let (events, emitted) = self.feed_active_emulator(bytes);
         self.process_events(events, theme);
+        emitted
     }
 
     /// Feed a chunk while a block is capturing, splitting at the rendered fence.
@@ -385,7 +581,7 @@ impl super::session_core_types::TerminalSessionCore {
     /// nothing unless a block is draining, and both halves route to the same
     /// still-active block.
     #[cfg(windows)]
-    fn feed_split_at_fence(&mut self, bytes: &[u8], theme: &Theme) {
+    fn feed_split_at_fence(&mut self, bytes: &[u8], theme: &Theme) -> usize {
         const FENCE: &[u8] = b"48;2;1;2;3";
         let mut window = std::mem::take(&mut self.fence_scan_tail);
         let carry = window.len();
@@ -408,42 +604,46 @@ impl super::session_core_types::TerminalSessionCore {
                 head.len(),
                 rest.len()
             );
-            let events = self.feed_active_emulator(head);
+            let (events, mut emitted) = self.feed_active_emulator(head);
             self.process_events(events, theme);
             self.finalise_draining_block(theme);
             if !rest.is_empty() {
-                let events = self.feed_active_emulator(rest);
+                let (events, rest_emitted) = self.feed_active_emulator(rest);
                 self.process_events(events, theme);
+                emitted += rest_emitted;
             }
+            emitted
         } else {
-            let events = self.feed_active_emulator(bytes);
+            let (events, emitted) = self.feed_active_emulator(bytes);
             self.process_events(events, theme);
             // Keep enough tail to detect a fence split across chunks, including
             // a preceding ESC[ introducer and parameters.
             let keep = window.len().min(FENCE.len() + 15);
             self.fence_scan_tail = window[window.len() - keep..].to_vec();
+            emitted
         }
     }
 
-    fn feed_active_emulator(&mut self, bytes: &[u8]) -> Vec<TermEvent> {
-        if bytes.is_empty() {
-            return Vec::new();
-        }
+    /// Feed bytes to the owning emulator. Returns its events plus how many
+    /// bytes reached the parser (0 while synchronized output holds them).
+    /// An empty `bytes` is the synchronized-output expiry tick: it still
+    /// reaches the emulator so a due flush happens here.
+    fn feed_active_emulator(&mut self, bytes: &[u8]) -> (Vec<TermEvent>, usize) {
         // A draining block (completed, output still flushing) keeps receiving
         // bytes until it is finalised; a newly-started block takes priority.
         if let Some(id) = self.active_block_id.or(self.draining_block_id) {
             if let Some(block) = self.blocks.get_mut(id) {
                 if let Some(emu) = block.emulator.as_mut() {
-                    emu.feed(bytes);
+                    let emitted = emu.feed(bytes);
                     let events = emu.take_events();
                     block.sync_live_line_count();
-                    return events;
+                    return (events, emitted);
                 }
             }
         }
 
-        self.session.feed(bytes);
-        self.session.take_events()
+        let emitted = self.session.feed(bytes);
+        (self.session.take_events(), emitted)
     }
 
     fn clear_session_surface(&mut self) {
@@ -465,7 +665,10 @@ impl super::session_core_types::TerminalSessionCore {
                     self.submitted_unseen = false;
                     // An adopted older daemon may still emit the private
                     // launch monitor as the preexec command.
-                    self.on_preexec(dragent_terminal::shell_integration::agent_display_command(&command).to_string());
+                    self.on_preexec(
+                        dragent_terminal::shell_integration::agent_display_command(&command)
+                            .to_string(),
+                    );
                 }
                 TermEvent::Hook(HookEvent::Precmd { exit_code, cwd }) => {
                     let cwd_path = if cwd.is_empty() {
@@ -518,11 +721,8 @@ impl super::session_core_types::TerminalSessionCore {
                 TermEvent::ColorQuery { index } => {
                     self.note_colors_answered(&[TermEvent::ColorQuery { index }], theme);
                     let current = self.reply_theme.as_ref().unwrap_or(theme);
-                    let c = if index == 10 {
-                        current.foreground
-                    } else {
-                        current.background
-                    };
+                    let (foreground, background) = current.reported_colors();
+                    let c = if index == 10 { foreground } else { background };
                     self.pending_effects.push(SessionEffect::PtyWrite(
                         dragent_terminal::color_query_report(index, (c.r, c.g, c.b)),
                     ));
@@ -534,8 +734,14 @@ impl super::session_core_types::TerminalSessionCore {
                     ));
                 }
                 TermEvent::ClipboardWrite(text) => {
-                    self.pending_effects
-                        .push(SessionEffect::Ui(TerminalEvent::ClipboardWrite(text)));
+                    if let Some(effect) = osc52_write_effect(text, osc52_policy()) {
+                        self.pending_effects.push(effect);
+                    }
+                }
+                TermEvent::ClipboardReadRequest(targets) => {
+                    if let Some(effect) = osc52_read_effect(targets, osc52_policy()) {
+                        self.pending_effects.push(effect);
+                    }
                 }
                 TermEvent::ScreenCleared => {
                     if self.should_clear_viewport() {
@@ -543,9 +749,15 @@ impl super::session_core_types::TerminalSessionCore {
                             .push(SessionEffect::Ui(TerminalEvent::ScreenCleared));
                     }
                 }
+                // DECSCUSR: per-screen shapes live in the emulator; the
+                // sync below (end of process_events) re-derives the UI
+                // slots from the owning emulator, so alt enter/exit and
+                // resets (0, RIS, DECSTR, precmd) all land correctly.
+                TermEvent::CursorShape(_) => {}
                 _ => {}
             }
         }
+        self.sync_cursor_shapes();
     }
 
     pub(crate) fn on_preexec(&mut self, command: String) {
@@ -559,7 +771,8 @@ impl super::session_core_types::TerminalSessionCore {
             );
         }
         self.hooks_active = true;
-        if let Some(new_cwd) = resolve_cd_target(&self.cwd, &command).map(|cwd| self.local_cwd(cwd)) {
+        if let Some(new_cwd) = resolve_cd_target(&self.cwd, &command).map(|cwd| self.local_cwd(cwd))
+        {
             if cwd_changed(&self.cwd, &new_cwd) {
                 self.cwd = new_cwd;
                 self.pending_effects
@@ -611,7 +824,10 @@ impl super::session_core_types::TerminalSessionCore {
             self.finalise_draining_block(theme);
         }
         self.pending_effects.retain(|effect| {
-            !matches!(effect, SessionEffect::Ui(TerminalEvent::BlockCompleted { .. }))
+            !matches!(
+                effect,
+                SessionEffect::Ui(TerminalEvent::BlockCompleted { .. })
+            )
         });
         self.sync_alt_screen_edges();
     }
@@ -723,13 +939,14 @@ impl super::session_core_types::TerminalSessionCore {
 
         let context = if let Some(block) = self.blocks.get_mut(id) {
             block.snapshot_and_release(theme);
-            let ctx = block_context_from_lines(
+            let ctx = block_context_from_plain(
                 block.id,
                 block.command.clone(),
                 block.cwd.clone(),
                 exit_code,
                 block.duration_ms,
-                &block.lines,
+                block.finished.line_count(),
+                block.finished.plain_text(),
             );
             block.set_completion(ctx.clone());
             ctx
@@ -860,18 +1077,19 @@ impl super::session_core_types::TerminalSessionCore {
                 log::info!(
                     "[mem] block {} completed: snapshot {} lines, rss {:.0}->{:.0}MB",
                     block.id,
-                    block.lines.len(),
+                    block.finished.line_count(),
                     rss_before,
                     current_rss_mb(),
                 );
             }
-            let ctx = block_context_from_lines(
+            let ctx = block_context_from_plain(
                 block.id,
                 block.command.clone(),
                 block.cwd.clone(),
                 exit_code,
                 block.duration_ms,
-                &block.lines,
+                block.finished.line_count(),
+                block.finished.plain_text(),
             );
             block.set_completion(ctx.clone());
             ctx
@@ -899,4 +1117,51 @@ impl super::session_core_types::TerminalSessionCore {
                 context: Arc::new(context),
             }));
     }
+}
+
+#[cfg(test)]
+mod osc52_policy_tests {
+    use super::*;
+    use crate::console::editor_settings::Osc52ClipboardAccess;
+
+    #[test]
+    fn osc52_write_gating_per_mode() {
+        // Off: the write never becomes an effect.
+        assert!(osc52_write_effect("hi".to_string(), Osc52ClipboardAccess::Off).is_none());
+        // Write-only and read-write: the write flows to the clipboard effect.
+        for access in [
+            Osc52ClipboardAccess::WriteOnly,
+            Osc52ClipboardAccess::ReadWrite,
+        ] {
+            match osc52_write_effect("hi".to_string(), access) {
+                Some(SessionEffect::Ui(TerminalEvent::ClipboardWrite(text))) => {
+                    assert_eq!(text, "hi");
+                }
+                other => panic!("expected clipboard write effect, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn osc52_read_gating_per_mode() {
+        // Off and write-only: read queries are left unanswered.
+        assert!(osc52_read_effect("c".to_string(), Osc52ClipboardAccess::Off).is_none());
+        assert!(osc52_read_effect("c".to_string(), Osc52ClipboardAccess::WriteOnly).is_none());
+        // Read-write: the model is asked to answer from the clipboard.
+        match osc52_read_effect("c".to_string(), Osc52ClipboardAccess::ReadWrite) {
+            Some(SessionEffect::ClipboardReadRequest(targets)) => assert_eq!(targets, "c"),
+            other => panic!("expected clipboard read request effect, got {other:?}"),
+        }
+    }
+}
+
+/// A host checkpoint decoded for [`TerminalSessionCore::apply_host_resume`].
+/// `blank` when the checkpoint came from a terminal service of another build
+/// and a blank screen of the pane's size stands in for it. `from_snapshot`
+/// when a version-independent screen snapshot was seeded instead: not blank,
+/// but still worth one repaint nudge when it holds an alt screen.
+pub(crate) struct HostResumeScreen {
+    pub(crate) emulator: Emulator,
+    pub(crate) blank: bool,
+    pub(crate) from_snapshot: bool,
 }

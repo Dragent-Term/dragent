@@ -77,7 +77,10 @@ pub(crate) fn project_label(view: &AutomationsView, root: &std::path::Path) -> S
         .iter()
         .find(|(known, _)| known == root)
         .map(|(_, label)| label.clone())
-        .or_else(|| root.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .or_else(|| {
+            root.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
         .unwrap_or_else(|| root.display().to_string())
 }
 
@@ -137,7 +140,7 @@ pub(crate) fn render(view: &AutomationsView, app: &AppContext) -> Box<dyn Elemen
             .top_center()
             .finish(),
         )
-        .with_background_color(theme.background)
+        .with_background_color(theme.content_background())
         .finish(),
     );
 
@@ -225,7 +228,7 @@ pub(crate) fn render(view: &AutomationsView, app: &AppContext) -> Box<dyn Elemen
         let view_id = view.view_id;
         let catcher = EventHandler::new(
             Container::new(Empty::new().finish())
-                .with_background_color(ColorU::new(0, 0, 0, 90))
+                .with_background_color(theme.scrim(90))
                 .finish(),
         )
         .on_left_mouse_down(move |ectx, _, _| {
@@ -263,7 +266,11 @@ pub(crate) fn render(view: &AutomationsView, app: &AppContext) -> Box<dyn Elemen
                 .finish(),
         );
         if view.open_picker == Some(Picker::Agent) {
-            let selected = view.form.agent.as_deref().and_then(super::executor::prompt_agent);
+            let selected = view
+                .form
+                .agent
+                .as_deref()
+                .and_then(super::executor::prompt_agent);
             stack = stack.with_positioned_overlay_child(
                 agent_menu(view, &theme, selected, A::SetAgent),
                 OffsetPositioning::offset_from_save_position_element(
@@ -305,11 +312,16 @@ fn ai_project_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
         order.retain(|index| *index != current);
         order.insert(0, current);
     }
-    let mut rows = vec![Container::new(label(ui, "Where should it work?", 11.0, theme.disabled_text()))
-        .with_padding_left(8.0)
-        .with_padding_top(6.0)
-        .with_padding_bottom(4.0)
-        .finish()];
+    let mut rows = vec![Container::new(label(
+        ui,
+        "Where should it work?",
+        11.0,
+        theme.disabled_text(),
+    ))
+    .with_padding_left(8.0)
+    .with_padding_top(6.0)
+    .with_padding_bottom(4.0)
+    .finish()];
     for index in order {
         let (root, name) = &view.projects[index];
         let text = if view.current_project.as_ref() == Some(root) {
@@ -355,10 +367,22 @@ fn agent_menu(
 ) -> Box<dyn Element> {
     let view_id = view.view_id;
     let menu = render_agent_menu(AgentMenuProps {
+        view_id,
+        agent: selected.unwrap_or(crate::workspace::PromptAgent::Dragent),
+        accounts: &[],
+        selected_account: &dragent_host::agent_accounts::Selection::Inherit,
+        models: &[],
+        selected_model: None,
+        effort_stops: &[],
+        current_effort: None,
+        favorites: &[],
+        mode_chat: false,
         theme,
         ui: view.ui_font,
         states: view.mouse_states(),
         scroll: &view.picker_scroll,
+        strip_scroll: &view.picker_strip_scroll,
+        close_on_model: false,
         search_editor: &view.agent_search_editor,
         search: &view.agent_search,
         selected,
@@ -369,7 +393,11 @@ fn agent_menu(
         pick: std::rc::Rc::new(move |ectx, agent, installed| {
             ectx.dispatch_typed_action_for(
                 view_id,
-                if installed { choose(agent) } else { A::InstallAgent(agent) },
+                if installed {
+                    choose(agent)
+                } else {
+                    A::InstallAgent(agent)
+                },
             );
         }),
         clear_search: std::rc::Rc::new(move |ectx| {
@@ -384,7 +412,11 @@ fn agent_menu(
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-fn page_body(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime) -> Box<dyn Element> {
+fn page_body(
+    view: &AutomationsView,
+    theme: &Theme,
+    runtime: &AutomationRuntime,
+) -> Box<dyn Element> {
     let mine = runtime.automations();
     let me = runtime.account().user_id.clone();
     let team: Vec<&TeamAutomation> = runtime
@@ -411,7 +443,13 @@ fn page_body(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime)
         top = top.with_child(strip);
     }
     if let Some(message) = view.error.as_ref().filter(|_| view.panel.is_none()) {
-        top = top.with_child(banner(view, theme, message, theme.ui_red(), view.error_is_limit));
+        top = top.with_child(banner(
+            view,
+            theme,
+            message,
+            theme.ui_red(),
+            view.error_is_limit,
+        ));
     } else if let Some(message) = view.notice.as_ref().filter(|_| view.panel.is_none()) {
         top = top.with_child(banner(view, theme, message, theme.accent, false));
     }
@@ -433,7 +471,12 @@ fn page_body(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime)
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(14.0);
         if view.scope == Scope::Mine && !tab_empty {
-            column = column.with_child(stat_cards(view, theme, runtime.stats(), !failing.is_empty()));
+            column = column.with_child(stat_cards(
+                view,
+                theme,
+                runtime.stats(),
+                !failing.is_empty(),
+            ));
         }
         column = column.with_child(tabs_row(
             view,
@@ -471,7 +514,7 @@ fn page_body(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime)
                         ScrollbarWidth::Auto,
                         theme.outline().into(),
                         theme.sub_text().into(),
-                        theme.background.into(),
+                        theme.content_background().into(),
                     )
                     .with_overlayed_scrollbar()
                     .finish(),
@@ -527,40 +570,41 @@ fn header(view: &AutomationsView, theme: &Theme, show_new: bool) -> Box<dyn Elem
 fn new_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
     let ui = view.ui_font;
     let id = view.view_id;
-    let option = |key: &'static str, icon: AppIcon, title: &'static str, detail: &'static str, action: A| {
-        let theme = *theme;
-        Hoverable::new(view.mouse(key), move |state| {
-            Container::new(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                    .with_spacing(10.0)
-                    .with_child(
-                        Container::new(render_icon(icon, theme.sub_text(), 14.0))
-                            .with_padding_top(2.0)
-                            .finish(),
-                    )
-                    .with_child(
-                        Flex::column()
-                            .with_spacing(2.0)
-                            .with_child(label(ui, title, 12.5, theme.main_text()))
-                            .with_child(label(ui, detail, 11.5, theme.sub_text()))
-                            .finish(),
-                    )
-                    .finish(),
-            )
-            .with_background_color(if state.is_hovered() {
-                theme.surface_3()
-            } else {
-                ColorU::transparent_black()
+    let option =
+        |key: &'static str, icon: AppIcon, title: &'static str, detail: &'static str, action: A| {
+            let theme = *theme;
+            Hoverable::new(view.mouse(key), move |state| {
+                Container::new(
+                    Flex::row()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                        .with_spacing(10.0)
+                        .with_child(
+                            Container::new(render_icon(icon, theme.sub_text(), 14.0))
+                                .with_padding_top(2.0)
+                                .finish(),
+                        )
+                        .with_child(
+                            Flex::column()
+                                .with_spacing(2.0)
+                                .with_child(label(ui, title, 12.5, theme.main_text()))
+                                .with_child(label(ui, detail, 11.5, theme.sub_text()))
+                                .finish(),
+                        )
+                        .finish(),
+                )
+                .with_background_color(if state.is_hovered() {
+                    theme.surface_3()
+                } else {
+                    ColorU::transparent_black()
+                })
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+                .with_uniform_padding(8.0)
+                .finish()
             })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-            .with_uniform_padding(8.0)
+            .with_cursor(Cursor::PointingHand)
+            .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, action.clone()))
             .finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, action.clone()))
-        .finish()
-    };
+        };
     menu_card(
         theme,
         vec![
@@ -583,7 +627,11 @@ fn new_menu(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
     )
 }
 
-fn allowance_strip(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime) -> Option<Box<dyn Element>> {
+fn allowance_strip(
+    view: &AutomationsView,
+    theme: &Theme,
+    runtime: &AutomationRuntime,
+) -> Option<Box<dyn Element>> {
     let (limit, owned) = runtime.allowance();
     let limit = limit?;
     let ui = view.ui_font;
@@ -599,7 +647,22 @@ fn allowance_strip(view: &AutomationsView, theme: &Theme, runtime: &AutomationRu
                 .with_main_axis_size(MainAxisSize::Max)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(10.0)
-                .with_child(Expanded::new(1.0, label(ui, &text, 12.0, if full { theme.ui_yellow() } else { theme.sub_text() })).finish())
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        label(
+                            ui,
+                            &text,
+                            12.0,
+                            if full {
+                                theme.ui_yellow()
+                            } else {
+                                theme.sub_text()
+                            },
+                        ),
+                    )
+                    .finish(),
+                )
                 .with_child(button(
                     theme,
                     ui,
@@ -622,7 +685,13 @@ fn allowance_strip(view: &AutomationsView, theme: &Theme, runtime: &AutomationRu
     )
 }
 
-fn banner(view: &AutomationsView, theme: &Theme, message: &str, color: ColorU, upgrade: bool) -> Box<dyn Element> {
+fn banner(
+    view: &AutomationsView,
+    theme: &Theme,
+    message: &str,
+    color: ColorU,
+    upgrade: bool,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let mut row = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
@@ -668,7 +737,12 @@ fn percent(part: usize, total: usize) -> Option<String> {
     (total > 0).then(|| format!("{:.1}%", part as f64 * 100.0 / total as f64))
 }
 
-fn stat_cards(view: &AutomationsView, theme: &Theme, stats: Stats, failing_now: bool) -> Box<dyn Element> {
+fn stat_cards(
+    view: &AutomationsView,
+    theme: &Theme,
+    stats: Stats,
+    failing_now: bool,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let total = stats.created_7d + stats.failed_7d;
     let card = |title: String, value: usize, pct: Option<String>, accent: Option<ColorU>| {
@@ -691,7 +765,9 @@ fn stat_cards(view: &AutomationsView, theme: &Theme, stats: Stats, failing_now: 
                 .with_child(value_row.finish())
                 .finish(),
         )
-        .with_background_color(accent.map_or(ColorU::transparent_black(), |c| ColorU::new(c.r, c.g, c.b, 14)))
+        .with_background_color(accent.map_or(ColorU::transparent_black(), |c| {
+            ColorU::new(c.r, c.g, c.b, 14)
+        }))
         .with_border(Border::all(1.0).with_border_color(border))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(9.0)))
         .with_padding_left(14.0)
@@ -767,12 +843,20 @@ fn tabs_row(
                         ui,
                         text,
                         13.0,
-                        if selected || state.is_hovered() { theme.main_text() } else { theme.sub_text() },
+                        if selected || state.is_hovered() {
+                            theme.main_text()
+                        } else {
+                            theme.sub_text()
+                        },
                     ))
                     .with_child(label(ui, &count.to_string(), 11.5, theme.disabled_text()))
                     .finish(),
             )
-            .with_background_color(if selected { theme.surface_3() } else { ColorU::transparent_black() })
+            .with_background_color(if selected {
+                theme.surface_3()
+            } else {
+                ColorU::transparent_black()
+            })
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
             .with_padding_left(12.0)
             .with_padding_right(12.0)
@@ -811,7 +895,11 @@ fn tabs_row(
             id,
             view.mouse("inbox-archived"),
             None,
-            if view.inbox_archived { "Back to inbox" } else { "Archived" },
+            if view.inbox_archived {
+                "Back to inbox"
+            } else {
+                "Archived"
+            },
             ButtonKind::Secondary,
             Some(A::ToggleInboxArchived),
         ));
@@ -861,7 +949,12 @@ fn cell(width: f32, child: Box<dyn Element>) -> Box<dyn Element> {
     ConstrainedBox::new(child).with_width(width).finish()
 }
 
-fn header_cell(view: &AutomationsView, theme: &Theme, text: &str, field: Option<SortField>) -> Box<dyn Element> {
+fn header_cell(
+    view: &AutomationsView,
+    theme: &Theme,
+    text: &str,
+    field: Option<SortField>,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let Some(field) = field else {
         return label(ui, text, 10.5, theme.disabled_text());
@@ -875,7 +968,11 @@ fn header_cell(view: &AutomationsView, theme: &Theme, text: &str, field: Option<
     let text = text.to_string();
     let id = view.view_id;
     Hoverable::new(view.mouse(format!("sort-{field:?}")), move |state| {
-        let color = if state.is_hovered() || arrow.is_some() { theme.main_text() } else { theme.disabled_text() };
+        let color = if state.is_hovered() || arrow.is_some() {
+            theme.main_text()
+        } else {
+            theme.disabled_text()
+        };
         let mut row = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.0)
@@ -896,14 +993,28 @@ fn table_header(view: &AutomationsView, theme: &Theme, team: bool) -> Box<dyn El
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(10.0)
-        .with_child(Expanded::new(1.0, header_cell(view, theme, "NAME", Some(SortField::Name))).finish());
+        .with_child(
+            Expanded::new(1.0, header_cell(view, theme, "NAME", Some(SortField::Name))).finish(),
+        );
     if let Some(width) = cols.owner {
-        row = row.with_child(cell(width, header_cell(view, theme, "OWNER", Some(SortField::Owner))));
+        row = row.with_child(cell(
+            width,
+            header_cell(view, theme, "OWNER", Some(SortField::Owner)),
+        ));
     }
     row = row
-        .with_child(cell(cols.schedule, header_cell(view, theme, "SCHEDULE", Some(SortField::Schedule))))
-        .with_child(cell(cols.status, header_cell(view, theme, "STATUS", Some(SortField::Status))))
-        .with_child(cell(cols.last_run, header_cell(view, theme, "LAST RUN", None)))
+        .with_child(cell(
+            cols.schedule,
+            header_cell(view, theme, "SCHEDULE", Some(SortField::Schedule)),
+        ))
+        .with_child(cell(
+            cols.status,
+            header_cell(view, theme, "STATUS", Some(SortField::Status)),
+        ))
+        .with_child(cell(
+            cols.last_run,
+            header_cell(view, theme, "LAST RUN", None),
+        ))
         .with_child(cell(cols.actions, Empty::new().finish()));
     Container::new(row.finish())
         .with_padding_left(16.0)
@@ -918,7 +1029,11 @@ fn section_row(view: &AutomationsView, theme: &Theme, text: &str, alert: bool) -
         view.ui_font,
         text,
         10.0,
-        if alert { theme.ui_red() } else { theme.disabled_text() },
+        if alert {
+            theme.ui_red()
+        } else {
+            theme.disabled_text()
+        },
     ))
     .with_background_color(theme.surface_1())
     .with_padding_left(16.0)
@@ -927,16 +1042,29 @@ fn section_row(view: &AutomationsView, theme: &Theme, text: &str, alert: bool) -
     .finish()
 }
 
-fn table(view: &AutomationsView, theme: &Theme, team: bool, rows: Vec<Box<dyn Element>>) -> Box<dyn Element> {
+fn table(
+    view: &AutomationsView,
+    theme: &Theme,
+    team: bool,
+    rows: Vec<Box<dyn Element>>,
+) -> Box<dyn Element> {
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(table_header(view, theme, team));
     if rows.is_empty() {
         column = column.with_child(divider(theme)).with_child(
-            Container::new(Align::new(label(view.ui_font, "No automations match.", 12.5, theme.sub_text())).finish())
-                .with_padding_top(30.0)
-                .with_padding_bottom(30.0)
+            Container::new(
+                Align::new(label(
+                    view.ui_font,
+                    "No automations match.",
+                    12.5,
+                    theme.sub_text(),
+                ))
                 .finish(),
+            )
+            .with_padding_top(30.0)
+            .with_padding_bottom(30.0)
+            .finish(),
         );
     }
     for row in rows {
@@ -950,7 +1078,9 @@ fn table(view: &AutomationsView, theme: &Theme, team: bool, rows: Vec<Box<dyn El
 
 fn matches_search(view: &AutomationsView, name: &str, extra: &str) -> bool {
     let query = view.search.trim().to_lowercase();
-    query.is_empty() || name.to_lowercase().contains(&query) || extra.to_lowercase().contains(&query)
+    query.is_empty()
+        || name.to_lowercase().contains(&query)
+        || extra.to_lowercase().contains(&query)
 }
 
 fn mine_table(
@@ -978,7 +1108,8 @@ fn mine_table(
         .filter(|a| !view.failed_only || failing.contains(&a.id))
         .filter(|a| matches_search(view, &a.name, &project_label(view, &a.project_root)))
         .collect();
-    let row = |a: &Automation| automation_row(view, theme, runtime, a, latest.get(&a.id), next[&a.id]);
+    let row =
+        |a: &Automation| automation_row(view, theme, runtime, a, latest.get(&a.id), next[&a.id]);
 
     let mut rows = Vec::new();
     match view.sort {
@@ -991,13 +1122,18 @@ fn mine_table(
                     SortField::Status => if x.enabled { "active" } else { "paused" }.to_string(),
                 };
                 let order = key(a).cmp(&key(b));
-                if ascending { order } else { order.reverse() }
+                if ascending {
+                    order
+                } else {
+                    order.reverse()
+                }
             });
             rows.extend(sorted.into_iter().map(row));
         }
         None => {
             // Failing first, then soonest next run, then paused.
-            let attention: Vec<&&Automation> = visible.iter().filter(|a| failing.contains(&a.id)).collect();
+            let attention: Vec<&&Automation> =
+                visible.iter().filter(|a| failing.contains(&a.id)).collect();
             let mut upcoming: Vec<&&Automation> = visible
                 .iter()
                 .filter(|a| a.enabled && !failing.contains(&a.id))
@@ -1034,7 +1170,11 @@ fn mine_table(
 
 // ── Inbox ─────────────────────────────────────────────────────────────────────
 
-fn inbox_list(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime) -> Box<dyn Element> {
+fn inbox_list(
+    view: &AutomationsView,
+    theme: &Theme,
+    runtime: &AutomationRuntime,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let runs: Vec<Run> = runtime
         .inbox(view.inbox_archived)
@@ -1103,7 +1243,11 @@ fn inbox_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Elemen
     if let Some(branch) = &run.branch {
         meta.push(branch.clone());
     }
-    let meta = meta.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
+    let meta = meta
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
     let reply = run
         .progress
         .as_ref()
@@ -1111,11 +1255,16 @@ fn inbox_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Elemen
         .and_then(|progress| progress.reply.as_deref())
         .map(super::progress::reply_preview)
         .filter(|reply| !reply.is_empty());
-    let note = match (&run.error, run.progress.as_ref().map(|progress| progress.state)) {
+    let note = match (
+        &run.error,
+        run.progress.as_ref().map(|progress| progress.state),
+    ) {
         (Some(error), _) if run.status == RunStatus::Failed => {
             Some((super::executor::describe_error(error), theme.ui_red()))
         }
-        (_, Some(AgentState::NeedsInput)) => Some(("Waiting for you in its tab.".to_string(), theme.ui_yellow())),
+        (_, Some(AgentState::NeedsInput)) => {
+            Some(("Waiting for you in its tab.".to_string(), theme.ui_yellow()))
+        }
         (_, Some(AgentState::TimedOut)) => Some((
             format!(
                 "Stopped after waiting {} minutes for you. Open it to carry on.",
@@ -1160,7 +1309,9 @@ fn inbox_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Elemen
         let marker: Box<dyn Element> = if unread {
             dot(theme.accent, 7.0)
         } else {
-            ConstrainedBox::new(Empty::new().finish()).with_width(7.0).finish()
+            ConstrainedBox::new(Empty::new().finish())
+                .with_width(7.0)
+                .finish()
         };
         let top = Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
@@ -1170,7 +1321,16 @@ fn inbox_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Elemen
             .with_child(
                 Expanded::new(
                     1.0,
-                    one_line(ui, &title, 13.0, if unread { theme.main_text() } else { theme.sub_text() }),
+                    one_line(
+                        ui,
+                        &title,
+                        13.0,
+                        if unread {
+                            theme.main_text()
+                        } else {
+                            theme.sub_text()
+                        },
+                    ),
                 )
                 .finish(),
             )
@@ -1198,10 +1358,18 @@ fn inbox_row(view: &AutomationsView, theme: &Theme, run: &Run) -> Box<dyn Elemen
             .with_spacing(4.0)
             .with_child(top)
             // Under the title, past the unread marker.
-            .with_child(Container::new(body.finish()).with_padding_left(15.0).finish())
+            .with_child(
+                Container::new(body.finish())
+                    .with_padding_left(15.0)
+                    .finish(),
+            )
             .finish();
         Container::new(column)
-            .with_background_color(if state.is_hovered() { theme.surface_2() } else { ColorU::transparent_black() })
+            .with_background_color(if state.is_hovered() {
+                theme.surface_2()
+            } else {
+                ColorU::transparent_black()
+            })
             .with_padding_left(14.0)
             .with_padding_right(12.0)
             .with_padding_top(10.0)
@@ -1247,7 +1415,11 @@ fn automation_row(
             None => "Active".to_string(),
         }
     };
-    let status_color = if over { theme.ui_yellow() } else { theme.sub_text() };
+    let status_color = if over {
+        theme.ui_yellow()
+    } else {
+        theme.sub_text()
+    };
     let open = A::Open(automation.id.clone());
 
     let main = Hoverable::new(view.mouse(format!("row-{}", automation.id)), move |state| {
@@ -1258,7 +1430,16 @@ fn automation_row(
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    one_line(ui, &name, 13.0, if enabled { theme.main_text() } else { theme.sub_text() }),
+                    one_line(
+                        ui,
+                        &name,
+                        13.0,
+                        if enabled {
+                            theme.main_text()
+                        } else {
+                            theme.sub_text()
+                        },
+                    ),
                 )
                 .finish(),
             )
@@ -1267,7 +1448,11 @@ fn automation_row(
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(4.0)
                     .with_child(render_icon(
-                        if session { AppIcon::Terminal } else { AppIcon::Folder },
+                        if session {
+                            AppIcon::Terminal
+                        } else {
+                            AppIcon::Folder
+                        },
                         theme.disabled_text(),
                         11.0,
                     ))
@@ -1285,11 +1470,18 @@ fn automation_row(
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(10.0)
                 .with_child(Expanded::new(1.0, name_cell).finish())
-                .with_child(cell(cols.schedule, one_line(ui, &schedule, 12.0, theme.sub_text())))
+                .with_child(cell(
+                    cols.schedule,
+                    one_line(ui, &schedule, 12.0, theme.sub_text()),
+                ))
                 .with_child(cell(cols.status, one_line(ui, &status, 12.0, status_color)))
                 .finish(),
         )
-        .with_background_color(if state.is_hovered() { theme.surface_1() } else { ColorU::transparent_black() })
+        .with_background_color(if state.is_hovered() {
+            theme.surface_1()
+        } else {
+            ColorU::transparent_black()
+        })
         .with_padding_left(16.0)
         .with_padding_top(10.0)
         .with_padding_bottom(10.0)
@@ -1303,7 +1495,10 @@ fn automation_row(
     let last: Box<dyn Element> = match latest {
         Some(run) => {
             let (color, word, failed) = latest_run_style(theme, &run);
-            let ago = run.display_time_ms().map(|at| compact_ago(at, now)).unwrap_or_default();
+            let ago = run
+                .display_time_ms()
+                .map(|at| compact_ago(at, now))
+                .unwrap_or_default();
             let openable = run.can_open();
             let automation_id = automation.id.clone();
             let theme = *theme;
@@ -1317,18 +1512,30 @@ fn automation_row(
                         ui,
                         &word,
                         12.0,
-                        if failed { theme.ui_red() } else if hovered { theme.main_text() } else { theme.sub_text() },
+                        if failed {
+                            theme.ui_red()
+                        } else if hovered {
+                            theme.main_text()
+                        } else {
+                            theme.sub_text()
+                        },
                     ))
-                    .with_child(Shrinkable::new(1.0, one_line(ui, &ago, 11.5, theme.disabled_text())).finish())
+                    .with_child(
+                        Shrinkable::new(1.0, one_line(ui, &ago, 11.5, theme.disabled_text()))
+                            .finish(),
+                    )
                     .finish()
             };
             if openable {
-                Hoverable::new(view.mouse(format!("last-{}", automation.id)), move |state| content(state.is_hovered()))
-                    .with_cursor(Cursor::PointingHand)
-                    .on_click(move |ectx, _, _| {
-                        ectx.dispatch_typed_action_for(id, A::OpenLastRun(automation_id.clone()))
-                    })
-                    .finish()
+                Hoverable::new(
+                    view.mouse(format!("last-{}", automation.id)),
+                    move |state| content(state.is_hovered()),
+                )
+                .with_cursor(Cursor::PointingHand)
+                .on_click(move |ectx, _, _| {
+                    ectx.dispatch_typed_action_for(id, A::OpenLastRun(automation_id.clone()))
+                })
+                .finish()
             } else {
                 content(false)
             }
@@ -1344,7 +1551,8 @@ fn automation_row(
         Some(AppIcon::ArrowRight),
         "",
         ButtonKind::Ghost,
-        (enabled && !over && !runtime.is_active(&automation.id)).then(|| A::RunAutomation(automation.id.clone())),
+        (enabled && !over && !runtime.is_active(&automation.id))
+            .then(|| A::RunAutomation(automation.id.clone())),
     );
     let menu_button = SavePosition::new(
         button(
@@ -1388,14 +1596,37 @@ fn automation_row(
         .finish()
 }
 
-fn row_menu(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime, automation: &Automation) -> Box<dyn Element> {
+fn row_menu(
+    view: &AutomationsView,
+    theme: &Theme,
+    runtime: &AutomationRuntime,
+    automation: &Automation,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let id = view.view_id;
     let key = |name: &str| view.mouse(format!("rowmenu-{name}-{}", automation.id));
     let over = runtime.is_over_allowance(&automation.id);
     let mut rows = vec![
-        menu_item(theme, ui, id, key("edit"), AppIcon::Edit, "Edit", false, A::Open(automation.id.clone())),
-        menu_item(theme, ui, id, key("link"), AppIcon::Copy, "Copy link", false, A::CopyLink(automation.id.clone())),
+        menu_item(
+            theme,
+            ui,
+            id,
+            key("edit"),
+            AppIcon::Edit,
+            "Edit",
+            false,
+            A::Open(automation.id.clone()),
+        ),
+        menu_item(
+            theme,
+            ui,
+            id,
+            key("link"),
+            AppIcon::Copy,
+            "Copy link",
+            false,
+            A::CopyLink(automation.id.clone()),
+        ),
     ];
     if automation.enabled && !over {
         rows.push(menu_item(
@@ -1415,7 +1646,11 @@ fn row_menu(view: &AutomationsView, theme: &Theme, runtime: &AutomationRuntime, 
         id,
         key("toggle"),
         AppIcon::Clock,
-        if automation.enabled { "Pause" } else { "Resume" },
+        if automation.enabled {
+            "Pause"
+        } else {
+            "Resume"
+        },
         false,
         A::ToggleEnabled(automation.id.clone()),
     ));
@@ -1461,7 +1696,12 @@ fn team_table(
             return team_message(view, theme, "Loading your team's automations…", None);
         }
         if let Some(error) = &state.error {
-            return team_message(view, theme, "Couldn't load your team's automations.", Some(error));
+            return team_message(
+                view,
+                theme,
+                "Couldn't load your team's automations.",
+                Some(error),
+            );
         }
         return team_message(
             view,
@@ -1484,14 +1724,26 @@ fn team_table(
                 SortField::Status => if x.enabled { "active" } else { "paused" }.to_string(),
             };
             let order = key(a).cmp(&key(b));
-            if ascending { order } else { order.reverse() }
+            if ascending {
+                order
+            } else {
+                order.reverse()
+            }
         });
     }
-    let rows = sorted.into_iter().map(|a| team_row(view, theme, a, true)).collect();
+    let rows = sorted
+        .into_iter()
+        .map(|a| team_row(view, theme, a, true))
+        .collect();
     table(view, theme, true, rows)
 }
 
-fn team_message(view: &AutomationsView, theme: &Theme, title: &str, detail: Option<&str>) -> Box<dyn Element> {
+fn team_message(
+    view: &AutomationsView,
+    theme: &Theme,
+    title: &str,
+    detail: Option<&str>,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -1510,14 +1762,22 @@ fn team_message(view: &AutomationsView, theme: &Theme, title: &str, detail: Opti
 
 /// A registry entry (a teammate's, or yours from another computer):
 /// read-only, opens its details.
-fn team_row(view: &AutomationsView, theme: &Theme, automation: &TeamAutomation, show_owner: bool) -> Box<dyn Element> {
+fn team_row(
+    view: &AutomationsView,
+    theme: &Theme,
+    automation: &TeamAutomation,
+    show_owner: bool,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let id = view.view_id;
     let cols = columns(show_owner);
     let now = now_ms();
     let theme_owned = *theme;
     let name = automation.name.clone();
-    let place = automation.project_label.clone().unwrap_or_else(|| "Session".into());
+    let place = automation
+        .project_label
+        .clone()
+        .unwrap_or_else(|| "Session".into());
     let session = automation.project_label.is_none();
     let owner = if automation.owner_name.is_empty() {
         automation.owner_email.clone()
@@ -1541,58 +1801,112 @@ fn team_row(view: &AutomationsView, theme: &Theme, automation: &TeamAutomation, 
     let last = automation.last_run_status.clone().map(|status| {
         let parsed = RunStatus::parse(&status).unwrap_or(RunStatus::Started);
         let (color, word, failed) = last_run_style(theme, parsed);
-        let ago = automation.last_run_at.map(|at| compact_ago(at, now)).unwrap_or_default();
+        let ago = automation
+            .last_run_at
+            .map(|at| compact_ago(at, now))
+            .unwrap_or_default();
         (color, word.to_string(), failed, ago)
     });
     let open = A::OpenTeam(automation.id.clone());
-    Hoverable::new(view.mouse(format!("team-{}", automation.id)), move |state| {
-        let theme = theme_owned;
-        let name_cell = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(8.0)
-            .with_child(Shrinkable::new(1.0, one_line(ui, &name, 13.0, if enabled { theme.main_text() } else { theme.sub_text() })).finish())
-            .with_child(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_spacing(4.0)
-                    .with_child(render_icon(if session { AppIcon::Terminal } else { AppIcon::Folder }, theme.disabled_text(), 11.0))
-                    .with_child(ConstrainedBox::new(one_line(ui, &place, 11.5, theme.disabled_text())).with_max_width(120.0).finish())
-                    .finish(),
-            )
-            .finish();
-        let last_cell: Box<dyn Element> = match &last {
-            Some((color, word, failed, ago)) => Flex::row()
+    Hoverable::new(
+        view.mouse(format!("team-{}", automation.id)),
+        move |state| {
+            let theme = theme_owned;
+            let name_cell = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(6.0)
-                .with_child(dot(*color, 6.0))
-                .with_child(label(ui, word, 12.0, if *failed { theme.ui_red() } else { theme.sub_text() }))
-                .with_child(Shrinkable::new(1.0, one_line(ui, ago, 11.5, theme.disabled_text())).finish())
-                .finish(),
-            None => label(ui, "—", 12.0, theme.disabled_text()),
-        };
-        let mut row = Flex::row()
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(10.0)
-            .with_child(Expanded::new(1.0, name_cell).finish());
-        if let Some(width) = cols.owner {
-            row = row.with_child(cell(width, one_line(ui, &owner, 12.0, theme.sub_text())));
-        }
-        Container::new(
-            row
-                .with_child(cell(cols.schedule, one_line(ui, &schedule, 12.0, theme.sub_text())))
-                .with_child(cell(cols.status, one_line(ui, &status, 12.0, theme.sub_text())))
+                .with_spacing(8.0)
+                .with_child(
+                    Shrinkable::new(
+                        1.0,
+                        one_line(
+                            ui,
+                            &name,
+                            13.0,
+                            if enabled {
+                                theme.main_text()
+                            } else {
+                                theme.sub_text()
+                            },
+                        ),
+                    )
+                    .finish(),
+                )
+                .with_child(
+                    Flex::row()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_spacing(4.0)
+                        .with_child(render_icon(
+                            if session {
+                                AppIcon::Terminal
+                            } else {
+                                AppIcon::Folder
+                            },
+                            theme.disabled_text(),
+                            11.0,
+                        ))
+                        .with_child(
+                            ConstrainedBox::new(one_line(ui, &place, 11.5, theme.disabled_text()))
+                                .with_max_width(120.0)
+                                .finish(),
+                        )
+                        .finish(),
+                )
+                .finish();
+            let last_cell: Box<dyn Element> = match &last {
+                Some((color, word, failed, ago)) => Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(6.0)
+                    .with_child(dot(*color, 6.0))
+                    .with_child(label(
+                        ui,
+                        word,
+                        12.0,
+                        if *failed {
+                            theme.ui_red()
+                        } else {
+                            theme.sub_text()
+                        },
+                    ))
+                    .with_child(
+                        Shrinkable::new(1.0, one_line(ui, ago, 11.5, theme.disabled_text()))
+                            .finish(),
+                    )
+                    .finish(),
+                None => label(ui, "—", 12.0, theme.disabled_text()),
+            };
+            let mut row = Flex::row()
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_spacing(10.0)
+                .with_child(Expanded::new(1.0, name_cell).finish());
+            if let Some(width) = cols.owner {
+                row = row.with_child(cell(width, one_line(ui, &owner, 12.0, theme.sub_text())));
+            }
+            Container::new(
+                row.with_child(cell(
+                    cols.schedule,
+                    one_line(ui, &schedule, 12.0, theme.sub_text()),
+                ))
+                .with_child(cell(
+                    cols.status,
+                    one_line(ui, &status, 12.0, theme.sub_text()),
+                ))
                 .with_child(cell(cols.last_run, last_cell))
                 .with_child(cell(cols.actions, Empty::new().finish()))
                 .finish(),
-        )
-        .with_background_color(if state.is_hovered() { theme.surface_1() } else { ColorU::transparent_black() })
-        .with_padding_left(16.0)
-        .with_padding_right(12.0)
-        .with_padding_top(10.0)
-        .with_padding_bottom(10.0)
-        .finish()
-    })
+            )
+            .with_background_color(if state.is_hovered() {
+                theme.surface_1()
+            } else {
+                ColorU::transparent_black()
+            })
+            .with_padding_left(16.0)
+            .with_padding_right(12.0)
+            .with_padding_top(10.0)
+            .with_padding_bottom(10.0)
+            .finish()
+        },
+    )
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, open.clone()))
     .finish()
@@ -1600,36 +1914,56 @@ fn team_row(view: &AutomationsView, theme: &Theme, automation: &TeamAutomation, 
 
 // ── Empty state and hints ─────────────────────────────────────────────────────
 
-pub(crate) fn template_card(view: &AutomationsView, theme: &Theme, index: usize, compact: bool) -> Box<dyn Element> {
+pub(crate) fn template_card(
+    view: &AutomationsView,
+    theme: &Theme,
+    index: usize,
+    compact: bool,
+) -> Box<dyn Element> {
     let ui = view.ui_font;
     let id = view.view_id;
     let template = &TEMPLATES[index];
     let theme_owned = *theme;
-    let (name, summary, category, icon) = (template.name, template.summary, template.category, template.icon);
-    Hoverable::new(view.mouse(format!("template-{index}-{compact}")), move |state| {
-        let theme = theme_owned;
-        Container::new(
-            Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                .with_spacing(7.0)
-                .with_child(
-                    Flex::row()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(8.0)
-                        .with_child(render_icon(icon, theme.sub_text(), 14.0))
-                        .with_child(Shrinkable::new(1.0, one_line(ui, name, 13.0, theme.main_text())).finish())
-                        .finish(),
-                )
-                .with_child(label(ui, summary, 11.5, theme.sub_text()))
-                .with_child(label(ui, category, 10.5, theme.disabled_text()))
-                .finish(),
-        )
-        .with_background_color(if state.is_hovered() { theme.surface_2() } else { theme.surface_1() })
-        .with_border(Border::all(1.0).with_border_color(theme.outline()))
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
-        .with_uniform_padding(12.0)
-        .finish()
-    })
+    let (name, summary, category, icon) = (
+        template.name,
+        template.summary,
+        template.category,
+        template.icon,
+    );
+    Hoverable::new(
+        view.mouse(format!("template-{index}-{compact}")),
+        move |state| {
+            let theme = theme_owned;
+            Container::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                    .with_spacing(7.0)
+                    .with_child(
+                        Flex::row()
+                            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                            .with_spacing(8.0)
+                            .with_child(render_icon(icon, theme.sub_text(), 14.0))
+                            .with_child(
+                                Shrinkable::new(1.0, one_line(ui, name, 13.0, theme.main_text()))
+                                    .finish(),
+                            )
+                            .finish(),
+                    )
+                    .with_child(label(ui, summary, 11.5, theme.sub_text()))
+                    .with_child(label(ui, category, 10.5, theme.disabled_text()))
+                    .finish(),
+            )
+            .with_background_color(if state.is_hovered() {
+                theme.surface_2()
+            } else {
+                theme.surface_1()
+            })
+            .with_border(Border::all(1.0).with_border_color(theme.outline()))
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(10.0)))
+            .with_uniform_padding(12.0)
+            .finish()
+        },
+    )
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ectx, _, _| ectx.dispatch_typed_action_for(id, A::UseTemplate(index)))
     .finish()
@@ -1643,7 +1977,12 @@ fn empty_state(view: &AutomationsView, theme: &Theme) -> Box<dyn Element> {
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
             .with_child(render_icon(AppIcon::Clock, theme.sub_text(), 22.0))
-            .with_child(label(ui, "What should run on a schedule?", 16.0, theme.main_text()))
+            .with_child(label(
+                ui,
+                "What should run on a schedule?",
+                16.0,
+                theme.main_text(),
+            ))
             .with_child(label(
                 ui,
                 "Describe it to an agent and let it set things up, or configure it yourself.",

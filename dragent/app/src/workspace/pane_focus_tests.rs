@@ -256,7 +256,13 @@ fn run_isolated(test: &str, what: &str) {
     let stdout = std::fs::File::create(&output).unwrap();
     let stderr = stdout.try_clone().unwrap();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--ignored", "--nocapture", "--test-threads=1"])
+        .args([
+            "--exact",
+            test,
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env("DRAGENT_HOME", sandbox.path())
         .stdout(stdout)
         .stderr(stderr)
@@ -274,7 +280,11 @@ fn run_isolated(test: &str, what: &str) {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     };
-    assert!(status.success(), "{}", std::fs::read_to_string(output).unwrap());
+    assert!(
+        status.success(),
+        "{}",
+        std::fs::read_to_string(output).unwrap()
+    );
 }
 
 /// A lead's workspace on screen, a worker's workspace in the background:
@@ -338,7 +348,10 @@ fn isolated_switch_back_from_a_worker_surface() {
             view.persists_session_snapshot = false;
             view.project_start_visible = false;
             view.work_item_tab_open = false;
-            let mut make = |view: &mut WorkspaceView, ctx: &mut warpui::ViewContext<WorkspaceView>, root: &std::path::Path, title: &str| {
+            let mut make = |view: &mut WorkspaceView,
+                            ctx: &mut warpui::ViewContext<WorkspaceView>,
+                            root: &std::path::Path,
+                            title: &str| {
                 let terminal = ctx.add_typed_action_view(|ctx| {
                     TerminalView::new_remote(root.to_path_buf(), Arc::new(|_| {}), ctx)
                 });
@@ -433,10 +446,17 @@ fn isolated_switch_back_from_a_worker_surface() {
             // page closes (focusing the pane on screen, the lead) and the
             // worker's tab is selected, which queues its focus behind it.
             view.close_teams(ctx);
-            view.handle_action(&super::action::WorkspaceAction::SelectTab { tab_id: worker.0 }, ctx);
+            view.handle_action(
+                &super::action::WorkspaceAction::SelectTab { tab_id: worker.0 },
+                ctx,
+            );
         });
         draw(&mut app);
-        assert!(events.get() < 50, "opening the worker kept refocusing: {}", events.get());
+        assert!(
+            events.get() < 50,
+            "opening the worker kept refocusing: {}",
+            events.get()
+        );
         assert!(worker.1.read(&app, |view, app| view.pane_has_focus(app)));
         assert!(!lead.1.read(&app, |view, app| view.pane_has_focus(app)));
         // The page is opened again on top, as happened before the switch.
@@ -455,9 +475,158 @@ fn isolated_switch_back_from_a_worker_surface() {
         });
         draw(&mut app);
         draw(&mut app);
-        assert!(events.get() < 50, "switching back kept refocusing: {}", events.get());
+        assert!(
+            events.get() < 50,
+            "switching back kept refocusing: {}",
+            events.get()
+        );
         assert_eq!(workspace.read(&app, |view, _| view.active_tab_id), lead.0);
         assert!(lead.1.read(&app, |view, app| view.pane_has_focus(app)));
         assert!(!worker.1.read(&app, |view, app| view.pane_has_focus(app)));
+    });
+}
+
+#[test]
+fn selecting_a_tab_from_a_full_window_screen_shows_the_tab() {
+    run_isolated(
+        "workspace::pane_focus_tests::isolated_select_tab_leaves_full_window_screen",
+        "selecting a tab from a full-window screen did not settle",
+    );
+}
+
+/// A lead's tab on screen and a worker's tab parked behind it. Open Agent
+/// Coordination (a full-window screen), then select the worker: the page must
+/// close and the worker must be shown. Then do the same back to the lead.
+#[test]
+#[ignore = "launched by selecting_a_tab_from_a_full_window_screen_shows_the_tab in a private DRAGENT_HOME"]
+fn isolated_select_tab_leaves_full_window_screen() {
+    App::test(dragent_assets::DragentAssets, |mut app| async move {
+        let root = dragent_paths::home().join("lead-project");
+        let worker_root = dragent_paths::home().join("worker-project");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&worker_root).unwrap();
+        app.update(|ctx| {
+            ctx.add_singleton_model(crate::auth::AuthManager::preview);
+            ctx.add_singleton_model(crate::settings::AccountStore::new);
+            ctx.add_singleton_model(crate::settings::OrgStore::new);
+            ctx.add_singleton_model(crate::organisation_context::OrganisationContext::preview);
+            ctx.add_singleton_model(crate::settings::machines_store::MachinesStore::preview);
+            ctx.add_singleton_model(crate::automations::AutomationRuntime::preview);
+            ctx.add_singleton_model(crate::cli::inbox::CliInbox::preview);
+            ctx.add_singleton_model(|_| SessionManager {
+                session: None,
+                forwards: Vec::new(),
+                forward_error: None,
+                forward_busy: false,
+                #[cfg(not(target_family = "wasm"))]
+                _forward_tunnel: None,
+                idle_epoch: 0,
+                share_busy: None,
+                viewer_theme_id: None,
+            });
+        });
+        let fixture = dragent_persistence::PersistedSession {
+            session: dragent_persistence::SerializedSession {
+                tabs: Vec::new(),
+                active_tab_id: 0,
+                active_pane_uuid: None,
+                chrome: Default::default(),
+                layouts: Default::default(),
+                document: dragent_persistence::SerializedDocumentSession {
+                    root: root.clone(),
+                    ..Default::default()
+                },
+            },
+            blocks: Default::default(),
+            agent_blocks: Default::default(),
+            working_copies: Vec::new(),
+            workspace_work_items: Vec::new(),
+            workspace_events: Vec::new(),
+            canonical_workspace_events: Vec::new(),
+        };
+        let (_window, workspace) = app.add_window(WindowStyle::NotStealFocus, |ctx| {
+            WorkspaceView::build_prepared(
+                ctx,
+                true,
+                (Some(fixture), dragent_persistence::WriterHandles::noop()),
+            )
+        });
+        let (lead_id, worker_id) = workspace.update(&mut app, |view, ctx| {
+            view.persists_session_snapshot = false;
+            view.project_start_visible = false;
+            view.work_item_tab_open = false;
+            let mut make = |view: &mut WorkspaceView,
+                            ctx: &mut warpui::ViewContext<WorkspaceView>,
+                            root: &std::path::Path,
+                            title: &str| {
+                let terminal = ctx.add_typed_action_view(|ctx| {
+                    TerminalView::new_remote(root.to_path_buf(), Arc::new(|_| {}), ctx)
+                });
+                let id = view.next_tab_id;
+                view.next_tab_id += 1;
+                let pane = WorkspacePane::Terminal(terminal);
+                let surface_id = view.register_surface(&pane, ctx);
+                super::tabs_panes::subscribe_workspace_pane(
+                    id,
+                    &pane,
+                    view.persistence_writer.sender(),
+                    ctx,
+                );
+                PaneTab {
+                    id,
+                    surface_id,
+                    title: title.into(),
+                    custom_label: None,
+                    color: None,
+                    work_item_id: None,
+                    project_root: Some(root.to_path_buf()),
+                    hidden_from_sidebar: false,
+                    pane,
+                }
+            };
+            let lead_tab = make(view, ctx, &root, "lead");
+            let lead_id = lead_tab.id;
+            view.active_tab_id = lead_id;
+            view.active_pane_id = Some(lead_tab.pane.id());
+            view.tabs.push(lead_tab);
+            view.split_tree = None;
+            view.assign_surface_to_workspace(root.clone(), "lead".into());
+            let worker_tab = make(view, ctx, &worker_root, "worker");
+            let worker_id = worker_tab.id;
+            view.park_new_surface(worker_root.clone(), "worker".into(), worker_tab);
+            (lead_id, worker_id)
+        });
+        workspace.update(&mut app, |view, ctx| view.open_teams(None, ctx));
+        assert!(workspace.read(&app, |view, _| view.full_window_screen()));
+
+        workspace.update(&mut app, |view, ctx| {
+            view.handle_action(
+                &super::action::WorkspaceAction::SelectTab { tab_id: worker_id },
+                ctx,
+            );
+        });
+        workspace.read(&app, |view, _| {
+            assert!(
+                !view.full_window_screen(),
+                "the full-window screen stayed open"
+            );
+            assert!(!view.teams_open);
+            assert_eq!(view.active_tab_id, worker_id);
+        });
+
+        workspace.update(&mut app, |view, ctx| view.open_teams(None, ctx));
+        workspace.update(&mut app, |view, ctx| {
+            view.handle_action(
+                &super::action::WorkspaceAction::SelectTab { tab_id: lead_id },
+                ctx,
+            );
+        });
+        workspace.read(&app, |view, _| {
+            assert!(
+                !view.full_window_screen(),
+                "the full-window screen stayed open"
+            );
+            assert_eq!(view.active_tab_id, lead_id);
+        });
     });
 }

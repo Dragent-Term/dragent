@@ -7,6 +7,7 @@
 //! A dead daemon's sessions survive on disk as tombstones (`ended_at` stamped
 //! by [`HistoryStore::close_session`], `None` while the session is live).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -47,6 +48,29 @@ fn restrict_600(_path: &Path) {}
 #[derive(Debug, Clone)]
 pub struct HistoryStore {
     base: PathBuf,
+    /// Per-session meta-write ordering, shared across clones: every write
+    /// takes the next sequence for its session, and a write whose sequence
+    /// is at or below the session's written watermark is skipped. That is
+    /// what lets the create path write meta from a background thread
+    /// without ever clobbering the later close-time write.
+    meta: Arc<Mutex<HashMap<String, MetaState>>>,
+}
+
+#[derive(Debug)]
+struct MetaState {
+    lock: Arc<Mutex<()>>,
+    issued: u64,
+    written: u64,
+}
+
+impl MetaState {
+    fn new() -> Self {
+        Self {
+            lock: Arc::new(Mutex::new(())),
+            issued: 0,
+            written: 0,
+        }
+    }
 }
 
 /// One bounded mailbox per live history file. The disk worker never holds
@@ -95,7 +119,10 @@ impl HistoryStore {
     pub fn open(org_dir: &Path) -> std::io::Result<Self> {
         let base = org_dir.join(DIR_NAME);
         std::fs::create_dir_all(&base)?;
-        Ok(Self { base })
+        Ok(Self {
+            base,
+            meta: Arc::new(Mutex::new(HashMap::new())),
+        })
     }
 
     fn session_dir(&self, session_id: &str) -> PathBuf {
@@ -199,8 +226,62 @@ impl HistoryStore {
         }
     }
 
+    fn next_meta_seq(&self, session_id: &str) -> u64 {
+        let mut map = self.meta.lock().unwrap_or_else(|p| p.into_inner());
+        let state = map
+            .entry(session_id.to_string())
+            .or_insert_with(MetaState::new);
+        state.issued += 1;
+        state.issued
+    }
+
+    fn write_meta_seq(&self, record: &HistoryRecord, seq: u64) {
+        if !safe_id(&record.session_id) {
+            return;
+        }
+        let lock = {
+            let mut map = self.meta.lock().unwrap_or_else(|p| p.into_inner());
+            map.entry(record.session_id.clone())
+                .or_insert_with(MetaState::new)
+                .lock
+                .clone()
+        };
+        let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        {
+            let map = self.meta.lock().unwrap_or_else(|p| p.into_inner());
+            let written = map.get(&record.session_id).map_or(0, |state| state.written);
+            if seq <= written {
+                return; // A later write already landed; never go backwards.
+            }
+        }
+        self.write_meta_file(record);
+        let mut map = self.meta.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(state) = map.get_mut(&record.session_id) {
+            if seq > state.written {
+                state.written = seq;
+            }
+        }
+    }
+
     /// Persist (or overwrite) the session meta record. Swallows all errors.
     pub fn write_meta(&self, record: &HistoryRecord) {
+        let seq = self.next_meta_seq(&record.session_id);
+        self.write_meta_seq(record, seq);
+    }
+
+    /// [`Self::write_meta`] on a background thread, for the create path:
+    /// meta must never delay a terminal spawn. Ordering per session is
+    /// preserved by the sequence watermark (see [`HistoryStore::meta`]).
+    pub fn write_meta_async(&self, record: HistoryRecord) {
+        let seq = self.next_meta_seq(&record.session_id);
+        let store = self.clone();
+        std::thread::Builder::new()
+            .name("pty-history-meta".into())
+            .spawn(move || store.write_meta_seq(&record, seq))
+            .ok();
+    }
+
+    fn write_meta_file(&self, record: &HistoryRecord) {
         if !safe_id(&record.session_id) {
             return;
         }
@@ -486,6 +567,33 @@ mod tests {
         let state = pending.0.lock().unwrap();
         assert_eq!(state.bytes.len(), MAX_HISTORY_BYTES as usize);
         assert_eq!(state.remaining, 0);
+    }
+
+    #[test]
+    fn async_meta_write_lands_and_never_clobbers_a_later_close() {
+        use std::time::{Duration, Instant};
+        let dir = scratch("async-meta");
+        let store = HistoryStore::open(&dir).expect("open");
+        store.write_meta_async(record("term-a", "home-1", 42));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(rec) = store.read_meta("term-a") {
+                assert_eq!(rec.started_at_unix_ms, 42);
+                assert!(rec.ended_at_unix_ms.is_none());
+                break;
+            }
+            assert!(Instant::now() < deadline, "async meta never landed");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // An async create-time write submitted before the synchronous
+        // close must not overwrite the close's tombstone when it runs.
+        store.write_meta_async(record("term-b", "home-1", 42));
+        store.close_session("term-b", Some(7));
+        std::thread::sleep(Duration::from_millis(300));
+        let rec = store.read_meta("term-b").expect("meta after close");
+        assert_eq!(rec.exit_code, Some(7));
+        assert!(rec.ended_at_unix_ms.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

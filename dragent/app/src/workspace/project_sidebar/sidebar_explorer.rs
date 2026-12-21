@@ -81,7 +81,13 @@ pub(crate) fn render_documents_section(
     if let Some((parent, directory, editor)) = &model.explorer_creation {
         if parent.as_os_str().is_empty() {
             rows = rows.with_child(render_inline_creation(
-                parent, *directory, editor, model.explorer_creation_error.as_deref(), ui, theme, view,
+                parent,
+                *directory,
+                editor,
+                model.explorer_creation_error.as_deref(),
+                ui,
+                theme,
+                view,
             ));
         }
     }
@@ -131,123 +137,97 @@ pub(crate) fn render_documents_section(
             }
         };
         let row = Hoverable::new(mouse, move |state| {
-                let disclosure = if is_directory {
-                    render_icon(
-                        if expanded {
-                            AppIcon::ChevronDown
-                        } else {
-                            AppIcon::ChevronRight
-                        },
-                        theme.sub_text(),
-                        10.0,
-                    )
-                } else {
-                    ConstrainedBox::new(Empty::new().finish())
-                        .with_width(10.0)
-                        .finish()
-                };
-                let git_marker = if has_git_changes {
-                    Container::new(
-                        ConstrainedBox::new(Empty::new().finish())
-                            .with_width(4.0)
-                            .with_height(16.0)
-                            .finish(),
-                    )
-                    .with_background_color(theme.ui_yellow())
+            let disclosure = if is_directory {
+                render_icon(
+                    if expanded {
+                        AppIcon::ChevronDown
+                    } else {
+                        AppIcon::ChevronRight
+                    },
+                    theme.sub_text(),
+                    10.0,
+                )
+            } else {
+                ConstrainedBox::new(Empty::new().finish())
+                    .with_width(10.0)
                     .finish()
-                } else {
-                    ConstrainedBox::new(Empty::new().finish())
-                        .with_width(4.0)
-                        .with_height(16.0)
-                        .finish()
-                };
-                let row = Container::new(
-                    Flex::row()
-                        .with_main_axis_size(MainAxisSize::Max)
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(4.0)
-                        .with_child(disclosure)
-                        .with_child(if is_directory {
-                            render_icon(
-                                if expanded {
-                                    AppIcon::FolderOpen
-                                } else {
-                                    AppIcon::Folder
-                                },
-                                theme.sub_text(),
-                                14.0,
+            };
+            let row = Container::new(
+                Flex::row()
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(4.0)
+                    .with_child(disclosure)
+                    .with_child(if is_directory {
+                        render_icon(
+                            if expanded {
+                                AppIcon::FolderOpen
+                            } else {
+                                AppIcon::Folder
+                            },
+                            theme.sub_text(),
+                            14.0,
+                        )
+                    } else {
+                        render_language_icon(&display_path, theme)
+                    })
+                    .with_child(
+                        Expanded::new(
+                            1.0,
+                            Text::new(
+                                label.clone(),
+                                file_font,
+                                crate::theme::text_size(FILE_TREE_SIZE),
                             )
-                        } else {
-                            render_language_icon(&display_path, theme)
-                        })
-                        .with_child(
-                            Expanded::new(
-                                1.0,
-                                Text::new(
-                                    label.clone(),
-                                    file_font,
-                                    crate::theme::text_size(FILE_TREE_SIZE),
-                                )
-                                .with_style(Properties::default().weight(Weight::Normal))
-                                .with_color(if has_git_changes {
-                                    theme.ui_yellow()
-                                } else if is_ignored {
-                                    theme.disabled_text()
-                                } else {
-                                    theme.main_text()
-                                })
-                                .soft_wrap(false)
-                                .with_clip(ClipConfig::ellipsis())
-                                .finish(),
-                            )
+                            .with_style(Properties::default().weight(Weight::Normal))
+                            .with_color(if has_git_changes {
+                                theme.ui_yellow()
+                            } else if is_ignored {
+                                theme.disabled_text()
+                            } else {
+                                theme.main_text()
+                            })
+                            .soft_wrap(false)
+                            .with_clip(ClipConfig::ellipsis())
                             .finish(),
                         )
                         .finish(),
-                )
-                .with_padding_left(8.0 + depth * 12.0)
-                .with_padding_right(8.0)
-                .with_padding_top(4.0)
-                .with_padding_bottom(4.0)
-                .with_background_color(if selected {
-                    with_alpha(theme.accent, 0.16)
-                } else if state.is_hovered() {
-                    with_alpha(theme.accent, 0.08)
-                } else {
-                    theme.panel_background()
-                })
-                .finish();
-                Stack::new()
-                    .with_child(row)
-                    .with_positioned_child(
-                        git_marker,
-                        OffsetPositioning::offset_from_parent(
-                            vec2f(-2.0, 4.0),
-                            ParentOffsetBounds::Unbounded,
-                            ParentAnchor::TopRight,
-                            ChildAnchor::TopRight,
-                        ),
                     )
-                    .finish()
+                    .finish(),
+            )
+            .with_padding_left(8.0 + depth * 12.0)
+            .with_padding_right(8.0)
+            .with_padding_top(4.0)
+            .with_padding_bottom(4.0)
+            // The open file shows in the hover colour, not an accent
+            // tint; a change shows in the name's colour alone.
+            .with_background_color(if selected || state.is_hovered() {
+                theme.surface_1()
+            } else {
+                theme.content_background()
             })
-            .on_click(move |ctx, _app, _pos| {
-                ctx.dispatch_typed_action_for(workspace_view_id, action.clone());
-            })
-            .on_right_click({
-                let relative_path = relative_path.clone();
-                let view_id = view.view_id;
-                move |ctx, _app, position| {
-                    ctx.dispatch_typed_action_for(
-                        view_id,
-                        SidebarAction::OpenExplorerContextMenu {
-                            relative_path: relative_path.clone(),
-                            directory: is_directory,
-                            position,
-                        },
-                    );
-                }
-            })
-            .with_cursor(Cursor::PointingHand)
             .finish();
+            row
+        })
+        .on_click(move |ctx, _app, _pos| {
+            ctx.dispatch_typed_action_for(workspace_view_id, action.clone());
+        })
+        .on_right_click({
+            let relative_path = relative_path.clone();
+            let view_id = view.view_id;
+            move |ctx, _app, position| {
+                ctx.dispatch_typed_action_for(
+                    view_id,
+                    SidebarAction::OpenExplorerContextMenu {
+                        relative_path: relative_path.clone(),
+                        directory: is_directory,
+                        position,
+                    },
+                );
+            }
+        })
+        .with_cursor(Cursor::PointingHand)
+        .finish();
         let row = if is_directory {
             row
         } else {
@@ -264,7 +244,13 @@ pub(crate) fn render_documents_section(
         if let Some((parent, directory, editor)) = &model.explorer_creation {
             if is_directory && parent == &relative_path {
                 rows = rows.with_child(render_inline_creation(
-                    parent, *directory, editor, model.explorer_creation_error.as_deref(), ui, theme, view,
+                    parent,
+                    *directory,
+                    editor,
+                    model.explorer_creation_error.as_deref(),
+                    ui,
+                    theme,
+                    view,
                 ));
             }
         }
@@ -337,7 +323,7 @@ pub(crate) fn render_explorer_header(
     .with_padding_right(8.0)
     .with_padding_top(5.0)
     .with_padding_bottom(5.0)
-    .with_background_color(theme.panel_background())
+    .with_background_color(theme.content_background())
     .with_border(Border::bottom(1.0).with_border_color(theme.border()))
     .finish()
 }
@@ -704,7 +690,7 @@ pub(crate) fn explorer_menu_item(
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(text_color)
                             .soft_wrap(false)
                             .finish(),
@@ -712,7 +698,7 @@ pub(crate) fn explorer_menu_item(
                     .finish(),
                 )
                 .with_child(
-                    Text::new(shortcut.clone(), ui, crate::theme::text_size(11.0))
+                    Text::new(shortcut.clone(), ui, crate::theme::type_scale::small())
                         .with_color(theme.sub_text())
                         .soft_wrap(false)
                         .finish(),
@@ -854,7 +840,7 @@ pub(crate) fn buffer_search_option_button(
         Hoverable::new(mouse, move |state| {
             let button = Container::new(
                 Align::new(
-                    Text::new(label.clone(), font, crate::theme::text_size(10.5))
+                    Text::new(label.clone(), font, crate::theme::type_scale::caption())
                         .with_color(if active {
                             theme.accent
                         } else {
@@ -1068,7 +1054,7 @@ pub(crate) fn render_sidebar_search_file_header(
             file_name.clone(),
             parent_path.clone(),
             ui,
-            crate::theme::text_size(11.5),
+            crate::theme::type_scale::small(),
             theme,
         );
         Container::new(
@@ -1079,7 +1065,7 @@ pub(crate) fn render_sidebar_search_file_header(
                     Text::new(
                         (if collapsed { "▸ " } else { "▾ " }).to_string(),
                         ui,
-                        crate::theme::text_size(10.0),
+                        crate::theme::type_scale::caption(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -1087,7 +1073,7 @@ pub(crate) fn render_sidebar_search_file_header(
                 .with_child(identity)
                 .with_child(
                     Container::new(
-                        Text::new(hit_count.to_string(), ui, crate::theme::text_size(9.5))
+                        Text::new(hit_count.to_string(), ui, crate::theme::type_scale::tiny())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -1106,7 +1092,7 @@ pub(crate) fn render_sidebar_search_file_header(
         .with_background_color(if state.is_hovered() {
             theme.surface_1()
         } else {
-            theme.panel_background()
+            theme.content_background()
         })
         .with_border(if sticky {
             Border::bottom(1.0).with_border_color(theme.border())
@@ -1169,7 +1155,7 @@ pub(crate) fn buffer_search_tooltip(
     }
     let styles = UiComponentStyles {
         font_family_id: Some(font),
-        font_size: Some(crate::theme::text_size(10.5)),
+        font_size: Some(crate::theme::type_scale::caption()),
         font_color: Some(theme.main_text()),
         background: Some(Fill::Solid(theme.surface_2())),
         border_color: Some(Fill::Solid(theme.outline())),

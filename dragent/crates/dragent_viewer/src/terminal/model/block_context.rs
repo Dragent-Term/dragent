@@ -130,9 +130,28 @@ pub fn block_context_from_lines(
     duration_ms: Option<u64>,
     lines: &[ColoredLine],
 ) -> BlockContext {
-    let output_line_count = lines.len();
-    let plain = colored_lines_to_plain_text(lines);
-    let output_text = plain;
+    block_context_from_plain(
+        block_id,
+        command,
+        cwd,
+        exit_code,
+        duration_ms,
+        lines.len(),
+        colored_lines_to_plain_text(lines),
+    )
+}
+
+/// Build a `BlockContext` from already-extracted plain output (the finished
+/// store path: line count plus flat plain text, trailing blanks stripped).
+pub fn block_context_from_plain(
+    block_id: usize,
+    command: String,
+    cwd: PathBuf,
+    exit_code: Option<i32>,
+    duration_ms: Option<u64>,
+    output_line_count: usize,
+    output_text: String,
+) -> BlockContext {
     let failed = failed_from_exit_code(exit_code)
         && !exit_code.is_some_and(|c| is_informational_exit(&command, c));
     BlockContext {
@@ -157,10 +176,12 @@ mod tests {
         ColoredLine {
             wrapped: false,
             spans: vec![TextSpan {
+                hyperlink: None,
                 text: text.to_string(),
                 color: None,
                 bg: None,
                 flags: 0,
+                underline_color: None,
             }],
         }
     }

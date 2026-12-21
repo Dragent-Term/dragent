@@ -451,10 +451,12 @@ fn history_cd_target_exists(entry: &str, cwd: &Path) -> bool {
 
 fn best_candidate(candidates: Vec<CdCandidate>) -> Option<CdCandidate> {
     // Highest score; on a tie the first (alphabetical) one, not the last.
-    candidates.into_iter().fold(None, |best: Option<CdCandidate>, c| match best {
-        Some(b) if b.score >= c.score => Some(b),
-        _ => Some(c),
-    })
+    candidates
+        .into_iter()
+        .fold(None, |best: Option<CdCandidate>, c| match best {
+            Some(b) if b.score >= c.score => Some(b),
+            _ => Some(c),
+        })
 }
 
 // ─── Candidate helper ─────────────────────────────────────────────────────────
@@ -467,6 +469,14 @@ struct CdCandidate {
 // ─── Cache readers ────────────────────────────────────────────────────────────
 
 fn read_package_scripts(cwd: &Path) -> Vec<PackageScript> {
+    // Remote folders answer from the cached background probe, never the
+    // local stand-in (cwd changes arrive on the UI thread).
+    if crate::remote_fs::is_remote(cwd) {
+        return match crate::remote_probe::text_peek(&cwd.join("package.json")) {
+            Some(Some(contents)) => parse_package_scripts(&contents),
+            _ => Vec::new(),
+        };
+    }
     let pkg_path = cwd.join("package.json");
     let Ok(contents) = fs::read_to_string(&pkg_path) else {
         return Vec::new();
@@ -586,6 +596,16 @@ fn parse_json_string(s: &str) -> Option<(String, usize)> {
 }
 
 fn read_makefile_targets(cwd: &Path) -> Vec<String> {
+    if crate::remote_fs::is_remote(cwd) {
+        for name in ["Makefile", "makefile"] {
+            match crate::remote_probe::text_peek(&cwd.join(name)) {
+                Some(Some(contents)) => return parse_makefile_targets(&contents),
+                Some(None) => continue,
+                None => return Vec::new(),
+            }
+        }
+        return Vec::new();
+    }
     let makefile_path = cwd.join("Makefile");
     let Ok(contents) = fs::read_to_string(&makefile_path) else {
         return Vec::new();
@@ -648,6 +668,9 @@ fn parse_makefile_targets(content: &str) -> Vec<String> {
 }
 
 fn read_git_branches(cwd: &Path) -> Vec<String> {
+    if crate::remote_fs::is_remote(cwd) {
+        return crate::remote_probe::branches_cached(cwd);
+    }
     let git_heads = cwd.join(".git").join("refs").join("heads");
     if !git_heads.exists() {
         // Traverse up to find git root
@@ -687,6 +710,20 @@ fn collect_branches_recursive(base: &Path, dir: &Path, branches: &mut Vec<String
 }
 
 fn detect_package_manager(cwd: &Path) -> Option<PackageManager> {
+    if crate::remote_fs::is_remote(cwd) {
+        if crate::remote_probe::exists_cached(&cwd.join("yarn.lock")) {
+            return Some(PackageManager::Yarn);
+        }
+        if crate::remote_probe::exists_cached(&cwd.join("pnpm-lock.yaml")) {
+            return Some(PackageManager::Pnpm);
+        }
+        if crate::remote_probe::exists_cached(&cwd.join("package-lock.json"))
+            || crate::remote_probe::exists_cached(&cwd.join("package.json"))
+        {
+            return Some(PackageManager::Npm);
+        }
+        return None;
+    }
     if cwd.join("yarn.lock").exists() {
         return Some(PackageManager::Yarn);
     }
@@ -993,9 +1030,15 @@ mod tests {
         std::fs::create_dir(dir.path().join("real")).unwrap();
         let engine = SuggestEngine::new();
         let history = vec!["cd real".to_string(), "cd gone-for-good".to_string()];
-        assert_eq!(engine.suggest("cd ", &history, dir.path()), Some("real".to_string()));
+        assert_eq!(
+            engine.suggest("cd ", &history, dir.path()),
+            Some("real".to_string())
+        );
         let history = vec!["echo hi".to_string(), "echo x\nb".to_string()];
-        assert_eq!(engine.suggest("echo ", &history, dir.path()), Some("hi".to_string()));
+        assert_eq!(
+            engine.suggest("echo ", &history, dir.path()),
+            Some("hi".to_string())
+        );
     }
 
     #[test]
@@ -1004,8 +1047,14 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("src/components")).unwrap();
         std::fs::write(dir.path().join("src/config.rs"), "").unwrap();
         let engine = SuggestEngine::new();
-        assert_eq!(engine.suggest("cd sr", &[], dir.path()), Some("c/".to_string()));
-        assert_eq!(engine.suggest("cd src/co", &[], dir.path()), Some("mponents/".to_string()));
+        assert_eq!(
+            engine.suggest("cd sr", &[], dir.path()),
+            Some("c/".to_string())
+        );
+        assert_eq!(
+            engine.suggest("cd src/co", &[], dir.path()),
+            Some("mponents/".to_string())
+        );
     }
 
     #[test]

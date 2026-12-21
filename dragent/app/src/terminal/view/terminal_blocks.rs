@@ -149,19 +149,42 @@ impl TerminalView {
     }
 
     /// Scroll so the block's header aligns with the viewport top.
+    /// Pin-to-top mirrors the document, so visual-top alignment is the
+    /// chronological bottom alignment (and vice versa below).
     pub(crate) fn scroll_block_to_top(&mut self, block_id: usize) {
+        use crate::terminal::view::terminal_input_position::{
+            chron_scroll_for_visual_block_bottom_px, chron_scroll_for_visual_block_top_px,
+        };
         if let Some(top) = self.block_height_index.block_top_px(block_id) {
-            *self.block_scroll_pos.lock().unwrap() = ScrollPosition::fixed(top);
+            let target = if self.input_position_is_pinned_to_top() {
+                let h = self
+                    .block_height_index
+                    .block_height_px(block_id)
+                    .unwrap_or(0.0);
+                let vp = self.output_viewport_height_px.max(1.0);
+                chron_scroll_for_visual_block_top_px(top, h, vp)
+            } else {
+                chron_scroll_for_visual_block_bottom_px(top)
+            };
+            *self.block_scroll_pos.lock().unwrap() = ScrollPosition::fixed(target);
             self.auto_scroll = false;
         }
     }
 
     /// Scroll so the block's bottom aligns with the viewport bottom.
     pub(crate) fn scroll_block_to_bottom(&mut self, block_id: usize) {
+        use crate::terminal::view::terminal_input_position::{
+            chron_scroll_for_visual_block_bottom_px, chron_scroll_for_visual_block_top_px,
+        };
         let idx = &self.block_height_index;
         if let (Some(top), Some(h)) = (idx.block_top_px(block_id), idx.block_height_px(block_id)) {
             let vp = self.output_viewport_height_px.max(1.0);
-            *self.block_scroll_pos.lock().unwrap() = ScrollPosition::fixed((top + h - vp).max(0.0));
+            let target = if self.input_position_is_pinned_to_top() {
+                chron_scroll_for_visual_block_bottom_px(top)
+            } else {
+                chron_scroll_for_visual_block_top_px(top, h, vp)
+            };
+            *self.block_scroll_pos.lock().unwrap() = ScrollPosition::fixed(target);
             self.auto_scroll = false;
         }
     }
@@ -254,13 +277,21 @@ impl TerminalView {
 
         let total = self.block_height_index.total_height_px();
         let vp = self.output_viewport_height_px.max(1.0);
-        let scroll_top = self
-            .block_scroll_pos
-            .lock()
-            .unwrap()
-            .scroll_top_px(total, vp);
+        let scroll_top = self.effective_chron_scroll_top(total, vp);
+        let block_h = self
+            .block_height_index
+            .block_height_px(block_id)
+            .unwrap_or(BLOCK_HEADER_HEIGHT);
         // Anchor just under the header; clamp so an off-top block pins near the top.
-        let y = (block_top - scroll_top).clamp(0.0, vp) + BLOCK_HEADER_HEIGHT;
+        let anchored_y = crate::terminal::view::terminal_input_position::block_anchored_y_px(
+            self.effective_input_position(),
+            block_top,
+            block_h,
+            total,
+            scroll_top,
+            vp,
+        );
+        let y = anchored_y.clamp(0.0, vp) + BLOCK_HEADER_HEIGHT;
         // Keep the whole menu inside the viewport: if it would overflow the bottom,
         // shift it up so its bottom edge sits at the viewport bottom.
         let menu_h = BLOCK_MENU_EST_HEIGHT;
@@ -441,14 +472,18 @@ impl TerminalView {
                 _ => "·",
             };
             let icon_el = Container::new(
-                Text::new(icon_label.to_string(), mono, crate::theme::text_size(9.0))
-                    .with_color(warpui_core::color::ColorU {
-                        r: 255,
-                        g: 255,
-                        b: 255,
-                        a: 255,
-                    })
-                    .finish(),
+                Text::new(
+                    icon_label.to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::tiny(),
+                )
+                .with_color(warpui_core::color::ColorU {
+                    r: 255,
+                    g: 255,
+                    b: 255,
+                    a: 255,
+                })
+                .finish(),
             )
             .with_padding_left(3.0)
             .with_padding_right(3.0)
@@ -465,7 +500,7 @@ impl TerminalView {
                 .with_spacing(7.0)
                 .with_child(icon_el)
                 .with_child(
-                    Text::new(fname, mono, crate::theme::text_size(12.0))
+                    Text::new(fname, mono, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .with_style(warpui::fonts::Properties {
                             weight: warpui::fonts::Weight::Medium,
@@ -474,7 +509,7 @@ impl TerminalView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new(dir, mono, crate::theme::text_size(11.0))
+                    Text::new(dir, mono, crate::theme::type_scale::small())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -483,14 +518,18 @@ impl TerminalView {
                     warpui::elements::Empty::new().finish(),
                 )))
                 .with_child(
-                    Text::new(format!("+{added}"), mono, crate::theme::text_size(11.5))
+                    Text::new(format!("+{added}"), mono, crate::theme::type_scale::small())
                         .with_color(theme.ansi_green())
                         .finish(),
                 )
                 .with_child(
-                    Text::new(format!("-{deleted}"), mono, crate::theme::text_size(11.5))
-                        .with_color(theme.ui_red())
-                        .finish(),
+                    Text::new(
+                        format!("-{deleted}"),
+                        mono,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.ui_red())
+                    .finish(),
                 )
                 .finish();
 
@@ -545,9 +584,13 @@ impl TerminalView {
                         warpui::color::ColorU::transparent_black()
                     };
                     Container::new(
-                        Text::new(label.clone(), mono, crate::theme::text_size(12.5))
-                            .with_color(color)
-                            .finish(),
+                        Text::new(
+                            label.clone(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(color)
+                        .finish(),
                     )
                     .with_padding_left(12.0)
                     .with_padding_right(12.0)
@@ -590,8 +633,8 @@ impl TerminalView {
                 .with_child(
                     Text::new(
                         "Restore this checkpoint?".to_string(),
-                        mono,
-                        crate::theme::text_size(13.5),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::large(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
@@ -601,9 +644,13 @@ impl TerminalView {
                         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                         .with_spacing(2.0)
                         .with_children(summary_lines.iter().map(|l| {
-                            Text::new(format!("• {l}"), mono, crate::theme::text_size(12.0))
-                                .with_color(theme.sub_text())
-                                .finish()
+                            Text::new(
+                                format!("• {l}"),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::type_scale::body(),
+                            )
+                            .with_color(theme.sub_text())
+                            .finish()
                         }))
                         .finish(),
                 )
@@ -698,6 +745,9 @@ impl TerminalView {
             return;
         }
 
+        // A switch in or out of agent mode changes which position lays out;
+        // settle its scroll/sticky cleanup before measuring this frame.
+        self.sync_agent_input_position(ctx);
         self.sync_output_viewport_width(w, ctx);
 
         // Shared-session mirror that does NOT drive the host size — a read-only
@@ -713,8 +763,18 @@ impl TerminalView {
                 // never reached on this branch, so without this the field keeps
                 // its construction-time default and the alt-screen fit-scale
                 // (`alt_screen_font_size`) would size against a phantom height.
-                if (h - self.output_viewport_height_px).abs() > 1.0 {
-                    self.output_viewport_height_px = h;
+                // Start-at-top's `h` is the shrunken content height, so its
+                // available height comes from the pane/input rects instead.
+                let recorded_h = if self.input_position_is_start_at_top()
+                    && !self.model.read(ctx, |m, _| m.alt_screen_active())
+                {
+                    let _ = self.measure_pane_and_input_group(ctx);
+                    self.waterfall_available_height(ctx)
+                } else {
+                    h
+                };
+                if (recorded_h - self.output_viewport_height_px).abs() > 1.0 {
+                    self.output_viewport_height_px = recorded_h;
                     if self.auto_scroll {
                         self.scroll_to_bottom();
                     }
@@ -756,13 +816,25 @@ impl TerminalView {
             format!("terminal_output_viewport_{}", self.pane_uuid)
         };
         let rich_input_active = self.rich_input_active;
-        let viewport_h = if alt_active && !rich_input_active {
-            // When the AI input panel is collapsed in alt-screen mode, we report the
-            // full height `h` to the PTY. This allows rich TUIs like Claude Code to
-            // detect sufficient terminal height and render their full welcome banner
-            // and graphics layout (such as the orange space invader box) rather than
-            // falling back to a condensed text layout.
+        let viewport_h = if alt_active {
+            // In alt-screen mode `h` is the canvas element's own size this
+            // frame (the AI input panel is a sibling below it, already
+            // excluded). The saved alt-viewport rect is last frame's, and
+            // sizing from it once — panel just opened/closed, pane just
+            // resized — froze the grid, and for host tabs the remote PTY,
+            // a few rows short of the canvas, leaving a blank gap under
+            // the TUI's last line. Reporting the full height also lets
+            // rich TUIs like Claude Code render their full welcome banner
+            // and graphics layout (such as the orange space invader box)
+            // rather than falling back to a condensed text layout.
             h
+        } else if self.input_position_is_start_at_top() {
+            // The output rect in start-at-top is the (possibly short)
+            // content height, so the PTY-sized available height is the
+            // pane minus the input group. `h` here is that shrunken
+            // output height, not the pane height — never size from it.
+            let _ = self.measure_pane_and_input_group(ctx);
+            self.waterfall_available_height(ctx)
         } else if let Some(rect) = ctx.element_position_by_id(&id) {
             rect.height()
         } else {
@@ -782,16 +854,23 @@ impl TerminalView {
             }
         }
 
+        let alt_active = self.model.read(ctx, |m, _| m.alt_screen_active());
+        // A full-screen program gets the pane's whole width; entering or
+        // leaving it changes the columns and resizes the PTY (see below).
+        let padding_x = if alt_active {
+            crate::theme::ALT_SCREEN_PADDING_X
+        } else {
+            RESIZE_PADDING_X
+        };
         let new_size = SizeInfo::from_pane(
             w,
             viewport_h,
             self.cell_metrics.width,
             self.cell_metrics.height,
-            RESIZE_PADDING_X,
+            padding_x,
             RESIZE_PADDING_Y,
         );
 
-        let alt_active = self.model.read(ctx, |m, _| m.alt_screen_active());
         let dims = (new_size.rows, new_size.cols);
         let rich_input_active = self.rich_input_active;
 
@@ -832,9 +911,24 @@ impl TerminalView {
         let update = SizeUpdate::new(new_size, reason);
         log::debug!("[resize-debug] view dims={:?} alt={} rich={} notice={:?} running={} h={} viewport_h={} reason={:?}", dims, alt_active, rich_input_active, self.input_notice, self.model.read(ctx, |m, _| m.is_command_running()), h, viewport_h, reason);
         let writer = self.manager.writer().clone();
+        let mut sizes: Vec<(u16, u16)> = Vec::new();
         self.model.update(ctx, |m, mctx| {
-            m.apply_size_update(update, |rows, cols| writer.resize(rows, cols), mctx);
+            m.apply_size_update(update, |rows, cols| sizes.push((rows, cols)), mctx);
         });
+        // A redraw nudge (blank screen restored from another build's
+        // checkpoint) sends two sizes. The second goes a moment later: two
+        // back-to-back resizes reach the program as one signal at an
+        // unchanged size, and many full-screen programs then skip the redraw.
+        let mut sizes = sizes.into_iter();
+        if let Some((rows, cols)) = sizes.next() {
+            writer.resize(rows, cols);
+        }
+        for (rows, cols) in sizes {
+            let writer = writer.clone();
+            ctx.spawn(Timer::after(Duration::from_millis(250)), move |_, _, _| {
+                writer.resize(rows, cols);
+            });
+        }
         self.schedule_viewport_geometry_sync(ctx);
 
         // A host-account controller just self-sized — tell the host to resize its

@@ -48,6 +48,7 @@ dragent_assets = { workspace = true }
 dragent_parser = { workspace = true }
 dragent_session_protocol = { workspace = true }
 dragent_viewer = { workspace = true }
+dragent_aurora = { workspace = true }
 dragent_resource_policy = { workspace = true }
 dragent_agent = { workspace = true }
 dragent_workspace_model = { workspace = true }
@@ -162,7 +163,6 @@ ignore = "0.4.22"
 notify-debouncer-full = { workspace = true }
 env_logger = { workspace = true }
 tokio = { workspace = true }
-keyring = { workspace = true }
 ureq = { workspace = true }
 reqwest = { workspace = true }
 tokio-util = { workspace = true }

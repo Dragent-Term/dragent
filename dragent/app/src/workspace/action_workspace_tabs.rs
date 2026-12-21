@@ -8,15 +8,32 @@
 //! fields, so every pane helper below keeps working untouched — switching
 //! only parks the live fields and restores the target's.
 
+use super::agent_launch_picker::{
+    picker_effort_at, picker_effort_stops, picker_provider_key, AgentLaunchExtras,
+    AgentLaunchPicker,
+};
+use super::pane::WorkspacePane;
 use super::persistence;
 use super::project_naming::{default_pane_cwd, worktree_main_checkout};
 use super::view::{MachineAccountCache, PaneTab, WorkspaceView};
 use super::view_tabs::{apply_sidebar_visibility, refresh_sidebar_projects};
-use super::pane::WorkspacePane;
 use super::workspace_tab::WorkspaceTab;
+use super::{InputEditor, InputEditorEvent, InputMode};
 use super::{SidebarFocus, WorkspaceAction};
 use crate::process_ext::NoWindow;
+use std::time::Duration;
+
+use warpui::r#async::Timer;
 use warpui::{TypedActionView, UpdateView, ViewContext};
+
+mod launch;
+pub(crate) use launch::{agent_launch_line, apply_picker_launch_flags, prefix_remote_launch_line};
+
+/// How often a launched agent's tab is checked for its CLI being up.
+const AGENT_READY_POLL: Duration = Duration::from_millis(150);
+/// How long that check waits before running the after-launch steps anyway,
+/// so a CLI that never reports still gets what the fixed delay gave it.
+const AGENT_READY_TIMEOUT: Duration = Duration::from_secs(3);
 
 impl WorkspaceView {
     pub(crate) fn handle_workspace_tab_action(
@@ -97,6 +114,7 @@ impl WorkspaceView {
                         panel_ctx.notify();
                     });
                     self.project_start_visible = false;
+                    self.maybe_create_default_tabs_for_active(ctx);
                     self.update_active_pane(ctx);
                     self.sync_left_panel(ctx);
                     self.save_session(ctx);
@@ -140,7 +158,7 @@ impl WorkspaceView {
                 self.close_workspace_tab_error = None;
                 self.store_active_workspace_tab();
                 let target = self.parked_workspace_tabs.remove(pos);
-                self.restore_workspace_tab(target);
+                self.restore_workspace_tab(target, ctx);
                 // An emptied surface shows the project start screen; any
                 // surface with panes shows the workspace.
                 self.project_start_visible = self.tabs.is_empty();
@@ -159,6 +177,8 @@ impl WorkspaceView {
                 });
                 self.sync_left_panel(ctx);
                 self.save_session(ctx);
+                // First activation of this workspace: default tabs.
+                self.maybe_create_default_tabs_for_active(ctx);
                 self.refresh_prompt_agents(ctx);
                 ctx.notify();
             }
@@ -188,9 +208,7 @@ impl WorkspaceView {
                     .filter(|command| !command.is_empty())
                     .collect();
                 // Skip the close confirmation when disabled.
-                if running.is_empty()
-                    || !crate::settings::git_consumers::confirm_close_terminal()
-                {
+                if running.is_empty() || !crate::settings::git_consumers::confirm_close_terminal() {
                     self.handle_action(
                         &WorkspaceAction::CloseWorkspaceTabConfirmed { workspace_tab_id },
                         ctx,
@@ -315,21 +333,21 @@ impl WorkspaceView {
                                 .position(|tab| tab.id == neighbor_id);
                             if let Some(neighbor_pos) = neighbor_pos {
                                 let neighbor = self.parked_workspace_tabs.remove(neighbor_pos);
-                                self.restore_workspace_tab(neighbor);
+                                self.restore_workspace_tab(neighbor, ctx);
                             } else {
-                                self.restore_workspace_tab(WorkspaceTab::fresh(
-                                    neighbor_id,
-                                    String::new(),
-                                ));
+                                self.restore_workspace_tab(
+                                    WorkspaceTab::fresh(neighbor_id, String::new()),
+                                    ctx,
+                                );
                             }
                         } else {
                             // Defensive: order bookkeeping lagged — stay on a
                             // fresh surface rather than a half-closed one.
                             self.workspace_tab_order.push(workspace_tab_id);
-                            self.restore_workspace_tab(WorkspaceTab::fresh(
-                                workspace_tab_id,
-                                String::new(),
-                            ));
+                            self.restore_workspace_tab(
+                                WorkspaceTab::fresh(workspace_tab_id, String::new()),
+                                ctx,
+                            );
                         }
                         self.project_start_visible = self.tabs.is_empty();
                     }
@@ -450,45 +468,137 @@ impl WorkspaceView {
             }
             WorkspaceAction::OpenAgentWithAccount { agent_id, account } => {
                 self.agent_account_picker = None;
-                self.open_agent_in_new_surface(agent_id.clone(), account, ctx);
+                self.open_agent_in_new_surface(
+                    agent_id.clone(),
+                    account,
+                    &AgentLaunchExtras::default(),
+                    ctx,
+                );
             }
             WorkspaceAction::OpenAgentAccountPicker { agent_id } => {
-                // Single-identity (System only) and non-isolated agents never
-                // see the modal — open directly like opencode and the others
-                // without multi-identity support. Safety net for any direct
-                // dispatch; the rail already routes these straight through.
-                if !super::agent_rail::should_show_account_picker(agent_id) {
+                // Toggle: same agent re-click closes.
+                if self
+                    .agent_account_picker
+                    .as_ref()
+                    .is_some_and(|picker| &picker.agent_id == agent_id)
+                {
                     self.agent_account_picker = None;
-                    self.open_agent_in_new_surface(agent_id.clone(), &Default::default(), ctx);
-                    return;
-                }
-                // Toggle: same agent re-click closes. Launch clears on success.
-                if self.agent_account_picker.as_ref() == Some(agent_id) {
-                    self.agent_account_picker = None;
+                    ctx.notify();
                 } else {
-                    self.agent_account_picker = Some(agent_id.clone());
-                    // Remote projects list the machine's accounts: refresh
-                    // its cache so the picker shows them (loading state
-                    // while the first fetch is in flight).
-                    if let Some(machine) =
-                        self.machine_agents(self.active_project_root().as_deref(), ctx)
-                    {
-                        self.refresh_machine_accounts(
-                            machine.machine_id.clone(),
-                            machine.machine.clone(),
-                            ctx,
-                        );
-                    }
+                    self.open_agent_launch_picker(agent_id.clone(), ctx);
                 }
-                ctx.notify();
             }
             WorkspaceAction::CloseAgentAccountPicker => {
                 self.agent_account_picker = None;
                 ctx.notify();
             }
+            WorkspaceAction::AgentPickerSelectAccount { account } => {
+                if let Some(picker) = self.agent_account_picker.as_mut() {
+                    picker.account = account.clone();
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::AgentPickerSelectModel { model } => {
+                if let Some(picker) = self.agent_account_picker.as_mut() {
+                    picker.model = model.clone();
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::AgentPickerEffortPointer { x } => {
+                let Some(picker) = &self.agent_account_picker else {
+                    return;
+                };
+                let Some(definition) = super::agent_definition::definition_by_id(
+                    &picker.agent_id,
+                    &self.cached_custom_agents,
+                    false,
+                ) else {
+                    return;
+                };
+                let stops =
+                    picker_effort_stops(&picker_provider_key(&definition), picker.model.as_deref());
+                let Some(track) = ctx.element_position_by_id("agent-picker-effort-track") else {
+                    return;
+                };
+                if let Some(level) = picker_effort_at(&stops, *x, track) {
+                    if let Some(picker) = self.agent_account_picker.as_mut() {
+                        picker.effort = if level.is_empty() { None } else { Some(level) };
+                    }
+                    ctx.notify();
+                }
+            }
+            WorkspaceAction::AgentPickerResetEffort => {
+                if let Some(picker) = self.agent_account_picker.as_mut() {
+                    picker.effort = None;
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::AgentPickerToggleFavorite { favorite } => {
+                crate::teams::models::toggle_favorite(favorite.clone());
+                ctx.notify();
+            }
+            WorkspaceAction::AgentPickerClearSearch => {
+                if let Some(picker) = self.agent_account_picker.as_mut() {
+                    picker.search.clear();
+                    let editor = picker.editor.clone();
+                    ctx.update_view(&editor, |editor, editor_ctx| {
+                        editor.set_text("", editor_ctx);
+                    });
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::AgentPickerSelectModelIndex { index } => {
+                let Some(picker) = &self.agent_account_picker else {
+                    return;
+                };
+                let Some(definition) = super::agent_definition::definition_by_id(
+                    &picker.agent_id,
+                    &self.cached_custom_agents,
+                    false,
+                ) else {
+                    return;
+                };
+                let favorites = crate::settings::AppSettings::global()
+                    .agent_model_favorites
+                    .clone();
+                let rows = super::agent_launch_picker::visible_picker_models(
+                    ctx,
+                    &definition,
+                    &picker.search,
+                    &favorites,
+                );
+                if let Some((model, _)) = rows.get(*index) {
+                    let model = model.clone();
+                    if let Some(picker) = self.agent_account_picker.as_mut() {
+                        picker.model = model;
+                    }
+                    ctx.notify();
+                }
+            }
+            WorkspaceAction::AgentPickerLaunch { chat } => {
+                let Some(picker) = self.agent_account_picker.take() else {
+                    return;
+                };
+                let extras = AgentLaunchExtras {
+                    chat: *chat,
+                    model: picker.model.clone(),
+                    effort: picker.effort.clone(),
+                };
+                self.open_agent_in_new_surface(
+                    picker.agent_id.clone(),
+                    &picker.account,
+                    &extras,
+                    ctx,
+                );
+            }
             WorkspaceAction::OpenAgentInNewWorkspaceTab { agent_id } => {
                 self.agent_account_picker = None;
-                self.open_agent_in_new_surface(agent_id.clone(), &Default::default(), ctx);
+                self.open_agent_in_new_surface(
+                    agent_id.clone(),
+                    &Default::default(),
+                    &AgentLaunchExtras::default(),
+                    ctx,
+                );
             }
             _ => {}
         }
@@ -528,19 +638,136 @@ impl WorkspaceView {
         }
         // No stored name: the chip resolves live (active pane) until
         // the user renames it.
-        self.restore_workspace_tab(WorkspaceTab::fresh(surface_id, String::new()));
+        self.restore_workspace_tab(WorkspaceTab::fresh(surface_id, String::new()), ctx);
         self.renaming_workspace_tab = None;
         self.pending_close_workspace_tab = None;
         self.close_workspace_tab_error = None;
         self.new_tab_picker_open = false;
-        self.document_center_open = false;
-        self.document_terminal_visible = false;
         self.project_start_visible = false;
         if owner.is_none() {
             self.assign_surface_to_workspace(cwd.clone(), "Workspace".into());
         }
         self.refresh_prompt_agents(ctx);
         Some(cwd)
+    }
+
+    /// Open the launch picker for a rail agent: fresh state (account
+    /// inherited, agent-default model/effort), a search editor wired to
+    /// the picker's query, and a remote account refresh when the project
+    /// lives on another machine.
+    fn open_agent_launch_picker(&mut self, agent_id: String, ctx: &mut ViewContext<Self>) {
+        let editor = ctx.add_typed_action_view(|c| {
+            InputEditor::new(
+                "Search models...",
+                self.ui_font,
+                crate::theme::scaled(13.0),
+                self.theme.main_text(),
+                self.theme.disabled_text(),
+                self.theme.accent,
+                self.theme,
+                InputMode::Plain {
+                    key: "agent_launch_picker_search".to_string(),
+                },
+                c.focus_handle(),
+            )
+        });
+        ctx.subscribe_to_view(&editor, |view, _, event, ctx| {
+            if let InputEditorEvent::Changed { text, .. } = event {
+                if let Some(picker) = view.agent_account_picker.as_mut() {
+                    picker.search = text.clone();
+                }
+                ctx.notify();
+            }
+        });
+        ctx.update_view(&editor, |_, editor_ctx| {
+            editor_ctx.focus_self();
+        });
+        let model =
+            super::agent_definition::definition_by_id(&agent_id, &self.cached_custom_agents, false)
+                .and_then(|definition| {
+                    (definition.builtin == Some(super::action::PromptAgent::Dragent)).then(|| {
+                        crate::settings::AppSettings::global()
+                            .selected_model
+                            .clone()
+                    })
+                });
+        self.agent_picker_scroll = warpui::elements::ClippedScrollStateHandle::new();
+        self.agent_account_picker = Some(AgentLaunchPicker {
+            agent_id: agent_id.clone(),
+            account: dragent_host::agent_accounts::Selection::Inherit,
+            model,
+            effort: None,
+            search: String::new(),
+            editor,
+        });
+        if let Some(machine) = self.machine_agents(self.active_project_root().as_deref(), ctx) {
+            self.refresh_machine_accounts(machine.machine_id.clone(), machine.machine.clone(), ctx);
+        }
+        ctx.notify();
+    }
+
+    /// After a picker launch's CLI boots: switch its tab to the chat view
+    /// when asked, and type Claude's effort (the one level with no launch
+    /// flag here) the way its own prompt takes it.
+    fn apply_picker_after_launch(
+        &mut self,
+        terminal: warpui::ViewHandle<crate::terminal::TerminalView>,
+        extras: &AgentLaunchExtras,
+        provider_key: &str,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        let claude_effort = (provider_key == "claude")
+            .then(|| extras.effort.clone())
+            .flatten();
+        if !extras.chat && claude_effort.is_none() {
+            return;
+        }
+        let chat = extras.chat;
+        self.apply_picker_when_agent_ready(
+            terminal,
+            chat,
+            claude_effort,
+            web_time::Instant::now(),
+            ctx,
+        );
+    }
+
+    /// [`Self::apply_picker_after_launch`]'s steps, run when the agent's CLI
+    /// is actually up instead of on a fixed delay from the click:
+    /// `active_ai_tool` is the terminal's readiness signal (for a TUI agent
+    /// its screen is drawing; a REPL agent counts once it runs). Polled,
+    /// because readiness is state, not an event; after
+    /// [`AGENT_READY_TIMEOUT`] the steps run anyway, as the old timer did.
+    fn apply_picker_when_agent_ready(
+        &mut self,
+        terminal: warpui::ViewHandle<crate::terminal::TerminalView>,
+        chat: bool,
+        claude_effort: Option<String>,
+        started: web_time::Instant,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        ctx.spawn(Timer::after(AGENT_READY_POLL), move |view, _, ctx| {
+            let ready = terminal.read(ctx, |terminal, terminal_ctx| {
+                terminal.active_ai_tool(terminal_ctx).is_some()
+            });
+            if !ready && started.elapsed() < AGENT_READY_TIMEOUT {
+                view.apply_picker_when_agent_ready(terminal, chat, claude_effort, started, ctx);
+                return;
+            }
+            if chat {
+                let window_id = ctx.window_id();
+                ctx.dispatch_typed_action_for_view(
+                    window_id,
+                    terminal.id(),
+                    &crate::terminal::view::actions::TerminalAction::SetChatView { chat: true },
+                );
+            }
+            if let Some(level) = claude_effort {
+                ctx.update_view(&terminal, |view, view_ctx| {
+                    view.switch_cli_effort(level, view_ctx);
+                });
+            }
+        });
     }
 
     /// Agent-rail launch: open an installed agent on a brand-new workspace
@@ -551,13 +778,21 @@ impl WorkspaceView {
     /// fresh terminal. Never called for uninstalled agents — the rail
     /// expands instead. The new session is bound to the `agent_id`, which
     /// persists across restarts.
-    fn open_agent_in_new_surface(&mut self, agent_id: String, account: &dragent_host::agent_accounts::Selection, ctx: &mut ViewContext<Self>) {
+    fn open_agent_in_new_surface(
+        &mut self,
+        agent_id: String,
+        account: &dragent_host::agent_accounts::Selection,
+        extras: &AgentLaunchExtras,
+        ctx: &mut ViewContext<Self>,
+    ) {
         use super::action::PromptAgent;
         use super::agent_definition::definition_by_id;
         if self.closing_worktree_tab.is_some() {
             return;
         }
-        let settings = crate::setup::UiSettings::load();
+        let clicked = std::time::Instant::now();
+        // In-memory snapshot: launch never reads settings from disk here.
+        let settings = crate::setup::UiSettings::global();
         let definition = definition_by_id(&agent_id, &settings.custom_agents, false);
         let Some(definition) = definition else {
             return;
@@ -575,7 +810,9 @@ impl WorkspaceView {
         };
         if !installed {
             if let Some(machine) = &machine {
-                if let Some(problem) = self.machine_agent_problem(machine, &remote_executable, &definition.name, ctx) {
+                if let Some(problem) =
+                    self.machine_agent_problem(machine, &remote_executable, &definition.name, ctx)
+                {
                     self.project_start_error = Some(problem);
                 }
                 ctx.notify();
@@ -590,17 +827,62 @@ impl WorkspaceView {
         }
         let project_root = self.active_project_root();
         if let Some(machine) = machine {
-            self.open_agent_on_machine(agent_id, account.clone(), machine, project_root, ctx);
+            self.open_agent_on_machine(
+                agent_id,
+                account.clone(),
+                machine,
+                project_root,
+                extras.clone(),
+                ctx,
+            );
             return;
         }
-        let binding = match dragent_host::agent_accounts::Registry::load().and_then(|r| {
-            let project = project_root.as_deref().and_then(|p| dragent_host::agent_accounts::project_for(p, &r).or_else(|| Some(p.to_path_buf())));
-            r.resolve(&agent_id, project.as_deref(), account)
-        }) {
+        // Resolve the account binding. An inherited default that points
+        // at a since-deleted profile must not block the launch: fall
+        // back to the system login (what picking "System" in the picker
+        // does) and only surface an error if that fails too.
+        let resolve_with = |choice: &dragent_host::agent_accounts::Selection| {
+            dragent_host::agent_accounts::Registry::load_cached().and_then(|r| {
+                let project = project_root.as_deref().and_then(|p| {
+                    dragent_host::agent_accounts::project_for(p, &r)
+                        .or_else(|| Some(p.to_path_buf()))
+                });
+                r.resolve(&agent_id, project.as_deref(), choice)
+            })
+        };
+        let binding = match resolve_with(account) {
             Ok(binding) => Some(binding),
-            Err(error) => { self.show_error_notice("Agent account", error, ctx); return; }
+            Err(error) => {
+                if matches!(account, dragent_host::agent_accounts::Selection::Inherit) {
+                    match resolve_with(&dragent_host::agent_accounts::Selection::System) {
+                        Ok(binding) => Some(binding),
+                        Err(_) => {
+                            self.show_error_notice("Provider accounts", error, ctx);
+                            return;
+                        }
+                    }
+                } else {
+                    self.show_error_notice("Provider accounts", error, ctx);
+                    return;
+                }
+            }
         };
         if definition.builtin == Some(PromptAgent::Dragent) {
+            if extras.model.is_some() || extras.effort.is_some() {
+                let mut settings = (*crate::settings::AppSettings::global()).clone();
+                if let Some(model) = &extras.model {
+                    settings.selected_model = model.clone();
+                }
+                if let Some(level) = &extras.effort {
+                    settings.selected_effort = match level.as_str() {
+                        "low" => crate::settings::AgentEffort::Low,
+                        "high" => crate::settings::AgentEffort::High,
+                        "medium" => crate::settings::AgentEffort::Medium,
+                        _ => settings.selected_effort,
+                    };
+                }
+                settings.save();
+            }
             if self.begin_fresh_surface(ctx).is_none() {
                 return;
             }
@@ -611,18 +893,18 @@ impl WorkspaceView {
             self.after_agent_surface_created(ctx);
             return;
         }
-        // The install check starts a login shell and npm (~300 ms) on this UI
-        // thread; an agent the background detection pass already found
-        // installed skips it. Anything else is still checked before launch.
-        let detected = definition
-            .builtin
-            .is_some_and(|agent| self.prompt_installed_agents.contains(&agent));
         // Remote machines returned above: this is always a local launch.
-        let command = if detected {
-            agent_launch_line(&definition, &settings, false)
-        } else {
-            agent_launch_command(&definition, &settings)
-        };
+        // PATH is never probed here: the tab's login shell resolves the bare
+        // configured command. Cached background detection only decides
+        // whether to refresh its install list, never whether this launch
+        // waits on a login shell and npm.
+        if definition
+            .builtin
+            .is_some_and(|agent| !self.prompt_installed_agents.contains(&agent))
+        {
+            self.refresh_prompt_agents(ctx);
+        }
+        let command = agent_launch_line(&definition, &settings, false);
         let label = definition.name.clone();
         let Some(command) = command else {
             self.agent_rail_expanded = true;
@@ -630,655 +912,49 @@ impl WorkspaceView {
             ctx.notify();
             return;
         };
+        let provider_key = picker_provider_key(&definition);
+        let command = apply_picker_launch_flags(&command, &provider_key, extras);
         let Some(cwd) = self.begin_fresh_surface(ctx) else {
             return;
         };
+        let cwd_hint = cwd.clone();
         let new_tab = self.create_tab_with_cwd(ctx, Some(label), None, cwd, project_root);
         let new_tab_id = new_tab.id;
+        let timed_pane = new_tab.pane.pane_uuid(ctx);
+        crate::terminal::launch_timing::start(timed_pane, &agent_id, clicked);
+        crate::terminal::launch_timing::mark(timed_pane, "tab_built");
         if let Some(binding) = binding {
-            if let Err(error) = dragent_host::agent_sessions::stage_account(new_tab.pane.pane_uuid(ctx), &binding) {
-                self.show_error_notice("Agent account", error, ctx); return;
+            if let Err(error) =
+                dragent_host::agent_sessions::stage_account(new_tab.pane.pane_uuid(ctx), &binding)
+            {
+                self.show_error_notice("Provider accounts", error, ctx);
+                return;
             }
+            crate::remote_agent_sync::push_state_file(
+                new_tab.pane.pane_uuid(ctx),
+                "account.json",
+                Some(&cwd_hint),
+            );
         }
         new_tab.pane.set_agent_id(ctx, Some(definition.id));
         let terminal = match &new_tab.pane {
             super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            super::pane::WorkspacePane::Settings(_) | super::pane::WorkspacePane::Browser(_) => None,
+            super::pane::WorkspacePane::Settings(_) | super::pane::WorkspacePane::Browser(_) => {
+                None
+            }
         };
         self.tabs.push(new_tab);
         self.active_tab_id = new_tab_id;
+        let terminal_handle = terminal.clone();
         if let Some(terminal) = terminal {
             ctx.update_view(&terminal, |terminal, terminal_ctx| {
                 terminal.submit_shell_command(&command, terminal_ctx);
             });
         }
-        self.after_agent_surface_created(ctx);
-    }
-
-    /// Remote launch for the agent rail: the session runs on the active
-    /// project's machine, using an account stored on that machine. `System`
-    /// launches with the machine's login directly; any other selection asks
-    /// the machine for its `LaunchEnv` off the UI thread and prefixes the
-    /// remote launch line with it (`Inherit` resolves the machine's own
-    /// default there). Failures show an error notice and launch nothing.
-    /// No local staging: the env prefix carries the account, and the
-    /// conversation lands in that profile's home on the machine, which is
-    /// what a later resume reads back.
-    fn open_agent_on_machine(
-        &mut self,
-        agent_id: String,
-        account: dragent_host::agent_accounts::Selection,
-        machine: super::remote_project::MachineAgents,
-        project_root: Option<std::path::PathBuf>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        use super::action::PromptAgent;
-        use super::agent_definition::definition_by_id;
-        use dragent_host::development::{
-            AccountsRequest, AccountsResponse, DevelopmentRequest, DevelopmentResponse,
-        };
-        let settings = crate::setup::UiSettings::load();
-        let definition = definition_by_id(&agent_id, &settings.custom_agents, false);
-        let Some(definition) = definition else {
-            return;
-        };
-        if definition.builtin == Some(PromptAgent::Dragent) {
-            if self.begin_fresh_surface(ctx).is_none() {
-                return;
-            }
-            let new_tab = self.create_agent_tab_at(ctx, project_root);
-            new_tab.pane.set_agent_id(ctx, Some(definition.id));
-            self.active_tab_id = new_tab.id;
-            self.tabs.push(new_tab);
-            self.after_agent_surface_created(ctx);
-            return;
-        }
-        let Some(base_line) = agent_launch_line(&definition, &settings, false) else {
-            self.agent_rail_expanded = true;
-            self.refresh_prompt_agents(ctx);
-            ctx.notify();
-            return;
-        };
-        let remote_line = machine.launch_line(&base_line);
-        let label = definition.name.clone();
-        let definition_id = definition.id.clone();
-        if matches!(account, dragent_host::agent_accounts::Selection::System) {
-            self.submit_remote_agent_command(label, remote_line, project_root, definition_id, ctx);
-            return;
-        }
-        let client = match crate::remote_fs::client(&machine.machine_id) {
-            Ok(client) => client,
-            Err(error) => {
-                self.show_error_notice("Agent account", error, ctx);
-                return;
-            }
-        };
-        let provider = agent_id.clone();
-        let picker_agent = agent_id.clone();
-        ctx.spawn(
-            async move {
-                // Saved accounts need POSIX shells; Windows reports its OS
-                // here, before any launch line is built.
-                match client.development(DevelopmentRequest::Environment) {
-                    Ok(DevelopmentResponse::Environment { os, .. }) => {
-                        let lower = os.to_lowercase();
-                        if lower.contains("windows") || lower == "win32" {
-                            return Err((
-                                true,
-                                "Saved accounts aren't supported on Windows machines yet".to_string(),
-                            ));
-                        }
-                    }
-                    Err(error) => return Err((false, error)),
-                    _ => {}
-                }
-                match client.development(DevelopmentRequest::Accounts(
-                    AccountsRequest::LaunchEnv { provider, selection: account },
-                )) {
-                    Ok(DevelopmentResponse::Accounts(AccountsResponse::LaunchEnv(env))) => Ok(env),
-                    Ok(other) => Err((false, format!("unexpected development response: {other:?}"))),
-                    Err(error) => Err((false, error)),
-                }
-            },
-            move |view, result, ctx| {
-                match result {
-                    Ok(env) => {
-                        let command = prefix_remote_launch_line(&remote_line, &env);
-                        view.submit_remote_agent_command(
-                            label,
-                            command,
-                            project_root,
-                            definition_id,
-                            ctx,
-                        );
-                    }
-                    Err((windows, message)) => {
-                        if windows {
-                            // Fall back to asking for System login.
-                            view.agent_account_picker = Some(picker_agent);
-                        }
-                        view.show_error_notice("Agent account", message, ctx);
-                    }
-                }
-                ctx.notify();
-            },
-        );
-    }
-
-    /// Create the tab for a remote agent launch and submit its (already
-    /// account-prefixed) command. Remote accounts are carried by the env
-    /// prefix, never by local staging.
-    fn submit_remote_agent_command(
-        &mut self,
-        label: String,
-        command: String,
-        project_root: Option<std::path::PathBuf>,
-        definition_id: String,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let Some(cwd) = self.begin_fresh_surface(ctx) else {
-            return;
-        };
-        let new_tab = self.create_tab_with_cwd(ctx, Some(label), None, cwd, project_root);
-        let new_tab_id = new_tab.id;
-        new_tab.pane.set_agent_id(ctx, Some(definition_id));
-        let terminal = match &new_tab.pane {
-            super::pane::WorkspacePane::Terminal(terminal) => Some(terminal.clone()),
-            super::pane::WorkspacePane::Settings(_) | super::pane::WorkspacePane::Browser(_) => None,
-        };
-        self.tabs.push(new_tab);
-        self.active_tab_id = new_tab_id;
-        if let Some(terminal) = terminal {
-            ctx.update_view(&terminal, |terminal, terminal_ctx| {
-                terminal.submit_shell_command(&command, terminal_ctx);
-            });
+        if let Some(handle) = terminal_handle {
+            self.apply_picker_after_launch(handle, extras, &provider_key, ctx);
         }
         self.after_agent_surface_created(ctx);
-    }
-
-    /// Refresh the cached account list for one remote machine, for the rail
-    /// picker. The last good list stays visible while a refresh is in
-    /// flight; the picker shows "Loading accounts…" only when empty and
-    /// "Couldn't read accounts on {machine}" on error.
-    pub(crate) fn refresh_machine_accounts(
-        &mut self,
-        machine_id: String,
-        machine_name: String,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        use dragent_host::development::{
-            AccountsRequest, AccountsResponse, DevelopmentRequest, DevelopmentResponse,
-        };
-        let entry = self
-            .machine_account_caches
-            .entry(machine_id.clone())
-            .or_insert_with(MachineAccountCache::default);
-        if entry.loading {
-            return;
-        }
-        entry.loading = true;
-        entry.error = None;
-        entry.machine_name = machine_name.clone();
-        let Ok(client) = crate::remote_fs::client(&machine_id) else {
-            let entry = self
-                .machine_account_caches
-                .entry(machine_id)
-                .or_insert_with(MachineAccountCache::default);
-            entry.loading = false;
-            entry.error = Some("not connected".to_string());
-            entry.machine_name = machine_name;
-            ctx.notify();
-            return;
-        };
-        ctx.spawn(
-            async move {
-                match client.development(DevelopmentRequest::Accounts(AccountsRequest::List)) {
-                    Ok(DevelopmentResponse::Accounts(AccountsResponse::List {
-                        profiles,
-                        defaults,
-                        ..
-                    })) => Ok((profiles, defaults)),
-                    Ok(other) => Err(format!("unexpected development response: {other:?}")),
-                    Err(error) => Err(error),
-                }
-            },
-            move |view, result, ctx| {
-                let entry = view
-                    .machine_account_caches
-                    .entry(machine_id)
-                    .or_insert_with(MachineAccountCache::default);
-                entry.loading = false;
-                match result {
-                    Ok((profiles, defaults)) => {
-                        entry.profiles = profiles;
-                        entry.defaults = defaults;
-                        entry.error = None;
-                    }
-                    Err(error) => {
-                        entry.error = Some(error);
-                    }
-                }
-                entry.machine_name = machine_name;
-                ctx.notify();
-            },
-        );
-    }
-
-    /// Shared post-launch sync for agent surfaces. Mirrors the new-tab flow.
-    pub(crate) fn after_agent_surface_created(&mut self, ctx: &mut ViewContext<Self>) {
-        self.switch_workspace_work_for_tab(self.active_tab_id, ctx);
-        self.set_active_terminal_sticky_headers(true, ctx);
-        self.update_active_pane(ctx);
-        self.refresh_all_tab_titles(ctx);
-        self.sync_window_title(ctx);
-        ctx.update_view(&self.left_panel_view, |lp, lp_ctx| {
-            lp.sidebar_menu_tab_id = None;
-            lp_ctx.notify();
-        });
-        self.sync_left_panel(ctx);
-        self.save_session(ctx);
-        ctx.notify();
-    }
-
-    /// Move a tab onto `target`'s slot in the strip of the workspace that
-    /// holds both: after it when moving right, before it when moving left.
-    fn move_workspace_tab_onto(&mut self, workspace_tab_id: usize, target: usize) -> bool {
-        self.workspaces
-            .iter_mut()
-            .find(|workspace| workspace.tab_ids.contains(&workspace_tab_id))
-            .is_some_and(|workspace| {
-                super::left_panel::move_onto(&mut workspace.tab_ids, &workspace_tab_id, &target)
-            })
-    }
-
-    fn move_workspace_tab_order(&mut self, workspace_tab_id: usize, delta: isize) {
-        let Some(workspace) = self
-            .workspaces
-            .iter_mut()
-            .find(|workspace| workspace.tab_ids.contains(&workspace_tab_id))
-        else {
-            return;
-        };
-        let Some(pos) = workspace
-            .tab_ids
-            .iter()
-            .position(|id| *id == workspace_tab_id)
-        else {
-            return;
-        };
-        let next = if delta < 0 {
-            pos.checked_sub(1)
-        } else {
-            (pos + 1 < workspace.tab_ids.len()).then_some(pos + 1)
-        };
-        if let Some(next) = next {
-            workspace.tab_ids.swap(pos, next);
-        }
-    }
-
-    /// Shared post-switch/post-close sync: work state, focus, titles,
-    /// sidebar, persistence. Mirrors the pane-tab selection flow.
-    fn after_surface_layout_changed(&mut self, ctx: &mut ViewContext<Self>) {
-        self.reconcile_workspace_ownership();
-        self.renaming_workspace_tab = None;
-        self.pending_close_workspace_tab = None;
-        self.switch_workspace_work_for_tab(self.active_tab_id, ctx);
-        self.set_active_terminal_sticky_headers(true, ctx);
-        self.update_active_pane(ctx);
-        self.refresh_all_tab_titles(ctx);
-        self.sync_window_title(ctx);
-        refresh_sidebar_projects(self, ctx);
-        apply_sidebar_visibility(self, ctx);
-        self.sync_left_panel(ctx);
-        self.save_session(ctx);
-        ctx.notify();
-    }
-
-    /// Dispose every pane-tab of a closing surface: host sessions, tracked
-    /// foreground commands, agent/pane persistence, surface registration,
-    /// parked work. Mirrors `CloseTabConfirmed`'s per-tab disposal without
-    /// its worktree removal (roots are cleaned once via
-    /// `cleanup_surface_worktrees`). Returns the panes' project roots.
-    pub(crate) fn dispose_surface_panes(
-        &mut self,
-        panes: &[PaneTab],
-        ctx: &mut ViewContext<Self>,
-    ) -> Vec<std::path::PathBuf> {
-        let mut roots = Vec::new();
-        for tab in panes {
-            if self.host_mirror_tab_id == Some(tab.id) {
-                self.host_mirror_pane = None;
-                self.host_mirror_tab_id = None;
-                self.host_mirror = None;
-            }
-            if !tab.pane.is_settings() {
-                let pane_uuid = tab.pane.pane_uuid(ctx);
-                if let Some(root) = &tab.project_root {
-                    roots.push(root.clone());
-                }
-                crate::confirm::set_foreground_command(pane_uuid, None);
-                self.close_host_tab_session(tab.id);
-                crate::agent::session_facts::clear_conversation(pane_uuid);
-                if tab.project_root.as_ref().is_none_or(|root| root.is_dir()) {
-                    persistence::clear_pane_data(
-                        &self.persistence_writer,
-                        pane_uuid,
-                        tab.project_root.clone(),
-                    );
-                    persistence::clear_agent_blocks(
-                        &self.persistence_writer,
-                        pane_uuid,
-                        tab.project_root.clone(),
-                    );
-                }
-            }
-            self.remove_tab_from_split(tab.id);
-            self.release_surface_if_unplaced(tab.surface_id);
-            if let Some(work_item_id) = tab.work_item_id {
-                self.parked_workspace_work.remove(&work_item_id);
-            }
-        }
-        roots.sort();
-        roots.dedup();
-        roots
-    }
-
-    /// Remove managed worktree checkouts no other surface references anymore.
-    /// Same `git worktree remove` as the pane-tab flow; failures surface on
-    /// the header strip instead of being lost.
-    fn cleanup_surface_worktrees(
-        &mut self,
-        roots: &[std::path::PathBuf],
-        ctx: &mut ViewContext<Self>,
-    ) {
-        for root in roots {
-            // Owned: the async removal below must be 'static.
-            let root = root.clone();
-            let Some(main) = worktree_main_checkout(&root) else {
-                continue;
-            };
-            let still_used = self
-                .tabs
-                .iter()
-                .any(|tab| tab.project_root.as_deref() == Some(&root))
-                || self.parked_workspace_tabs.iter().any(|surface| {
-                    surface
-                        .panes
-                        .iter()
-                        .any(|tab| tab.project_root.as_deref() == Some(&root))
-                });
-            if still_used {
-                continue;
-            }
-            let checkout = main.clone();
-            let removed_project = root.clone();
-            let data = super::project_data::ProjectData::locate(&root);
-            ctx.spawn(
-                async move { crate::git_status::worktree::force_remove_worktree(&main, &root) },
-                move |view, result: Result<(), String>, ctx| match result {
-                    Ok(()) => {
-                        data.forget(&view.persistence_writer);
-                        view.persistence_writer.delete_workspace_project(
-                            dragent_workspace_model::Project::new_for_organisation(
-                                &view.organisation_id,
-                                removed_project.clone(),
-                                0,
-                            )
-                            .id,
-                        );
-                        view.open_project_roots
-                            .retain(|open| open != &removed_project);
-                        if view.prompt_selected_worktree.as_ref() == Some(&removed_project) {
-                            view.prompt_selected_worktree = None;
-                            view.prompt_branch = None;
-                        }
-                        view.save_session(ctx);
-                        ctx.notify();
-                    }
-                    Err(error) => {
-                        // The workspace has already left the window, so
-                        // nothing else would say its folder is still there.
-                        view.show_error_notice(
-                            "Couldn’t delete workspace folder",
-                            format!("{}\n{error}", removed_project.display()),
-                            ctx,
-                        );
-                        view.close_workspace_tab_error = Some(error);
-                        ctx.notify();
-                    }
-                },
-            );
-        }
-    }
-}
-
-/// Launch command for an agent definition, resolved exactly like the rail
-/// and the project prompt resolve it. `None` when it is not configured.
-pub(crate) fn agent_launch_command(
-    definition: &super::agent_definition::AgentDefinition,
-    settings: &crate::setup::UiSettings,
-) -> Option<String> {
-    agent_launch_line(definition, settings, true)
-}
-
-/// The launch line for an agent definition. `local`: a built-in must be
-/// installed on this computer (not checked for a remote project, whose
-/// machine decides).
-pub(crate) fn agent_launch_line(
-    definition: &super::agent_definition::AgentDefinition,
-    settings: &crate::setup::UiSettings,
-    local: bool,
-) -> Option<String> {
-    match definition.builtin {
-        Some(agent) => {
-            let configured = settings
-                .agent_command_configs
-                .contains_key(agent.command_key())
-                || settings.agent_commands.contains_key(agent.command_key());
-            if local && !configured && super::action_projects::prompt_agent_launch_command(agent).is_none() {
-                return None;
-            }
-            let config = super::action_projects::agent_command_config(agent, settings);
-            config
-                .validate()
-                .ok()
-                .map(|_| config.command.trim().to_string())
-        }
-        None => settings
-            .custom_agents
-            .iter()
-            .find(|custom| super::agent_definition::custom_id(&custom.id) == definition.id)
-            .filter(|custom| custom.launch.validate().is_ok())
-            .map(|custom| custom.launch.command.trim().to_string())
-            .filter(|command| !command.is_empty()),
-    }
-}
-
-/// Prefix a machine-resolved remote launch line with an account's
-/// environment. `System` resolves to an empty env, so the line is unchanged;
-/// `Inherit` and `Profile` carry the machine's `LaunchEnv` for that
-/// selection (the machine resolves `Inherit` to its own default).
-pub(crate) fn prefix_remote_launch_line(
-    remote_line: &str,
-    env: &dragent_host::agent_accounts::LaunchEnv,
-) -> String {
-    format!("{}{}", dragent_host::agent_accounts::posix_prefix(env), remote_line)
-}
-
-impl WorkspaceView {
-    /// `+` → Team: the prompt screen of the project in front, Team switched
-    /// on; without a project, choose one first.
-    pub(crate) fn open_team_prompt(&mut self, ctx: &mut ViewContext<Self>) {
-        self.new_tab_picker_open = false;
-        let root = self
-            .active_project_root()
-            .map(|root| self.project_root_of(&root))
-            .or_else(|| self.selected_project_root())
-            .filter(|root| root.is_dir());
-        match root {
-            Some(root) => self.handle_action(&WorkspaceAction::OpenProjectWorkspacePrompt { root }, ctx),
-            None => self.choose_project_folder(super::ProjectFolderIntent::OpenFolder, ctx),
-        }
-        self.prompt_team = true;
-        ctx.notify();
-    }
-
-    /// Open a new top-level workspace tab (the current surface parks) with
-    /// one terminal; with `command`, it runs there once the shell is up.
-    /// `+` → Work item: a new top-level tab holding a fresh work item, the
-    /// same way Terminal and Dragent CLI open theirs. The tab you were in is
-    /// parked as it was: its panes, splits and editor are left alone.
-    pub(crate) fn open_new_work_item_tab(&mut self, ctx: &mut ViewContext<Self>) {
-        self.new_tab_picker_open = false;
-        if self.closing_worktree_tab.is_some() {
-            return;
-        }
-        let project_root = self
-            .active_project_root()
-            .or_else(|| self.selected_project_root())
-            .filter(|root| root.is_dir());
-        let Some(cwd) = self.begin_fresh_surface(ctx) else {
-            return;
-        };
-        let cwd = project_root.clone().unwrap_or(cwd);
-        let new_tab = self.create_tab_with_cwd(
-            ctx,
-            Some(super::view::NEW_WORK_LABEL.to_string()),
-            None,
-            cwd,
-            project_root,
-        );
-        self.active_tab_id = new_tab.id;
-        self.tabs.push(new_tab);
-        self.project_start_visible = false;
-        self.switch_workspace_work_for_tab(self.active_tab_id, ctx);
-        self.open_work_item_tab(super::WorkItemView::Conversation, ctx);
-        self.update_active_pane(ctx);
-        self.refresh_all_tab_titles(ctx);
-        self.sync_window_title(ctx);
-        ctx.update_view(&self.left_panel_view, |lp, lp_ctx| {
-            lp.sidebar_menu_tab_id = None;
-            lp_ctx.notify();
-        });
-        self.sync_left_panel(ctx);
-        self.save_session(ctx);
-        ctx.update_view(&self.shape_composer_editor, |editor, editor_ctx| {
-            editor.request_focus(editor_ctx);
-        });
-        ctx.notify();
-    }
-
-    pub(crate) fn open_new_workspace_tab(
-        &mut self,
-        label: Option<&str>,
-        command: Option<&str>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.open_new_workspace_tab_in(label, command, None, ctx);
-    }
-
-    /// [`Self::open_new_workspace_tab`] in `shell`, or the default shell.
-    pub(crate) fn open_new_workspace_tab_in(
-        &mut self,
-        label: Option<&str>,
-        command: Option<&str>,
-        shell: Option<String>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        self.new_tab_picker_open = false;
-        if self.closing_worktree_tab.is_some() {
-            return;
-        }
-        // Follow the live pane's directory like a fresh pane-tab does,
-        // before the current surface parks.
-        let project_root = self.active_project_root();
-        let Some(cwd) = self.begin_fresh_surface(ctx) else {
-            return;
-        };
-        if let Some(label) = label {
-            // Pane labels and header surface names are stored separately.
-            self.active_workspace_tab_name = label.to_string();
-        }
-        let new_tab =
-            self.create_tab_with_cwd(ctx, label.map(str::to_string), shell, cwd.clone(), project_root);
-        if let (Some(command), WorkspacePane::Terminal(terminal)) = (command, &new_tab.pane) {
-            // Local backend selection (Hosts settings): WSL wraps the shell
-            // command so local agent runs execute in the chosen distro.
-            let remote = crate::remote_fs::resolve(&cwd).is_some();
-            let command = if remote {
-                command.to_string()
-            } else {
-                crate::settings::settings_tasks_hosts::wrap_local_command(command)
-            };
-            ctx.update_view(terminal, |terminal, terminal_ctx| {
-                terminal.submit_shell_command(&command, terminal_ctx)
-            });
-        }
-        self.active_tab_id = new_tab.id;
-        self.tabs.push(new_tab);
-        self.project_start_visible = false;
-        self.switch_workspace_work_for_tab(self.active_tab_id, ctx);
-        self.set_active_terminal_sticky_headers(true, ctx);
-        self.update_active_pane(ctx);
-        self.refresh_all_tab_titles(ctx);
-        self.sync_window_title(ctx);
-        ctx.update_view(&self.left_panel_view, |lp, lp_ctx| {
-            lp.sidebar_menu_tab_id = None;
-            lp_ctx.notify();
-        });
-        self.sync_left_panel(ctx);
-        self.save_session(ctx);
-        ctx.notify();
-    }
-}
-
-#[cfg(test)]
-mod remote_account_launch_tests {
-    use super::prefix_remote_launch_line;
-    use dragent_host::agent_accounts::LaunchEnv;
-
-    #[test]
-    fn system_selection_leaves_the_remote_line_unchanged() {
-        // `System` resolves to an empty env: no prefix.
-        assert_eq!(
-            prefix_remote_launch_line("claude --dangerously-skip-permissions", &LaunchEnv::default()),
-            "claude --dangerously-skip-permissions"
-        );
-        assert_eq!(
-            prefix_remote_launch_line("'/opt/claude beta/bin/claude' --flag", &LaunchEnv::default()),
-            "'/opt/claude beta/bin/claude' --flag"
-        );
-    }
-
-    #[test]
-    fn inherit_selection_prefixes_the_machine_default_env() {
-        // `Inherit` asks the machine for `LaunchEnv` with `Inherit`, which
-        // resolves its own default there; the returned env prefixes the
-        // machine-resolved line (chosen copy included).
-        let env = LaunchEnv {
-            set: vec![("CLAUDE_CONFIG_DIR".into(), "/home/dev/.p/a'b".into())],
-            unset: vec!["ANTHROPIC_API_KEY".into()],
-        };
-        assert_eq!(
-            prefix_remote_launch_line("'/opt/claude' --flag", &env),
-            "env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR='/home/dev/.p/a'\\''b' '/opt/claude' --flag"
-        );
-    }
-
-    #[test]
-    fn profile_selection_prefixes_set_and_unset_together() {
-        let env = LaunchEnv {
-            set: vec![("CODEX_HOME".into(), "/home/dev/.p/codex".into())],
-            unset: vec!["OPENAI_API_KEY".into(), "CODEX_API_KEY".into()],
-        };
-        assert_eq!(
-            prefix_remote_launch_line("npx -y @openai/codex", &env),
-            "env -u OPENAI_API_KEY -u CODEX_API_KEY CODEX_HOME='/home/dev/.p/codex' npx -y @openai/codex"
-        );
-        // Empty env (System) never prefixes, even with replacements.
-        assert_eq!(
-            prefix_remote_launch_line("npx -y @openai/codex", &LaunchEnv::default()),
-            "npx -y @openai/codex"
-        );
+        crate::terminal::launch_timing::mark(timed_pane, "click_handled");
     }
 }

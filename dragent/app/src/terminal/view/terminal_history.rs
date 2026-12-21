@@ -367,7 +367,23 @@ impl TerminalView {
     /// Warp-style command-history popover: a resizable list of recent commands
     /// with relative timestamps, pinned above the input. Oldest at top, newest
     /// at bottom; the selected row (previewed in the input) is highlighted.
+    /// The popover opening upward from the input (its usual place).
     pub(crate) fn render_cmd_history_popover(&self) -> Option<Box<dyn Element>> {
+        self.render_cmd_history_popover_placed(false)
+    }
+
+    /// Height the popover will take, from the same row count that builds it.
+    pub(crate) fn cmd_hist_band_height_px(&self) -> f32 {
+        let rows = self.cmd_hist_visible_count().min(self.cmd_hist_items.len());
+        CMD_HIST_CHROME_PX + rows as f32 * CMD_HIST_ROW_PX
+    }
+
+    /// `below`: the popover hangs under the input instead of over it, so its
+    /// resize grip sits on the bottom edge and dragging down grows it.
+    pub(crate) fn render_cmd_history_popover_placed(
+        &self,
+        below: bool,
+    ) -> Option<Box<dyn Element>> {
         if !self.cmd_hist_open || self.cmd_hist_items.is_empty() {
             return None;
         }
@@ -416,13 +432,17 @@ impl TerminalView {
 
         // ── Header: HISTORY label ─────────────────────────────────────────────
         let header = Container::new(
-            Text::new("HISTORY".to_string(), mono, crate::theme::text_size(12.5))
-                .with_color(theme.sub_text())
-                .with_style(warpui::fonts::Properties {
-                    weight: warpui::fonts::Weight::Bold,
-                    ..Default::default()
-                })
-                .finish(),
+            Text::new(
+                "HISTORY".to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.sub_text())
+            .with_style(warpui::fonts::Properties {
+                weight: warpui::fonts::Weight::Bold,
+                ..Default::default()
+            })
+            .finish(),
         )
         .with_padding_left(14.0)
         .with_padding_right(14.0)
@@ -459,7 +479,7 @@ impl TerminalView {
                     // Single-line + ellipsis: long commands otherwise soft-wrap
                     // (Text::new defaults to wrapping) and the taller rows overlap
                     // each other and the input bar below.
-                    Text::new(cmd.clone(), mono, crate::theme::text_size(12.5))
+                    Text::new(cmd.clone(), mono, crate::theme::type_scale::body())
                         .with_color(fg)
                         .with_style(warpui::fonts::Properties {
                             weight: warpui::fonts::Weight::Bold,
@@ -470,13 +490,17 @@ impl TerminalView {
                         .finish(),
                 )))
                 .with_child(
-                    Text::new(ago, mono, crate::theme::text_size(11.0))
-                        .with_color(theme.sub_text())
-                        .with_style(warpui::fonts::Properties {
-                            weight: warpui::fonts::Weight::Bold,
-                            ..Default::default()
-                        })
-                        .finish(),
+                    Text::new(
+                        ago,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.sub_text())
+                    .with_style(warpui::fonts::Properties {
+                        weight: warpui::fonts::Weight::Bold,
+                        ..Default::default()
+                    })
+                    .finish(),
                 )
                 .finish();
             let mut row = Container::new(row_inner)
@@ -510,9 +534,13 @@ impl TerminalView {
         // ── Footer hint ───────────────────────────────────────────────────────
         let footer_pill = |label: &str| -> Box<dyn Element> {
             Container::new(
-                Text::new(label.to_string(), mono, crate::theme::text_size(10.0))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    label.to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::caption(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_left(5.0)
             .with_padding_right(5.0)
@@ -531,8 +559,8 @@ impl TerminalView {
                 .with_child(
                     Text::new(
                         "to navigate".to_string(),
-                        mono,
-                        crate::theme::text_size(10.5),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::caption(),
                     )
                     .with_color(theme.disabled_text())
                     .finish(),
@@ -546,8 +574,8 @@ impl TerminalView {
                 .with_child(
                     Text::new(
                         "to dismiss".to_string(),
-                        mono,
-                        crate::theme::text_size(10.5),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::caption(),
                     )
                     .with_color(theme.disabled_text())
                     .finish(),
@@ -575,12 +603,21 @@ impl TerminalView {
         // desired size (how many rows to show), never a hard box.
         let inner = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_main_axis_size(MainAxisSize::Min)
-            .with_child(grip)
-            .with_child(header)
-            .with_child(list)
-            .with_child(footer)
-            .finish();
+            .with_main_axis_size(MainAxisSize::Min);
+        let inner = if below {
+            inner
+                .with_child(header)
+                .with_child(list)
+                .with_child(footer)
+                .with_child(grip)
+        } else {
+            inner
+                .with_child(grip)
+                .with_child(header)
+                .with_child(list)
+                .with_child(footer)
+        }
+        .finish();
 
         // Full-width band flush to both edges — no rounding, no side margins.
         // Top + bottom hairlines separate it from the output above and the input
@@ -611,7 +648,7 @@ impl TerminalView {
         // vivid than the surface around it. Same colour, so the two match; on a
         // solid theme it is opaque and simply is the pane colour.
         let tinted = Container::new(bordered)
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish();
         // Under a background-image theme the band shows the REAL backdrop rather
         // than a flat fill: an opaque base (so scrolling output beneath is fully
@@ -664,7 +701,9 @@ impl TerminalView {
         Some(Box::new(warpui_core::elements::DragResizeElement::new(
             self.cmd_hist_drag.clone(),
             band,
-            |dy, event_ctx, _app| {
+            move |dy, event_ctx, _app| {
+                // Below the input the free edge is the bottom: down grows it.
+                let dy = if below { -dy } else { dy };
                 event_ctx.dispatch_typed_action(TerminalAction::CmdHistResizeBy { dy });
             },
             None,
@@ -737,6 +776,79 @@ impl TerminalView {
         ctx.notify();
     }
 
+    /// Quick commands visible in this pane: global everywhere, project-scoped
+    /// only inside that project; agent prompts only on agent panes.
+    fn quick_workflow_matches(
+        &self,
+        ctx: &mut ViewContext<Self>,
+    ) -> Vec<crate::console::workflows::WorkflowMatch> {
+        use crate::settings::quick_commands::{
+            QuickCommandAction as QuickKind, QUICK_AGENT_PREFIX, QUICK_TERMINAL_PREFIX,
+        };
+        let cwd = self.cwd(ctx);
+        let agent_capable = self.tab_session_kind == TabSessionKind::Agent
+            || self.agent_id.is_some()
+            || (self.input_config.is_locked
+                && self.input_config.input_type == DetectedInputType::Agent);
+        let query = self.workflow_search.query.trim().to_lowercase();
+        let settings = crate::settings::AppSettings::global();
+        settings
+            .quick_commands
+            .iter()
+            .filter(|cmd| cmd.is_valid() && cmd.applies_to(Some(cwd.as_path())))
+            .filter(|cmd| cmd.action != QuickKind::AgentPrompt || agent_capable)
+            .filter(|cmd| {
+                query.is_empty()
+                    || cmd.label.to_lowercase().contains(&query)
+                    || cmd.command.to_lowercase().contains(&query)
+            })
+            .map(|cmd| {
+                let (prefix, what) = match cmd.action {
+                    QuickKind::TerminalCommand => (QUICK_TERMINAL_PREFIX, "Quick command"),
+                    QuickKind::AgentPrompt => (QUICK_AGENT_PREFIX, "Quick prompt"),
+                };
+                crate::console::workflows::WorkflowMatch {
+                    workflow: Workflow {
+                        name: cmd.label.clone(),
+                        description: format!("{what} · {}", cmd.command),
+                        command: format!("{prefix}{}", cmd.id),
+                        arguments: vec![],
+                    },
+                    score: 300.0,
+                }
+            })
+            .collect()
+    }
+
+    fn refresh_workflow_search(&mut self, ctx: &mut ViewContext<Self>) {
+        let extra = self.quick_workflow_matches(ctx);
+        self.workflow_search
+            .refresh_with(&self.workflow_store, extra);
+    }
+
+    /// Run a quick command chosen in the palette: terminal commands submit
+    /// into this pane; agent prompts go to this pane's agent (the builtin
+    /// agent's query path, or typed into an external agent's TUI).
+    fn run_quick_command(&mut self, id: &str, ctx: &mut ViewContext<Self>) {
+        let Some(cmd) = crate::settings::AppSettings::global()
+            .quick_commands
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+        else {
+            ctx.notify();
+            return;
+        };
+        use crate::settings::quick_commands::QuickCommandAction as QuickKind;
+        match cmd.action {
+            QuickKind::TerminalCommand => self.submit_shell_command(&cmd.command, ctx),
+            QuickKind::AgentPrompt if self.is_builtin_agent_tab() => {
+                self.submit_agent_query(cmd.command.clone(), ctx)
+            }
+            QuickKind::AgentPrompt => self.submit_shell_command(&cmd.command, ctx),
+        }
+    }
+
     pub(crate) fn open_workflow_search(&mut self, ctx: &mut ViewContext<Self>) {
         let buffer = self
             .command_editor
@@ -745,7 +857,7 @@ impl TerminalView {
         self.workflow_search.saved_buffer = buffer;
         self.workflow_search.query.clear();
         self.workflow_search.selected = 0;
-        self.workflow_search.refresh(&self.workflow_store);
+        self.refresh_workflow_search(ctx);
         self.close_history_search(ctx, false);
         ctx.update_model(&self.path_picker, |m, model_ctx| m.close(model_ctx));
         ctx.update_view(&self.command_editor, |editor, ectx| {
@@ -798,6 +910,20 @@ impl TerminalView {
         if workflow.command == "__dragent_toggle_perf_overlay__" {
             crate::perf_overlay::toggle();
             ctx.notify();
+            return;
+        }
+        // Quick commands run immediately instead of inserting into the editor.
+        if let Some(id) = workflow
+            .command
+            .strip_prefix(crate::settings::quick_commands::QUICK_TERMINAL_PREFIX)
+            .or_else(|| {
+                workflow
+                    .command
+                    .strip_prefix(crate::settings::quick_commands::QUICK_AGENT_PREFIX)
+            })
+        {
+            let id = id.to_string();
+            self.run_quick_command(&id, ctx);
             return;
         }
         self.start_workflow_session(workflow, ctx);
@@ -859,7 +985,9 @@ impl TerminalView {
 
     /// Apply persisted editor settings (e.g. after changing them in Settings).
     pub fn sync_editor_settings(&mut self, ctx: &mut ViewContext<Self>) {
-        let settings = EditorSettings::load();
+        // The in-memory snapshot (`save()` refreshes it): one file read per
+        // terminal on the UI thread would stall when many panes sync.
+        let settings = (*EditorSettings::global()).clone();
         let vim_enabled = settings.vim_mode_enabled;
         let vim_changed = self.editor_settings.vim_mode_enabled != vim_enabled;
         // The code font role already draws the new family and weight; the
@@ -869,7 +997,29 @@ impl TerminalView {
             || self.editor_settings.editor.font_weight != settings.editor.font_weight
             || self.editor_settings.terminal.font_size != settings.terminal.font_size
             || self.editor_settings.terminal.line_height_pct != settings.terminal.line_height_pct;
+        let input_position_changed =
+            self.editor_settings.terminal.input_position != settings.terminal.input_position;
+        // Spacing is part of the indexed document geometry (padding inside
+        // each block), so the height index has to be rebuilt for the new
+        // padding to take effect. The block divider is paint-only — it
+        // draws inside the existing padding — so it needs no rebuild; the
+        // `ctx.notify()` below repaints with it.
+        let block_spacing_changed =
+            self.editor_settings.terminal.block_spacing != settings.terminal.block_spacing;
         self.editor_settings = settings;
+        if block_spacing_changed {
+            self.rebuild_height_index_preserving_scroll(ctx);
+        }
+        if input_position_changed {
+            // The column order / output sizing changes with the mode;
+            // re-measure the pane and input group so start-at-top starts
+            // from current heights, and drop pin-to-top's sticky header.
+            if self.input_position_is_pinned_to_top() {
+                self.sticky_header = None;
+                self.sticky_push_offset = 0.0;
+            }
+            self.schedule_viewport_geometry_sync(ctx);
+        }
         if vim_changed {
             ctx.update_view(&self.command_editor, |editor, ectx| {
                 editor.set_vim_enabled(vim_enabled, ectx);
@@ -879,10 +1029,7 @@ impl TerminalView {
             // Publish new metrics for every render path, recompute cell
             // geometry, and force the next layout pass to re-derive
             // cols/rows and resize the PTY.
-            crate::theme::set_terminal_typography(
-                self.editor_settings.terminal.clamped_font_size(),
-                self.editor_settings.terminal.line_height_ratio(),
-            );
+            crate::theme::set_typography(self.editor_settings.text_sizes());
             self.cell_metrics = compute_cell_metrics(ctx, self.mono_family);
             log::info!(
                 "[settings] typography applied — size {} ratio {} → cell {:.3}x{:.3}",
@@ -894,21 +1041,14 @@ impl TerminalView {
             self.last_dims = None;
             self.rebuild_height_index_preserving_scroll(ctx);
 
-            // Content-plane editors follow the typography too: command input,
-            // agent prompt input, and the feedback field.
+            // The command line follows the terminal size. The prompt boxes
+            // (agent prompt, feedback, answers) follow the prompt size on
+            // their own.
             let family = self.mono_family;
             let size = crate::theme::scaled_mono(crate::theme::INPUT_FONT_SIZE);
-            for editor in [
-                &self.command_editor,
-                &self.rich_input_editor,
-                &self.feedback_editor,
-                &self.question_editor,
-            ] {
-                ctx.update_view(editor, |e, ectx| {
-                    e.set_font(family, size, ectx);
-                    e.set_menu_font(family, ectx);
-                });
-            }
+            ctx.update_view(&self.command_editor, |e, ectx| {
+                e.set_font(family, size, ectx);
+            });
         }
         ctx.notify();
     }
@@ -919,7 +1059,7 @@ impl TerminalView {
         }
         self.workflow_search.query.push_str(ch);
         self.workflow_search.selected = 0;
-        self.workflow_search.refresh(&self.workflow_store);
+        self.refresh_workflow_search(ctx);
         ctx.update_view(&self.command_editor, |editor, ectx| {
             editor.set_text(&self.workflow_search.query, ectx);
             editor.set_ghost_suffix(None, ectx);
@@ -937,7 +1077,7 @@ impl TerminalView {
         }
         self.workflow_search.query.pop();
         self.workflow_search.selected = 0;
-        self.workflow_search.refresh(&self.workflow_store);
+        self.refresh_workflow_search(ctx);
         ctx.update_view(&self.command_editor, |editor, ectx| {
             editor.set_text(&self.workflow_search.query, ectx);
             editor.set_ghost_suffix(None, ectx);

@@ -31,6 +31,11 @@ pub struct InitRecord {
     pub output_tail: String,
     pub missing_env: Vec<String>,
     pub copied: Vec<String>,
+    /// `config::config_hash` of the config that ran, when the caller
+    /// computed one: lets the UI tell "set up for this exact script"
+    /// from "set up for an earlier version of it".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_hash: Option<String>,
 }
 
 /// One running (or recently stopped) launched profile.
@@ -361,6 +366,7 @@ mod tests {
             output_tail: String::new(),
             missing_env: Vec::new(),
             copied: vec![".env".into()],
+            config_hash: Some("sha256:abc".into()),
         };
         record_init(&state, &record).unwrap();
         let loaded = load_init(&state, Path::new("/repo")).unwrap();

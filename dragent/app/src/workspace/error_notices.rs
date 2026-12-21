@@ -26,11 +26,14 @@ const USER_FACING_TITLES: &[&str] = &[
     "Input failed",
     "Attachment failed",
     "Agent request failed",
+    // Project scripts / setup
+    "Couldn't run script",
     // Explanations
-    "Agent account",
+    "Provider accounts",
     "Your other agents",
     "Pull requests",
     "Review setup",
+    "Split pane",
 ];
 
 impl WorkspaceView {

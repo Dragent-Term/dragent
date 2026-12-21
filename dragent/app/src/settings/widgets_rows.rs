@@ -27,18 +27,19 @@ pub fn info_row(theme: &Theme, ui_font: FamilyId, label: &str, value: &str) -> B
         Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    Text::new(label.to_string(), ui_font, crate::theme::text_size(13.0))
+                    Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
                 .finish(),
             )
             .with_child(
-                Text::new(value.to_string(), ui_font, crate::theme::text_size(13.0))
+                Text::new(value.to_string(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -67,7 +68,7 @@ pub fn key_chip(theme: &Theme, ui_font: FamilyId, key: &str) -> Box<dyn Element>
     let min_w = if is_wide { 0.0 } else { 22.0 };
 
     let text = Container::new(
-        Text::new(key.to_string(), ui_font, crate::theme::text_size(11.0))
+        Text::new(key.to_string(), ui_font, crate::theme::type_scale::small())
             .with_color(theme.accent)
             .finish(),
     )
@@ -115,13 +116,13 @@ pub fn disabled_choice_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(label.to_string(), ui_font, crate::theme::text_size(13.0))
+            Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
                 .with_color(theme.disabled_text())
                 .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(hint.to_string(), ui_font, crate::theme::text_size(11.0))
+                Text::new(hint.to_string(), ui_font, crate::theme::type_scale::small())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -134,6 +135,7 @@ pub fn disabled_choice_row(
         Flex::row()
             .with_main_axis_size(MainAxisSize::Max)
             .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+            .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(Shrinkable::new(1.0, label_col).finish())
             .with_child(radio)
@@ -181,7 +183,7 @@ pub fn setting_group(
         .with_spacing(8.0)
         .with_child(
             Container::new(
-                Text::new(title.to_string(), ui_font, crate::theme::text_size(13.0))
+                Text::new(title.to_string(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .finish(),
             )
@@ -218,24 +220,32 @@ pub fn repo_index_row(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_main_axis_size(MainAxisSize::Min)
         .with_child(
-            Text::new(name.to_string(), ui_font, crate::theme::text_size(14.0))
+            Text::new(name.to_string(), ui_font, crate::theme::type_scale::large())
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(detail.to_string(), ui_font, crate::theme::text_size(12.0))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    detail.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_top(3.0)
             .finish(),
         )
         .with_child(
             Container::new(
-                Text::new(format!("{file_count} files · {hash_short}"), ui_font, crate::theme::text_size(11.0))
-                    .with_color(theme.disabled_text())
-                    .finish(),
+                Text::new(
+                    format!("{file_count} files · {hash_short}"),
+                    ui_font,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.disabled_text())
+                .finish(),
             )
             .with_padding_top(3.0)
             .finish(),
@@ -245,6 +255,7 @@ pub fn repo_index_row(
     let card_content = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(
             Flex::row()
@@ -272,8 +283,8 @@ pub fn repo_index_row(
         .finish();
 
     Container::new(card_content)
-        .with_padding_left(14.0)
-        .with_padding_right(14.0)
+        .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+        .with_padding_right(crate::settings::widgets::ROW_INSET_X)
         .with_padding_top(12.0)
         .with_padding_bottom(12.0)
         .finish()
@@ -289,7 +300,17 @@ pub fn toggle_row(
     enabled: bool,
     action: SettingsAction,
 ) -> Box<dyn Element> {
-    toggle_row_with_icon(theme, ui_font, view_id, hover, None, label, description, enabled, action)
+    toggle_row_with_icon(
+        theme,
+        ui_font,
+        view_id,
+        hover,
+        None,
+        label,
+        description,
+        enabled,
+        action,
+    )
 }
 
 /// A [`toggle_row`] whose label has an icon beside it (an agent's, say).
@@ -317,9 +338,13 @@ pub fn toggle_row_with_icon(
                 ColorU::new(0, 0, 0, 0)
             };
 
-            let title = Text::new(label_owned.clone(), ui_font, crate::theme::text_size(14.0))
-                .with_color(theme.main_text())
-                .finish();
+            let title = Text::new(
+                label_owned.clone(),
+                ui_font,
+                crate::theme::type_scale::large(),
+            )
+            .with_color(theme.main_text())
+            .finish();
             let title = match icon {
                 Some(icon) => Flex::row()
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -336,7 +361,7 @@ pub fn toggle_row_with_icon(
             if let Some(desc) = &desc_owned {
                 label_col = label_col.with_child(
                     Container::new(
-                        Text::new(desc.clone(), ui_font, crate::theme::text_size(12.0))
+                        Text::new(desc.clone(), ui_font, crate::theme::type_scale::body())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -349,8 +374,8 @@ pub fn toggle_row_with_icon(
             let toggle = Switch::new(
                 switch_state,
                 warpui_core::ui_components::components::UiComponentStyles {
-                    background: Some(Fill::Solid(theme.surface_3())),
-                    foreground: Some(Fill::Solid(theme.foreground)),
+                    background: Some(Fill::Solid(theme.switch_track_off())),
+                    foreground: Some(Fill::Solid(theme.control_knob())),
                     ..Default::default()
                 },
                 None,
@@ -374,13 +399,14 @@ pub fn toggle_row_with_icon(
                 Flex::row()
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                    .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_child(Shrinkable::new(1.0, label_col.finish()).finish())
                     .with_child(toggle)
                     .finish(),
             )
-            .with_padding_left(8.0)
-            .with_padding_right(8.0)
+            .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+            .with_padding_right(crate::settings::widgets::ROW_INSET_X)
             .with_padding_top(12.0)
             .with_padding_bottom(12.0)
             .with_background_color(bg)
@@ -438,17 +464,22 @@ pub fn choice_row(
             let row = Flex::row()
                 .with_main_axis_size(MainAxisSize::Max)
                 .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
-                            .with_color(if selected {
-                                theme.main_text()
-                            } else {
-                                theme.sub_text()
-                            })
-                            .finish(),
+                        Text::new(
+                            label_owned.clone(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(if selected {
+                            theme.main_text()
+                        } else {
+                            theme.sub_text()
+                        })
+                        .finish(),
                     )
                     .finish(),
                 )
@@ -482,7 +513,7 @@ pub fn theme_preview_card(
     thumb: Option<AssetSource>,
 ) -> Box<dyn Element> {
     let font = ui_font;
-    let sz = crate::theme::text_size(11.5);
+    let sz = crate::theme::type_scale::small();
     let fg = option_theme.foreground;
     let dir_c = option_theme.ansi_blue();
     let exec_c = option_theme.ui_red();
@@ -620,13 +651,17 @@ pub fn theme_row(
                 thumb.clone(),
             );
             let name = Container::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
-                    .with_color(if selected {
-                        chrome_theme.accent
-                    } else {
-                        chrome_theme.main_text()
-                    })
-                    .finish(),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(if selected {
+                    chrome_theme.accent
+                } else {
+                    chrome_theme.main_text()
+                })
+                .finish(),
             )
             .with_padding_left(2.0)
             .finish();
@@ -647,9 +682,13 @@ pub fn theme_row(
 
 pub fn group_label(theme: &Theme, ui_font: FamilyId, text: &str) -> Box<dyn Element> {
     Container::new(
-        Text::new(text.to_uppercase(), ui_font, crate::theme::text_size(10.5))
-            .with_color(theme.disabled_text())
-            .finish(),
+        Text::new(
+            text.to_uppercase(),
+            ui_font,
+            crate::theme::type_scale::caption(),
+        )
+        .with_color(theme.disabled_text())
+        .finish(),
     )
     .with_padding_top(20.0)
     .with_padding_bottom(8.0)
@@ -702,7 +741,9 @@ pub fn row_field(
 /// A control that fills its width (a field with a button beside it) at the
 /// width of a [`row_field`].
 pub fn row_control(control: Box<dyn Element>) -> Box<dyn Element> {
-    ConstrainedBox::new(control).with_width(ROW_FIELD_WIDTH).finish()
+    ConstrainedBox::new(control)
+        .with_width(ROW_FIELD_WIDTH)
+        .finish()
 }
 
 /// The control is laid out with unbounded width, so one that fills its width
@@ -728,9 +769,13 @@ pub fn setting_row_with_icon(
     desc: Option<&str>,
     action_child: Box<dyn Element>,
 ) -> Box<dyn Element> {
-    let title = Text::new(label.to_string(), ui_font, crate::theme::text_size(13.5))
-        .with_color(theme.main_text())
-        .finish();
+    let title = Text::new(
+        label.to_string(),
+        ui_font,
+        crate::theme::type_scale::large(),
+    )
+    .with_color(theme.main_text())
+    .finish();
     let title = match icon {
         Some(icon) => Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -747,7 +792,7 @@ pub fn setting_row_with_icon(
     if let Some(d) = desc {
         label_col = label_col.with_child(
             Container::new(
-                Text::new(d.to_string(), ui_font, crate::theme::text_size(12.0))
+                Text::new(d.to_string(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.sub_text())
                     .finish(),
             )
@@ -761,17 +806,16 @@ pub fn setting_row_with_icon(
                 .with_main_axis_size(MainAxisSize::Max)
                 .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(16.0)
+                .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                 .with_run_spacing(12.0)
                 .with_child(WrapFill::new(200.0, label_col.finish()).finish())
                 .with_child(action_child)
                 .finish(),
         )
-        .with_max_width(960.0)
         .finish(),
     )
-    .with_padding_left(16.0)
-    .with_padding_right(16.0)
+    .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+    .with_padding_right(crate::settings::widgets::ROW_INSET_X)
     .with_padding_top(13.0)
     .with_padding_bottom(13.0)
     .finish()

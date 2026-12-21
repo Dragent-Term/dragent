@@ -23,6 +23,32 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// The environment every script step sees (on top of the inherited
+/// environment; a step's own `env` applies first, these win): where
+/// the main checkout and this worktree are, so scripts can copy
+/// untracked files in and tell workspaces apart.
+fn runtime_env(worktree: &Path, root_override: Option<&Path>) -> BTreeMap<String, String> {
+    let root = root_override
+        .map(Path::to_path_buf)
+        .or_else(|| crate::paths::main_checkout_of(worktree))
+        .unwrap_or_else(|| worktree.to_path_buf());
+    let name = worktree
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    BTreeMap::from([
+        (
+            "DRAGENT_ROOT_PATH".to_string(),
+            root.to_string_lossy().into_owned(),
+        ),
+        (
+            "DRAGENT_WORKSPACE_PATH".to_string(),
+            worktree.to_string_lossy().into_owned(),
+        ),
+        ("DRAGENT_WORKSPACE_NAME".to_string(), name),
+    ])
+}
+
 /// What `setup check` shows: the plan for this platform.
 #[derive(Clone, Debug)]
 pub struct CheckPlan {
@@ -89,6 +115,28 @@ pub fn run_init(
     worktree: &Path,
     main_checkout: Option<&Path>,
     state_dir: Option<&Path>,
+    config_hash: Option<&str>,
+) -> InitOutcome {
+    run_init_at(
+        config,
+        worktree,
+        main_checkout,
+        state_dir,
+        config_hash,
+        None,
+    )
+}
+
+/// [`run_init`] with an explicit `DRAGENT_ROOT_PATH`: a multi-repo task
+/// folder's anchor setup runs with cwd in the task folder but reports
+/// the anchor as its root.
+pub fn run_init_at(
+    config: &WorkspaceConfig,
+    worktree: &Path,
+    main_checkout: Option<&Path>,
+    state_dir: Option<&Path>,
+    config_hash: Option<&str>,
+    root_path: Option<&Path>,
 ) -> InitOutcome {
     let missing = missing_env(&config.env_required);
     if !missing.is_empty() {
@@ -115,6 +163,7 @@ pub fn run_init(
                     output_tail: format!("missing required environment: {}", missing.join(", ")),
                     missing_env: missing,
                     copied: Vec::new(),
+                    config_hash: config_hash.map(str::to_string),
                 },
             );
         }
@@ -131,7 +180,7 @@ pub fn run_init(
         })
         .map(|result| result.to.clone())
         .collect();
-    let steps = run_steps(&config.init, worktree, &BTreeMap::new());
+    let steps = run_steps(&config.init, worktree, &runtime_env(worktree, root_path));
     let ok = steps.iter().all(|step| step.ok);
     let (failed_step, failed_description, exit_code, timed_out, output_tail) = steps
         .iter()
@@ -163,6 +212,7 @@ pub fn run_init(
                 output_tail: output_tail.clone(),
                 missing_env: Vec::new(),
                 copied: copied.clone(),
+                config_hash: config_hash.map(str::to_string),
             },
         );
     }
@@ -201,7 +251,7 @@ pub fn launch_profile(
     }
     // Setup steps (all but the last) run to completion first.
     let (setup, last) = profile.steps.split_at(profile.steps.len() - 1);
-    let setup_results = run_steps(setup, worktree, &BTreeMap::new());
+    let setup_results = run_steps(setup, worktree, &runtime_env(worktree, None));
     if let Some(failed) = setup_results.iter().find(|step| !step.ok) {
         return Err(format!(
             "launch setup step {} failed ({}): {}",
@@ -241,6 +291,9 @@ pub fn launch_profile(
         for (key, value) in env {
             command.env(key, value);
         }
+    }
+    for (key, value) in runtime_env(worktree, None) {
+        command.env(key, value);
     }
     #[cfg(unix)]
     {
@@ -384,6 +437,16 @@ pub struct StopOutcome {
 
 /// Run `cleanup` steps after stopping this worktree's launches.
 pub fn run_cleanup(config: &WorkspaceConfig, worktree: &Path, state_dir: &Path) -> CleanupOutcome {
+    run_cleanup_at(config, worktree, state_dir, None)
+}
+
+/// [`run_cleanup`] with an explicit `DRAGENT_ROOT_PATH` (see [`run_init_at`]).
+pub fn run_cleanup_at(
+    config: &WorkspaceConfig,
+    worktree: &Path,
+    state_dir: &Path,
+    root_path: Option<&Path>,
+) -> CleanupOutcome {
     let launches = registry::list_launches(state_dir, Some(worktree));
     let mut stopped = Vec::new();
     for record in &launches {
@@ -394,13 +457,93 @@ pub fn run_cleanup(config: &WorkspaceConfig, worktree: &Path, state_dir: &Path) 
         }
         let _ = registry::remove_launch(state_dir, &record.worktree, &record.profile);
     }
-    let steps = run_steps(&config.cleanup, worktree, &BTreeMap::new());
+    let steps = run_steps(&config.cleanup, worktree, &runtime_env(worktree, root_path));
     let ok = steps.iter().all(|step| step.ok);
     CleanupOutcome { ok, stopped, steps }
+}
+
+/// Run one named action's shell command to completion (the
+/// `wait_for_create` sequencing path: the creation task awaits this
+/// before the first agent starts, exactly like a waited setup). The
+/// interactive run goes through a visible terminal instead; this is
+/// the headless equivalent with the same `DRAGENT_*` environment.
+pub fn run_project_action(
+    action: &crate::config::ProjectAction,
+    worktree: &Path,
+    root_path: Option<&Path>,
+) -> Vec<StepResult> {
+    let step = crate::config::Step {
+        run: None,
+        shell: Some(action.command.clone()),
+        cwd: None,
+        platforms: None,
+        timeout_secs: None,
+        env: None,
+    };
+    run_steps(&[step], worktree, &runtime_env(worktree, root_path))
+}
+
+/// Run the `refresh` steps (branch/commit changed) in order. The
+/// caller owns the trust gate and the once-per-commit dedupe; this
+/// only executes. Returns the per-step results.
+pub fn run_refresh_steps(
+    config: &WorkspaceConfig,
+    worktree: &Path,
+    root_path: Option<&Path>,
+) -> Vec<StepResult> {
+    run_steps(&config.refresh, worktree, &runtime_env(worktree, root_path))
 }
 
 pub struct CleanupOutcome {
     pub ok: bool,
     pub stopped: Vec<String>,
     pub steps: Vec<StepResult>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Step, WorkspaceConfig};
+
+    #[test]
+    fn root_path_override_is_what_steps_see() {
+        let dir = tempfile::tempdir().unwrap();
+        let anchor = dir.path().join("anchor");
+        std::fs::create_dir_all(&anchor).unwrap();
+        let config = WorkspaceConfig {
+            version: crate::config::VERSION,
+            init: vec![Step {
+                run: None,
+                shell: Some("printf %s \"$DRAGENT_ROOT_PATH\" > root.txt".into()),
+                cwd: None,
+                platforms: None,
+                timeout_secs: None,
+                env: None,
+            }],
+            launch: Default::default(),
+            cleanup: Vec::new(),
+            setup_policy: None,
+            env_required: Vec::new(),
+            copy: Vec::new(),
+            wait_for_setup: false,
+            refresh: Vec::new(),
+            default_tabs: Vec::new(),
+            environment_recipes: Vec::new(),
+            default_environment_recipe: None,
+            actions: Vec::new(),
+        };
+        let outcome = run_init_at(
+            &config,
+            dir.path(),
+            Some(&anchor),
+            None,
+            None,
+            Some(&anchor),
+        );
+        assert!(outcome.ok, "init steps failed");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("root.txt")).unwrap(),
+            anchor.to_string_lossy()
+        );
+    }
 }

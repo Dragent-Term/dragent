@@ -27,6 +27,9 @@ pub enum ShellKind {
     Fish,
     PowerShell,
     Nu,
+    /// Windows `cmd.exe`: recognized so generated scripts use cmd syntax,
+    /// but it has no shell-integration hooks (like `Other`).
+    Cmd,
     /// POSIX sh or anything we don't recognize: no hooks available.
     Other,
 }
@@ -34,9 +37,12 @@ pub enum ShellKind {
 impl ShellKind {
     /// Detect from a shell program path (e.g. `$SHELL`).
     pub fn from_program(program: &str) -> Self {
-        let name = std::path::Path::new(program)
-            .file_name()
-            .and_then(|n| n.to_str())
+        // Split on both separators: a remote Windows machine's shell
+        // path (`C:\...\cmd.exe`) is detected on this (possibly Unix)
+        // host too, where `Path::file_name` would not split `\`.
+        let name = program
+            .rsplit(['/', '\\'])
+            .next()
             .unwrap_or(program)
             .to_ascii_lowercase();
         // Strip a Windows ".exe" so "bash.exe"/"zsh.exe"/"pwsh.exe" are recognized
@@ -48,8 +54,18 @@ impl ShellKind {
             "fish" => Self::Fish,
             "pwsh" | "powershell" => Self::PowerShell,
             "nu" => Self::Nu,
+            "cmd" => Self::Cmd,
             _ => Self::Other,
         }
+    }
+
+    /// Whether shells of this kind report command lifecycle hooks.
+    /// `cmd.exe` is recognized for script syntax but, like an
+    /// unrecognized shell, has no hooks: integration-gated behaviour
+    /// (bootstrap scripts, setup delivery, integrated-shell checks)
+    /// treats it exactly like `Other`.
+    pub const fn has_hooks(self) -> bool {
+        !matches!(self, ShellKind::Other | ShellKind::Cmd)
     }
 }
 
@@ -450,7 +466,7 @@ pub fn bootstrap_script(kind: ShellKind) -> Option<&'static str> {
         ShellKind::Fish => Some(FISH_BOOTSTRAP),
         ShellKind::PowerShell => Some(POWERSHELL_BOOTSTRAP),
         ShellKind::Nu => Some(NUSHELL_BOOTSTRAP),
-        ShellKind::Other => None,
+        ShellKind::Cmd | ShellKind::Other => None,
     }
 }
 
@@ -465,7 +481,7 @@ pub fn install_bootstrap(kind: ShellKind) -> anyhow::Result<Option<PathBuf>> {
         ShellKind::Fish => "fish",
         ShellKind::PowerShell => "ps1",
         ShellKind::Nu => "nu",
-        ShellKind::Other => unreachable!(),
+        ShellKind::Cmd | ShellKind::Other => unreachable!(),
     };
     // Named by content and never rewritten: other shells may be reading it
     // while a new terminal starts. Rewriting a shared file in place fails on
@@ -526,7 +542,7 @@ pub fn source_command(kind: ShellKind, path: &std::path::Path) -> String {
         }
         // No leading-space convention in nushell; plain source is correct.
         ShellKind::Nu => format!("source '{}'", posix_path(path)),
-        ShellKind::Other => unreachable!(),
+        ShellKind::Cmd | ShellKind::Other => unreachable!(),
     }
 }
 
@@ -567,7 +583,7 @@ pub fn deliver_setup(kind: ShellKind, setup: &str) -> Option<SetupDelivery> {
         }
         // `source` takes no variable here, so there is no short line to type.
         ShellKind::Nu => SetupDelivery::Arguments(vec!["--execute".into(), setup.into()]),
-        ShellKind::Other => return None,
+        ShellKind::Cmd | ShellKind::Other => return None,
     })
 }
 
@@ -652,6 +668,16 @@ mod tests {
         assert_eq!(ShellKind::from_program("/bin/sh"), ShellKind::Other);
         // Windows: bash.exe must be recognized so shell-integration hooks install.
         assert_eq!(ShellKind::from_program("bash.exe"), ShellKind::Bash);
+        // cmd.exe is recognized (for script syntax) but stays hook-less.
+        assert_eq!(ShellKind::from_program("cmd.exe"), ShellKind::Cmd);
+        assert_eq!(
+            ShellKind::from_program(r"C:\Windows\System32\cmd.exe"),
+            ShellKind::Cmd
+        );
+        assert_eq!(ShellKind::from_program("CMD.EXE"), ShellKind::Cmd);
+        assert!(!ShellKind::Cmd.has_hooks());
+        assert!(!ShellKind::Other.has_hooks());
+        assert!(ShellKind::Bash.has_hooks());
     }
 
     #[test]
@@ -670,6 +696,7 @@ mod tests {
             assert!(script.contains("clear"), "missing clear in {kind:?}");
         }
         assert!(bootstrap_script(ShellKind::Other).is_none());
+        assert!(bootstrap_script(ShellKind::Cmd).is_none());
     }
 
     #[test]
@@ -734,6 +761,7 @@ mod tests {
             ));
         }
         assert_eq!(deliver_setup(ShellKind::Other, "x"), None);
+        assert_eq!(deliver_setup(ShellKind::Cmd, "x"), None);
     }
 
     #[test]

@@ -90,6 +90,17 @@ impl<T: View> ViewHandle<T> {
         app.update_view(self, update)
     }
 
+    /// Updates the view, or reports why it could not be checked out (its
+    /// window closed, or it is already being updated) instead of panicking.
+    /// Only the checkout is fallible; `update` itself may still panic.
+    pub fn try_update<A, F, S>(&self, app: &mut A, update: F) -> Result<S, ViewUpdateError>
+    where
+        A: UpdateView,
+        F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
+    {
+        app.try_update_view(self, update)
+    }
+
     pub fn is_focused(&self, app: &AppContext) -> bool {
         app.focused_view_id(self.window_id(app)) == Some(self.view_id)
     }
@@ -315,4 +326,40 @@ pub trait UpdateView: ReadView {
     where
         T: View,
         F: FnOnce(&mut T, &mut ViewContext<T>) -> S;
+
+    /// Like [`UpdateView::update_view`], but reports a closed window or a
+    /// nested update of the same view instead of panicking.
+    fn try_update_view<T, F, S>(
+        &mut self,
+        handle: &ViewHandle<T>,
+        update: F,
+    ) -> Result<S, ViewUpdateError>
+    where
+        T: View,
+        F: FnOnce(&mut T, &mut ViewContext<T>) -> S;
 }
+
+/// Why a view could not be checked out for an update.
+///
+/// [`UpdateView::update_view`] panics in both cases; [`ViewHandle::try_update`]
+/// reports them, so work that outlives its window (a spawned task resolving
+/// after the window closed) can be dropped quietly.
+/// Ported from upstream WarpUI (MIT, see crates/LICENSE-WARPUI).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewUpdateError {
+    /// The view's window has been closed, so the view is no longer registered.
+    WindowClosed,
+    /// The view is already checked out by an update further up the stack.
+    CircularUpdate,
+}
+
+impl std::fmt::Display for ViewUpdateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ViewUpdateError::WindowClosed => "the view's window no longer exists",
+            ViewUpdateError::CircularUpdate => "the view is already being updated",
+        })
+    }
+}
+
+impl std::error::Error for ViewUpdateError {}

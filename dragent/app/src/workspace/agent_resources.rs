@@ -251,7 +251,7 @@ impl WorkspaceView {
                 Text::new(
                     format!("and {} more", rows.len() - MAX_ROWS),
                     self.ui_font,
-                    crate::theme::text_size(12.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -295,7 +295,7 @@ impl WorkspaceView {
                 Text::new(
                     row_text(agent, paused),
                     self.ui_font,
-                    crate::theme::text_size(12.5),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.main_text())
                 .finish(),
@@ -337,7 +337,7 @@ impl WorkspaceView {
             Hoverable::new(hover, move |state| {
                 let alpha = if state.is_hovered() { 28 } else { 0 };
                 Container::new(
-                    Text::new(label.to_string(), ui, crate::theme::text_size(12.0))
+                    Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                         .with_color(color)
                         .finish(),
                 )

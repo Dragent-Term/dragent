@@ -62,6 +62,9 @@ pub struct GitRepoStatusModel {
     pending_paths: Vec<PathBuf>,
     /// A snapshot withheld from display pending verification (see below).
     suspect_snapshot: Option<GitStatusMetadata>,
+    /// The next full fetch may reuse another model's answer for the same
+    /// folder from moments ago (see `fetch_git_status_shared`).
+    share_next: bool,
 }
 
 impl Entity for GitRepoStatusModel {
@@ -81,6 +84,7 @@ impl GitRepoStatusModel {
             pending: false,
             pending_paths: Vec::new(),
             suspect_snapshot: None,
+            share_next: true,
         };
         model.do_refresh(cwd, Vec::new(), ctx);
         model
@@ -92,6 +96,7 @@ impl GitRepoStatusModel {
         if should_skip_refresh(self.last_refresh, GIT_REFRESH_THROTTLE_MS) {
             return;
         }
+        self.share_next = true;
         self.do_refresh(cwd, Vec::new(), ctx);
     }
 
@@ -158,6 +163,7 @@ impl GitRepoStatusModel {
         // watcher firing during a build spawns a fresh pair of `git` processes
         // per event, unboundedly. Changed paths accumulate so the trailing
         // refresh covers everything that arrived mid-fetch.
+        let share = std::mem::take(&mut self.share_next);
         if self.in_flight {
             self.pending = true;
             self.stash_paths(paths);
@@ -177,7 +183,15 @@ impl GitRepoStatusModel {
         match scope {
             FetchScope::Full => {
                 ctx.spawn(
-                    async move { fetch_git_status(cwd) },
+                    async move {
+                        if share {
+                            fetch_git_status_shared(cwd)
+                        } else {
+                            let result = fetch_git_status(cwd.clone());
+                            remember_shared(&cwd, &result);
+                            result
+                        }
+                    },
                     |model, result, ctx| {
                         model.finish_refresh(result, ctx);
                     },
@@ -330,6 +344,48 @@ pub fn should_skip_refresh(last: Option<SystemTime>, throttle_ms: u64) -> bool {
 // ── Background git subprocess ─────────────────────────────────────────────────
 
 /// Run git commands synchronously on a background thread and build `GitStatusMetadata`.
+/// How long one folder's full status answers every other model asking.
+/// Each terminal owns a model, so a launch restoring seven tabs in one
+/// repository used to run seven identical `git status` scans at once.
+const SHARED_STATUS_FRESH_MS: u128 = 400;
+
+type SharedSlot =
+    std::sync::Arc<std::sync::Mutex<Option<(web_time::Instant, Option<GitStatusMetadata>)>>>;
+
+fn shared_slot(cwd: &Path) -> SharedSlot {
+    static SLOTS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, SharedSlot>>,
+    > = std::sync::OnceLock::new();
+    let mut slots = SLOTS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    slots.entry(cwd.to_path_buf()).or_default().clone()
+}
+
+/// A full fetch that waits for one already running for the same folder
+/// and reuses an answer finished moments ago. Only for first loads and
+/// throttled refreshes: after a command or a git operation the caller
+/// fetches fresh (`fetch_git_status`), which still feeds this slot.
+fn fetch_git_status_shared(cwd: PathBuf) -> Option<GitStatusMetadata> {
+    let slot = shared_slot(&cwd);
+    let mut held = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((at, result)) = held.as_ref() {
+        if at.elapsed().as_millis() < SHARED_STATUS_FRESH_MS {
+            return result.clone();
+        }
+    }
+    let result = fetch_git_status(cwd);
+    *held = Some((web_time::Instant::now(), result.clone()));
+    result
+}
+
+fn remember_shared(cwd: &Path, result: &Option<GitStatusMetadata>) {
+    let slot = shared_slot(cwd);
+    let mut held = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    *held = Some((web_time::Instant::now(), result.clone()));
+}
+
 fn fetch_git_status(cwd: PathBuf) -> Option<GitStatusMetadata> {
     // 1. Branch name.
     let branch_out = crate::git_cmd::GitCommand::new()

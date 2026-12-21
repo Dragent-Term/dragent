@@ -119,6 +119,31 @@ pub fn run_step(
     worktree: &Path,
     extra_env: &BTreeMap<String, String>,
 ) -> StepResult {
+    run_step_inner(step, index, worktree, extra_env, None)
+}
+
+/// Like [`run_step`], but the child starts from a cleared environment
+/// containing only `base_env` (plus the step's own env and `extra_env`).
+/// Environment recipes use this: their allowlist model must not silently
+/// inherit the parent's full environment.
+#[cfg(not(target_family = "wasm"))]
+pub fn run_step_with_base_env(
+    step: &Step,
+    index: usize,
+    worktree: &Path,
+    scoped_env: &BTreeMap<String, String>,
+) -> StepResult {
+    run_step_inner(step, index, worktree, scoped_env, Some(scoped_env))
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn run_step_inner(
+    step: &Step,
+    index: usize,
+    worktree: &Path,
+    extra_env: &BTreeMap<String, String>,
+    base_env: Option<&BTreeMap<String, String>>,
+) -> StepResult {
     let description = step.describe();
     let dir = match work_dir(worktree, step) {
         Ok(dir) => dir,
@@ -151,8 +176,16 @@ pub fn run_step(
     command.current_dir(&dir);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     command.stdin(Stdio::null());
+    // Scoped run: cleared parent env + base allowlist only.
+    if let Some(base) = base_env {
+        command.env_clear();
+        for (key, value) in base {
+            command.env(key, value);
+        }
+    }
     // Literal values only: the config's `env` plus the caller's extras.
-    // The process inherits the rest of the environment (notably PATH).
+    // The process inherits the rest of the environment (notably PATH),
+    // unless a base env scoped it above.
     if let Some(env) = &step.env {
         for (key, value) in env {
             command.env(key, value);
@@ -271,6 +304,24 @@ pub fn run_step(
                 };
             }
         }
+    }
+}
+
+#[cfg(target_family = "wasm")]
+pub fn run_step_with_base_env(
+    step: &Step,
+    index: usize,
+    _worktree: &Path,
+    _scoped_env: &BTreeMap<String, String>,
+) -> StepResult {
+    StepResult {
+        index,
+        description: step.describe(),
+        ok: false,
+        exit_code: None,
+        timed_out: false,
+        output_tail: "workspace setup steps cannot run on wasm".into(),
+        skipped_platform: false,
     }
 }
 

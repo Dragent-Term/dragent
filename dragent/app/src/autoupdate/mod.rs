@@ -30,68 +30,257 @@ pub use windows::apply_pending_on_startup;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
-const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
-// Check shortly after startup so users do not need to open Settings or click
-// an explicit check before an available release is discovered.
-const FIRST_CHECK_DELAY: Duration = Duration::from_secs(5);
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+mod state;
+pub use state::{short_version, tooltip, CheckError, UpdateState, UPDATED_FADE, UPDATED_SHOW};
 
-/// Set once an update has been fully downloaded and staged/applied; the UI can
-/// poll this to show a "Restart to update" affordance.
-static UPDATE_READY: AtomicBool = AtomicBool::new(false);
-static READY_VERSION: Lazy<Mutex<Option<String>>> = Lazy::new(|| Mutex::new(None));
-static AVAILABLE_VERSION: Lazy<Mutex<Option<String>>> = Lazy::new(|| Mutex::new(None));
+/// Checked again this often while the app runs.
+const CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
+/// The first check runs as soon as the app is up…
+const FIRST_CHECK_DELAY: Duration = Duration::from_secs(0);
+/// …unless this run is the first on a new version: then a little later,
+/// so the "updated" confirmation isn't replaced straight away.
+const FIRST_CHECK_DELAY_AFTER_UPDATE: Duration = Duration::from_secs(10);
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+/// How long "Restart to update" spends looking for something newer than
+/// the staged version before it restarts.
+const SUPERSEDE_TIMEOUT: Duration = Duration::from_secs(2);
+
+static MACHINE: Lazy<Mutex<state::Machine>> = Lazy::new(|| Mutex::new(state::Machine::default()));
 static CHECK_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UpdateState {
-    /// No newer release is known yet.
-    Unknown,
-    /// A newer release was found and is being downloaded/staged.
-    Available(String),
-    /// The update is ready and will be used after the app restarts.
-    Ready(String),
-}
-
-/// The version waiting to take effect on next launch, if any.
-pub fn update_ready_version() -> Option<String> {
-    if UPDATE_READY.load(Ordering::Relaxed) {
-        READY_VERSION.lock().clone()
-    } else {
-        None
-    }
-}
-
-/// Current update state for UI surfaces such as the account menu.
+/// What the update control shows now.
 pub fn update_state() -> UpdateState {
-    if let Some(version) = update_ready_version() {
-        return UpdateState::Ready(version);
-    }
-    AVAILABLE_VERSION
-        .lock()
-        .clone()
-        .map_or(UpdateState::Unknown, UpdateState::Available)
+    MACHINE.lock().snapshot(Instant::now())
 }
 
-/// Ask the updater to check immediately. The normal background loop still
-/// performs periodic checks; this is the explicit check started from the UI.
-pub fn request_check() {
-    if !CHECK_IN_PROGRESS.swap(true, Ordering::AcqRel) {
-        std::thread::spawn(|| {
-            if let Some(url) = manifest_url() {
-                #[cfg(any(target_os = "macos", windows))]
-                if let Err(e) = check_once(&url) {
-                    log::warn!("[autoupdate] manual check failed: {e}");
-                }
-            }
-            CHECK_IN_PROGRESS.store(false, Ordering::Release);
-        });
+/// Changes whenever the update control's look changes, so a window can
+/// redraw only then.
+pub fn generation() -> u64 {
+    MACHINE.lock().generation()
+}
+
+/// How long the "updated" confirmation has shown, while it shows.
+pub fn updated_elapsed() -> Option<Duration> {
+    MACHINE.lock().updated_elapsed(Instant::now())
+}
+
+/// What a check started by hand found, for the notice it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckOutcome {
+    /// Nothing newer than the running version.
+    UpToDate(String),
+    /// No connection.
+    Offline,
+    /// Updates are off in this build or on this computer (why).
+    Disabled(String),
+    /// A version is already downloaded and waits for a restart.
+    Staged(String),
+    /// A check is already running.
+    Busy,
+    /// A newer version was found and is downloading.
+    Found(String),
+    /// The check failed (the control shows the error too).
+    Failed(String),
+}
+
+impl CheckOutcome {
+    /// The notice for a check started by hand: a title and a line, or
+    /// nothing when the update control already shows the result.
+    pub fn words(&self) -> Option<(String, String)> {
+        Some(match self {
+            CheckOutcome::UpToDate(version) => (
+                "You're up to date!".to_string(),
+                format!("Version {version} is the latest version."),
+            ),
+            CheckOutcome::Offline => (
+                "No internet connection".to_string(),
+                "Unable to check for updates. Please check your internet connection.".to_string(),
+            ),
+            CheckOutcome::Disabled(reason) => ("Updates are off".to_string(), reason.clone()),
+            CheckOutcome::Staged(version) => (
+                "An update is ready to install".to_string(),
+                format!("Version {version} installs when you restart from the update button."),
+            ),
+            CheckOutcome::Busy => (
+                "Already checking for updates".to_string(),
+                "The result shows in the rail when it's in.".to_string(),
+            ),
+            CheckOutcome::Found(_) => return None,
+            CheckOutcome::Failed(_) => (
+                "Failed to check for updates".to_string(),
+                "Please try again later.".to_string(),
+            ),
+        })
     }
+
+    /// The notice is good news, bad news, or neither.
+    pub fn tone(&self) -> NoticeTone {
+        match self {
+            CheckOutcome::UpToDate(_) | CheckOutcome::Staged(_) | CheckOutcome::Found(_) => {
+                NoticeTone::Good
+            }
+            CheckOutcome::Offline | CheckOutcome::Failed(_) => NoticeTone::Bad,
+            CheckOutcome::Disabled(_) | CheckOutcome::Busy => NoticeTone::Neutral,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeTone {
+    Good,
+    Bad,
+    Neutral,
+}
+
+/// Why this build never checks, if it doesn't.
+fn disabled_reason() -> Option<String> {
+    if std::env::var_os("DRAGENT_NO_AUTOUPDATE").is_some() {
+        return Some("Updates are turned off by DRAGENT_NO_AUTOUPDATE.".to_string());
+    }
+    if cfg!(debug_assertions) && std::env::var_os("DRAGENT_UPDATE_MANIFEST_URL").is_none() {
+        return Some("Updates are off in development builds.".to_string());
+    }
+    if !cfg!(any(target_os = "macos", windows)) {
+        return Some("Updates install on macOS and Windows only for now.".to_string());
+    }
+    if manifest_url().is_none() {
+        return Some("This build has no update source.".to_string());
+    }
+    None
+}
+
+/// Check now, quietly: the control shows what it finds. The normal
+/// background loop still checks on its own schedule.
+pub fn request_check() {
+    if CHECK_IN_PROGRESS.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::spawn(|| {
+        if disabled_reason().is_none() {
+            if let Some(url) = manifest_url() {
+                let _ = run_check(&url, false, &mut |_| {});
+            }
+        }
+        CHECK_IN_PROGRESS.store(false, Ordering::Release);
+    });
+}
+
+/// "Check for updates" chosen by hand: check now and say what was found.
+pub fn check_interactive() -> futures::channel::oneshot::Receiver<CheckOutcome> {
+    let (sender, receiver) = futures::channel::oneshot::channel();
+    if let Some(reason) = disabled_reason() {
+        let _ = sender.send(CheckOutcome::Disabled(reason));
+        return receiver;
+    }
+    if let UpdateState::Ready(version) | UpdateState::Installing(version) = update_state() {
+        let _ = sender.send(CheckOutcome::Staged(version));
+        return receiver;
+    }
+    if CHECK_IN_PROGRESS.swap(true, Ordering::AcqRel) {
+        let _ = sender.send(CheckOutcome::Busy);
+        return receiver;
+    }
+    std::thread::spawn(move || {
+        let mut sender = Some(sender);
+        let result = match manifest_url() {
+            Some(url) => run_check(&url, true, &mut |version| {
+                if let Some(sender) = sender.take() {
+                    let _ = sender.send(CheckOutcome::Found(version.to_string()));
+                }
+            }),
+            None => Err(CheckError::other("This build has no update source")),
+        };
+        CHECK_IN_PROGRESS.store(false, Ordering::Release);
+        if let Some(sender) = sender.take() {
+            let _ = sender.send(match result {
+                Ok(None) => CheckOutcome::UpToDate(env!("CARGO_PKG_VERSION").to_string()),
+                Ok(Some(version)) => CheckOutcome::Staged(version),
+                Err(error) if error.offline => CheckOutcome::Offline,
+                Err(error) => CheckOutcome::Failed(error.message),
+            });
+        }
+    });
+    receiver
+}
+
+/// "Restart to update": only from ready, once (`None` otherwise). Looks
+/// briefly for a version newer than the staged one first; if there is one
+/// it downloads that instead (the control shows the download, then ready
+/// again) and the answer is `false`. `true`: call [`restart_to_update`]
+/// now, from the main thread.
+pub fn install() -> Option<futures::channel::oneshot::Receiver<bool>> {
+    let staged = MACHINE.lock().begin_install()?;
+    let (sender, receiver) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let superseded = manifest_url().and_then(|url| newer_than(&url, &staged));
+        if let Some(newer) = &superseded {
+            log::info!(
+                "[autoupdate] {newer} is out, newer than the staged {staged}; getting it first"
+            );
+            MACHINE.lock().install_stopped();
+            request_check();
+        } else {
+            log::info!("[autoupdate] restarting into {staged}");
+        }
+        if sender.send(superseded.is_none()).is_err() {
+            MACHINE.lock().install_stopped();
+        }
+    });
+    Some(receiver)
+}
+
+/// The restart didn't happen (it couldn't start): back to ready.
+pub fn install_failed() {
+    MACHINE.lock().install_stopped();
+}
+
+/// A version newer than `staged` in the manifest, found within
+/// [`SUPERSEDE_TIMEOUT`]; `None` on any failure (the staged one installs).
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(unused_variables))]
+fn newer_than(url: &str, staged: &str) -> Option<String> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let body = ureq::get(url)
+            .timeout(SUPERSEDE_TIMEOUT)
+            .set("Cache-Control", "no-cache")
+            .call()
+            .ok()?
+            .into_string()
+            .ok()?;
+        let release = signature::verify_manifest(&body).ok()?;
+        (parse_version(&release.version)? > parse_version(staged)?).then_some(release.version)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    None
+}
+
+/// One check, driving the state; the found version is passed to
+/// `on_found` as its download starts.
+fn run_check(
+    url: &str,
+    manual: bool,
+    on_found: &mut dyn FnMut(&str),
+) -> Result<Option<String>, CheckError> {
+    MACHINE.lock().begin_check();
+    #[cfg(any(target_os = "macos", windows))]
+    let result = check_once(url, on_found);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let result: Result<Option<String>, CheckError> = {
+        let _ = (url, on_found);
+        Err(CheckError::other(
+            "Updates install on macOS and Windows only for now",
+        ))
+    };
+    match &result {
+        Ok(_) => {}
+        Err(error) => MACHINE.lock().failed(error, manual),
+    }
+    result
 }
 
 /// Passed by "Restart to update" to the restarted app on Windows: only that
@@ -267,77 +456,153 @@ fn updates_dir() -> PathBuf {
 
 /// Entry point: spawn from `main` on a background thread.
 pub fn start_background() {
-    if std::env::var_os("DRAGENT_NO_AUTOUPDATE").is_some() {
-        log::info!("[autoupdate] disabled via DRAGENT_NO_AUTOUPDATE");
-        return;
-    }
-    // Debug builds never auto-update unless explicitly pointed at a manifest.
-    if cfg!(debug_assertions) && std::env::var_os("DRAGENT_UPDATE_MANIFEST_URL").is_none() {
+    let just_updated = !cfg!(debug_assertions) && note_launch();
+    if let Some(reason) = disabled_reason() {
+        log::info!("[autoupdate] off: {reason}");
         return;
     }
     let Some(url) = manifest_url() else {
-        log::info!("[autoupdate] no manifest URL configured — updater off");
         return;
     };
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        let _ = url;
-        return;
+    std::thread::sleep(if just_updated {
+        FIRST_CHECK_DELAY_AFTER_UPDATE
+    } else {
+        FIRST_CHECK_DELAY
+    });
+    loop {
+        if !CHECK_IN_PROGRESS.swap(true, Ordering::AcqRel) {
+            let _ = run_check(&url, false, &mut |_| {});
+            CHECK_IN_PROGRESS.store(false, Ordering::Release);
+        }
+        std::thread::sleep(CHECK_INTERVAL);
     }
-    #[cfg(any(target_os = "macos", windows))]
-    {
-        std::thread::sleep(FIRST_CHECK_DELAY);
-        loop {
-            if !CHECK_IN_PROGRESS.swap(true, Ordering::AcqRel) {
-                let result = check_once(&url);
-                CHECK_IN_PROGRESS.store(false, Ordering::Release);
-                if let Err(e) = result {
-                    log::warn!("[autoupdate] check failed: {e}");
-                }
+}
+
+/// Where the version of the last run is kept.
+fn last_run_file() -> PathBuf {
+    dragent_paths::home().join("last-run-version")
+}
+
+/// Record this run's version; true when the last run was on another one
+/// (then the control shows the "updated" confirmation).
+fn note_launch() -> bool {
+    let path = last_run_file();
+    let current = env!("CARGO_PKG_VERSION");
+    let previous = std::fs::read_to_string(&path)
+        .ok()
+        .map(|text| text.trim().to_string());
+    if previous.as_deref() != Some(current) {
+        if let Err(error) = std::fs::write(&path, current) {
+            log::warn!("[autoupdate] couldn't record the running version: {error}");
+        }
+    }
+    let updated = is_update(previous.as_deref(), current);
+    if updated {
+        MACHINE.lock().updated(current, Instant::now());
+    }
+    updated
+}
+
+/// A first run on `current` after running another version (a first ever
+/// run isn't an update).
+fn is_update(previous: Option<&str>, current: &str) -> bool {
+    previous.is_some_and(|previous| previous != current && parse_version(previous).is_some())
+}
+
+/// A request failure, in words for the person (the detail goes to the log),
+/// and whether it was the connection or the server.
+#[cfg(any(target_os = "macos", windows))]
+fn request_error(words: &str, error: ureq::Error) -> CheckError {
+    log::warn!("[autoupdate] {words}: {error}");
+    match error {
+        ureq::Error::Status(code, _) => CheckError {
+            message: words.to_string(),
+            offline: false,
+            server: code >= 500,
+        },
+        ureq::Error::Transport(transport) => {
+            let text = transport.to_string().to_ascii_lowercase();
+            // A certificate problem doesn't fix itself: show it.
+            let certificate = text.contains("certificate") || text.contains("tls");
+            let offline = !certificate
+                && matches!(
+                    transport.kind(),
+                    ureq::ErrorKind::Dns
+                        | ureq::ErrorKind::ConnectionFailed
+                        | ureq::ErrorKind::Io
+                        | ureq::ErrorKind::ProxyConnect
+                );
+            CheckError {
+                message: words.to_string(),
+                offline,
+                server: false,
             }
-            std::thread::sleep(CHECK_INTERVAL);
         }
     }
 }
 
+/// Some other failure, in words for the person; the detail is logged.
 #[cfg(any(target_os = "macos", windows))]
-fn check_once(manifest_url: &str) -> Result<(), String> {
+fn failure(words: &str, detail: impl std::fmt::Display) -> CheckError {
+    log::warn!("[autoupdate] {words}: {detail}");
+    CheckError::other(words)
+}
+
+/// `Ok(Some(version))` once a newer version is staged, `Ok(None)` when up
+/// to date.
+#[cfg(any(target_os = "macos", windows))]
+fn check_once(
+    manifest_url: &str,
+    on_found: &mut dyn FnMut(&str),
+) -> Result<Option<String>, CheckError> {
     let current = env!("CARGO_PKG_VERSION");
     let body = ureq::get(manifest_url)
         .timeout(Duration::from_secs(30))
         .set("Cache-Control", "no-cache")
         .call()
-        .map_err(|e| format!("fetch manifest: {e}"))?
+        .map_err(|e| request_error("Couldn't check for updates", e))?
         .into_string()
-        .map_err(|e| format!("read manifest: {e}"))?;
-    let release = signature::verify_manifest(&body)?;
+        .map_err(|e| {
+            CheckError {
+                message: "Couldn't check for updates".to_string(),
+                offline: true,
+                server: false,
+            }
+            .logged(&e)
+        })?;
+    let release = signature::verify_manifest(&body)
+        .map_err(|e| failure("The update list didn't pass verification", e))?;
 
     let (Some(latest), Some(cur)) = (parse_version(&release.version), parse_version(current))
     else {
-        return Err(format!(
-            "unparsable version: latest={} current={current}",
-            release.version
+        return Err(failure(
+            "Couldn't read the update's version",
+            format!("latest={} current={current}", release.version),
         ));
     };
     if latest <= cur {
-        *AVAILABLE_VERSION.lock() = None;
+        MACHINE.lock().up_to_date();
         log::info!(
             "[autoupdate] up to date (current {current}, latest {})",
             release.version
         );
-        return Ok(());
+        return Ok(None);
     }
-    // Already downloaded+staged this version in this run — nothing to do.
-    if READY_VERSION.lock().as_deref() == Some(release.version.as_str()) {
-        return Ok(());
+    // Already downloaded and staged this version in this run.
+    if MACHINE.lock().staged() == Some(release.version.as_str()) {
+        MACHINE.lock().up_to_date();
+        return Ok(Some(release.version));
     }
 
     let key = platform_key();
     let Some(asset) = release.platforms.get(key) else {
-        return Err(format!("manifest has no asset for platform '{key}'"));
+        return Err(failure(
+            "This release has no download for this computer",
+            key,
+        ));
     };
     if !asset.url.starts_with("https://") {
-        return Err(format!("refusing non-https update url: {}", asset.url));
+        return Err(failure("The update's address isn't secure", &asset.url));
     }
 
     log::info!(
@@ -345,42 +610,69 @@ fn check_once(manifest_url: &str) -> Result<(), String> {
         release.version,
         asset.url
     );
-    *AVAILABLE_VERSION.lock() = Some(release.version.clone());
-    let downloaded = download(&asset.url, &release.version)?;
-    let file = std::fs::File::open(&downloaded).map_err(|e| format!("open update: {e}"))?;
-    signature::verify_artifact(file, &asset.sha256)?;
+    MACHINE.lock().downloading(&release.version);
+    on_found(&release.version);
+    let staged = (|| {
+        let downloaded = download(&asset.url, &release.version)?;
+        let file = std::fs::File::open(&downloaded)
+            .map_err(|e| failure("Couldn't open the downloaded update", e))?;
+        signature::verify_artifact(file, &asset.sha256)
+            .map_err(|e| failure("The download didn't pass verification", e))?;
+        #[cfg(target_os = "macos")]
+        mac::apply(&downloaded, &release.version)
+            .map_err(|e| failure("Couldn't install the update", e))?;
+        #[cfg(windows)]
+        windows::stage(&downloaded, &release.version, &body)
+            .map_err(|e| failure("Couldn't get the update ready", e))?;
+        Ok::<(), CheckError>(())
+    })();
+    if let Err(error) = staged {
+        // Start the next attempt clean, so a bad file can't fail forever.
+        if !error.transient() {
+            let _ = std::fs::remove_dir_all(updates_dir().join(&release.version));
+        }
+        return Err(error);
+    }
 
-    #[cfg(target_os = "macos")]
-    mac::apply(&downloaded, &release.version)?;
-    #[cfg(windows)]
-    windows::stage(&downloaded, &release.version, &body)?;
-
-    *READY_VERSION.lock() = Some(release.version.clone());
-    UPDATE_READY.store(true, Ordering::Relaxed);
+    MACHINE.lock().ready(&release.version);
     log::info!(
         "[autoupdate] version {} ready — takes effect after Restart to update",
         release.version
     );
-    Ok(())
+    Ok(Some(release.version))
 }
 
-/// Download the asset into the per-version updates dir; resumes nothing, but
-/// reuses an existing complete-looking file from an earlier attempt.
 #[cfg(any(target_os = "macos", windows))]
-fn download(url: &str, version: &str) -> Result<PathBuf, String> {
+impl CheckError {
+    fn logged(self, detail: &dyn std::fmt::Display) -> Self {
+        log::warn!("[autoupdate] {}: {detail}", self.message);
+        self
+    }
+}
+
+/// Download the asset into the per-version updates dir, reporting
+/// progress; resumes nothing, but reuses an existing complete-looking
+/// file from an earlier attempt.
+#[cfg(any(target_os = "macos", windows))]
+fn download(url: &str, version: &str) -> Result<PathBuf, CheckError> {
+    use std::io::{Read, Write};
+
+    let words = "Couldn't download the update";
     let file_name = url.rsplit('/').next().unwrap_or("update.bin");
     let dir = updates_dir().join(version);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| failure(words, format!("create {}: {e}", dir.display())))?;
     let dest = dir.join(file_name);
 
     let resp = ureq::get(url)
         .timeout(DOWNLOAD_TIMEOUT)
         .call()
-        .map_err(|e| format!("download: {e}"))?;
+        .map_err(|e| request_error(words, e))?;
     let expected: Option<u64> = resp.header("Content-Length").and_then(|v| v.parse().ok());
     if let (Some(len), Ok(meta)) = (expected, std::fs::metadata(&dest)) {
         if meta.len() == len {
             log::info!("[autoupdate] reusing already-downloaded {}", dest.display());
+            MACHINE.lock().progress(len, len, Instant::now());
             return Ok(dest);
         }
     }
@@ -388,16 +680,46 @@ fn download(url: &str, version: &str) -> Result<PathBuf, String> {
     let tmp = dest.with_extension("part");
     {
         let mut reader = resp.into_reader();
-        let mut file = std::fs::File::create(&tmp).map_err(|e| format!("create tmp: {e}"))?;
-        std::io::copy(&mut reader, &mut file).map_err(|e| format!("write: {e}"))?;
+        let mut file =
+            std::fs::File::create(&tmp).map_err(|e| failure(words, format!("create tmp: {e}")))?;
+        let mut buffer = vec![0u8; 64 * 1024];
+        let mut transferred = 0u64;
+        loop {
+            let read = reader.read(&mut buffer).map_err(|e| {
+                let _ = std::fs::remove_file(&tmp);
+                CheckError {
+                    message: words.to_string(),
+                    offline: true,
+                    server: false,
+                }
+                .logged(&e)
+            })?;
+            if read == 0 {
+                break;
+            }
+            file.write_all(&buffer[..read])
+                .map_err(|e| failure(words, format!("write: {e}")))?;
+            transferred += read as u64;
+            if let Some(total) = expected {
+                MACHINE.lock().progress(transferred, total, Instant::now());
+            }
+        }
     }
     if let (Some(len), Ok(meta)) = (expected, std::fs::metadata(&tmp)) {
         if meta.len() != len {
             let _ = std::fs::remove_file(&tmp);
-            return Err(format!("truncated download: {} of {len} bytes", meta.len()));
+            return Err(CheckError {
+                message: words.to_string(),
+                offline: true,
+                server: false,
+            }
+            .logged(&format!(
+                "truncated download: {} of {len} bytes",
+                meta.len()
+            )));
         }
     }
-    std::fs::rename(&tmp, &dest).map_err(|e| format!("finalize download: {e}"))?;
+    std::fs::rename(&tmp, &dest).map_err(|e| failure(words, format!("finalize download: {e}")))?;
     Ok(dest)
 }
 
@@ -446,5 +768,14 @@ mod tests {
         assert!(v("0.2.8") < v("0.2.9-rc.1"));
         assert!(v("0.2.9") < v("0.2.10-rc.1"));
         assert_eq!(v("0.2.9-rc.1+build.5"), v("0.2.9-rc.1"));
+    }
+
+    #[test]
+    fn a_new_version_after_another_is_an_update() {
+        assert!(is_update(Some("0.3.0"), "0.3.1"));
+        assert!(!is_update(Some("0.3.1"), "0.3.1"));
+        // A first ever run, or an unreadable record, is not.
+        assert!(!is_update(None, "0.3.1"));
+        assert!(!is_update(Some("garbage"), "0.3.1"));
     }
 }

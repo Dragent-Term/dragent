@@ -8,6 +8,8 @@ use crate::machine_ui as mui;
 use crate::settings::{SettingsAction, PLUGIN_CONSENT_VERSION};
 use crate::theme::{text_size, Theme};
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use warpui_core::scene::{CornerRadius, Radius};
 use warpui_core::text_layout::ClipConfig;
 
@@ -57,7 +59,10 @@ pub(crate) const RESTART_NOTE: &str =
     "Other agents read this folder when they start. Restart a running agent to see changes.";
 
 /// `winner` is the copy Dragent actually uses for this skill's name, if any.
-pub(crate) fn skill_row_model(skill: &DiscoveredSkill, winner: Option<&DiscoveredSkill>) -> SkillRowModel {
+pub(crate) fn skill_row_model(
+    skill: &DiscoveredSkill,
+    winner: Option<&DiscoveredSkill>,
+) -> SkillRowModel {
     let built_in = matches!(skill.source, SkillSource::BuiltIn);
     let mut problems = Vec::new();
     let mut notes = Vec::new();
@@ -109,29 +114,58 @@ use warpui::elements::{
     MainAxisAlignment, MainAxisSize, ParentElement, SavePosition, ScrollbarWidth, Shrinkable, Text,
 };
 
+/// The scans the Skills page draws from, read once and reused briefly: a
+/// render happens every frame, and each scan walks folders on disk.
+#[derive(Clone)]
+struct SkillsPageData {
+    builtin: Vec<DiscoveredSkill>,
+    shared: Vec<DiscoveredSkill>,
+    project: Vec<DiscoveredSkill>,
+    effective: HashMap<String, DiscoveredSkill>,
+}
+
+fn skills_page_data(project_root: &std::path::Path) -> SkillsPageData {
+    use crate::settings::render_memo::RenderMemo;
+    use std::sync::LazyLock;
+    const TTL: Duration = Duration::from_secs(2);
+    static DATA: LazyLock<RenderMemo<PathBuf, SkillsPageData>> =
+        LazyLock::new(|| RenderMemo::new(TTL));
+    DATA.get(&project_root.to_path_buf(), Instant::now(), || {
+        SkillsPageData {
+            builtin: skill_discovery::built_in_skills(),
+            shared: skill_discovery::skills_for_scope(None),
+            project: skill_discovery::skills_for_scope(Some(project_root)),
+            effective: skill_discovery::discover_skills(project_root)
+                .into_iter()
+                .map(|skill| (skill.name.clone(), skill))
+                .collect(),
+        }
+    })
+}
+
 pub fn render_skills(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     let ui = view.ui_font;
-    let builtin = skill_discovery::built_in_skills();
-    let shared = skill_discovery::skills_for_scope(None);
-    let project = skill_discovery::skills_for_scope(Some(&view.project_root));
-    let effective: HashMap<_, _> = skill_discovery::discover_skills(&view.project_root)
-        .into_iter()
-        .map(|skill| (skill.name.clone(), skill))
-        .collect();
+    let data = skills_page_data(&view.project_root);
+    let SkillsPageData {
+        builtin,
+        shared,
+        project,
+        effective,
+    } = data;
     let query = view.skill_search_query.trim().to_lowercase();
     let total = builtin.len() + shared.len() + project.len();
     let mut page = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min).with_spacing(16.0)
         .with_child(page_header(theme, ui, "Skills", "Reusable instructions for Dragent’s agent. Choose a skill yourself, or let the agent pick one that fits."))
-        .with_child(Flex::row().with_main_axis_size(MainAxisSize::Max).with_main_axis_alignment(MainAxisAlignment::SpaceBetween).with_spacing(16.0).with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_child(Shrinkable::new(1.0, Text::new(format!("{total} skills · built-in, shared and project"), ui, text_size(12.5)).with_color(theme.sub_text()).finish()).finish())
+        .with_child(Flex::row().with_main_axis_size(MainAxisSize::Max).with_main_axis_alignment(MainAxisAlignment::SpaceBetween).with_spacing(crate::settings::widgets::ROW_CONTROL_GAP).with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_child(Shrinkable::new(1.0, Text::new(format!("{total} skills · built-in, shared and project"), ui, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish()).finish())
             .with_child(link_button(theme, ui, view.view_id, view.hover("skill-create"), "+ New", SettingsAction::ShowSkillCreator)).finish())
         .with_child(crate::shared_input::shared_input(theme, &view.skill_search_editor, crate::shared_input::SharedInputOpts {
             width: crate::shared_input::SharedInputWidth::Fill, radius: 8.0, pad_left: 12.0, pad_right: 12.0, pad_top: 8.0, pad_bottom: 8.0, ..Default::default()
         }));
     if let Some(message) = &view.status_message {
         page = page.with_child(
-            Text::new(message.clone(), ui, text_size(12.0))
+            Text::new(message.clone(), ui, crate::theme::type_scale::body())
                 .with_color(theme.sub_text())
                 .finish(),
         );
@@ -150,8 +184,8 @@ pub fn render_skills(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         let filtered: Vec<_> = skills.into_iter().filter(|skill| query.is_empty() || format!("{} {}", skill.name, skill.description).to_lowercase().contains(&query)).collect();
         shown += filtered.len();
         if !query.is_empty() && filtered.is_empty() { continue; }
-        page = page.with_child(Text::new(format!("{title}  {count}"), ui, text_size(14.0)).with_color(theme.main_text()).finish())
-            .with_child(Text::new(description.to_string(), ui, text_size(12.0)).with_color(theme.sub_text()).finish())
+        page = page.with_child(Text::new(format!("{title}  {count}"), ui, crate::theme::type_scale::large()).with_color(theme.main_text()).finish())
+            .with_child(Text::new(description.to_string(), ui, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish())
             .with_child(skill_group(view, theme, key, filtered, &effective));
     }
     if !query.is_empty() && shown == 0 {
@@ -159,7 +193,7 @@ pub fn render_skills(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             Text::new(
                 "No skills match your search.".to_string(),
                 ui,
-                text_size(13.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -180,7 +214,7 @@ pub fn render_skills(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                             ui,
                             &issue.path.display().to_string(),
                             Some(&issue.message),
-                            Text::new("Check SKILL.md", ui, text_size(11.0))
+                            Text::new("Check SKILL.md", ui, crate::theme::type_scale::small())
                                 .with_color(theme.ui_red())
                                 .finish(),
                         )
@@ -193,7 +227,7 @@ pub fn render_skills(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             "Skills are instructions only. MCP servers, plugins and connected services are set up on their own pages."
                 .to_string(),
             ui,
-            text_size(11.5),
+            crate::theme::type_scale::small(),
         )
         .with_color(theme.disabled_text())
         .finish(),
@@ -217,7 +251,7 @@ fn skill_group(
                 ui,
                 "No skills here yet",
                 None,
-                Text::new("", ui, text_size(1.0)).finish(),
+                Text::new("", ui, crate::theme::type_scale::tiny()).finish(),
             )],
         );
     }
@@ -251,24 +285,28 @@ fn skill_group(
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(3.0)
                 .with_child(
-                    Text::new(skill.name.clone(), ui, text_size(14.0))
+                    Text::new(skill.name.clone(), ui, crate::theme::type_scale::large())
                         .with_color(theme.main_text())
                         .soft_wrap(false)
                         .with_clip(ClipConfig::ellipsis())
                         .finish(),
                 )
                 .with_child(
-                    Text::new(skill.description.clone(), ui, text_size(12.5))
-                        .with_color(theme.sub_text())
-                        .soft_wrap(false)
-                        .with_clip(ClipConfig::ellipsis())
-                        .finish(),
+                    Text::new(
+                        skill.description.clone(),
+                        ui,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text())
+                    .soft_wrap(false)
+                    .with_clip(ClipConfig::ellipsis())
+                    .finish(),
                 )
                 .with_child(
                     Text::new(
                         format!("{} · {}", model.provenance, model.invocation),
                         ui,
-                        text_size(11.5),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(theme.disabled_text())
                     .soft_wrap(false)
@@ -277,14 +315,14 @@ fn skill_group(
                 );
             for note in &model.notes {
                 labels = labels.with_child(
-                    Text::new(note.clone(), ui, text_size(11.5))
+                    Text::new(note.clone(), ui, crate::theme::type_scale::small())
                         .with_color(theme.sub_text())
                         .finish(),
                 );
             }
             for problem in &model.problems {
                 labels = labels.with_child(
-                    Text::new(problem.clone(), ui, text_size(11.5))
+                    Text::new(problem.clone(), ui, crate::theme::type_scale::small())
                         .with_color(theme.ui_red())
                         .finish(),
                 );
@@ -312,7 +350,7 @@ fn skill_group(
                         Text::new(
                             format!("Type {} in an agent message to use it.", skill.slash_name()),
                             ui,
-                            text_size(12.0),
+                            crate::theme::type_scale::body(),
                         )
                         .with_color(theme.accent)
                         .finish(),
@@ -325,20 +363,24 @@ fn skill_group(
                                 path.display().to_string()
                             },
                             ui,
-                            text_size(11.5),
+                            crate::theme::type_scale::small(),
                         )
                         .with_color(theme.sub_text())
                         .finish(),
                     );
                 if model.read_by_other_agents {
                     details = details.with_child(
-                        Text::new(RESTART_NOTE.to_string(), ui, text_size(11.5))
-                            .with_color(theme.sub_text())
-                            .finish(),
+                        Text::new(
+                            RESTART_NOTE.to_string(),
+                            ui,
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.sub_text())
+                        .finish(),
                     );
                 }
                 details = details.with_child(
-                    Text::new(instructions, ui, text_size(12.5))
+                    Text::new(instructions, ui, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .finish(),
                 );
@@ -346,7 +388,7 @@ fn skill_group(
                 if !resources.is_empty() {
                     let openable = !matches!(skill.source, SkillSource::BuiltIn);
                     details = details.with_child(
-                        Text::new("Supporting files", ui, text_size(12.0))
+                        Text::new("Supporting files", ui, crate::theme::type_scale::body())
                             .with_color(theme.sub_text())
                             .finish(),
                     );
@@ -362,16 +404,20 @@ fn skill_group(
                                 SettingsAction::OpenSkill(file),
                             )
                         } else {
-                            Text::new(relative.clone(), ui, text_size(12.0))
+                            Text::new(relative.clone(), ui, crate::theme::type_scale::body())
                                 .with_color(theme.main_text())
                                 .finish()
                         });
                     }
                     if resources.len() > RESOURCE_LIMIT {
                         details = details.with_child(
-                            Text::new("and more in the skill folder", ui, text_size(11.5))
-                                .with_color(theme.sub_text())
-                                .finish(),
+                            Text::new(
+                                "and more in the skill folder",
+                                ui,
+                                crate::theme::type_scale::small(),
+                            )
+                            .with_color(theme.sub_text())
+                            .finish(),
                         );
                     }
                 }
@@ -450,7 +496,11 @@ pub(crate) fn render_skill_menu(view: &SettingsView, theme: &Theme) -> Option<Bo
                 view.view_id,
                 view.hover("skill-menu-view"),
                 None,
-                if view.expanded_skill.as_ref() == Some(&skill.source_path) { "Hide instructions" } else { "Inspect" },
+                if view.expanded_skill.as_ref() == Some(&skill.source_path) {
+                    "Hide instructions"
+                } else {
+                    "Inspect"
+                },
                 Some("Instructions and supporting files"),
                 false,
                 false,
@@ -533,7 +583,7 @@ fn render_plugin_inventory(view: &SettingsView, theme: &Theme) -> Box<dyn Elemen
                 ui,
                 "No MCP servers added",
                 Some("Add a server above to make its tools available."),
-                Text::new("", ui, crate::theme::text_size(1.0)).finish(),
+                Text::new("", ui, crate::theme::type_scale::tiny()).finish(),
             )],
         );
     }
@@ -604,13 +654,21 @@ mod tests {
     }
 
     fn project() -> SkillSource {
-        SkillSource::ProjectLocal { project_root: PathBuf::from("/p") }
+        SkillSource::ProjectLocal {
+            project_root: PathBuf::from("/p"),
+        }
     }
 
     #[test]
     fn provenance_labels_are_distinct() {
-        assert_eq!(provenance_label(&SkillSource::BuiltIn), "Built into Dragent");
-        assert_eq!(provenance_label(&SkillSource::Global), "Shared (~/.agents/skills)");
+        assert_eq!(
+            provenance_label(&SkillSource::BuiltIn),
+            "Built into Dragent"
+        );
+        assert_eq!(
+            provenance_label(&SkillSource::Global),
+            "Shared (~/.agents/skills)"
+        );
         assert_eq!(provenance_label(&project()), "This project");
     }
 
@@ -626,12 +684,19 @@ mod tests {
 
     #[test]
     fn missing_file_and_overridden_copy_are_explained() {
-        let shared = skill("beta", SkillSource::Global, PathBuf::from("/nope/beta/SKILL.md"));
+        let shared = skill(
+            "beta",
+            SkillSource::Global,
+            PathBuf::from("/nope/beta/SKILL.md"),
+        );
         let proj = skill("beta", project(), PathBuf::from("/nope/p/beta/SKILL.md"));
         let m = skill_row_model(&shared, Some(&proj));
         assert!(m.read_by_other_agents);
         assert_eq!(m.actions, vec![SkillRowAction::Inspect]);
-        assert!(m.notes.iter().any(|p| p.contains("project copy of this skill takes priority")));
+        assert!(m
+            .notes
+            .iter()
+            .any(|p| p.contains("project copy of this skill takes priority")));
         assert!(m.problems.iter().any(|p| p.contains("SKILL.md is missing")));
     }
 
@@ -653,7 +718,10 @@ mod tests {
         let m = skill_row_model(&s, Some(&s));
         std::fs::remove_dir_all(&dir).ok();
         assert!(m.actions.contains(&SkillRowAction::EditFile));
-        assert_eq!(m.actions.contains(&SkillRowAction::Remove), cfg!(not(windows)));
+        assert_eq!(
+            m.actions.contains(&SkillRowAction::Remove),
+            cfg!(not(windows))
+        );
         assert!(m.problems.is_empty());
     }
 }
@@ -675,9 +743,17 @@ fn other_agents_section(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
         .iter()
         .map(|row| {
             let names = |copy: Copy| -> Vec<&str> {
-                row.agents.iter().filter(|agent| agent.copy == copy).map(|agent| agent.agent.label()).collect()
+                row.agents
+                    .iter()
+                    .filter(|agent| agent.copy == copy)
+                    .map(|agent| agent.agent.label())
+                    .collect()
             };
-            let (installed, missing, theirs) = (names(Copy::Installed), names(Copy::NotInstalled), names(Copy::Theirs));
+            let (installed, missing, theirs) = (
+                names(Copy::Installed),
+                names(Copy::NotInstalled),
+                names(Copy::Theirs),
+            );
             let mut trailing = Vec::new();
             if !installed.is_empty() {
                 let label = if missing.is_empty() {
@@ -688,10 +764,20 @@ fn other_agents_section(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
                 trailing.push(mui::pill(theme, ui, &label, mui::Tone::Success));
             }
             if !theirs.is_empty() {
-                trailing.push(mui::pill(theme, ui, &format!("Your own copy in {}", theirs.join(", ")), mui::Tone::Neutral));
+                trailing.push(mui::pill(
+                    theme,
+                    ui,
+                    &format!("Your own copy in {}", theirs.join(", ")),
+                    mui::Tone::Neutral,
+                ));
             }
             if row.agents.is_empty() {
-                trailing.push(mui::pill(theme, ui, "No other agents found", mui::Tone::Neutral));
+                trailing.push(mui::pill(
+                    theme,
+                    ui,
+                    "No other agents found",
+                    mui::Tone::Neutral,
+                ));
             }
             if !installed.is_empty() {
                 trailing.push(mui::button(
@@ -741,24 +827,32 @@ fn other_agents_section(view: &SettingsView, theme: &Theme) -> Box<dyn Element> 
     let mut section = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_spacing(8.0)
-        .with_child(Text::new(format!("Dragent skills for your other agents  {}", rows.len()), ui, text_size(14.0)).with_color(theme.main_text()).finish())
+        .with_child(Text::new(format!("Dragent skills for your other agents  {}", rows.len()), ui, crate::theme::type_scale::large()).with_color(theme.main_text()).finish())
         .with_child(
             Text::new(
                 "Agents you start from Dragent already have all of these. Install one to put it in your other agents' own skill folders, so they have it everywhere, also outside Dragent. You'll see exactly what is written first.".to_string(),
                 ui,
-                text_size(12.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
         );
     if let Some(note) = &view.agent_skill_note {
-        section = section.with_child(Text::new(note.clone(), ui, text_size(12.0)).with_color(theme.sub_text()).finish());
+        section = section.with_child(
+            Text::new(note.clone(), ui, crate::theme::type_scale::body())
+                .with_color(theme.sub_text())
+                .finish(),
+        );
     }
     if dragent_paths::is_dev() {
         section = section.with_child(
-            Text::new("Dev builds don't change other apps' folders.".to_string(), ui, text_size(12.0))
-                .with_color(theme.disabled_text())
-                .finish(),
+            Text::new(
+                "Dev builds don't change other apps' folders.".to_string(),
+                ui,
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.disabled_text())
+            .finish(),
         );
     }
     section.with_child(mui::list_card(theme, list)).finish()

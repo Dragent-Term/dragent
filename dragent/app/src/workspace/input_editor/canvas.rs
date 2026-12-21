@@ -58,7 +58,7 @@ use warpui::{
     SizeConstraint, TypedActionView, View, ViewContext, ViewHandle,
 };
 use warpui_core::clipboard::ClipboardContent;
-use warpui_core::elements::{Hoverable, MouseStateHandle, SELECTED_HIGHLIGHT_COLOR};
+use warpui_core::elements::{Hoverable, MouseStateHandle, PaintGate, SELECTED_HIGHLIGHT_COLOR};
 use warpui_core::event::DispatchedEvent;
 use warpui_core::event::KeyState;
 use warpui_core::event::ModifiersState;
@@ -196,9 +196,7 @@ impl InputEditor {
         // scroll_start() would lag by up to one frame whenever after_layout reduces the
         // scroll (e.g. after a delete shrinks the content, or after scroll overshoots
         // the content width while typing).
-        let canvas = if self.remote_caret.is_some()
-            || (self.focus_handle.is_focused(app) && self.cursor_visible)
-        {
+        let canvas = if self.remote_caret.is_some() || self.focus_handle.is_focused(app) {
             let raw_scroll = self.scroll_state.scroll_start().as_f32();
             let viewport_w = self.scroll_state.viewport_width().max(1.0);
             let text_w = caret_x_plain(
@@ -227,9 +225,9 @@ impl InputEditor {
                     ChildAnchor::MiddleLeft
                 },
             );
-            let cursor = self
-                .remote_caret_element()
-                .unwrap_or_else(|| self.cursor_element());
+            let cursor = self.remote_caret_element().unwrap_or_else(|| {
+                PaintGate::new(self.cursor_element(), self.cursor_visible.clone()).finish()
+            });
             Stack::new()
                 .with_child(scrollable)
                 .with_positioned_child(cursor, cursor_offset)
@@ -244,7 +242,11 @@ impl InputEditor {
     /// A diff line's gutter with the comment +. It shows while the pointer
     /// is anywhere on the line (`line` is `(number, deleted)`), and the
     /// gutter's own hover state is kept per line so it survives redraws.
-    fn render_diff_comment_gutter(&self, line: (usize, bool), gutter: Box<dyn Element>) -> Box<dyn Element> {
+    fn render_diff_comment_gutter(
+        &self,
+        line: (usize, bool),
+        gutter: Box<dyn Element>,
+    ) -> Box<dyn Element> {
         let theme = self.theme;
         let height = self.line_height();
         let line_hovered = self.diff_comment_hover_line == Some(line);
@@ -471,7 +473,7 @@ impl InputEditor {
                         .finish(),
                 )
                 .with_padding_left(crate::theme::scaled(8.0))
-                .with_background_color(self.theme.background)
+                .with_background_color(self.theme.content_background())
                 .with_border(Border::top(1.0).with_border_color(self.theme.outline()))
                 .finish();
                 lines_col = lines_col.with_child(
@@ -544,14 +546,17 @@ impl InputEditor {
                         .finish(),
                 );
                 if let Some(gutter_col) = fixed_gutter_col.take() {
-                    let gutter = self.render_diff_comment_gutter((*old_line, true), editor_render::git_diff_gutter(
-                        Some(*old_line),
-                        None,
-                        DiffLineKind::Removed,
-                        &self.theme,
-                        self.ui_font,
-                        self.font_size(),
-                    ));
+                    let gutter = self.render_diff_comment_gutter(
+                        (*old_line, true),
+                        editor_render::git_diff_gutter(
+                            Some(*old_line),
+                            None,
+                            DiffLineKind::Removed,
+                            &self.theme,
+                            self.ui_font,
+                            self.font_size(),
+                        ),
+                    );
                     fixed_gutter_col = Some(
                         gutter_col.with_child(
                             ConstrainedBox::new(gutter)
@@ -734,14 +739,17 @@ impl InputEditor {
                         DiffLineKind::Removed => Some(LineChangeKind::Deleted),
                     });
                     let fixed_gutter = if let Some((old_line, new_line, kind)) = projected_line {
-                        self.render_diff_comment_gutter((new_line, matches!(kind, DiffLineKind::Removed)), editor_render::git_diff_gutter(
-                            old_line,
-                            Some(new_line),
-                            kind,
-                            &self.theme,
-                            self.ui_font,
-                            self.font_size(),
-                        ))
+                        self.render_diff_comment_gutter(
+                            (new_line, matches!(kind, DiffLineKind::Removed)),
+                            editor_render::git_diff_gutter(
+                                old_line,
+                                Some(new_line),
+                                kind,
+                                &self.theme,
+                                self.ui_font,
+                                self.font_size(),
+                            ),
+                        )
                     } else {
                         editor_render::gutter(
                             crate::console::editor_settings::EditorSettings::global()
@@ -898,7 +906,7 @@ impl InputEditor {
             start_color: self.theme.accent,
             end_color: self.theme.accent_overlay(),
         };
-        let scrollbar_track: Fill = warpui::color::ColorU::new(255, 255, 255, 18).into();
+        let scrollbar_track: Fill = self.theme.scrollbar_track().into();
 
         let scrollable: Box<dyn Element> = if is_source_editor {
             // Keep the content extent stable while vertically virtualising.
@@ -1034,7 +1042,7 @@ impl InputEditor {
                     gutter_width,
                     lane_height,
                 ))
-                .with_background_color(self.theme.background)
+                .with_background_color(self.theme.content_background())
                 .finish();
             // A Git projection has interactive reveal controls in the
             // painted gutter itself. The folding hover overlay would sit
@@ -1245,7 +1253,7 @@ impl InputEditor {
             start_color: self.theme.accent,
             end_color: self.theme.accent_overlay(),
         };
-        let scrollbar_track: Fill = warpui::color::ColorU::new(255, 255, 255, 18).into();
+        let scrollbar_track: Fill = self.theme.scrollbar_track().into();
         let content = content.finish();
         let scrollable = if self.external_horizontal_scroll_state.is_some() {
             NewScrollable::vertical(
@@ -1313,7 +1321,7 @@ impl InputEditor {
             large_gutter_width,
             lane_height,
         ))
-        .with_background_color(self.theme.background)
+        .with_background_color(self.theme.content_background())
         .finish();
         // Large-file gutter: same direct-scroll contract as the normal path.
         // `ScrollWheel` actions never move a source editor, so the wheel

@@ -14,16 +14,20 @@ use dragent_workspace_model::{BrowserPaneSession, BrowserUrl, SurfaceDescriptor}
 use warpui::color::ColorU;
 use warpui::elements::{
     Align, ConstrainedBox, Container, CrossAxisAlignment, DispatchEventResult, Element, Empty,
-    EventHandler, Expanded, Flex, MainAxisAlignment, MainAxisSize, ParentElement, SavePosition, Shrinkable,
-    Stack, Text,
+    EventHandler, Expanded, Flex, MainAxisAlignment, MainAxisSize, ParentElement, SavePosition,
+    Shrinkable, Stack, Text,
 };
-use warpui::fonts::FamilyId;
+use warpui::elements::{ClippedScrollable, ScrollbarWidth};
+use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::r#async::Timer;
-use warpui::{AppContext, Entity, EntityId, TypedActionView, UpdateView, View, ViewContext, ViewHandle};
+use warpui::{
+    AppContext, Entity, EntityId, TypedActionView, UpdateView, View, ViewContext, ViewHandle,
+};
 use warpui_core::clipboard::ClipboardContent;
 use warpui_core::elements::{Clipped, Hoverable, MouseStateHandle};
 use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
+use warpui_core::text_layout::ClipConfig;
 
 use super::agent::{self, AgentCommand, AgentReply};
 use super::native::{Engine, PageState};
@@ -66,8 +70,27 @@ const COVER_RECAPTURE: Duration = Duration::from_millis(120);
 /// Page zoom steps, as in desktop browsers.
 const ZOOM_STEPS: &[f64] = &[0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
+/// One of the right sidebar's browser tabs, as its strip under the address
+/// bar shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DockTab {
+    pub id: usize,
+    pub title: String,
+    pub favicon: Option<PathBuf>,
+    pub active: bool,
+}
+
 #[derive(Clone, Debug)]
 pub enum BrowserAction {
+    /// The sidebar's tab strip: show, close or add a browser tab.
+    DockSelect(usize),
+    DockClose(usize),
+    DockNew,
+    /// A sidebar tab dropped on another.
+    DockMove {
+        source: usize,
+        target: usize,
+    },
     Go,
     Back,
     Forward,
@@ -84,6 +107,8 @@ pub enum BrowserAction {
     Retry,
     DismissNotice,
     FocusAddressBar,
+    /// The start page's refresh: look for local servers again now.
+    RefreshServers,
     ToggleMenu,
     CloseMenu,
     Escape,
@@ -140,9 +165,15 @@ pub enum MenuPage {
 
 /// Answers from the engine that arrive off the view.
 enum EngineReply {
-    Found { query: String, result: super::find::FindResult },
+    Found {
+        query: String,
+        result: super::find::FindResult,
+    },
     #[cfg(not(target_family = "wasm"))]
-    Cookies { label: String, read: Result<Vec<dragent_host::browser_cookies::ImportedCookie>, String> },
+    Cookies {
+        label: String,
+        read: Result<Vec<dragent_host::browser_cookies::ImportedCookie>, String>,
+    },
     Screenshot(Result<(PathBuf, Vec<u8>), String>),
 }
 
@@ -173,17 +204,33 @@ struct MobileDrag {
 }
 
 pub enum BrowserEvent {
+    /// The sidebar's tab strip, carried out by the workspace.
+    DockSelect(usize),
+    DockClose(usize),
+    DockNew,
+    /// A tab was dragged onto another: `source` moves to `target`'s place.
+    DockMove {
+        source: usize,
+        target: usize,
+    },
     /// Title, address, or loading state changed.
     Changed,
     /// The pane took keyboard focus (the page was clicked or focused).
     Focused,
+    /// The person clicked in the page or navigated it themselves (not an
+    /// agent's command): an agent's tab they use is theirs from here on.
+    PersonActed,
     /// The page asked for a new window; open it as another browser tab.
     OpenInNewTab(BrowserUrl),
     /// The bar's pane actions, which the workspace carries out.
     SplitPane,
     ClosePane,
     DesignTargetsRequested,
-    SendDesign { target: String, prompt: String, files: Vec<PathBuf> },
+    SendDesign {
+        target: String,
+        prompt: String,
+        files: Vec<PathBuf>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -229,6 +276,10 @@ pub struct BrowserView {
     idle_timer: Option<u64>,
     idle_sequence: u64,
     suggestions: Vec<BrowserUrl>,
+    /// The development servers on this computer, for the start page.
+    servers: Vec<super::local_servers::LocalServer>,
+    /// The first look for servers has finished.
+    servers_scanned: bool,
     menu_open: bool,
     /// The agent picker beside Send while design mode is on, with its search.
     design_menu_open: bool,
@@ -240,6 +291,8 @@ pub struct BrowserView {
     can_go_forward: bool,
     /// `dragent browser` commands waiting for the page.
     agent_queue: Vec<(AgentCommand, AgentReply)>,
+    /// When an agent last ran a command here (a focus right after is its own).
+    last_agent_command: Option<std::time::Instant>,
     /// The phone using this tab now: its name and when it last acted.
     phone_hold: Option<(String, web_time::Instant)>,
     /// The phone asked for its mobile view: the page is laid out at this
@@ -282,12 +335,23 @@ pub struct BrowserView {
     favicon: Option<String>,
     /// The site's icon on disk, for the tab.
     favicon_path: Option<PathBuf>,
+    /// Set while this browser lives in the right sidebar: every sidebar
+    /// browser, for the tab strip under the address bar.
+    dock_tabs: Option<Vec<DockTab>>,
+    dock_strip_scroll: warpui::elements::ClippedScrollStateHandle,
+    /// Each sidebar tab's drag, for reordering the strip.
+    dock_drag_states: RefCell<HashMap<usize, warpui::elements::DraggableState>>,
+    servers_scroll: warpui::elements::ClippedScrollStateHandle,
     /// Browser profiles offered on the menu's Import page.
     #[cfg(not(target_family = "wasm"))]
     import_sources: Vec<dragent_host::browser_cookies::Source>,
     /// An import under way: cookies still to add, how many were, and from where.
     #[cfg(not(target_family = "wasm"))]
-    import_queue: Option<(Vec<dragent_host::browser_cookies::ImportedCookie>, usize, String)>,
+    import_queue: Option<(
+        Vec<dragent_host::browser_cookies::ImportedCookie>,
+        usize,
+        String,
+    )>,
     replies: async_channel::Sender<EngineReply>,
     #[cfg(target_os = "linux")]
     gtk_pump_armed: bool,
@@ -318,7 +382,7 @@ impl BrowserView {
             InputEditor::new(
                 "Search or enter an address",
                 font,
-                text_size(12.5),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.sub_text(),
                 theme.accent,
@@ -333,7 +397,8 @@ impl BrowserView {
             if let InputEditorEvent::Changed { text, .. } = event {
                 view.address_text = text.clone();
                 if view.address_focused {
-                    view.address_matches = super::history::suggest(&view.profile, text, SUGGESTIONS);
+                    view.address_matches =
+                        super::history::suggest(&view.profile, text, SUGGESTIONS);
                     view.address_pick = None;
                     ctx.notify();
                 }
@@ -344,7 +409,7 @@ impl BrowserView {
             InputEditor::new(
                 "Find an agent or session",
                 font,
-                text_size(12.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -365,7 +430,7 @@ impl BrowserView {
             InputEditor::new(
                 "Find in page",
                 font,
-                text_size(12.5),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -417,6 +482,8 @@ impl BrowserView {
             idle_timer: None,
             idle_sequence: 0,
             suggestions: Vec::new(),
+            servers: Vec::new(),
+            servers_scanned: false,
             menu_open: false,
             design_menu_open: false,
             design_search,
@@ -426,6 +493,7 @@ impl BrowserView {
             can_go_back: false,
             can_go_forward: false,
             agent_queue: Vec::new(),
+            last_agent_command: None,
             phone_hold: None,
             phone_viewport: None,
             phone_taken_back: false,
@@ -453,6 +521,10 @@ impl BrowserView {
             window_id: ctx.window_id(),
             favicon: None,
             favicon_path: None,
+            dock_tabs: None,
+            dock_strip_scroll: Default::default(),
+            dock_drag_states: Default::default(),
+            servers_scroll: Default::default(),
             #[cfg(not(target_family = "wasm"))]
             import_sources: Vec::new(),
             #[cfg(not(target_family = "wasm"))]
@@ -484,6 +556,19 @@ impl BrowserView {
         self.project_root.clone()
     }
 
+    /// The sidebar's browser tabs to show under the address bar; `None`
+    /// for a browser outside the sidebar.
+    pub fn set_dock_tabs(&mut self, tabs: Option<Vec<DockTab>>, ctx: &mut ViewContext<Self>) {
+        if self.dock_tabs != tabs {
+            self.dock_tabs = tabs;
+            ctx.notify();
+        }
+    }
+
+    pub(super) fn docked(&self) -> bool {
+        self.dock_tabs.is_some()
+    }
+
     pub fn title(&self) -> String {
         if !self.title.trim().is_empty() {
             return self.title.clone();
@@ -499,10 +584,26 @@ impl BrowserView {
     }
 
     /// Live state for the E2E automation bridge.
-    pub fn automation_state(&self, app: &AppContext, window: warpui::WindowId) -> serde_json::Value {
+    pub fn automation_state(
+        &self,
+        app: &AppContext,
+        window: warpui::WindowId,
+    ) -> serde_json::Value {
         let surface = self.surface.borrow();
-        let bounds = |name: &str| app.element_position_by_id_at_last_frame(window, format!("browser-{name}-{}", self.session.pane_id))
-            .map(|bounds| [bounds.origin_x(), bounds.origin_y(), bounds.width(), bounds.height()]);
+        let bounds = |name: &str| {
+            app.element_position_by_id_at_last_frame(
+                window,
+                format!("browser-{name}-{}", self.session.pane_id),
+            )
+            .map(|bounds| {
+                [
+                    bounds.origin_x(),
+                    bounds.origin_y(),
+                    bounds.width(),
+                    bounds.height(),
+                ]
+            })
+        };
         serde_json::json!({
             "pane_uuid": self.session.pane_id.to_string(),
             "url": self.session.url.as_str(),
@@ -539,6 +640,22 @@ impl BrowserView {
 
     pub fn set_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
         self.theme = theme;
+        // The address bar, find bar and design search keep the colours
+        // they were made with unless told: old light text on a new light
+        // page reads as nothing.
+        for editor in [
+            self.address.clone(),
+            self.design_search.clone(),
+            self.find.clone(),
+        ] {
+            ctx.update_view(&editor, |editor, editor_ctx| {
+                editor.set_theme(theme, editor_ctx)
+            });
+        }
+        // The page itself switches light/dark with the app.
+        if let Some(engine) = self.surface.borrow().engine.as_ref() {
+            engine.set_dark(theme.is_dark);
+        }
         self.sync_design();
         ctx.notify();
     }
@@ -552,7 +669,9 @@ impl BrowserView {
         self.active = active;
         self.sync_design();
         #[cfg(target_os = "linux")]
-        if active { self.arm_gtk_pump(ctx); }
+        if active {
+            self.arm_gtk_pump(ctx);
+        }
         if active {
             match self.phase {
                 Phase::Start => self.poll_suggestions(ctx),
@@ -692,13 +811,20 @@ impl BrowserView {
     fn poll_suggestions(&mut self, ctx: &mut ViewContext<Self>) {
         let generation = self.generation;
         ctx.spawn(
-            async move { ports::running_local_servers() },
+            async move { super::local_servers::scan() },
             move |view, servers, ctx| {
                 if view.generation != generation || view.phase != Phase::Start {
                     return;
                 }
-                if view.suggestions != servers {
-                    view.suggestions = servers;
+                let urls: Vec<BrowserUrl> =
+                    servers.iter().map(|server| server.url.clone()).collect();
+                if view.suggestions != urls {
+                    view.suggestions = urls;
+                    ctx.notify();
+                }
+                if view.servers != servers || !view.servers_scanned {
+                    view.servers = servers;
+                    view.servers_scanned = true;
                     ctx.notify();
                 }
                 if view.active {
@@ -775,8 +901,18 @@ impl BrowserView {
                 page.edited,
             )
         };
-        let (url, title, loading, responded, focused, new_window, blocked, downloaded, crashed, edited) =
-            report;
+        let (
+            url,
+            title,
+            loading,
+            responded,
+            focused,
+            new_window,
+            blocked,
+            downloaded,
+            crashed,
+            edited,
+        ) = report;
 
         if let Some(url) = url {
             if let Ok(url) = BrowserUrl::parse(&url) {
@@ -868,6 +1004,11 @@ impl BrowserView {
             // Keyboard shortcuts must act on this pane now (on_focus also
             // tells the workspace to select it).
             ctx.focus_self();
+            // The page took the focus on its own: it was clicked, by the
+            // person unless an agent's command has just run there.
+            if super::agent::focus_is_person(self.last_agent_command.map(|at| at.elapsed())) {
+                ctx.emit(BrowserEvent::PersonActed);
+            }
         }
 
         let (placement, has_engine) = {
@@ -886,8 +1027,16 @@ impl BrowserView {
             if let (Some(bounds), Some(parent)) = (placement, self.parent.clone()) {
                 engines::make_room(&self.surface);
                 let wake = self.surface.borrow().wake.clone();
-                match Engine::create(parent, &self.session, bounds, self.page.clone(), wake, self.mobile) {
+                match Engine::create(
+                    parent,
+                    &self.session,
+                    bounds,
+                    self.page.clone(),
+                    wake,
+                    self.mobile,
+                ) {
                     Ok(mut engine) => {
+                        engine.set_dark(self.theme.is_dark);
                         engine.place(Some(bounds), true);
                         if self.focused {
                             engine.focus();
@@ -939,7 +1088,9 @@ impl BrowserView {
                 self.run_find(0, ctx);
             }
         }
-        for message in design_messages { self.design_message(&message, ctx); }
+        for message in design_messages {
+            self.design_message(&message, ctx);
+        }
         ctx.notify();
     }
 
@@ -970,7 +1121,9 @@ impl BrowserView {
 
     #[cfg(target_os = "linux")]
     fn arm_gtk_pump(&mut self, ctx: &mut ViewContext<Self>) {
-        if self.gtk_pump_armed || !self.active || self.surface.borrow().engine.is_none() { return; }
+        if self.gtk_pump_armed || !self.active || self.surface.borrow().engine.is_none() {
+            return;
+        }
         self.gtk_pump_armed = true;
         ctx.spawn(Timer::after(Duration::from_millis(16)), |view, _, ctx| {
             view.gtk_pump_armed = false;
@@ -1014,13 +1167,16 @@ impl BrowserView {
             ctx.notify();
         }
         // The cover goes away by itself when the phone stops (closed, lost).
-        ctx.spawn(Timer::after(PHONE_HOLD + Duration::from_millis(300)), |view, _, ctx| {
-            if view.phone_hold.is_some() && view.phone_user().is_none() {
-                view.phone_hold = None;
-                view.sync_phone_park();
-                ctx.notify();
-            }
-        });
+        ctx.spawn(
+            Timer::after(PHONE_HOLD + Duration::from_millis(300)),
+            |view, _, ctx| {
+                if view.phone_hold.is_some() && view.phone_user().is_none() {
+                    view.phone_hold = None;
+                    view.sync_phone_park();
+                    ctx.notify();
+                }
+            },
+        );
         true
     }
 
@@ -1049,7 +1205,13 @@ impl BrowserView {
     /// not, and asks again a second later. (An agent's command waits, since
     /// the agent acts on the answer.) Going to another page answers at once;
     /// with no page on screen the answer says so.
-    pub fn agent_now(&mut self, command: AgentCommand, reply: AgentReply, ctx: &mut ViewContext<Self>) {
+    pub fn agent_now(
+        &mut self,
+        command: AgentCommand,
+        reply: AgentReply,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.last_agent_command = Some(std::time::Instant::now());
         if let AgentCommand::Open(url) = &command {
             self.navigate(url.clone(), ctx);
             return reply(Ok("opening".into()));
@@ -1090,6 +1252,7 @@ impl BrowserView {
 
     /// Run a `dragent browser` command in this pane once the page is ready.
     pub fn agent(&mut self, command: AgentCommand, reply: AgentReply, ctx: &mut ViewContext<Self>) {
+        self.last_agent_command = Some(std::time::Instant::now());
         match &command {
             AgentCommand::Open(url) => {
                 self.navigate(url.clone(), ctx);
@@ -1436,7 +1599,11 @@ impl BrowserView {
             let Some(bounds) = surface.placement.filter(|_| surface.covered) else {
                 return;
             };
-            let Some(engine) = surface.engine.as_mut().filter(|engine| engine.can_capture()) else {
+            let Some(engine) = surface
+                .engine
+                .as_mut()
+                .filter(|engine| engine.can_capture())
+            else {
                 return;
             };
             engine.park(bounds, None);
@@ -1491,12 +1658,22 @@ impl BrowserView {
         }
         let profile = self.profile.clone();
         ctx.spawn(
-            async move { super::favicon::fetch(&profile, &page_url, &icon_url).ok().map(|path| (page_url, path)) },
+            async move {
+                super::favicon::fetch(&profile, &page_url, &icon_url)
+                    .ok()
+                    .map(|path| (page_url, path))
+            },
             |view, fetched, ctx| {
-                let Some((page_url, path)) = fetched else { return };
+                let Some((page_url, path)) = fetched else {
+                    return;
+                };
                 // Still the same site: show it (the image is read afresh).
-                if url::Url::parse(&page_url).ok().and_then(|u| u.host_str().map(str::to_string))
-                    == url::Url::parse(view.session.url.as_str()).ok().and_then(|u| u.host_str().map(str::to_string))
+                if url::Url::parse(&page_url)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_string))
+                    == url::Url::parse(view.session.url.as_str())
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_string))
                 {
                     view.favicon_path = Some(path);
                     ctx.emit(BrowserEvent::Changed);
@@ -1513,7 +1690,9 @@ impl BrowserView {
     /// may ask the person first), then add them in batches.
     #[cfg(not(target_family = "wasm"))]
     fn import_cookies(&mut self, index: usize, ctx: &mut ViewContext<Self>) {
-        let Some(source) = self.import_sources.get(index).cloned() else { return };
+        let Some(source) = self.import_sources.get(index).cloned() else {
+            return;
+        };
         if self.surface.borrow().engine.is_none() {
             self.notice = Some("Open a page first, then import sign-ins.".into());
             return;
@@ -1522,10 +1701,14 @@ impl BrowserView {
             return;
         }
         let label = source.label();
-        self.notice = Some(format!("Reading sign-ins from {label}… Your Mac may ask to allow access in the Keychain."));
+        self.notice = Some(format!(
+            "Reading sign-ins from {label}… Your Mac may ask to allow access in the Keychain."
+        ));
         let replies = self.replies.clone();
+        // The person clicked import: the browser's cookie key may need the Keychain.
+        let consent = dragent_host::secrets::Consent::person_clicked();
         ctx.spawn(
-            async move { dragent_host::browser_cookies::read(&source) },
+            async move { dragent_host::browser_cookies::read(&source, consent) },
             move |_, read, _| {
                 let _ = replies.try_send(EngineReply::Cookies { label, read });
             },
@@ -1537,13 +1720,18 @@ impl BrowserView {
     #[cfg(not(target_family = "wasm"))]
     fn import_next_cookies(&mut self, ctx: &mut ViewContext<Self>) {
         const BATCH: usize = 100;
-        let Some((mut cookies, mut added, label)) = self.import_queue.take() else { return };
+        let Some((mut cookies, mut added, label)) = self.import_queue.take() else {
+            return;
+        };
         let batch: Vec<_> = cookies.drain(..cookies.len().min(BATCH)).collect();
         let finished = {
             let surface = self.surface.borrow();
             match surface.engine.as_ref() {
                 Some(engine) => {
-                    added += batch.iter().filter(|cookie| engine.import_cookie(cookie).is_ok()).count();
+                    added += batch
+                        .iter()
+                        .filter(|cookie| engine.import_cookie(cookie).is_ok())
+                        .count();
                     cookies.is_empty()
                 }
                 // The page closed mid-import: stop with what was added.
@@ -1551,13 +1739,17 @@ impl BrowserView {
             }
         };
         if finished {
-            self.notice = Some(format!("Imported {added} sign-in cookies from {label}. Reloading the page."));
+            self.notice = Some(format!(
+                "Imported {added} sign-in cookies from {label}. Reloading the page."
+            ));
             self.with_engine(Engine::reload);
             ctx.notify();
             return;
         }
         self.import_queue = Some((cookies, added, label));
-        ctx.spawn(Timer::after(Duration::from_millis(1)), |view, _, ctx| view.import_next_cookies(ctx));
+        ctx.spawn(Timer::after(Duration::from_millis(1)), |view, _, ctx| {
+            view.import_next_cookies(ctx)
+        });
     }
 
     /// Search the page for the find bar's text (see [`super::find`]).
@@ -1576,7 +1768,10 @@ impl BrowserView {
         self.with_engine(|engine| {
             let _ = engine.eval(&script, move |raw| {
                 if let Some(result) = super::find::parse(&raw) {
-                    let _ = replies.try_send(EngineReply::Found { query: query.clone(), result });
+                    let _ = replies.try_send(EngineReply::Found {
+                        query: query.clone(),
+                        result,
+                    });
                 }
             });
         });
@@ -1598,7 +1793,13 @@ impl BrowserView {
         let stamp = chrono::Local::now().format("%Y-%m-%d at %H.%M.%S");
         let name: String = format!("Screenshot of {site} {stamp}.png")
             .chars()
-            .map(|c| if c.is_control() || "/\\:".contains(c) { '_' } else { c })
+            .map(|c| {
+                if c.is_control() || "/\\:".contains(c) {
+                    '_'
+                } else {
+                    c
+                }
+            })
             .collect();
         let replies = self.replies.clone();
         let save: Box<dyn FnOnce(Result<Vec<u8>, String>)> = Box::new(move |png| {
@@ -1632,13 +1833,17 @@ impl BrowserView {
                     images: Some(vec![warpui_core::clipboard::ImageData {
                         data: png,
                         mime_type: "image/png".into(),
-                        filename: path.file_name().map(|name| name.to_string_lossy().into_owned()),
+                        filename: path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned()),
                     }]),
                     ..Default::default()
                 });
                 self.notice = Some(format!(
                     "Saved {} to Downloads and copied it.",
-                    path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default()
+                    path.file_name()
+                        .map(|name| name.to_string_lossy())
+                        .unwrap_or_default()
                 ));
             }
             EngineReply::Screenshot(Err(error)) => self.notice = Some(error),
@@ -1731,7 +1936,7 @@ impl BrowserView {
                 (false, true) => (theme.surface_2(), theme.main_text()),
             };
             Container::new(
-                Text::new(label.clone(), font, text_size(12.5))
+                Text::new(label.clone(), font, crate::theme::type_scale::body())
                     .with_color(color)
                     .soft_wrap(false)
                     .with_clip(warpui_core::text_layout::ClipConfig::ellipsis())
@@ -1769,20 +1974,34 @@ impl BrowserView {
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(super::app_links::prompt(&scheme), self.font, text_size(12.0))
-                            .with_color(theme.main_text())
-                            .finish(),
+                        Text::new(
+                            super::app_links::prompt(&scheme),
+                            self.font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme.main_text())
+                        .finish(),
                     )
                     .finish(),
                 )
-                .with_child(self.text_button("app-link-cancel", "Cancel", false, BrowserAction::DismissAppLink))
-                .with_child(self.text_button("app-link-open", "Open", true, BrowserAction::OpenAppLink))
+                .with_child(self.text_button(
+                    "app-link-cancel",
+                    "Cancel",
+                    false,
+                    BrowserAction::DismissAppLink,
+                ))
+                .with_child(self.text_button(
+                    "app-link-open",
+                    "Open",
+                    true,
+                    BrowserAction::OpenAppLink,
+                ))
                 .finish(),
         )
         .with_padding_left(12.0)
         .with_padding_right(6.0)
         .with_vertical_padding(4.0)
-        .with_background_color(theme.surface_1())
+        .with_background_color(theme.content_background())
         .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
         .finish()
     }
@@ -1797,9 +2016,13 @@ impl BrowserView {
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(notice.to_string(), self.font, text_size(12.0))
-                            .with_color(theme.main_text())
-                            .finish(),
+                        Text::new(
+                            notice.to_string(),
+                            self.font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme.main_text())
+                        .finish(),
                     )
                     .finish(),
                 )
@@ -1814,7 +2037,7 @@ impl BrowserView {
         .with_padding_left(12.0)
         .with_padding_right(6.0)
         .with_vertical_padding(2.0)
-        .with_background_color(theme.surface_1())
+        .with_background_color(theme.content_background())
         .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
         .finish()
     }
@@ -1849,15 +2072,23 @@ impl BrowserView {
                 .finish(),
             )
             .with_child(
-                Text::new(title.to_string(), self.font, text_size(15.0))
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    title.to_string(),
+                    self.font,
+                    crate::theme::type_scale::heading(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .with_child(
                 ConstrainedBox::new(
-                    Text::new(detail.to_string(), self.font, text_size(12.5))
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        detail.to_string(),
+                        self.font,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_max_width(420.0)
                 .finish(),
@@ -1876,90 +2107,291 @@ impl BrowserView {
         }
         Container::new(Align::new(column.finish()).finish())
             .with_uniform_padding(24.0)
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish()
     }
 
+    /// A blank tab's start page: the development servers running on this
+    /// computer as cards (a small page preview, the page's title or tool,
+    /// its address and folder, a green live dot) under a "Local" heading
+    /// with a refresh button. Picked up on their own as they start.
     fn render_start(&self) -> Box<dyn Element> {
         let theme = self.theme;
-        let servers: Box<dyn Element> = if self.suggestions.is_empty() {
-            Text::new(
-                "No local servers found yet. Start one in a terminal and it appears here."
-                    .to_string(),
-                self.font,
-                text_size(12.0),
+        let font = self.font;
+        let heading = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    Text::new(
+                        "Local".to_string(),
+                        font,
+                        crate::theme::type_scale::heading(),
+                    )
+                    .with_color(theme.disabled_text())
+                    .with_style(Properties::default().weight(Weight::Medium))
+                    .finish(),
+                )
+                .finish(),
             )
-            .with_color(theme.disabled_text())
+            .with_child(self.icon_button(
+                "servers-refresh",
+                AppIcon::RefreshCw,
+                true,
+                BrowserAction::RefreshServers,
+            ))
+            .finish();
+        let body: Box<dyn Element> = if self.servers.is_empty() {
+            let (icon, title, detail) = if self.servers_scanned {
+                (
+                    AppIcon::Globe,
+                    "No local servers",
+                    "Try another browser URL",
+                )
+            } else {
+                (
+                    AppIcon::RefreshCw,
+                    "Scanning local servers",
+                    "Checking localhost ports",
+                )
+            };
+            Align::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_main_axis_size(MainAxisSize::Min)
+                    .with_child(
+                        Container::new(render_icon(icon, theme.disabled_text(), 56.0))
+                            .with_margin_bottom(16.0)
+                            .finish(),
+                    )
+                    .with_child(
+                        Text::new(title.to_string(), font, crate::theme::type_scale::heading())
+                            .with_color(theme.main_text())
+                            .with_style(Properties::default().weight(Weight::Semibold))
+                            .finish(),
+                    )
+                    .with_child(
+                        Container::new(
+                            Text::new(detail.to_string(), font, crate::theme::type_scale::body())
+                                .with_color(theme.disabled_text())
+                                .finish(),
+                        )
+                        .with_margin_top(8.0)
+                        .finish(),
+                    )
+                    .finish(),
+            )
             .finish()
         } else {
             let mut list = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_spacing(2.0);
-            for url in &self.suggestions {
-                let label = url.host_label();
-                let font = self.font;
-                let view_id = self.view_id;
-                let open = url.clone();
-                list = list.with_child(
-                    Hoverable::new(self.mouse(&format!("server-{label}")), move |state| {
-                        Container::new(
-                            Flex::row()
-                                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                                .with_spacing(10.0)
-                                .with_child(render_icon(AppIcon::Globe, theme.accent, 14.0))
-                                .with_child(
-                                    Expanded::new(
-                                        1.0,
-                                        Text::new(label.clone(), font, text_size(12.5))
-                                            .with_color(theme.main_text())
-                                            .finish(),
-                                    )
+                .with_spacing(8.0);
+            for server in &self.servers {
+                list = list.with_child(self.render_server_card(server));
+            }
+            ClippedScrollable::vertical(
+                self.servers_scroll.clone(),
+                Container::new(list.finish())
+                    .with_padding_bottom(24.0)
+                    .finish(),
+                ScrollbarWidth::Auto,
+                theme.disabled_text().into(),
+                theme.sub_text().into(),
+                ColorU::transparent_black().into(),
+            )
+            .with_overlayed_scrollbar()
+            .finish()
+        };
+        let column = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(heading)
+            .with_child(
+                Expanded::new(1.0, Container::new(body).with_margin_top(16.0).finish()).finish(),
+            )
+            .finish();
+        Container::new(
+            Align::new(ConstrainedBox::new(column).with_max_width(832.0).finish())
+                .top_center()
+                .finish(),
+        )
+        .with_padding_left(32.0)
+        .with_padding_right(32.0)
+        .with_padding_top(36.0)
+        .with_background_color(theme.content_background())
+        .finish()
+    }
+
+    /// One server on the start page; a click opens it in this tab.
+    fn render_server_card(&self, server: &super::local_servers::LocalServer) -> Box<dyn Element> {
+        let theme = self.theme;
+        let font = self.font;
+        let view_id = self.view_id;
+        let open = server.url.clone();
+        let label = server.label().to_string();
+        let address = server.address_label();
+        let folder = server.folder.clone();
+        let port = server.ports.first().copied();
+        let live = theme.ui_green();
+        Hoverable::new(
+            self.mouse(&format!("server-{}", server.url.as_str())),
+            move |state| {
+                let hovered = state.is_hovered();
+                // A tiny browser window with the page's name and address in it.
+                let thumbnail = Container::new(
+                    ConstrainedBox::new(
+                        Flex::column()
+                            .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                            .with_main_axis_size(MainAxisSize::Max)
+                            .with_child(
+                                Flex::row()
+                                    .with_spacing(3.0)
+                                    .with_child(window_dot(theme.ui_red()))
+                                    .with_child(window_dot(theme.ui_yellow()))
+                                    .with_child(window_dot(theme.ui_green()))
                                     .finish(),
+                            )
+                            .with_child(
+                                Expanded::new(
+                                    1.0,
+                                    Flex::column()
+                                        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                                        .with_main_axis_size(MainAxisSize::Max)
+                                        .with_main_axis_alignment(MainAxisAlignment::Center)
+                                        .with_spacing(2.0)
+                                        .with_child(
+                                            Clipped::new(
+                                                Text::new(label.clone(), font, 7.0)
+                                                    .with_color(theme.main_text())
+                                                    .with_style(
+                                                        Properties::default().weight(Weight::Bold),
+                                                    )
+                                                    .soft_wrap(false)
+                                                    .finish(),
+                                            )
+                                            .finish(),
+                                        )
+                                        .with_children(port.map(|port| {
+                                            Text::new(format!("localhost:{port}"), font, 6.0)
+                                                .with_color(theme.sub_text())
+                                                .soft_wrap(false)
+                                                .finish()
+                                        }))
+                                        .finish(),
                                 )
-                                .with_child(render_icon(
-                                    AppIcon::ArrowRight,
-                                    if state.is_hovered() {
-                                        theme.main_text()
-                                    } else {
-                                        theme.sub_text()
-                                    },
-                                    13.0,
-                                ))
+                                .finish(),
+                            )
+                            .finish(),
+                    )
+                    .with_width(72.0 - 12.0)
+                    .with_height(48.0 - 12.0)
+                    .finish(),
+                )
+                .with_uniform_padding(6.0)
+                .with_background_color(theme.editor_background())
+                .with_border(Border::all(1.0).with_border_color(theme.border()))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+                .finish();
+                let mut meta = Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(6.0)
+                    .with_child(
+                        Text::new(address.clone(), font, crate::theme::type_scale::body())
+                            .with_color(theme.disabled_text())
+                            .soft_wrap(false)
+                            .finish(),
+                    );
+                if let Some(folder) = &folder {
+                    meta = meta
+                        .with_child(
+                            Text::new("·".to_string(), font, crate::theme::type_scale::body())
+                                .with_color(theme.disabled_text())
                                 .finish(),
                         )
-                        .with_horizontal_padding(12.0)
-                        .with_vertical_padding(8.0)
-                        .with_background_color(if state.is_hovered() {
-                            theme.surface_2()
-                        } else {
-                            theme.surface_1()
-                        })
-                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(8.0)))
-                        .finish()
-                    })
-                    .with_cursor(Cursor::PointingHand)
-                    .on_click(move |ctx, _, _| {
-                        ctx.dispatch_typed_action_for(view_id, BrowserAction::Open(open.clone()))
-                    })
+                        .with_child(
+                            Shrinkable::new(
+                                1.0,
+                                Clipped::new(
+                                    Text::new(
+                                        folder.clone(),
+                                        font,
+                                        crate::theme::type_scale::body(),
+                                    )
+                                    .with_color(theme.disabled_text())
+                                    .soft_wrap(false)
+                                    .with_clip(ClipConfig::ellipsis())
+                                    .finish(),
+                                )
+                                .finish(),
+                            )
+                            .finish(),
+                        );
+                }
+                let identity = Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                    .with_spacing(3.0)
+                    .with_child(
+                        Clipped::new(
+                            Text::new(label.clone(), font, crate::theme::type_scale::large())
+                                .with_color(theme.main_text())
+                                .with_style(Properties::default().weight(Weight::Semibold))
+                                .soft_wrap(false)
+                                .with_clip(ClipConfig::ellipsis())
+                                .finish(),
+                        )
+                        .finish(),
+                    )
+                    .with_child(meta.finish())
+                    .finish();
+                // The green "running" dot with its soft halo.
+                let dot = Container::new(
+                    Container::new(
+                        ConstrainedBox::new(Empty::new().finish())
+                            .with_width(8.0)
+                            .with_height(8.0)
+                            .finish(),
+                    )
+                    .with_background_color(live)
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
                     .finish(),
-                );
-            }
-            ConstrainedBox::new(list.finish())
-                .with_width(300.0)
+                )
+                .with_uniform_padding(2.5)
+                .with_background_color(ColorU::new(live.r, live.g, live.b, 41))
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.5)))
+                .with_margin_right(4.0)
+                .finish();
+                Container::new(
+                    Flex::row()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_main_axis_size(MainAxisSize::Max)
+                        .with_spacing(14.0)
+                        .with_child(thumbnail)
+                        .with_child(Expanded::new(1.0, identity).finish())
+                        .with_child(dot)
+                        .finish(),
+                )
+                .with_horizontal_padding(12.0)
+                .with_vertical_padding(10.0)
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(12.0)))
+                .with_border(Border::all(1.0).with_border_color(if hovered {
+                    theme.outline()
+                } else {
+                    theme.border()
+                }))
+                .with_background_color(if hovered {
+                    theme.surface_1()
+                } else {
+                    ColorU::transparent_black()
+                })
                 .finish()
-        };
-        self.status_page(
-            AppIcon::Globe,
-            "Open a page",
-            "Search or enter an address above, or open a server running on this computer.",
-            Some(servers),
-            vec![self.text_button(
-                "start-address",
-                "Enter an address",
-                false,
-                BrowserAction::FocusAddressBar,
-            )],
+            },
         )
+        .with_cursor(Cursor::PointingHand)
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(view_id, BrowserAction::Open(open.clone()))
+        })
+        .finish()
     }
 
     fn render_body(&self) -> Box<dyn Element> {
@@ -1968,10 +2400,10 @@ impl BrowserView {
             Phase::Start => self.render_start(),
             // Keep the current page up while a local server is re-checked.
             Phase::Probing if self.surface.borrow().engine.is_some() => {
-                BrowserSurface::new(self.surface.clone(), self.theme.background).finish()
+                BrowserSurface::new(self.surface.clone(), self.theme.content_background()).finish()
             }
             Phase::Probing => Container::new(Flex::column().finish())
-                .with_background_color(self.theme.background)
+                .with_background_color(self.theme.content_background())
                 .finish(),
             Phase::WaitingForServer => self.status_page(
                 AppIcon::Clock,
@@ -2005,7 +2437,7 @@ impl BrowserView {
                 vec![self.text_button("crashed-reload", "Reload page", true, BrowserAction::Retry)],
             ),
             Phase::Page if self.mobile => self.render_mobile_page(),
-            Phase::Page => BrowserSurface::new(self.surface.clone(), self.theme.background).finish(),
+            Phase::Page => BrowserSurface::new(self.surface.clone(), self.theme.content_background()).finish(),
         }
     }
 
@@ -2019,7 +2451,11 @@ impl BrowserView {
         let dragging = self.mobile_drag.get().is_some();
         let grip = |side: f32| {
             let drag = self.mobile_drag.clone();
-            let mouse = self.mouse(if side > 0.0 { "mobile-grip-right" } else { "mobile-grip-left" });
+            let mouse = self.mouse(if side > 0.0 {
+                "mobile-grip-right"
+            } else {
+                "mobile-grip-left"
+            });
             let handle = Hoverable::new(mouse, move |state| {
                 let color = if state.is_hovered() || dragging {
                     theme.accent
@@ -2051,16 +2487,23 @@ impl BrowserView {
             let name = if side > 0.0 { "right" } else { "left" };
             let grip = EventHandler::new(handle)
                 .on_left_mouse_down(move |_, _, position| {
-                    drag.set(Some(MobileDrag { start_x: position.x(), start_width: width, side }));
+                    drag.set(Some(MobileDrag {
+                        start_x: position.x(),
+                        start_width: width,
+                        side,
+                    }));
                     DispatchEventResult::StopPropagation
                 })
                 .finish();
-            SavePosition::new(grip, &format!("browser-mobile-grip-{name}-{}", self.session.pane_id))
-                .finish()
+            SavePosition::new(
+                grip,
+                &format!("browser-mobile-grip-{name}-{}", self.session.pane_id),
+            )
+            .finish()
         };
         let page = ConstrainedBox::new(
             Container::new(
-                BrowserSurface::new(self.surface.clone(), theme.background).finish(),
+                BrowserSurface::new(self.surface.clone(), theme.content_background()).finish(),
             )
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .finish(),
@@ -2068,13 +2511,24 @@ impl BrowserView {
         .with_min_width(MOBILE_MIN_WIDTH + 2.0)
         .with_max_width(width + 2.0)
         .finish();
-        let page = SavePosition::new(page, &format!("browser-mobile-page-{}", self.session.pane_id))
-            .finish();
+        let page = SavePosition::new(
+            page,
+            &format!("browser-mobile-page-{}", self.session.pane_id),
+        )
+        .finish();
         let size = Container::new(
             Align::new(
-                Text::new(format!("{width:.0} px"), self.font, text_size(11.0))
-                    .with_color(if dragging { theme.main_text() } else { theme.disabled_text() })
-                    .finish(),
+                Text::new(
+                    format!("{width:.0} px"),
+                    self.font,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(if dragging {
+                    theme.main_text()
+                } else {
+                    theme.disabled_text()
+                })
+                .finish(),
             )
             .finish(),
         )
@@ -2099,7 +2553,7 @@ impl BrowserView {
                 .with_child(Expanded::new(1.0, Clipped::new(row).finish()).finish())
                 .finish(),
         )
-        .with_background_color(theme.surface_1())
+        .with_background_color(theme.content_background())
         .finish();
         // The drag is followed over the whole area, so the pointer may leave
         // the grip; releasing anywhere ends it.
@@ -2192,9 +2646,12 @@ impl View for BrowserView {
             .with_main_axis_alignment(MainAxisAlignment::Start)
             .with_child(
                 Container::new(self.render_bar())
-                    .with_background_color(theme.surface_1())
+                    .with_background_color(theme.content_background())
                     .finish(),
             );
+        if let Some(tabs) = &self.dock_tabs {
+            column = column.with_child(self.render_dock_strip(tabs));
+        }
         if self.find_open {
             column = column.with_child(self.render_find_bar());
         }
@@ -2209,7 +2666,7 @@ impl View for BrowserView {
                 .with_child(Expanded::new(1.0, self.render_body()).finish())
                 .finish(),
         )
-        .with_background_color(theme.background)
+        .with_background_color(theme.content_background())
         .finish();
         // A phone is using this tab: the same cover a phone-held terminal
         // gets, with the one button that takes it back.
@@ -2245,7 +2702,35 @@ impl TypedActionView for BrowserView {
     type Action = BrowserAction;
 
     fn handle_action(&mut self, action: &BrowserAction, ctx: &mut ViewContext<Self>) {
+        // Actions come from the person (the bar, shortcuts), never an agent:
+        // going somewhere makes the page theirs.
+        if matches!(
+            action,
+            BrowserAction::Go
+                | BrowserAction::Open(_)
+                | BrowserAction::Back
+                | BrowserAction::Forward
+                | BrowserAction::Reload
+                | BrowserAction::ReloadOrStop
+                | BrowserAction::HardReload
+                | BrowserAction::Retry
+        ) {
+            ctx.emit(BrowserEvent::PersonActed);
+        }
         match action {
+            BrowserAction::DockSelect(id) => ctx.emit(BrowserEvent::DockSelect(*id)),
+            BrowserAction::DockClose(id) => ctx.emit(BrowserEvent::DockClose(*id)),
+            BrowserAction::DockNew => ctx.emit(BrowserEvent::DockNew),
+            BrowserAction::DockMove { source, target } => ctx.emit(BrowserEvent::DockMove {
+                source: *source,
+                target: *target,
+            }),
+            BrowserAction::RefreshServers => {
+                self.servers_scanned = false;
+                self.servers.clear();
+                ctx.notify();
+                self.poll_suggestions(ctx);
+            }
             BrowserAction::ToggleDesign => self.toggle_design(ctx),
             BrowserAction::SendDesign => self.send_design(ctx),
             BrowserAction::DesignDraw => self.design_draw(ctx),
@@ -2354,7 +2839,8 @@ impl TypedActionView for BrowserView {
                 self.menu_open = false;
                 self.find_open = true;
                 ctx.focus(&self.find);
-                self.find.update(ctx, |editor, editor_ctx| editor.select_all(editor_ctx));
+                self.find
+                    .update(ctx, |editor, editor_ctx| editor.select_all(editor_ctx));
                 if !self.find_text.is_empty() {
                     self.run_find(0, ctx);
                 }
@@ -2521,7 +3007,13 @@ mod tests {
             let pane = session.pane_id;
             let (window, browser) =
                 app.add_window(warpui::platform::WindowStyle::NotStealFocus, |ctx| {
-                    BrowserView::new(session, None, Theme::dark(), warpui::fonts::FamilyId(0), ctx)
+                    BrowserView::new(
+                        session,
+                        None,
+                        Theme::dark(),
+                        warpui::fonts::FamilyId(0),
+                        ctx,
+                    )
                 });
             let presenter = app.presenter(window).unwrap();
             let rebuild = |app: &mut App| {
@@ -2532,7 +3024,10 @@ mod tests {
                 app.update(|ctx| {
                     let mut presenter = presenter.borrow_mut();
                     presenter.invalidate(
-                        WindowInvalidation { updated: [browser.id()].into_iter().collect(), ..Default::default() },
+                        WindowInvalidation {
+                            updated: [browser.id()].into_iter().collect(),
+                            ..Default::default()
+                        },
                         ctx,
                     );
                     presenter.build_scene(vec2f(900.0, 700.0), 1.0, None, ctx);
@@ -2542,8 +3037,14 @@ mod tests {
                 app.update(|ctx| {
                     let result = presenter.borrow_mut().dispatch_event(event, ctx);
                     for dispatched in result.actions {
-                        if let warpui_core::presenter::DispatchedActionKind::Typed(action) = dispatched.kind {
-                            ctx.dispatch_typed_action_for_view(window, dispatched.view_id, action.as_ref());
+                        if let warpui_core::presenter::DispatchedActionKind::Typed(action) =
+                            dispatched.kind
+                        {
+                            ctx.dispatch_typed_action_for_view(
+                                window,
+                                dispatched.view_id,
+                                action.as_ref(),
+                            );
                         }
                     }
                 })
@@ -2556,35 +3057,67 @@ mod tests {
                     .unwrap()
             };
             rebuild(&mut app);
-            assert_eq!(bounds("page").width(), MOBILE_WIDTH + 2.0, "the page starts at its width");
+            assert_eq!(
+                bounds("page").width(),
+                MOBILE_WIDTH + 2.0,
+                "the page starts at its width"
+            );
             let grip = bounds("grip-right");
             let start = grip.center();
-            event(&mut app, Event::LeftMouseDown {
-                position: start,
-                modifiers: Default::default(),
-                click_count: 1,
-                is_first_mouse: false,
-            });
-            for step in 1..=5 {
-                event(&mut app, Event::LeftMouseDragged {
-                    position: start + vec2f(10.0 * step as f32, 0.0),
+            event(
+                &mut app,
+                Event::LeftMouseDown {
+                    position: start,
                     modifiers: Default::default(),
-                });
+                    click_count: 1,
+                    is_first_mouse: false,
+                },
+            );
+            for step in 1..=5 {
+                event(
+                    &mut app,
+                    Event::LeftMouseDragged {
+                        position: start + vec2f(10.0 * step as f32, 0.0),
+                        modifiers: Default::default(),
+                    },
+                );
                 rebuild(&mut app);
             }
-            event(&mut app, Event::LeftMouseUp { position: start + vec2f(50.0, 0.0), modifiers: Default::default() });
+            event(
+                &mut app,
+                Event::LeftMouseUp {
+                    position: start + vec2f(50.0, 0.0),
+                    modifiers: Default::default(),
+                },
+            );
             rebuild(&mut app);
             let width = browser.read(&app, |view, _| view.mobile_width);
-            assert_eq!(width, MOBILE_WIDTH + 100.0, "dragging the right edge 50 widens by 100");
-            assert_eq!(bounds("page").width(), width + 2.0, "the page is laid out at the dragged width");
+            assert_eq!(
+                width,
+                MOBILE_WIDTH + 100.0,
+                "dragging the right edge 50 widens by 100"
+            );
+            assert_eq!(
+                bounds("page").width(),
+                width + 2.0,
+                "the page is laid out at the dragged width"
+            );
         });
     }
 
     #[test]
     fn the_mobile_view_drags_from_either_edge_and_never_below_360() {
-        let right = MobileDrag { start_x: 500.0, start_width: 393.0, side: 1.0 };
+        let right = MobileDrag {
+            start_x: 500.0,
+            start_width: 393.0,
+            side: 1.0,
+        };
         assert_eq!(dragged_mobile_width(right, 550.0), 493.0);
-        let left = MobileDrag { start_x: 300.0, start_width: 393.0, side: -1.0 };
+        let left = MobileDrag {
+            start_x: 300.0,
+            start_width: 393.0,
+            side: -1.0,
+        };
         assert_eq!(dragged_mobile_width(left, 250.0), 493.0);
         assert_eq!(dragged_mobile_width(right, 0.0), MOBILE_MIN_WIDTH);
         assert_eq!(dragged_mobile_width(right, 5000.0), MOBILE_MAX_WIDTH);
@@ -2630,7 +3163,10 @@ impl PollState {
         match agent::progress(raw) {
             Ok(agent::Progress::Met(answer)) => {
                 let answer = if self.waiting {
-                    format!("{answer} (after {:.1} s)", self.started.elapsed().as_secs_f64())
+                    format!(
+                        "{answer} (after {:.1} s)",
+                        self.started.elapsed().as_secs_f64()
+                    )
                 } else {
                     answer
                 };
@@ -2657,4 +3193,17 @@ impl PollState {
             }
         }
     }
+}
+
+/// One of a window's three coloured dots, for a server card's preview.
+fn window_dot(color: ColorU) -> Box<dyn Element> {
+    Container::new(
+        ConstrainedBox::new(Empty::new().finish())
+            .with_width(3.0)
+            .with_height(3.0)
+            .finish(),
+    )
+    .with_background_color(color)
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(1.5)))
+    .finish()
 }

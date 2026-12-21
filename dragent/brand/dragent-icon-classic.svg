@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sq" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111111"/><stop offset="1" stop-color="#111111"/></linearGradient>
+    <radialGradient id="sheen" cx="0.3" cy="0.24" r="0.55">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fUp" x1="0" y1="0" x2="1" y2="0.9"><stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#e2e5ea"/><stop offset="1" stop-color="#b9bec7"/></linearGradient>
+    <linearGradient id="fLo" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#a9afb9"/><stop offset="0.6" stop-color="#737883"/><stop offset="1" stop-color="#50545e"/></linearGradient>
+    <linearGradient id="fTail" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#d4471a"/><stop offset="1" stop-color="#ff8a4d"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sq)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sheen)"/>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="185.5" fill="none" stroke="#ffffff" stroke-opacity="0.07"/>
+  <polygon points="814,512 389,812 389,670 606,512" fill="url(#fLo)"/>
+  <polygon points="389,812 389,670 212,545 231,706" fill="url(#fTail)"/>
+  <polygon points="389,212 814,512 606,512 389,354" fill="url(#fUp)"/>
+  <polygon points="389,212 814,512 795,512 389,229" fill="#ffffff" opacity="0.95"/>
+  <polygon points="389,670 212,545 218,556 389,681" fill="#ffd2b0" opacity="0.6"/>
+</svg>

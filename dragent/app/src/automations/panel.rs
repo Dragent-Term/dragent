@@ -869,14 +869,21 @@ pub(crate) fn team_panel(
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(6.0)
                         .with_child(match super::executor::prompt_agent(&automation.agent) {
-                            Some(agent) => crate::workspace::prompt_agent_image(agent, theme, 14.0, 1.0),
+                            Some(agent) => {
+                                crate::workspace::prompt_agent_image(agent, theme, 14.0, 1.0)
+                            }
                             None => crate::icons::render_icon(
                                 crate::icons::AppIcon::Agent,
                                 theme.sub_text(),
                                 14.0,
                             ),
                         })
-                        .with_child(label(ui, &agent_label(&automation.agent), 12.5, theme.main_text()))
+                        .with_child(label(
+                            ui,
+                            &agent_label(&automation.agent),
+                            12.5,
+                            theme.main_text(),
+                        ))
                         .finish(),
                 )
                 .finish(),
@@ -1068,7 +1075,7 @@ fn modal(view: &AutomationsView, card: Box<dyn Element>, dismiss: A) -> Box<dyn 
         .finish();
     EventHandler::new(
         Container::new(Align::new(card).finish())
-            .with_background_color(ColorU::new(0, 0, 0, 140))
+            .with_background_color(view.theme.scrim(140))
             .finish(),
     )
     .on_left_mouse_down(move |ectx, _, _| {
@@ -1176,6 +1183,7 @@ fn branch_picker(view: &AutomationsView, theme: &Theme, base: bool) -> Box<dyn E
             search_editor: &view.branch_search_editor,
             search: &view.branch_search,
             branches: &view.branches,
+            busy: &std::collections::HashSet::new(),
             selected: (!selected.is_empty()).then_some(selected.as_str()),
             title: if base {
                 "Base branch for new worktrees"

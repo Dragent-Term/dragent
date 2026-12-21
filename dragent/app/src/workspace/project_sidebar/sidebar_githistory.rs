@@ -57,6 +57,7 @@ use warpui_core::units::Pixels;
 use web_time::Instant;
 
 use super::sidebar_explorer::buffer_search_tooltip;
+pub(crate) use super::sidebar_githistory_fetch::*;
 use super::sidebar_gitstatus::{
     git_changes_sticky_group, render_git_file_row, render_git_group_header, render_git_history,
     render_git_sticky_group_header,
@@ -68,58 +69,178 @@ use super::view::{
 };
 use super::view::{META_SIZE, NAME_SIZE, PATH_SIZE, ROW_SIZE, SCRIPT_CMD_SIZE, SECTION_SIZE};
 
+/// The Files | Search (or Changes | Review) strip in its own navbar.
 pub(crate) fn render_sidebar_tab_header(
-    active: super::SidebarTab,
+    open_tabs: &[super::SidebarTab],
+    active: Option<super::SidebarTab>,
     changed_file_count: u32,
     workspace_view_id: EntityId,
     ui: FamilyId,
     theme: &Theme,
     states: &RefCell<HashMap<String, MouseStateHandle>>,
 ) -> Box<dyn Element> {
-    let tab_button = |key: &str,
-                      label: &'static str,
-                      icon: AppIcon,
-                      tab: super::SidebarTab,
-                      is_active: bool,
-                      count: Option<u32>| {
-        let mouse = states
+    // Shared `nav_header_bar` geometry: same outer height, padding, and
+    // border as every other navbar, so this divider joins their line.
+    crate::workspace::ide_chrome::nav_header_bar(
+        render_sidebar_tab_row(
+            open_tabs,
+            active,
+            changed_file_count,
+            workspace_view_id,
+            ui,
+            theme,
+            states,
+            &RefCell::new(HashMap::new()),
+            crate::theme::PANEL_HEADER_HEIGHT,
+        ),
+        theme,
+        0.0,
+        0.0,
+        crate::theme::PANEL_HEADER_HEIGHT,
+    )
+}
+
+/// The sidebar's open tabs (a subset of Files, Search, Changes, Review,
+/// Browser, in strip order) as a bare row `height` tall, for the right
+/// sidebar's header in the top bar. Rounded chips a little apart; the
+/// active one sits on the panel's own surface with a faint edge, a close
+/// `x` appears on hover, and short dividers between idle tabs hide beside
+/// the active or hovered one.
+pub(crate) fn render_sidebar_tab_row(
+    open_tabs: &[super::SidebarTab],
+    active: Option<super::SidebarTab>,
+    changed_file_count: u32,
+    workspace_view_id: EntityId,
+    ui: FamilyId,
+    theme: &Theme,
+    states: &RefCell<HashMap<String, MouseStateHandle>>,
+    drags: &RefCell<HashMap<super::SidebarTab, warpui::elements::DraggableState>>,
+    height: f32,
+) -> Box<dyn Element> {
+    use warpui::elements::{AcceptedByDropTarget, DragAxis, Draggable, DropTarget, DropTargetData};
+
+    /// Where a dragged sidebar tab is dropped: onto another tab.
+    #[derive(Clone, Debug)]
+    struct SidebarTabDrop {
+        tab: super::SidebarTab,
+    }
+    impl DropTargetData for SidebarTabDrop {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    const CHIP_GAP: f32 = 4.0;
+    const DIVIDER_HEIGHT: f32 = 20.0;
+    // Every tab the same width as the main tab strip's tabs.
+    const CHIP_WIDTH: f32 = crate::workspace::ide_chrome::IdeMetrics::TAB_WIDTH;
+    let describe = |tab: super::SidebarTab| -> (
+        &'static str,
+        &'static str,
+        AppIcon,
+        super::SidebarTab,
+        Option<u32>,
+    ) {
+        use super::sidebar_open_tabs::{sidebar_tab_icon, sidebar_tab_key, sidebar_tab_label};
+        let count = match tab {
+            super::SidebarTab::SourceControl => Some(changed_file_count),
+            _ => None,
+        };
+        (
+            sidebar_tab_key(tab),
+            sidebar_tab_label(tab),
+            sidebar_tab_icon(tab),
+            tab,
+            count,
+        )
+    };
+    // Only the open tabs, in the order the person dragged them into.
+    let tabs: Vec<_> = open_tabs.iter().copied().map(describe).collect();
+    let mouse_for = |key: &str| {
+        states
             .borrow_mut()
             .entry(key.to_string())
             .or_insert_with(MouseStateHandle::default)
-            .clone();
-        Hoverable::new(mouse, move |state| {
-            let hot = is_active || state.is_hovered();
-            let mut row = Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(6.0)
-                .with_child(crate::icons::render_icon(
-                    icon,
-                    if hot { theme.accent } else { theme.sub_text() },
-                    12.0,
-                ))
-                .with_child(
-                    Text::new(label.to_string(), ui, crate::theme::text_size(12.0))
-                        .with_color(if is_active {
-                            theme.main_text()
-                        } else {
-                            theme.sub_text()
-                        })
-                        .with_style(Properties::default().weight(if is_active {
-                            Weight::Medium
-                        } else {
-                            Weight::Normal
-                        }))
-                        .finish(),
-                );
-            if let Some(count) = count {
-                row = row.with_child(
-                    Container::new(
-                        Text::new(count.to_string(), ui, crate::theme::text_size(10.0))
-                            .with_color(if is_active {
-                                theme.main_text()
+            .clone()
+    };
+    let hovered =
+        |mouse: &MouseStateHandle| mouse.lock().ok().is_some_and(|state| state.is_hovered());
+    let mice: Vec<MouseStateHandle> = tabs.iter().map(|tab| mouse_for(tab.0)).collect();
+    let lit: Vec<bool> = tabs
+        .iter()
+        .zip(&mice)
+        .map(|(tab, mouse)| Some(tab.3) == active || hovered(mouse))
+        .collect();
+    let active_edge = theme.border();
+
+    let mut row = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_main_axis_size(MainAxisSize::Min);
+    for (index, ((_, label, icon, tab, count), mouse)) in tabs.into_iter().zip(mice).enumerate() {
+        if index > 0 {
+            // Divider centred in the gap; hidden beside a lit tab.
+            let show = !lit[index - 1] && !lit[index];
+            row = row.with_child(
+                Container::new(
+                    ConstrainedBox::new(
+                        Container::new(warpui::elements::Empty::new().finish())
+                            .with_background_color(if show {
+                                theme.border()
                             } else {
-                                theme.sub_text()
+                                ColorU::new(0, 0, 0, 0)
                             })
+                            .finish(),
+                    )
+                    .with_width(1.0)
+                    .with_height(DIVIDER_HEIGHT)
+                    .finish(),
+                )
+                .with_padding_left((CHIP_GAP - 1.0) / 2.0)
+                .with_padding_right((CHIP_GAP - 1.0) / 2.0)
+                .finish(),
+            );
+        }
+        let is_active = Some(tab) == active;
+        let chip = Hoverable::new(mouse, move |state| {
+            let hot = is_active || state.is_hovered();
+            let text_color = if hot {
+                theme.main_text()
+            } else {
+                theme.sub_text()
+            };
+            // Same chip as the main tab strip: icon, label filling the
+            // middle (ellipsised), then the trailing slot at the far right
+            // where the close `x` shows on hover.
+            use crate::workspace::ide_chrome::IdeMetrics;
+            let mut content = Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_spacing(IdeMetrics::TAB_GAP)
+                .with_child(
+                    ConstrainedBox::new(crate::icons::render_icon(icon, text_color, 13.0))
+                        .with_width(IdeMetrics::TAB_ICON)
+                        .with_height(IdeMetrics::TAB_ICON)
+                        .finish(),
+                )
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        Clipped::new(
+                            Text::new(label.to_string(), ui, crate::theme::type_scale::body())
+                                .with_color(text_color)
+                                .soft_wrap(false)
+                                .with_clip(ClipConfig::ellipsis())
+                                .finish(),
+                        )
+                        .finish(),
+                    )
+                    .finish(),
+                );
+            if let Some(count) = count.filter(|count| *count > 0) {
+                content = content.with_child(
+                    Container::new(
+                        Text::new(count.to_string(), ui, crate::theme::type_scale::caption())
+                            .with_color(text_color)
                             .finish(),
                     )
                     .with_padding_left(5.0)
@@ -129,58 +250,58 @@ pub(crate) fn render_sidebar_tab_header(
                     .finish(),
                 );
             }
-            let row = row.finish();
-            // Vertically centered content with the active underline pinned
-            // to the bar's bottom divider line. Every height is fixed and
-            // every width is content-driven: no flex expansion anywhere,
-            // so no unbounded-constraint risk.
-            Container::new(
-                ConstrainedBox::new(
-                    Flex::column()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                        .with_child(
-                            ConstrainedBox::new(
-                                Flex::column()
-                                    .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                                    .with_main_axis_size(MainAxisSize::Max)
-                                    .with_main_axis_alignment(MainAxisAlignment::Center)
-                                    .with_child(
-                                        Container::new(row)
-                                            .with_padding_left(10.0)
-                                            .with_padding_right(10.0)
-                                            .finish(),
-                                    )
-                                    .finish(),
-                            )
-                            .with_height(crate::theme::PANEL_HEADER_HEIGHT - 2.0)
-                            .finish(),
-                        )
-                        .with_child(
-                            ConstrainedBox::new(
-                                Container::new(warpui::elements::Empty::new().finish())
-                                    .with_background_color(if is_active {
-                                        theme.accent
-                                    } else {
-                                        ColorU::new(0, 0, 0, 0)
-                                    })
-                                    .finish(),
-                            )
-                            .with_height(2.0)
-                            .finish(),
-                        )
-                        .finish(),
-                )
-                .with_height(crate::theme::PANEL_HEADER_HEIGHT)
-                .finish(),
-            )
-            .with_background_color(if is_active {
-                theme.accent_overlay()
-            } else if state.is_hovered() {
-                theme.surface_1()
+            // Trailing slot, always reserved so the label never jumps; the
+            // `x` shows only while the chip is hovered.
+            let trailing = ConstrainedBox::new(if state.is_hovered() {
+                Align::new(crate::icons::render_icon(AppIcon::XClose, text_color, 12.0)).finish()
             } else {
-                ColorU::new(0, 0, 0, 0)
+                warpui::elements::Empty::new().finish()
             })
-            .finish()
+            .with_width(IdeMetrics::TAB_TRAILING)
+            .with_height(IdeMetrics::TAB_TRAILING)
+            .finish();
+            let trailing: Box<dyn Element> = if state.is_hovered() {
+                EventHandler::new(trailing)
+                    .on_left_mouse_down(move |ctx, _, _| {
+                        ctx.dispatch_typed_action_for(
+                            workspace_view_id,
+                            WorkspaceAction::CloseSidebarTab(tab),
+                        );
+                        DispatchEventResult::StopPropagation
+                    })
+                    .finish()
+            } else {
+                trailing
+            };
+            content = content.with_child(trailing);
+            let chip = Container::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_main_axis_alignment(MainAxisAlignment::Center)
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_child(
+                        Container::new(content.finish())
+                            .with_padding_left(IdeMetrics::TAB_PAD_LEFT)
+                            .with_padding_right(IdeMetrics::TAB_PAD_RIGHT)
+                            .finish(),
+                    )
+                    .finish(),
+            )
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(
+                IdeMetrics::TAB_CHIP_RADIUS,
+            )));
+            let chip = if is_active {
+                chip.with_background_color(theme.content_background())
+                    .with_border(Border::all(1.0).with_border_color(active_edge))
+            } else if state.is_hovered() {
+                chip.with_background_color(theme.surface_1())
+            } else {
+                chip
+            };
+            ConstrainedBox::new(chip.finish())
+                .with_width(CHIP_WIDTH)
+                .with_height(IdeMetrics::TAB_CHIP_HEIGHT.min(height))
+                .finish()
         })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |ctx, _app, _pos| {
@@ -189,215 +310,51 @@ pub(crate) fn render_sidebar_tab_header(
                 WorkspaceAction::SetProjectSidebarTab { tab },
             );
         })
-        .finish()
-    };
-
-    let header = Flex::row()
-        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_main_axis_size(MainAxisSize::Max)
-        .with_child(tab_button(
-            "sidebar_tab_files",
-            "Files",
-            AppIcon::Folder,
-            super::SidebarTab::Files,
-            active == super::SidebarTab::Files,
-            None,
-        ))
-        .with_child(tab_button(
-            "sidebar_tab_search",
-            "Search",
-            AppIcon::Search,
-            super::SidebarTab::Search,
-            active == super::SidebarTab::Search,
-            None,
-        ))
-        .with_child(tab_button(
-            "sidebar_tab_git",
-            "Changes",
-            AppIcon::GitBranch,
-            super::SidebarTab::SourceControl,
-            active == super::SidebarTab::SourceControl,
-            Some(changed_file_count),
-        ))
         .finish();
-
-    // Shared `nav_header_bar` geometry: same outer height, padding, and
-    // border as every other navbar, so this divider joins their line.
-    crate::workspace::ide_chrome::nav_header_bar(
-        header,
-        theme,
-        0.0,
-        0.0,
-        crate::theme::PANEL_HEADER_HEIGHT,
-    )
-}
-
-pub(crate) fn fetch_git_history(cwd: &Path) -> Result<Vec<GitHistoryEntry>, String> {
-    let root = crate::git_status::repo_root(cwd);
-    let output = crate::git_cmd::GitCommand::new()
-        .no_window()
-        .args([
-            "log",
-            "-n",
-            "200",
-            "--date=relative",
-            "--pretty=format:%H%x1f%h%x1f%an%x1f%ae%x1f%ar%x1f%s",
-        ])
-        .current_dir(&root)
-        .output()
-        .map_err(|error| format!("git log failed: {error}"))?;
-    if !output.status.success() {
-        let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        // An unborn repository has no history, but that is a valid empty state.
-        if error.contains("does not have any commits yet") || error.contains("your current branch")
-        {
-            return Ok(Vec::new());
-        }
-        return Err(error);
-    }
-    let mut entries = parse_git_history(&String::from_utf8_lossy(&output.stdout));
-    if let Some(remote) = fetch_git_remote(&root) {
-        for entry in &mut entries {
-            entry.avatar = remote.avatar_for(entry);
-        }
-    }
-    Ok(entries)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum GitHostingRemote {
-    GitHub,
-    GitLab { host: String, project: String },
-}
-
-impl GitHostingRemote {
-    pub(crate) fn avatar_for(&self, entry: &GitHistoryEntry) -> Option<GitCommitAvatar> {
-        let email = entry
-            .author_email
-            .trim()
-            .trim_matches(['<', '>'])
-            .to_lowercase();
-        if email.is_empty() {
-            return None;
-        }
-        match self {
-            Self::GitHub if !email.ends_with("[bot]@users.noreply.github.com") => {
-                let email =
-                    url::form_urlencoded::byte_serialize(email.as_bytes()).collect::<String>();
-                Some(GitCommitAvatar::GitHub(format!(
-                    "https://avatars.githubusercontent.com/u/e?email={email}&s=128"
-                )))
-            }
-            Self::GitHub => None,
-            Self::GitLab { host, project } => Some(GitCommitAvatar::GitLab {
-                host: host.clone(),
-                project: project.clone(),
-                sha: entry.sha.clone(),
-                email,
-            }),
-        }
-    }
-}
-
-fn fetch_git_remote(root: &Path) -> Option<GitHostingRemote> {
-    let output = crate::git_cmd::GitCommand::new()
-        .no_window()
-        .args(["remote", "get-url", "origin"])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout))
-        .and_then(|remote| parse_git_hosting_remote(remote.trim()))
-}
-
-pub(crate) fn parse_git_hosting_remote(remote: &str) -> Option<GitHostingRemote> {
-    let (host, path) = if remote.contains("://") {
-        let url = url::Url::parse(remote).ok()?;
-        (
-            url.host_str()?.to_lowercase(),
-            url.path().trim_matches('/').to_string(),
-        )
-    } else {
-        let (_, location) = remote.rsplit_once('@')?;
-        let (host, path) = location.split_once(':')?;
-        (host.to_lowercase(), path.trim_matches('/').to_string())
-    };
-    let project = path.strip_suffix(".git").unwrap_or(&path).to_string();
-    if host == "github.com" {
-        Some(GitHostingRemote::GitHub)
-    } else if host == "gitlab.com" || host.contains("gitlab") {
-        Some(GitHostingRemote::GitLab { host, project })
-    } else {
-        None
-    }
-}
-
-pub(crate) fn gitlab_avatar_source(
-    host: &str,
-    project: &str,
-    sha: &str,
-    email: &str,
-) -> AssetSource {
-    let key = format!("gitlab:{host}:{project}:{sha}:{email}");
-    let host = host.to_string();
-    let email = email.to_string();
-    AssetSource::Async {
-        id: AsyncAssetId::new::<GitLabAvatarAsset>(&key),
-        fetch: Arc::new(move || {
-            let host = host.clone();
-            let email = email.clone();
-            Box::pin(fetch_gitlab_avatar(host, email))
-        }),
-    }
-}
-
-#[cfg(not(target_family = "wasm"))]
-async fn fetch_gitlab_avatar(host: String, email: String) -> anyhow::Result<bytes::Bytes> {
-    let (tx, rx) = futures::channel::oneshot::channel();
-    crate::bg::detach(move || {
-        let email = url::form_urlencoded::byte_serialize(email.as_bytes()).collect::<String>();
-        let endpoint = format!("https://{host}/api/v4/avatar?email={email}");
-        let result = (|| {
-            let response = ureq::get(&endpoint)
-                .timeout(std::time::Duration::from_secs(10))
-                .call()?;
-            let payload: serde_json::Value = response.into_json()?;
-            let avatar_url = payload
-                .get("avatar_url")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("GitLab returned no avatar"))?;
-            crate::settings::pages::account::fetch_avatar_bytes(avatar_url)
-        })();
-        let _ = tx.send(result);
-    });
-    rx.await
-        .map_err(|_| anyhow::anyhow!("GitLab avatar fetch thread dropped"))?
-}
-
-#[cfg(target_family = "wasm")]
-async fn fetch_gitlab_avatar(_host: String, _email: String) -> anyhow::Result<bytes::Bytes> {
-    anyhow::bail!("GitLab avatars are unavailable in the web viewer")
-}
-
-pub(crate) fn parse_git_history(output: &str) -> Vec<GitHistoryEntry> {
-    output
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.splitn(6, '\u{1f}');
-            Some(GitHistoryEntry {
-                sha: fields.next()?.to_string(),
-                short_sha: fields.next()?.to_string(),
-                author: fields.next()?.to_string(),
-                author_email: fields.next()?.to_string(),
-                relative_time: fields.next()?.to_string(),
-                subject: fields.next()?.to_string(),
-                avatar: None,
+        // Dragged along the strip and dropped on another tab, it moves there
+        // — the same drag the header's tabs use.
+        let drag_state = drags.borrow_mut().entry(tab).or_default().clone();
+        let draggable = Draggable::new(drag_state, chip)
+            .with_drag_axis(DragAxis::HorizontalOnly)
+            .with_keep_original_visible(true)
+            .with_drop_target_at_pointer()
+            .with_accepted_by_drop_target_fn(move |data, _| {
+                match data.as_any().downcast_ref::<SidebarTabDrop>() {
+                    Some(target) if target.tab != tab => AcceptedByDropTarget::Yes,
+                    _ => AcceptedByDropTarget::No,
+                }
             })
-        })
-        .collect()
+            .on_drop(move |ctx, _, _, data| {
+                if let Some(target) =
+                    data.and_then(|data| data.as_any().downcast_ref::<SidebarTabDrop>())
+                {
+                    if target.tab != tab {
+                        ctx.dispatch_typed_action_for(
+                            workspace_view_id,
+                            WorkspaceAction::MoveSidebarTab {
+                                source: tab,
+                                target: target.tab,
+                            },
+                        );
+                    }
+                }
+            })
+            .finish();
+        row = row.with_child(
+            ConstrainedBox::new(DropTarget::new(draggable, SidebarTabDrop { tab }).finish())
+                .with_width(CHIP_WIDTH)
+                .finish(),
+        );
+    }
+    // The strip's own inset from the header's edges, the full header tall.
+    ConstrainedBox::new(
+        Container::new(row.finish())
+            .with_padding_left(6.0)
+            .with_padding_right(6.0)
+            .finish(),
+    )
+    .with_height(height)
+    .finish()
 }
 
 /// Source-control workspace: Changes/History modes, aggregate diff toolbar,
@@ -510,7 +467,9 @@ pub(crate) fn render_git_panel_view(
                 ) {
                     list.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
                 } else {
-                    list.sort_by(|a, b| (a.index, a.work, &a.rel_path).cmp(&(b.index, b.work, &b.rel_path)));
+                    list.sort_by(|a, b| {
+                        (a.index, a.work, &a.rel_path).cmp(&(b.index, b.work, &b.rel_path))
+                    });
                 }
             }
         }
@@ -539,23 +498,25 @@ pub(crate) fn render_git_panel_view(
             .or_insert_with(MouseStateHandle::default)
             .clone();
         Hoverable::new(mouse, move |state| {
-            // Vertically centered label with the active underline pinned to
-            // the bar's bottom divider line. All fixed heights, content
-            // widths: no flex expansion, no unbounded-constraint risk.
+            // Each tab takes an equal share of the sidebar width (the panel
+            // column stretches its children, so the width is bounded); the
+            // label is centred and the active underline spans the whole tab.
             Container::new(
                 ConstrainedBox::new(
                     Flex::column()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                         .with_child(
                             ConstrainedBox::new(
                                 Flex::row()
+                                    .with_main_axis_size(MainAxisSize::Max)
+                                    .with_main_axis_alignment(MainAxisAlignment::Center)
                                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                                     .with_child(
                                         Container::new(
                                             Text::new(
                                                 label.to_string(),
                                                 ui,
-                                                crate::theme::text_size(12.0),
+                                                crate::theme::type_scale::body(),
                                             )
                                             .with_color(if active {
                                                 theme.main_text()
@@ -615,18 +576,30 @@ pub(crate) fn render_git_panel_view(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Max)
-            .with_child(mode_tab(
-                "git_mode_changes",
-                "Changes",
-                GitPanelMode::Changes,
-                panel_mode == GitPanelMode::Changes,
-            ))
-            .with_child(mode_tab(
-                "git_mode_history",
-                "History",
-                GitPanelMode::History,
-                panel_mode == GitPanelMode::History,
-            ))
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    mode_tab(
+                        "git_mode_changes",
+                        "Changes",
+                        GitPanelMode::Changes,
+                        panel_mode == GitPanelMode::Changes,
+                    ),
+                )
+                .finish(),
+            )
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    mode_tab(
+                        "git_mode_history",
+                        "History",
+                        GitPanelMode::History,
+                        panel_mode == GitPanelMode::History,
+                    ),
+                )
+                .finish(),
+            )
             .finish(),
         theme,
         0.0,
@@ -653,7 +626,7 @@ pub(crate) fn render_git_panel_view(
                 crate::theme::scaled(12.0),
             ))
             .with_child(
-                Text::new("View".to_string(), ui, crate::theme::text_size(11.0))
+                Text::new("View".to_string(), ui, crate::theme::type_scale::small())
                     .with_color(if state.is_hovered() {
                         theme.main_text()
                     } else {
@@ -665,15 +638,19 @@ pub(crate) fn render_git_panel_view(
         if show_diff_stats && (total_added > 0 || total_deleted > 0) {
             content = content
                 .with_child(
-                    Text::new(format!("+{total_added}"), mono, crate::theme::text_size(10.5))
-                        .with_color(theme.ansi_green())
-                        .finish(),
+                    Text::new(
+                        format!("+{total_added}"),
+                        mono,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.ansi_green())
+                    .finish(),
                 )
                 .with_child(
                     Text::new(
                         format!("−{total_deleted}"),
                         mono,
-                        crate::theme::text_size(10.5),
+                        crate::theme::type_scale::caption(),
                     )
                     .with_color(theme.ansi_red())
                     .finish(),
@@ -765,7 +742,7 @@ pub(crate) fn render_git_panel_view(
                         Text::new(
                             "Show Diff Statistics".to_string(),
                             ui,
-                            crate::theme::text_size(11.0),
+                            crate::theme::type_scale::small(),
                         )
                         .with_color(theme.main_text())
                         .finish(),
@@ -910,9 +887,13 @@ pub(crate) fn render_git_panel_view(
     if !filter.is_empty() && staged_visible.is_empty() && changes_visible.is_empty() {
         list = list.with_child(
             Container::new(
-                Text::new(format!("No files match “{filter}”"), ui, crate::theme::text_size(META_SIZE))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    format!("No files match “{filter}”"),
+                    ui,
+                    crate::theme::text_size(META_SIZE),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_left(12.0)
             .with_padding_top(10.0)
@@ -923,9 +904,13 @@ pub(crate) fn render_git_panel_view(
     if !has_staged && !has_changes {
         list = list.with_child(
             Container::new(
-                Text::new("Working tree clean".to_string(), ui, crate::theme::text_size(META_SIZE))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    "Working tree clean".to_string(),
+                    ui,
+                    crate::theme::text_size(META_SIZE),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_padding_left(12.0)
             .with_padding_top(10.0)
@@ -972,14 +957,18 @@ pub(crate) fn render_git_panel_view(
     let commit_message_for_commit = commit_message.clone();
     let commit_btn = Hoverable::new(commit_mouse, move |state| {
         Container::new(
-            Text::new(commit_label.to_string(), ui, crate::theme::text_size(11.0))
-                .with_color(if can_commit {
-                    theme.background
-                } else {
-                    theme.disabled_text()
-                })
-                .with_style(Properties::default().weight(Weight::Medium))
-                .finish(),
+            Text::new(
+                commit_label.to_string(),
+                ui,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(if can_commit {
+                theme.background
+            } else {
+                theme.disabled_text()
+            })
+            .with_style(Properties::default().weight(Weight::Medium))
+            .finish(),
         )
         .with_padding_left(14.0)
         .with_padding_right(14.0)
@@ -1016,15 +1005,19 @@ pub(crate) fn render_git_panel_view(
     .finish();
     let push_btn = Hoverable::new(push_mouse, move |state| {
         Container::new(
-            Text::new(push_label.to_string(), ui, crate::theme::text_size(11.0))
-                .with_color(if can_commit_and_push && state.is_hovered() {
-                    theme.main_text()
-                } else if can_commit_and_push {
-                    theme.sub_text()
-                } else {
-                    theme.disabled_text()
-                })
-                .finish(),
+            Text::new(
+                push_label.to_string(),
+                ui,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(if can_commit_and_push && state.is_hovered() {
+                theme.main_text()
+            } else if can_commit_and_push {
+                theme.sub_text()
+            } else {
+                theme.disabled_text()
+            })
+            .finish(),
         )
         .with_padding_left(10.0)
         .with_padding_right(10.0)
@@ -1063,7 +1056,7 @@ pub(crate) fn render_git_panel_view(
         crate::shared_input::SharedInputOpts {
             width: crate::shared_input::SharedInputWidth::Fill,
             radius: 6.0,
-            background: Some(theme.background),
+            background: Some(theme.content_background()),
             border: Some(theme.outline()),
             pad_left: 8.0,
             pad_right: 8.0,
@@ -1079,7 +1072,8 @@ pub(crate) fn render_git_panel_view(
         .or_insert_with(MouseStateHandle::default)
         .clone();
     // Commit-message AI toggle gates the Generate button.
-    let can_generate = (has_staged || has_changes) && !composer_busy
+    let can_generate = (has_staged || has_changes)
+        && !composer_busy
         && crate::settings::git_consumers::commit_ai_enabled();
     let generate_btn = Hoverable::new(generate_mouse, move |state| {
         let tint = if commit_generating {
@@ -1107,7 +1101,7 @@ pub(crate) fn render_git_panel_view(
                         }
                         .to_string(),
                         ui,
-                        crate::theme::text_size(10.5),
+                        crate::theme::type_scale::caption(),
                     )
                     .with_color(tint)
                     .with_style(Properties::default().weight(Weight::Medium))
@@ -1156,9 +1150,13 @@ pub(crate) fn render_git_panel_view(
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(
-                    Text::new("Commit message".to_string(), ui, crate::theme::text_size(META_SIZE))
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        "Commit message".to_string(),
+                        ui,
+                        crate::theme::text_size(META_SIZE),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_child(Box::new(Expanded::new(1.0, Empty::new().finish())))
                 .with_child(generate_btn)
@@ -1181,7 +1179,7 @@ pub(crate) fn render_git_panel_view(
             crate::git_status::GitOperation::Idle => "",
         };
         composer_content = composer_content.with_child(
-            Text::new(message.to_string(), ui, crate::theme::text_size(10.5))
+            Text::new(message.to_string(), ui, crate::theme::type_scale::caption())
                 .with_color(theme.accent)
                 .finish(),
         );
@@ -1190,7 +1188,7 @@ pub(crate) fn render_git_panel_view(
             Text::new(
                 "Reading the complete change set and drafting a message…".to_string(),
                 ui,
-                crate::theme::text_size(10.5),
+                crate::theme::type_scale::caption(),
             )
             .with_color(theme.accent)
             .finish(),
@@ -1334,9 +1332,13 @@ pub(crate) fn render_git_panel_view(
                             .with_spacing(6.0)
                             .with_child(render_icon(AppIcon::GitBranch, theme.sub_text(), 12.0))
                             .with_child(
-                                Text::new("Worktrees".to_string(), ui, crate::theme::text_size(10.5))
-                                    .with_color(theme.sub_text())
-                                    .finish(),
+                                Text::new(
+                                    "Worktrees".to_string(),
+                                    ui,
+                                    crate::theme::type_scale::caption(),
+                                )
+                                .with_color(theme.sub_text())
+                                .finish(),
                             )
                             .finish(),
                     )
@@ -1353,7 +1355,7 @@ pub(crate) fn render_git_panel_view(
                         Text::new(
                             "Open in multi-diff editor".to_string(),
                             ui,
-                            crate::theme::text_size(10.0),
+                            crate::theme::type_scale::caption(),
                         )
                         .with_color(theme.accent)
                         .finish(),
@@ -1370,7 +1372,7 @@ pub(crate) fn render_git_panel_view(
             if crate::git_features::graph_history_enabled() {
                 panel = panel.with_child(
                     Container::new(
-                        Text::new("Graph".to_string(), ui, crate::theme::text_size(10.5))
+                        Text::new("Graph".to_string(), ui, crate::theme::type_scale::caption())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -1390,8 +1392,126 @@ pub(crate) fn render_git_panel_view(
 // typography. They are passed through `theme::scaled` while rendering so the
 // row follows Settings -> Typography instead of becoming a tiny fixed island.
 pub(crate) const GIT_STATUS_COLUMN_WIDTH: f32 = 28.0;
-pub(crate) const GIT_STATUS_BADGE_SIZE: f32 = 22.0;
+pub(crate) const GIT_STATUS_BADGE_SIZE: f32 = 16.0;
 pub(crate) const GIT_SECONDARY_ACTION_WIDTH: f32 = 20.0;
 pub(crate) const GIT_TRAILING_GROUP_WIDTH: f32 = 60.0;
 pub(crate) const GIT_GROUP_HEADER_HEIGHT: f32 = 31.0;
 pub(crate) const GIT_FILE_ROW_HEIGHT: f32 = 37.0;
+
+#[cfg(test)]
+mod tab_row_tests {
+    use std::collections::HashSet;
+
+    use warpui::elements::{
+        ConstrainedBox, Empty, Expanded, Flex, MainAxisSize, ParentElement, SavePosition,
+        Shrinkable,
+    };
+    use warpui::fonts::FamilyId;
+    use warpui::geometry::vector::Vector2F;
+    use warpui::{AppContext, Element, Entity, View};
+    use warpui_core::platform::WindowStyle;
+    use warpui_core::{App, Presenter, WindowInvalidation};
+
+    /// The tab row placed the way the sidebar's top bar places it: in a row,
+    /// at least as wide as the explorer, offered unbounded width.
+    struct Harness {
+        states: std::cell::RefCell<
+            std::collections::HashMap<String, warpui::elements::MouseStateHandle>,
+        >,
+        scroll: warpui::elements::ClippedScrollStateHandle,
+    }
+
+    impl Entity for Harness {
+        type Event = ();
+    }
+
+    impl View for Harness {
+        fn ui_name() -> &'static str {
+            "SidebarTabRowHarness"
+        }
+
+        fn render(&self, _app: &AppContext) -> Box<dyn Element> {
+            let tabs = super::render_sidebar_tab_row(
+                &super::super::SidebarTab::ALL,
+                Some(super::super::SidebarTab::SourceControl),
+                12,
+                warpui::EntityId::new(),
+                FamilyId(0),
+                &crate::theme::Theme::dark(),
+                &self.states,
+                &std::cell::RefCell::new(std::collections::HashMap::new()),
+                40.0,
+            );
+            let clear = warpui::color::ColorU::new(0, 0, 0, 0);
+            let tabs = warpui::elements::ClippedScrollable::horizontal(
+                self.scroll.clone(),
+                tabs,
+                warpui::elements::ScrollbarWidth::None,
+                clear.into(),
+                clear.into(),
+                clear.into(),
+            )
+            .with_overlayed_scrollbar()
+            .finish();
+            // Narrower than the four tabs: they scroll, the buttons stay.
+            ConstrainedBox::new(
+                Flex::row()
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_child(
+                        Expanded::new(
+                            1.0,
+                            Flex::row()
+                                .with_main_axis_size(MainAxisSize::Max)
+                                .with_child(Shrinkable::new(1.0, tabs).finish())
+                                .finish(),
+                        )
+                        .finish(),
+                    )
+                    .with_child(
+                        SavePosition::new(
+                            ConstrainedBox::new(Empty::new().finish())
+                                .with_width(60.0)
+                                .with_height(20.0)
+                                .finish(),
+                            "dock_buttons",
+                        )
+                        .finish(),
+                    )
+                    .finish(),
+            )
+            .with_width(300.0)
+            .finish()
+        }
+    }
+
+    impl warpui_core::TypedActionView for Harness {
+        type Action = ();
+    }
+
+    #[test]
+    fn all_four_tabs_paint_in_the_top_bar() {
+        App::test((), |mut app| async move {
+            let app = &mut app;
+            let (window_id, _harness) = app.add_window(WindowStyle::NotStealFocus, |_| Harness {
+                states: Default::default(),
+                scroll: Default::default(),
+            });
+            let mut presenter = Presenter::new(window_id);
+            let invalidation = WindowInvalidation {
+                updated: HashSet::from([app.root_view_id(window_id).unwrap()]),
+                ..Default::default()
+            };
+            app.update(move |ctx| {
+                presenter.invalidate(invalidation, ctx);
+                presenter.build_scene(Vector2F::new(800.0, 600.0), 1.0, None, ctx);
+            });
+            let buttons = app
+                .read(|ctx| ctx.element_position_by_id_at_last_frame(window_id, "dock_buttons"))
+                .expect("buttons painted");
+            assert!(
+                buttons.max_x() <= 300.5,
+                "buttons pushed out of view: {buttons:?}"
+            );
+        });
+    }
+}

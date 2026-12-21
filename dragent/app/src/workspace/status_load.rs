@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use warpui::color::ColorU;
 use warpui::elements::{
-    ChildAnchor, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex, OffsetPositioning,
-    ParentElement, PositionedElementAnchor, PositionedElementOffsetBounds, SavePosition, Text,
+    ChildAnchor, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex,
+    OffsetPositioning, ParentElement, PositionedElementAnchor, PositionedElementOffsetBounds,
+    SavePosition, Text,
 };
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::vector::vec2f;
@@ -55,7 +56,11 @@ impl Machine {
         self.cpu.back().copied().unwrap_or(0.0)
     }
     fn memory_share(&self) -> f32 {
-        if self.memory_total == 0 { 0.0 } else { self.memory_used as f32 / self.memory_total as f32 }
+        if self.memory_total == 0 {
+            0.0
+        } else {
+            self.memory_used as f32 / self.memory_total as f32
+        }
     }
 }
 
@@ -69,33 +74,45 @@ fn machine() -> &'static Mutex<Machine> {
 pub(crate) fn measured() -> Machine {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
-        let _ = std::thread::Builder::new().name("load-sampler".into()).spawn(|| {
-            use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
-            let mut system = System::new_with_specifics(RefreshKind::nothing());
-            let me = std::process::id();
-            loop {
-                system.refresh_memory();
-                system.refresh_cpu_usage();
-                system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
-                // Dragent: this app, and its helper processes (named so).
-                let dragent: u64 = system
-                    .processes()
-                    .values()
-                    .filter(|p| p.pid().as_u32() == me || p.name().to_string_lossy().to_ascii_lowercase().starts_with("dragent"))
-                    .map(|p| p.memory())
-                    .sum();
-                if let Ok(mut m) = machine().lock() {
-                    m.cpu.push_back(system.global_cpu_usage().clamp(0.0, 100.0));
-                    while m.cpu.len() > HISTORY {
-                        m.cpu.pop_front();
+        let _ = std::thread::Builder::new()
+            .name("load-sampler".into())
+            .spawn(|| {
+                use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
+                let mut system = System::new_with_specifics(RefreshKind::nothing());
+                let me = std::process::id();
+                loop {
+                    system.refresh_memory();
+                    system.refresh_cpu_usage();
+                    system.refresh_processes_specifics(
+                        ProcessesToUpdate::All,
+                        true,
+                        ProcessRefreshKind::nothing().with_memory(),
+                    );
+                    // Dragent: this app, and its helper processes (named so).
+                    let dragent: u64 = system
+                        .processes()
+                        .values()
+                        .filter(|p| {
+                            p.pid().as_u32() == me
+                                || p.name()
+                                    .to_string_lossy()
+                                    .to_ascii_lowercase()
+                                    .starts_with("dragent")
+                        })
+                        .map(|p| p.memory())
+                        .sum();
+                    if let Ok(mut m) = machine().lock() {
+                        m.cpu.push_back(system.global_cpu_usage().clamp(0.0, 100.0));
+                        while m.cpu.len() > HISTORY {
+                            m.cpu.pop_front();
+                        }
+                        m.memory_used = system.used_memory();
+                        m.memory_total = system.total_memory();
+                        m.dragent = dragent;
                     }
-                    m.memory_used = system.used_memory();
-                    m.memory_total = system.total_memory();
-                    m.dragent = dragent;
+                    std::thread::sleep(SAMPLE_EVERY);
                 }
-                std::thread::sleep(SAMPLE_EVERY);
-            }
-        });
+            });
     });
     machine().lock().map(|m| m.clone()).unwrap_or_default()
 }
@@ -160,19 +177,37 @@ fn level_color(share: f32, theme: &Theme) -> ColorU {
 }
 
 fn state(states: &States, key: &str) -> MouseStateHandle {
-    states.borrow_mut().entry(key.to_string()).or_default().clone()
+    states
+        .borrow_mut()
+        .entry(key.to_string())
+        .or_default()
+        .clone()
 }
 
 fn bar(width: f32, height: f32, color: ColorU, radius: f32) -> Box<dyn Element> {
-    Container::new(ConstrainedBox::new(Empty::new().finish()).with_width(width).with_height(height).finish())
-        .with_background_color(color)
-        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(radius)))
-        .finish()
+    Container::new(
+        ConstrainedBox::new(Empty::new().finish())
+            .with_width(width)
+            .with_height(height)
+            .finish(),
+    )
+    .with_background_color(color)
+    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(radius)))
+    .finish()
 }
 
 /// A run of thin columns, one per sample, rising with the processor's use.
-fn sparkline(samples: &VecDeque<f32>, count: usize, column: f32, gap: f32, height: f32, theme: &Theme) -> Box<dyn Element> {
-    let mut row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::End).with_spacing(gap);
+fn sparkline(
+    samples: &VecDeque<f32>,
+    count: usize,
+    column: f32,
+    gap: f32,
+    height: f32,
+    theme: &Theme,
+) -> Box<dyn Element> {
+    let mut row = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::End)
+        .with_spacing(gap);
     let skip = samples.len().saturating_sub(count);
     let shown: Vec<f32> = samples.iter().skip(skip).copied().collect();
     for i in 0..count {
@@ -181,13 +216,18 @@ fn sparkline(samples: &VecDeque<f32>, count: usize, column: f32, gap: f32, heigh
         let (h, color) = match value {
             Some(v) => {
                 let c = level_color(v / 100.0, theme);
-                ((v / 100.0 * height).max(2.0), ColorU::new(c.r, c.g, c.b, 210))
+                (
+                    (v / 100.0 * height).max(2.0),
+                    ColorU::new(c.r, c.g, c.b, 210),
+                )
             }
             None => (2.0, theme.surface_3()),
         };
         row = row.with_child(bar(column, h, color, column / 2.0));
     }
-    ConstrainedBox::new(row.finish()).with_height(height).finish()
+    ConstrainedBox::new(row.finish())
+        .with_height(height)
+        .finish()
 }
 
 /// The bar's button: the processor's last seconds as a little graph, and
@@ -217,7 +257,9 @@ pub(crate) fn render_load_button(
         // Graph and number share one fixed-height line, each centred in it,
         // so they sit level whatever the text's own line height.
         let line = |child: Box<dyn Element>| -> Box<dyn Element> {
-            ConstrainedBox::new(warpui::elements::Align::new(child).finish()).with_height(LINE).finish()
+            ConstrainedBox::new(warpui::elements::Align::new(child).finish())
+                .with_height(LINE)
+                .finish()
         };
         let chip = Container::new(
             Flex::row()
@@ -225,9 +267,17 @@ pub(crate) fn render_load_button(
                 .with_spacing(6.0)
                 .with_child(line(sparkline(&samples, 10, 2.0, 1.5, 11.0, &theme)))
                 .with_child(line(
-                    Text::new(percent.clone(), mono, text_size(10.5))
-                        .with_color(if tight { level_color(share, &theme) } else { theme.sub_text() })
-                        .finish(),
+                    Text::new(
+                        percent.clone(),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(if tight {
+                        level_color(share, &theme)
+                    } else {
+                        theme.sub_text()
+                    })
+                    .finish(),
                 ))
                 .finish(),
         )
@@ -235,8 +285,16 @@ pub(crate) fn render_load_button(
         .with_padding_right(8.0)
         .with_padding_top(4.0)
         .with_padding_bottom(4.0)
-        .with_background_color(if hot { theme.surface_2() } else { ColorU::transparent_black() })
-        .with_border(Border::all(1.0).with_border_color(if open { theme.outline() } else { ColorU::transparent_black() }))
+        .with_background_color(if hot {
+            theme.surface_2()
+        } else {
+            ColorU::transparent_black()
+        })
+        .with_border(Border::all(1.0).with_border_color(if open {
+            theme.outline()
+        } else {
+            ColorU::transparent_black()
+        }))
         .with_corner_radius(CornerRadius::with_all(Radius::Pixels(999.0)))
         .finish();
         if open {
@@ -246,7 +304,9 @@ pub(crate) fn render_load_button(
         }
     })
     .with_cursor(Cursor::PointingHand)
-    .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, WorkspaceAction::ToggleLoadMenu))
+    .on_click(move |ctx, _, _| {
+        ctx.dispatch_typed_action_for(view_id, WorkspaceAction::ToggleLoadMenu)
+    })
     .finish();
     SavePosition::new(button, BUTTON_TAG).finish()
 }
@@ -264,27 +324,53 @@ fn small_button(
     let theme = *theme;
     let label = label.to_string();
     Hoverable::new(state(states, key), move |hover| {
-        Container::new(Text::new(label.clone(), font, text_size(10.5)).with_color(if hover.is_hovered() { theme.main_text() } else { theme.sub_text() }).finish())
-            .with_padding_left(7.0)
-            .with_padding_right(7.0)
-            .with_padding_top(3.0)
-            .with_padding_bottom(3.0)
-            .with_background_color(if hover.is_hovered() { theme.surface_3() } else { theme.surface_2() })
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-            .finish()
+        Container::new(
+            Text::new(label.clone(), font, crate::theme::type_scale::caption())
+                .with_color(if hover.is_hovered() {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                })
+                .finish(),
+        )
+        .with_padding_left(7.0)
+        .with_padding_right(7.0)
+        .with_padding_top(3.0)
+        .with_padding_bottom(3.0)
+        .with_background_color(if hover.is_hovered() {
+            theme.surface_3()
+        } else {
+            theme.surface_2()
+        })
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+        .finish()
     })
     .with_cursor(Cursor::PointingHand)
     .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, action.clone()))
     .finish()
 }
 
-fn legend(color: ColorU, label: &str, value: String, theme: &Theme, font: FamilyId) -> Box<dyn Element> {
+fn legend(
+    color: ColorU,
+    label: &str,
+    value: String,
+    theme: &Theme,
+    font: FamilyId,
+) -> Box<dyn Element> {
     Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(5.0)
         .with_child(bar(7.0, 7.0, color, 3.5))
-        .with_child(Text::new(label.to_string(), font, text_size(10.5)).with_color(theme.sub_text()).finish())
-        .with_child(Text::new(value, font, text_size(10.5)).with_color(theme.main_text()).finish())
+        .with_child(
+            Text::new(label.to_string(), font, crate::theme::type_scale::caption())
+                .with_color(theme.sub_text())
+                .finish(),
+        )
+        .with_child(
+            Text::new(value, font, crate::theme::type_scale::caption())
+                .with_color(theme.main_text())
+                .finish(),
+        )
         .finish()
 }
 
@@ -312,7 +398,11 @@ pub(crate) fn load_menu_overlay(
     let semibold = Properties::default().weight(Weight::Semibold);
     let medium = Properties::default().weight(Weight::Medium);
     let share = machine.memory_share();
-    let agents_bytes: u64 = agents.iter().filter(|a| a.phase != AgentPhase::Asleep).filter_map(|a| a.bytes).sum();
+    let agents_bytes: u64 = agents
+        .iter()
+        .filter(|a| a.phase != AgentPhase::Asleep)
+        .filter_map(|a| a.bytes)
+        .sum();
     let dragent = machine.dragent;
     let other = machine.memory_used.saturating_sub(agents_bytes + dragent);
     let total = machine.memory_total.max(1);
@@ -325,8 +415,21 @@ pub(crate) fn load_menu_overlay(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(2.0)
-                    .with_child(Text::new("Load".to_string(), font, text_size(13.5)).with_color(theme.main_text()).with_style(semibold).finish())
-                    .with_child(Text::new("This computer, live".to_string(), font, text_size(11.0)).with_color(theme.sub_text()).finish())
+                    .with_child(
+                        Text::new("Load".to_string(), font, crate::theme::type_scale::large())
+                            .with_color(theme.main_text())
+                            .with_style(semibold)
+                            .finish(),
+                    )
+                    .with_child(
+                        Text::new(
+                            "This computer, live".to_string(),
+                            font,
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.sub_text())
+                        .finish(),
+                    )
                     .finish(),
             )))
             .finish(),
@@ -342,18 +445,32 @@ pub(crate) fn load_menu_overlay(
     let part = |bytes: u64| (bytes as f32 / total as f32 * width).max(0.0);
     let agents_color = theme.accent;
     let dragent_color = theme.ui_green();
-    let other_color = ColorU::new(theme.sub_text().r, theme.sub_text().g, theme.sub_text().b, 150);
+    let other_color = ColorU::new(
+        theme.sub_text().r,
+        theme.sub_text().g,
+        theme.sub_text().b,
+        150,
+    );
     let mut split = Flex::row();
-    for (bytes, color) in [(agents_bytes, agents_color), (dragent, dragent_color), (other, other_color)] {
+    for (bytes, color) in [
+        (agents_bytes, agents_color),
+        (dragent, dragent_color),
+        (other, other_color),
+    ] {
         if bytes > 0 {
             split = split.with_child(bar(part(bytes), 8.0, color, 0.0));
         }
     }
     let memory_bar = Container::new(
-        Container::new(ConstrainedBox::new(split.finish()).with_width(width).with_height(8.0).finish())
-            .with_background_color(theme.surface_3())
-            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-            .finish(),
+        Container::new(
+            ConstrainedBox::new(split.finish())
+                .with_width(width)
+                .with_height(8.0)
+                .finish(),
+        )
+        .with_background_color(theme.surface_3())
+        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+        .finish(),
     )
     .finish();
     let memory = Container::new(
@@ -362,11 +479,29 @@ pub(crate) fn load_menu_overlay(
             .with_spacing(7.0)
             .with_child(
                 Flex::row()
-                    .with_child(Box::new(Expanded::new(1.0, Text::new("Memory".to_string(), font, text_size(11.5)).with_color(theme.main_text()).with_style(medium).finish())))
+                    .with_child(Box::new(Expanded::new(
+                        1.0,
+                        Text::new(
+                            "Memory".to_string(),
+                            font,
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.main_text())
+                        .with_style(medium)
+                        .finish(),
+                    )))
                     .with_child(
-                        Text::new(format!("{} of {}", size(machine.memory_used), size(machine.memory_total)), mono, text_size(11.0))
-                            .with_color(level_color(share, theme))
-                            .finish(),
+                        Text::new(
+                            format!(
+                                "{} of {}",
+                                size(machine.memory_used),
+                                size(machine.memory_total)
+                            ),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(level_color(share, theme))
+                        .finish(),
                     )
                     .finish(),
             )
@@ -375,10 +510,22 @@ pub(crate) fn load_menu_overlay(
                 warpui::elements::Wrap::row()
                     .with_spacing(12.0)
                     .with_run_spacing(4.0)
-                    .with_child(legend(agents_color, "Agents", size(agents_bytes), theme, font))
+                    .with_child(legend(
+                        agents_color,
+                        "Agents",
+                        size(agents_bytes),
+                        theme,
+                        font,
+                    ))
                     .with_child(legend(dragent_color, "Dragent", size(dragent), theme, font))
                     .with_child(legend(other_color, "Other apps", size(other), theme, font))
-                    .with_child(legend(theme.surface_3(), "Free", size(machine.memory_total.saturating_sub(machine.memory_used)), theme, font))
+                    .with_child(legend(
+                        theme.surface_3(),
+                        "Free",
+                        size(machine.memory_total.saturating_sub(machine.memory_used)),
+                        theme,
+                        font,
+                    ))
                     .finish(),
             )
             .finish(),
@@ -396,12 +543,38 @@ pub(crate) fn load_menu_overlay(
             .with_spacing(7.0)
             .with_child(
                 Flex::row()
-                    .with_child(Box::new(Expanded::new(1.0, Text::new("Processor".to_string(), font, text_size(11.5)).with_color(theme.main_text()).with_style(medium).finish())))
-                    .with_child(Text::new(format!("{:.0}%", machine.cpu_now()), mono, text_size(11.0)).with_color(level_color(machine.cpu_now() / 100.0, theme)).finish())
+                    .with_child(Box::new(Expanded::new(
+                        1.0,
+                        Text::new(
+                            "Processor".to_string(),
+                            font,
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.main_text())
+                        .with_style(medium)
+                        .finish(),
+                    )))
+                    .with_child(
+                        Text::new(
+                            format!("{:.0}%", machine.cpu_now()),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(level_color(machine.cpu_now() / 100.0, theme))
+                        .finish(),
+                    )
                     .finish(),
             )
             .with_child(sparkline(&machine.cpu, HISTORY, 8.0, 3.33, 28.0, theme))
-            .with_child(Text::new("Last minute".to_string(), font, text_size(10.0)).with_color(theme.disabled_text()).finish())
+            .with_child(
+                Text::new(
+                    "Last minute".to_string(),
+                    font,
+                    crate::theme::type_scale::caption(),
+                )
+                .with_color(theme.disabled_text())
+                .finish(),
+            )
             .finish(),
     )
     .with_padding_left(14.0)
@@ -416,7 +589,10 @@ pub(crate) fn load_menu_overlay(
         .with_child(cpu);
 
     // Memory tight and agents idle: say what sleeping them would free.
-    let idle: Vec<&LoadAgent> = agents.iter().filter(|a| a.phase == AgentPhase::Idle).collect();
+    let idle: Vec<&LoadAgent> = agents
+        .iter()
+        .filter(|a| a.phase == AgentPhase::Idle)
+        .collect();
     let idle_bytes: u64 = idle.iter().filter_map(|a| a.bytes).sum();
     if share >= 0.8 && !idle.is_empty() {
         let y = theme.ui_yellow();
@@ -438,13 +614,21 @@ pub(crate) fn load_menu_overlay(
                                 size(idle_bytes)
                             ),
                             font,
-                            text_size(11.0),
+                            crate::theme::type_scale::small(),
                         )
                         .with_color(theme.main_text())
                         .soft_wrap(true)
                         .finish(),
                     )))
-                    .with_child(small_button("Sleep them", WorkspaceAction::LoadSleepAgents(panes), "load_sleep_idle", theme, font, view_id, states))
+                    .with_child(small_button(
+                        "Sleep them",
+                        WorkspaceAction::LoadSleepAgents(panes),
+                        "load_sleep_idle",
+                        theme,
+                        font,
+                        view_id,
+                        states,
+                    ))
                     .finish(),
             )
             .with_uniform_padding(10.0)
@@ -462,11 +646,19 @@ pub(crate) fn load_menu_overlay(
     let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
     if agents.is_empty() {
         list = list.with_child(
-            Container::new(Text::new("No agents running.".to_string(), font, text_size(11.5)).with_color(theme.sub_text()).finish())
-                .with_padding_left(14.0)
-                .with_padding_top(4.0)
-                .with_padding_bottom(10.0)
+            Container::new(
+                Text::new(
+                    "No agents running.".to_string(),
+                    font,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.sub_text())
                 .finish(),
+            )
+            .with_padding_left(14.0)
+            .with_padding_top(4.0)
+            .with_padding_bottom(10.0)
+            .finish(),
         );
     }
     let mut last_workspace: Option<&str> = None;
@@ -474,7 +666,16 @@ pub(crate) fn load_menu_overlay(
         if last_workspace != Some(agent.workspace.as_str()) {
             let mut heading = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_child(Box::new(Expanded::new(1.0, Text::new(agent.workspace.clone(), font, text_size(10.5)).with_color(theme.sub_text()).finish())));
+                .with_child(Box::new(Expanded::new(
+                    1.0,
+                    Text::new(
+                        agent.workspace.clone(),
+                        font,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
+                )));
             if let Some(id) = agent.workspace_id {
                 heading = heading.with_child(small_button(
                     "Sleep workspace",
@@ -497,23 +698,60 @@ pub(crate) fn load_menu_overlay(
             last_workspace = Some(agent.workspace.as_str());
         }
         let image: Box<dyn Element> = match &agent.image {
-            Some(AgentImage::Bundled(path)) => warpui::elements::Image::new(AssetSource::Bundled { path }, CacheOption::BySize).contain().finish(),
-            Some(AgentImage::File(path)) => warpui::elements::Image::new(AssetSource::LocalFile { path: path.clone() }, CacheOption::BySize).contain().finish(),
+            Some(AgentImage::Bundled(path)) => {
+                warpui::elements::Image::new(AssetSource::Bundled { path }, CacheOption::BySize)
+                    .contain()
+                    .finish()
+            }
+            Some(AgentImage::File(path)) => warpui::elements::Image::new(
+                AssetSource::LocalFile { path: path.clone() },
+                CacheOption::BySize,
+            )
+            .contain()
+            .finish(),
             None => render_icon(AppIcon::Agent, theme.sub_text(), 14.0),
         };
         let pane_id = agent.pane.to_string();
         let action: Option<(&str, WorkspaceAction)> = match agent.phase {
-            AgentPhase::Paused => Some(("Resume", WorkspaceAction::ResumeAgent { id: pane_id.clone() })),
-            AgentPhase::WaitingForMemory => Some(("Start now", WorkspaceAction::StartAgentAnyway { id: pane_id.clone() })),
+            AgentPhase::Paused => Some((
+                "Resume",
+                WorkspaceAction::ResumeAgent {
+                    id: pane_id.clone(),
+                },
+            )),
+            AgentPhase::WaitingForMemory => Some((
+                "Start now",
+                WorkspaceAction::StartAgentAnyway {
+                    id: pane_id.clone(),
+                },
+            )),
             AgentPhase::Idle => Some(("Sleep", WorkspaceAction::LoadSleepAgents(vec![agent.pane]))),
             _ => None,
         };
-        let mut right = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center).with_spacing(6.0);
+        let mut right = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_spacing(6.0);
         if let Some(bytes) = agent.bytes.filter(|_| agent.phase != AgentPhase::Asleep) {
-            right = right.with_child(Text::new(size(bytes), mono, text_size(10.5)).with_color(theme.sub_text()).finish());
+            right = right.with_child(
+                Text::new(
+                    size(bytes),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::caption(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
+            );
         }
         if let Some((label, act)) = action {
-            right = right.with_child(small_button(label, act, &format!("load_act_{}", agent.pane), theme, font, view_id, states));
+            right = right.with_child(small_button(
+                label,
+                act,
+                &format!("load_act_{}", agent.pane),
+                theme,
+                font,
+                view_id,
+                states,
+            ));
         }
         let tab_id = agent.tab_id;
         let dot = phase_color(agent.phase, theme);
@@ -523,19 +761,33 @@ pub(crate) fn load_menu_overlay(
         let line = Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(10.0)
-            .with_child(ConstrainedBox::new(image).with_width(16.0).with_height(16.0).finish())
+            .with_child(
+                ConstrainedBox::new(image)
+                    .with_width(16.0)
+                    .with_height(16.0)
+                    .finish(),
+            )
             .with_child(Box::new(Expanded::new(
                 1.0,
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(1.0)
-                    .with_child(Text::new(name, font, text_size(12.0)).with_color(theme.main_text()).with_style(medium).finish())
+                    .with_child(
+                        Text::new(name, font, crate::theme::type_scale::body())
+                            .with_color(theme.main_text())
+                            .with_style(medium)
+                            .finish(),
+                    )
                     .with_child(
                         Flex::row()
                             .with_cross_axis_alignment(CrossAxisAlignment::Center)
                             .with_spacing(5.0)
                             .with_child(bar(6.0, 6.0, dot, 3.0))
-                            .with_child(Text::new(detail, font, text_size(10.5)).with_color(theme.sub_text()).finish())
+                            .with_child(
+                                Text::new(detail, font, crate::theme::type_scale::caption())
+                                    .with_color(theme.sub_text())
+                                    .finish(),
+                            )
                             .finish(),
                     )
                     .finish(),
@@ -563,7 +815,9 @@ pub(crate) fn load_menu_overlay(
     let list = ConstrainedBox::new(
         warpui::elements::ClippedScrollable::vertical(
             scroll.clone(),
-            Container::new(list.finish()).with_padding_bottom(6.0).finish(),
+            Container::new(list.finish())
+                .with_padding_bottom(6.0)
+                .finish(),
             warpui::elements::ScrollbarWidth::Auto,
             theme.outline().into(),
             theme.sub_text().into(),
@@ -585,17 +839,29 @@ pub(crate) fn load_menu_overlay(
             .with_background_color(theme.surface_1())
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
-            .with_drop_shadow(DropShadow { color: ColorU::new(0, 0, 0, 45), offset: vec2f(0.0, 6.0), blur_radius: 22.0, spread_radius: 0.0 })
+            .with_drop_shadow(DropShadow {
+                color: theme.shadow(45),
+                offset: vec2f(0.0, 6.0),
+                blur_radius: 22.0,
+                spread_radius: 0.0,
+            })
             .finish(),
     )
     .with_width(POPOVER_WIDTH)
     .finish();
-    let catcher = EventHandler::new(Container::new(Empty::new().finish()).with_background_color(ColorU::new(0, 0, 0, 0)).finish())
-        .on_left_mouse_down(move |ectx, _, _| {
-            ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseLoadMenu);
-            DispatchEventResult::StopPropagation
-        })
-        .finish();
+    // Clicks outside close the panel; scrolling does not: wheel events
+    // propagate to the main screen below, like the language tray.
+    let catcher = EventHandler::new(
+        Container::new(Empty::new().finish())
+            .with_background_color(ColorU::new(0, 0, 0, 0))
+            .finish(),
+    )
+    .on_left_mouse_down(move |ectx, _, _| {
+        ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseLoadMenu);
+        DispatchEventResult::StopPropagation
+    })
+    .on_scroll_wheel(|_, _, _, _, _, _| DispatchEventResult::PropagateToParent)
+    .finish();
     let offset = OffsetPositioning::offset_from_save_position_element(
         BUTTON_TAG,
         vec2f(0.0, -8.0),

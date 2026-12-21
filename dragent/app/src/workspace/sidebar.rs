@@ -10,11 +10,16 @@ pub enum SidebarViewMode {
     Compact,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SidebarFocus {
     None,
     Search,
     Rename(usize),
+    /// Inline rename of a subgroup (folder) heading.
+    RenameGroup {
+        root: String,
+        group: String,
+    },
 }
 
 pub type TabColorOption = Option<ColorU>;

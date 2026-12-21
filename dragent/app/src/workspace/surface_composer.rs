@@ -88,7 +88,7 @@ pub(crate) fn compact_composer(
                     .with_child(
                         Text::new(
                             attachment.name().to_string(),
-                            mono,
+                            crate::fonts::ui_role(mono),
                             crate::theme::text_size(WI_BODY),
                         )
                         .with_color(theme.main_text())
@@ -151,9 +151,13 @@ pub(crate) fn compact_composer(
     if !busy {
         if let Some(notice) = props.composer_notice {
             content = content.with_child(
-                Text::new(notice.to_string(), mono, crate::theme::text_size(WI_BODY))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    notice.to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::text_size(WI_BODY),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             );
         }
         if let Some(activity) = props.principal_activity.as_deref() {
@@ -179,9 +183,13 @@ pub(crate) fn compact_composer(
                             .finish(),
                         )
                         .with_child(
-                            Text::new(activity.to_string(), mono, crate::theme::text_size(WI_BODY))
-                                .with_color(theme.sub_text())
-                                .finish(),
+                            Text::new(
+                                activity.to_string(),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::text_size(WI_BODY),
+                            )
+                            .with_color(theme.sub_text())
+                            .finish(),
                         )
                         .finish(),
                 )
@@ -265,13 +273,17 @@ pub(crate) fn compact_composer(
                         .with_spacing(8.0)
                         .with_child(check)
                         .with_child(
-                            Text::new(row_label.clone(), mono, crate::theme::text_size(WI_SUBHEAD))
-                                .with_color(if selected {
-                                    theme_owned.accent
-                                } else {
-                                    theme_owned.main_text()
-                                })
-                                .finish(),
+                            Text::new(
+                                row_label.clone(),
+                                crate::fonts::ui_role(mono),
+                                crate::theme::text_size(WI_SUBHEAD),
+                            )
+                            .with_color(if selected {
+                                theme_owned.accent
+                            } else {
+                                theme_owned.main_text()
+                            })
+                            .finish(),
                         )
                         .finish(),
                 )
@@ -605,13 +617,17 @@ pub(crate) fn principal_block_header(
     .with_background_color(accent)
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(3.0)))
     .finish();
-    let label_el = Text::new(label.to_string(), mono, crate::theme::text_size(WI_HEADING))
-        .with_color(accent)
-        .with_style(Properties {
-            weight: Weight::Semibold,
-            ..Default::default()
-        })
-        .finish();
+    let label_el = Text::new(
+        label.to_string(),
+        crate::fonts::ui_role(mono),
+        crate::theme::text_size(WI_HEADING),
+    )
+    .with_color(accent)
+    .with_style(Properties {
+        weight: Weight::Semibold,
+        ..Default::default()
+    })
+    .finish();
     let row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0)

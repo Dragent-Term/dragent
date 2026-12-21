@@ -40,16 +40,20 @@ pub fn render(
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_spacing(8.0)
                 .with_child(
-                    Text::new(label, mono, crate::theme::text_size(12.0))
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        label,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_child(
                     super::agent_presentation::command_text(
                         "",
                         command,
                         mono,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                         &theme,
                     )
                     .finish(),
@@ -150,23 +154,20 @@ fn message(
         let copy_text = text.to_string();
         let copy_key = format!("copy-response:{}", block.id);
         let copied = ctx.is_copied(&copy_key);
-        let copy = Hoverable::new(
-            ctx.mouse_state(&copy_key),
-            move |state| {
-                label(
-                    if copied { "Copied" } else { "Copy response" },
-                    ui,
-                    11.0,
-                    if copied {
-                        theme.ui_green()
-                    } else if state.is_hovered() {
-                        theme.main_text()
-                    } else {
-                        theme.sub_text()
-                    },
-                )
-            },
-        )
+        let copy = Hoverable::new(ctx.mouse_state(&copy_key), move |state| {
+            label(
+                if copied { "Copied" } else { "Copy response" },
+                ui,
+                11.0,
+                if copied {
+                    theme.ui_green()
+                } else if state.is_hovered() {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                },
+            )
+        })
         .with_cursor(Cursor::PointingHand)
         .on_click(move |event, _, _| {
             event.dispatch_typed_action(TerminalAction::CopyWithConfirmation {
@@ -201,7 +202,7 @@ fn group(
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(1.0)
             .with_child(
-                Text::new("Dragent", ui, crate::theme::text_size(13.5))
+                Text::new("Dragent", ui, crate::theme::type_scale::large())
                     .with_color(theme.main_text())
                     .with_style(warpui::fonts::Properties {
                         weight: warpui::fonts::Weight::Semibold,
@@ -413,7 +414,7 @@ pub(crate) fn output_panel(
     let (text, paint) = super::term_colors::command_output(raw, &theme);
     // Sized to the text's real line height, so short output leaves no blank
     // band under it; long output scrolls inside the panel.
-    let size = crate::theme::text_size(12.5);
+    let size = crate::theme::type_scale::body();
     let line = size * warpui_core::elements::ui_line_height_ratio();
     let height = ((text.lines().count().max(1) as f32) * line + 12.0).clamp(30.0, 280.0);
     let output = Container::new(
@@ -444,7 +445,7 @@ pub(crate) fn output_panel(
         Text::new(
             if copied { "Copied" } else { "Copy" },
             crate::fonts::ui_role(mono),
-            crate::theme::text_size(11.0),
+            crate::theme::type_scale::small(),
         )
         .with_color(if copied {
             theme.ui_green()

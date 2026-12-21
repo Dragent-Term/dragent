@@ -139,7 +139,8 @@ impl TerminalView {
         ctx: &mut ViewContext<Self>,
     ) {
         self.agent_transcript_follow.set(true);
-        self.agent_transcript_scroll.scroll_to(warpui_core::units::Pixels::new(f32::MAX));
+        self.agent_transcript_scroll
+            .scroll_to(warpui_core::units::Pixels::new(f32::MAX));
         log::info!(
             "[agent] submit_agent_query: {:?}",
             query.chars().take(80).collect::<String>()
@@ -251,7 +252,11 @@ impl TerminalView {
             // path. The approval UI still guards execution.
             "gpt-4o".to_string()
         } else {
-            let from_settings = self.agent_model_override.clone().unwrap_or_else(|| crate::settings::AppSettings::load().selected_model);
+            let from_settings = self.agent_model_override.clone().unwrap_or_else(|| {
+                crate::settings::AppSettings::global()
+                    .selected_model
+                    .clone()
+            });
             if from_settings == crate::settings::AUTO_MODEL_ID {
                 String::new()
             } else if from_settings.is_empty() {
@@ -512,22 +517,34 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
                     _ => None,
                 });
             // What it last said, for a finished turn's notification.
-            let last_reply = controller.agent_blocks().iter().rev().find_map(|block| match &block.kind {
-                dragent_agent::block::AgentBlockKind::AgentMessage { text, .. } if !text.trim().is_empty() => {
-                    Some(text.clone())
-                }
-                _ => None,
-            });
-            (controller.is_busy(), controller.is_unattended(), failure, last_reply)
+            let last_reply = controller
+                .agent_blocks()
+                .iter()
+                .rev()
+                .find_map(|block| match &block.kind {
+                    dragent_agent::block::AgentBlockKind::AgentMessage { text, .. }
+                        if !text.trim().is_empty() =>
+                    {
+                        Some(text.clone())
+                    }
+                    _ => None,
+                });
+            (
+                controller.is_busy(),
+                controller.is_unattended(),
+                failure,
+                last_reply,
+            )
         });
         let was_busy = std::mem::replace(&mut self.agent_turn_busy, busy);
         if unattended || self.is_automation_run_pane(ctx) {
             return;
         }
         let moment = match event {
-            AgentControllerEvent::ConsentRequested { .. } => {
-                Some((Kind::AgentNeedsYou, "Wants your approval to continue".to_string()))
-            }
+            AgentControllerEvent::ConsentRequested { .. } => Some((
+                Kind::AgentNeedsYou,
+                "Wants your approval to continue".to_string(),
+            )),
             AgentControllerEvent::QuestionOpened { .. } => {
                 Some((Kind::AgentNeedsYou, "Has a question for you".to_string()))
             }
@@ -550,7 +567,12 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
                     )
                 }
                 None => {
-                    let (_, said) = crate::notifications::agent_alert("Dragent", "", Kind::AgentFinished, last_reply.as_deref());
+                    let (_, said) = crate::notifications::agent_alert(
+                        "Dragent",
+                        "",
+                        Kind::AgentFinished,
+                        last_reply.as_deref(),
+                    );
                     (Kind::AgentFinished, said)
                 }
             }),
@@ -558,9 +580,23 @@ request is ambiguous or unsafe, ask one clarifying question instead of guessing.
         };
         if let Some((kind, what)) = moment {
             // "Dragent · <tab>", like every agent's (the phone shows its icon).
-            let (title, _) = crate::notifications::agent_alert("Dragent", &self.display_title(ctx), kind, None);
-            // Its pane, so a tap on the phone opens this tab.
-            crate::notifications::notify_for_pane(ctx, kind, &title, &what, None, Some(self.pane_uuid));
+            let (title, _) =
+                crate::notifications::agent_alert("Dragent", &self.display_title(ctx), kind, None);
+            // Its pane, so a tap on the phone opens this tab — and so does
+            // a click on the desktop alert. A finish watched in the
+            // focused window still rings, without the desktop alert.
+            let suppress = kind == Kind::AgentFinished
+                && ctx.windows().app_is_active()
+                && ctx.windows().active_window() == Some(ctx.window_id());
+            crate::notifications::notify_for_pane(
+                ctx,
+                kind,
+                &title,
+                &what,
+                Some(crate::notifications::pane_alert_data(self.pane_uuid)),
+                Some(self.pane_uuid),
+                suppress,
+            );
         }
     }
 

@@ -449,56 +449,12 @@ fn needs_login_environment_patch() -> bool {
     !markers.iter().any(|marker| path.contains(marker))
 }
 
+/// The login environment, served from the process-wide cache in
+/// `login_env` (captured once per shell, refreshed in the background):
+/// spawning a shell must never pay a synchronous probe.
 #[cfg(not(windows))]
 fn login_environment_for_shell(shell: &str) -> Vec<(String, String)> {
-    let family = ShellFamily::from_program(shell);
-    if family == ShellFamily::Other {
-        return Vec::new();
-    }
-
-    let script = r#"PATH="$PATH" command printf '%s\0%s\0' "$PATH" "$HOME""#;
-    let mut probe = Command::new(shell);
-    probe.args(["-l", "-c", script]);
-    // The app is a GUI-subsystem binary with no console for children to
-    // inherit; without CREATE_NO_WINDOW this probe (bash.exe under Git Bash)
-    // flashes a console window every time a session spawns.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        probe.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let output = match probe.output() {
-        Ok(output) if output.status.success() => output.stdout,
-        Ok(output) => {
-            eprintln!(
-                "dragent: login shell env probe failed (status {:?})",
-                output.status.code()
-            );
-            return Vec::new();
-        }
-        Err(err) => {
-            eprintln!("dragent: login shell env probe failed: {err:#}");
-            return Vec::new();
-        }
-    };
-
-    let mut parts = output.split(|b| *b == 0).filter(|chunk| !chunk.is_empty());
-    let mut vars = Vec::new();
-    if let Some(path) = parts.next() {
-        if let Ok(path) = std::str::from_utf8(path) {
-            if !path.is_empty() {
-                vars.push(("PATH".to_string(), path.to_string()));
-            }
-        }
-    }
-    if let Some(home) = parts.next() {
-        if let Ok(home) = std::str::from_utf8(home) {
-            if !home.is_empty() {
-                vars.push(("HOME".to_string(), home.to_string()));
-            }
-        }
-    }
-    vars
+    crate::login_env::login_environment_for_shell(shell)
 }
 
 #[cfg(target_os = "macos")]
@@ -569,7 +525,7 @@ mod tests {
         if family == ShellFamily::Other {
             return;
         }
-        let vars = login_environment_for_shell(&shell);
+        let vars = crate::login_env::probe_login_environment(&shell);
         let path = vars.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v);
         assert!(path.is_some(), "expected PATH from login shell");
         assert!(!path.unwrap().is_empty());

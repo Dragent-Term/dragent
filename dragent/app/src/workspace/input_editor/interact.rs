@@ -78,7 +78,7 @@ impl InputEditor {
         // Settings -> Appearance -> Cursor blink + Blink rate.
         let prefs = crate::console::editor_settings::EditorSettings::global();
         if !prefs.terminal.cursor_blink {
-            self.cursor_visible = true;
+            self.cursor_visible.set(true);
             return;
         }
         let rate_ms = prefs.terminal.clamped_cursor_blink_rate_ms() as u64;
@@ -86,8 +86,14 @@ impl InputEditor {
         self.blink_handle = Some(ctx.spawn_abortable(
             Timer::after(Duration::from_millis(rate_ms)),
             |view, _, ctx| {
-                view.cursor_visible = !view.cursor_visible;
-                ctx.notify();
+                view.cursor_visible.set(!view.cursor_visible.get());
+                // The caret reads this flag while painting: a new frame is
+                // enough, nothing needs to render or lay out again.
+                if warpui::frame_stats::full_repaint_forced() {
+                    ctx.notify();
+                } else {
+                    ctx.request_redraw();
+                }
                 view.schedule_cursor_blink(ctx);
             },
             |view, _| {
@@ -111,6 +117,9 @@ impl InputEditor {
         match &self.mode {
             InputMode::Search => format!("input_editor_search_{id}"),
             InputMode::RenameTab(tab_id) => format!("input_editor_rename_{tab_id}_{id}"),
+            InputMode::RenameGroup { root, group } => {
+                format!("input_editor_rename_group_{root}_{group}_{id}")
+            }
             InputMode::RenameWorkspaceTab(surface_id) => {
                 format!("input_editor_workspace_rename_{surface_id}_{id}")
             }
@@ -614,7 +623,7 @@ impl InputEditor {
                         .with_child(
                             Expanded::new(
                                 1.0,
-                                Text::new(label, self.menu_font, crate::theme::text_size(11.5))
+                                Text::new(label, self.menu_font, crate::theme::type_scale::small())
                                     .with_color(self.theme.disabled_text())
                                     .soft_wrap(false)
                                     .finish(),
@@ -629,16 +638,20 @@ impl InputEditor {
                                     Text::new(
                                         shortcut.to_string(),
                                         self.menu_font,
-                                        crate::theme::text_size(10.0),
+                                        crate::theme::type_scale::caption(),
                                     )
                                     .with_color(self.theme.disabled_text())
                                     .soft_wrap(false)
                                     .finish(),
                                 )
                                 .with_child(if submenu {
-                                    Text::new(">", self.menu_font, crate::theme::text_size(16.0))
-                                        .with_color(self.theme.disabled_text())
-                                        .finish()
+                                    Text::new(
+                                        ">",
+                                        self.menu_font,
+                                        crate::theme::type_scale::title(),
+                                    )
+                                    .with_color(self.theme.disabled_text())
+                                    .finish()
                                 } else {
                                     Empty::new().finish()
                                 })
@@ -680,7 +693,7 @@ impl InputEditor {
                         .with_child(
                             Expanded::new(
                                 1.0,
-                                Text::new(label, self.menu_font, crate::theme::text_size(11.5))
+                                Text::new(label, self.menu_font, crate::theme::type_scale::small())
                                     .with_color(label_color)
                                     .soft_wrap(false)
                                     .finish(),
@@ -688,10 +701,14 @@ impl InputEditor {
                             .finish(),
                         )
                         .with_child(
-                            Text::new(shortcut_text, self.menu_font, crate::theme::text_size(10.0))
-                                .with_color(theme.sub_text())
-                                .soft_wrap(false)
-                                .finish(),
+                            Text::new(
+                                shortcut_text,
+                                self.menu_font,
+                                crate::theme::type_scale::caption(),
+                            )
+                            .with_color(theme.sub_text())
+                            .soft_wrap(false)
+                            .finish(),
                         )
                         .finish();
                     let row = Hoverable::new(mouse, move |state| {
@@ -831,7 +848,7 @@ impl InputEditor {
         self.selection_anchor = Some(0);
         self.drag_anchor = None;
         self.cursor = self.buffer.chars().count();
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
     }

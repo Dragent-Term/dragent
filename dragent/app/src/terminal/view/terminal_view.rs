@@ -214,6 +214,10 @@ pub struct TerminalView {
     /// The session core, kept so a shared-session mirror (remote mode) can feed
     /// it broadcast output directly via [`feed_remote_output`](Self::feed_remote_output).
     pub(crate) session_core: Arc<FairMutex<crate::terminal::model::TerminalSessionCore>>,
+    /// Mirror output waiting to be parsed, and whether its next slice is
+    /// already scheduled: feeds are time-sliced so one burst cannot stall a frame.
+    pub(crate) remote_feed_pending: Vec<u8>,
+    pub(crate) remote_feed_scheduled: bool,
     /// True when this is a shared-session **mirror** (no local PTY; input, if
     /// any, forwards to the host) rather than a local terminal.
     pub(crate) is_remote: bool,
@@ -285,7 +289,8 @@ pub struct TerminalView {
     /// on a mirror or an unshared/uncontrolled pane.
     pub(crate) remote_requested_dims: Option<(u16, u16)>,
     pub(crate) resize_tx: Sender<Vector2F>,
-    pub(crate) heights_tx: Sender<()>,
+    pub(crate) heights_tx:
+        Sender<crate::terminal::render::block_list_element::MeasuredHeightChanges>,
     pub(crate) pane_has_focus: bool,
     pub(crate) shift_held: bool,
     pub(crate) ctrl_held: bool,
@@ -302,6 +307,9 @@ pub struct TerminalView {
     pub(crate) last_dims: Option<(u16, u16)>,
     pub(crate) last_alt_active: bool,
     pub(crate) last_rich_input_active: bool,
+    /// Agent mode as of the last applied layout transition, so entering or
+    /// leaving it is handled exactly once (see `sync_agent_input_position`).
+    pub(crate) last_agent_input_mode: bool,
     pub(crate) block_scroll_state: ClippedScrollStateHandle,
     pub(crate) agent_transcript_scroll: ClippedScrollStateHandle,
     pub(crate) agent_transcript_follow: std::cell::Cell<bool>,
@@ -309,6 +317,11 @@ pub struct TerminalView {
     pub(crate) block_scroll_pos: Arc<Mutex<ScrollPosition>>,
     pub(crate) block_scroll_handle: ScrollStateHandle,
     pub(crate) block_height_index: BlockHeightIndex,
+    /// Incremental-sync state for `block_height_index`: completed-block
+    /// estimate cache plus the structural guard/totals that let the
+    /// per-output-tick path splice changed entries instead of
+    /// rebuilding the whole index. See `view/height_sync.rs`.
+    pub(crate) height_sync: super::height_sync::HeightSyncState,
     pub(crate) auto_scroll: bool,
     /// Shared with `command_editor`: true while a foreground command runs, so
     /// the collapsed (zero-height) editor propagates every keystroke instead
@@ -333,6 +346,11 @@ pub struct TerminalView {
     pub(crate) suggest_engine: SuggestEngine,
     pub(crate) git_repo_status: ModelHandle<crate::git_status::GitRepoStatusModel>,
     pub(crate) current_running_command: Option<String>,
+    /// Commands submitted programmatically without recording them in
+    /// Dragent's command history (automatic project-action/setup runs).
+    /// Matched (trimmed) against a completed block's command once, so the
+    /// block-completion history record can skip it too.
+    pub(crate) unrecorded_commands: Vec<String>,
     pub(crate) rich_input_active: bool,
     /// `0` = rich input composes locally as usual. `>0` = live-proxy mode —
     /// triggered by typing `/` as the first character, every keystroke is
@@ -350,6 +368,12 @@ pub struct TerminalView {
     pub(crate) window_id: WindowId,
     pub(crate) output_viewport_width_px: f32,
     pub(crate) output_viewport_height_px: f32,
+    /// Measured full-pane height and input-group height (saved-position
+    /// rects). Only load-bearing in start-at-top mode, where the output
+    /// area shrinks to its content and its own rect no longer measures the
+    /// available height: available = pane - input group.
+    pub(crate) pane_height_px: f32,
+    pub(crate) input_group_height_px: f32,
     pub(crate) entry_hint: Option<EntryHint>,
     pub(crate) link_hint: Option<LinkHint>,
     pub(crate) entry_mouse_states:
@@ -444,6 +468,9 @@ pub struct TerminalView {
     /// Recovery buttons while this pane's host session is unavailable
     /// (Retry Resume, Start New Session); empty whenever it is connected.
     pub(crate) host_recovery_actions: Vec<HostRecoveryAction>,
+    /// The centered machine-wait card, shown while this host tab waits for
+    /// its remote machine; cleared with the host notice.
+    pub(crate) host_wait: Option<super::terminal_host_wait::HostWait>,
     /// Command that was running when the session was last saved, used to
     /// restart it if its process did not survive.
     pub(crate) host_restart_command: Option<String>,
@@ -510,6 +537,8 @@ pub struct TerminalView {
     pub(crate) block_menu_anchor: Option<Vector2F>,
     /// The copy button currently showing its checkmark.
     pub(crate) copy_confirmation: super::copy_confirmation::CopyConfirmation,
+    /// "Copied to clipboard" toast after highlight-to-copy.
+    pub(crate) copied_toast: super::copied_toast::CopiedToast,
     /// The detected link (URL or file path) whose action menu — "Open in
     /// Editor" / "Reveal in Finder", or "Open in Browser" / "Copy Link" for a
     /// URL — is currently open, if any. Set by a plain click on a link;
@@ -584,6 +613,8 @@ pub struct TerminalView {
     pub(crate) cli_chat_generation: u64,
     /// A message sent from the chat that its conversation doesn't show yet.
     pub(crate) cli_chat_sent: Option<super::terminal_cli_chat::SentPrompt>,
+    /// When a message last went out from the chat (wall clock, ms).
+    pub(crate) cli_chat_sent_ms: u64,
     /// The chat run over ACP, for agents that speak it.
     pub(crate) acp_chat: Option<super::terminal_acp_chat::AcpChat>,
     /// How many of the conversation's latest rows the chat draws.
@@ -606,7 +637,8 @@ pub struct TerminalView {
     pub(crate) cli_chat_seen: std::cell::Cell<Option<(&'static str, web_time::Instant)>>,
     /// The agent's launch options read from its session record, cached
     /// briefly: the chat's pickers read them on every frame.
-    pub(crate) cli_launch_options: std::cell::RefCell<Option<(std::time::Instant, Option<Vec<String>>)>>,
+    pub(crate) cli_launch_options:
+        std::cell::RefCell<Option<(std::time::Instant, Option<Vec<String>>)>>,
     /// The effort picked in the chat for the CLI's session (its `/effort`).
     pub(crate) cli_chat_effort_pick: Option<String>,
     /// The level under the pointer while the effort slider is dragged; set
@@ -777,6 +809,11 @@ impl TerminalView {
         &self,
         theme: &crate::theme::Theme,
     ) -> Box<dyn Element> {
+        // Waiting for a machine: the centered wait card says it (and offers
+        // Try again), so the input strip stays out of the way.
+        if self.host_wait.is_some() {
+            return warpui::elements::Empty::new().finish();
+        }
         let status = self
             .host_error_notice
             .clone()
@@ -794,9 +831,13 @@ impl TerminalView {
             "Input is off. Start a new session to keep working in this pane."
         };
         let line = |text: String, color| {
-            Text::new(text, self.mono_family, crate::theme::text_size(12.0))
-                .with_color(color)
-                .finish()
+            Text::new(
+                text,
+                crate::fonts::ui_role(self.mono_family),
+                crate::theme::type_scale::body(),
+            )
+            .with_color(color)
+            .finish()
         };
         let mut col = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
@@ -830,8 +871,8 @@ impl TerminalView {
             let button = Container::new(Box::new(
                 Text::new(
                     action.label.clone(),
-                    self.mono_family,
-                    crate::theme::text_size(12.0),
+                    crate::fonts::ui_role(self.mono_family),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.accent),
             ))
@@ -881,7 +922,7 @@ impl TerminalView {
     }
 
     pub fn submit_shell_command(&mut self, command: &str, ctx: &mut ViewContext<Self>) {
-        self.submit_shell_command_with_focus(command, true, ctx);
+        self.submit_shell_command_with_focus(command, true, true, ctx);
     }
 
     /// A background pane launch must not queue keyboard focus for its input.
@@ -890,13 +931,53 @@ impl TerminalView {
         command: &str,
         ctx: &mut ViewContext<Self>,
     ) {
-        self.submit_shell_command_with_focus(command, false, ctx);
+        self.submit_shell_command_with_focus(command, false, true, ctx);
+    }
+
+    /// Like [`Self::submit_shell_command`], but the command is not recorded
+    /// in Dragent's command history — for programmatic runs the person did
+    /// not type (automatic project actions, setup scripts).
+    pub(crate) fn submit_shell_command_no_history(
+        &mut self,
+        command: &str,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.submit_shell_command_with_focus(command, true, false, ctx);
+    }
+
+    /// Like [`Self::submit_shell_command_preserving_focus`], but not
+    /// recorded in Dragent's command history.
+    pub(crate) fn submit_shell_command_preserving_focus_no_history(
+        &mut self,
+        command: &str,
+        ctx: &mut ViewContext<Self>,
+    ) {
+        self.submit_shell_command_with_focus(command, false, false, ctx);
+    }
+
+    /// Whether `command` was submitted without history recording (and has
+    /// now completed): consumes one matching entry, so a later identical
+    /// command the person runs themselves is recorded again.
+    pub(crate) fn take_unrecorded_history(&mut self, command: &str) -> bool {
+        let command = command.trim();
+        match self
+            .unrecorded_commands
+            .iter()
+            .position(|pending| pending.trim() == command)
+        {
+            Some(index) => {
+                self.unrecorded_commands.remove(index);
+                true
+            }
+            None => false,
+        }
     }
 
     fn submit_shell_command_with_focus(
         &mut self,
         command: &str,
         take_focus: bool,
+        record_history: bool,
         ctx: &mut ViewContext<Self>,
     ) {
         let command = command.trim().to_string();
@@ -905,11 +986,15 @@ impl TerminalView {
         }
         self.last_submit_was_agent = false;
 
-        if self.command_history.last().map(String::as_str) != Some(command.as_str()) {
-            self.command_history.push(command.clone());
+        if record_history {
+            if self.command_history.last().map(String::as_str) != Some(command.as_str()) {
+                self.command_history.push(command.clone());
+            }
+            crate::console::shell_history::record(&command);
+            self.previous_command = Some(command.clone());
+        } else {
+            self.unrecorded_commands.push(command.clone());
         }
-        crate::console::shell_history::record(&command);
-        self.previous_command = Some(command.clone());
         self.command_history_idx = None;
         self.history_recall_prefix = None;
         ctx.update_view(&self.command_editor, |editor, ectx| {
@@ -989,516 +1074,6 @@ impl TerminalView {
     }
 }
 
-impl Entity for TerminalView {
-    type Event = ();
-}
-
-impl View for TerminalView {
-    fn ui_name() -> &'static str {
-        "TerminalView"
-    }
-
-    fn render(&self, app: &AppContext) -> Box<dyn Element> {
-        let conversation = self.uses_agent_transcript();
-        let alt_active = self.model.read(app, |m, _| m.alt_screen_active());
-        // A terminal agent shown as a chat keeps its input panel: same path.
-        if (alt_active || self.showing_cli_chat(app)) && !conversation {
-            // Alt-screen (vim, a TUI, an AI CLI) still needs the close-confirm
-            // modal overlaid — otherwise quitting the app while a process runs
-            // here silently returns Cancel with no visible modal, and the only
-            // way out is closing the tab. Overlay it on top of the full-screen
-            // grid, same as the normal path.
-            let alt = self.render_docked_backdrop(self.render_alt_screen_full(app));
-            let alt = self.overlay_phone_control(alt);
-            return self.overlay_confirm_modals(alt, self.theme);
-        }
-
-        let mouse_passthrough =
-            !conversation && self.model.read(app, |m, _| m.terminal_mouse_active());
-        let theme = self.theme;
-        let scroll_area = if conversation {
-            self.render_agent_transcript(app)
-        } else {
-            let viewport_h = self.output_viewport_height_px.max(1.0);
-
-            // Compute which entries are visible given the current logical scroll position.
-            let viewport_state = ViewportState::compute(
-                &self.block_height_index,
-                *self.block_scroll_pos.lock().unwrap(),
-                viewport_h,
-            );
-            let partial_first_px = if is_block_list_virtualization_enabled() {
-                viewport_state
-                    .visible_entries
-                    .first()
-                    .map(|e| e.partial_offset_px)
-                    .unwrap_or(0.0)
-            } else {
-                viewport_state.scroll_offset_px
-            };
-            // Scrollable range = content + a bottom gap, so the last block can always
-            // be scrolled clear of the input bar instead of ending flush against it.
-            let total_height_px =
-                self.block_height_index.total_height_px() + BLOCK_LIST_BOTTOM_GAP_PX;
-
-            let build_t0 = std::env::var_os("DRAGENT_LOG_PTY")
-                .is_some()
-                .then(web_time::Instant::now);
-            let (inner_child, use_block_list) =
-                self.build_block_list_child(&viewport_state.visible_entries, partial_first_px, app);
-            if let Some(t0) = build_t0 {
-                // This build runs under the shared core lock (model.read → with_core),
-                // so its duration is how long each render blocks the PTY reader.
-                let ms = t0.elapsed().as_secs_f64() * 1000.0;
-                if ms > 3.0 {
-                    log::info!(
-                        "[render] block-list build held core lock {:.1}ms (visible_entries={})",
-                        ms,
-                        viewport_state.visible_entries.len(),
-                    );
-                }
-            }
-
-            let pane_view_id = self.pane_view_id;
-            let block_selected_text = self.block_selected_text.clone();
-            let on_block_selection = move |args: SelectionUpdateArgs,
-                                           ctx: &mut warpui::EventContext,
-                                           _app: &AppContext| {
-                *block_selected_text.write() = args.selection.clone();
-                if args.selection.as_ref().is_some_and(|t| !t.is_empty()) {
-                    ctx.dispatch_typed_action_for(
-                        pane_view_id,
-                        TerminalAction::ClearInputEditorSelection,
-                    );
-                    if let Some(text) = args.selection {
-                        ctx.dispatch_typed_action_for(
-                            pane_view_id,
-                            TerminalAction::CopyText { text },
-                        );
-                    }
-                }
-            };
-
-            // Phase 1.5 block-list path: Scrollable → BlockListScrollAdapter → SelectableArea → visible Flex.
-            // Bootstrap/grid path: legacy ClippedScrollable (unchanged).
-            let scrollable: Box<dyn Element> = if use_block_list {
-                let selectable_output = SelectableArea::new(
-                    self.block_selectable_handle.clone(),
-                    on_block_selection,
-                    inner_child,
-                )
-                .on_selection_updated(|event_ctx, _app, cursor_pos| {
-                    event_ctx.dispatch_typed_action(TerminalAction::DragSelectScrollCheck {
-                        cursor_y: cursor_pos.y(),
-                    });
-                })
-                .finish();
-
-                let adapter = BlockListScrollAdapter::new(
-                    selectable_output,
-                    self.block_scroll_pos.clone(),
-                    total_height_px,
-                    partial_first_px,
-                    !mouse_passthrough,
-                );
-                // Overlaid scrollbar: a non-overlaid one SHRINKS the child's
-                // constraint by the scrollbar width plus its padding, so block
-                // separators and output stopped a few px short of the window edge
-                // and left a permanent gutter — even with nothing to scroll. Float
-                // it over the content instead so the output spans the full width.
-                Scrollable::vertical(
-                    self.block_scroll_handle.clone(),
-                    adapter.finish_scrollable(),
-                    ScrollbarWidth::Auto,
-                    theme.disabled_text().into(),
-                    theme.main_text().into(),
-                    theme.background.into(),
-                )
-                .with_overlayed_scrollbar()
-                .finish()
-            } else {
-                // Bootstrap / no-integration mode: keep old ClippedScrollable.
-                let selectable_output = SelectableArea::new(
-                    self.block_selectable_handle.clone(),
-                    on_block_selection,
-                    inner_child,
-                )
-                .on_selection_updated(|event_ctx, _app, cursor_pos| {
-                    event_ctx.dispatch_typed_action(TerminalAction::DragSelectScrollCheck {
-                        cursor_y: cursor_pos.y(),
-                    });
-                })
-                .finish();
-                let aligned_output = if self.auto_scroll {
-                    Align::new(selectable_output).bottom_left().finish()
-                } else {
-                    Align::new(selectable_output).top_left().finish()
-                };
-                let scroll_content = ConstrainedBox::new(aligned_output)
-                    .with_min_height(viewport_h)
-                    .finish();
-                ClippedScrollable::vertical(
-                    self.block_scroll_state.clone(),
-                    scroll_content,
-                    ScrollbarWidth::Auto,
-                    theme.disabled_text().into(),
-                    theme.main_text().into(),
-                    theme.background.into(),
-                )
-                .with_overlayed_scrollbar()
-                .finish()
-            };
-
-            // Overlay a sticky block header when the user has scrolled past a block's top.
-            // A borrowed main-terminal pane can also be rendered in the editor's
-            // dock. Keep sticky headers enabled for the main terminal, but never
-            // paint them in the docked presentation.
-            let scroll_area: Box<dyn Element> =
-                if self.sticky_headers_enabled && !self.docked_backdrop_enabled {
-                    if let Some(ref info) = self.sticky_header {
-                        let render_ctx = self.block_render_context(app);
-                        let sticky_el = build_sticky_block_header(info, &render_ctx);
-                        let sticky_content = if let Some((filter_id, filter)) = self
-                            .block_filter
-                            .as_ref()
-                            .filter(|(filter_id, _)| *filter_id == info.id)
-                        {
-                            let theme_for_filter = self.theme;
-                            let match_count = self.model.read(app, |m, _| {
-                                m.with_core(|core| {
-                                    core.blocks()
-                                        .blocks()
-                                        .iter()
-                                        .find(|block| block.id == *filter_id)
-                                        .map(|block| {
-                                            count_block_matches(block, filter, &theme_for_filter)
-                                        })
-                                        .unwrap_or(0)
-                                })
-                            });
-                            let filter_bar =
-                                crate::terminal::render::block_list_element::build_block_filter_bar(
-                                    *filter_id,
-                                    &self.block_filter_editor,
-                                    filter.is_empty(),
-                                    filter.use_regex,
-                                    filter.regex_error,
-                                    match_count,
-                                    &render_ctx,
-                                );
-                            let filter_box = Container::new(filter_bar)
-                                .with_padding_left(10.0)
-                                .with_padding_right(13.0)
-                                .with_padding_bottom(8.0)
-                                .with_border(Border::left(3.0).with_border_color(theme.accent))
-                                .finish();
-                            Flex::column()
-                                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                                .with_child(sticky_el)
-                                .with_child(filter_box)
-                                .finish()
-                        } else {
-                            Flex::column()
-                                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                                .with_child(sticky_el)
-                                .finish()
-                        };
-                        let offset = OffsetPositioning::offset_from_parent(
-                            warpui::geometry::vector::vec2f(0.0, -self.sticky_push_offset),
-                            // ParentBySize clamps the overlay to the parent's width so it
-                            // does not bleed into the right sidebar.
-                            ParentOffsetBounds::ParentBySize,
-                            ParentAnchor::TopLeft,
-                            ChildAnchor::TopLeft,
-                        );
-                        Box::new(
-                            Stack::new()
-                                .with_child(scrollable)
-                                .with_positioned_child(sticky_content, offset),
-                        )
-                    } else {
-                        scrollable
-                    }
-                } else {
-                    scrollable
-                };
-
-            scroll_area
-        };
-
-        // Overlay the per-block options dropdown when open (the filter bar renders
-        // inline inside the block header).
-        let scroll_area = self.wrap_block_menu_overlay(scroll_area, app);
-        // Overlay the link action menu ("Open in Editor" / "Reveal in
-        // Finder", etc.) when a detected link/path was clicked.
-        let scroll_area = self.wrap_link_menu_overlay(scroll_area, app);
-        // Overlay the checkpoint restore preview popover when open.
-        let scroll_area = self.wrap_checkpoint_preview_overlay(scroll_area, app);
-
-        let block_id = format!("terminal_block_viewport_{}", self.pane_uuid);
-        let scroll_viewport = SavePosition::new(
-            Container::new(scroll_area)
-                .with_background_color(theme.pane_surface())
-                .finish(),
-            &block_id,
-        )
-        .finish();
-        // Right-click anywhere in the block output area opens/repositions that
-        // block's options menu exactly at the click point (works even while a
-        // block is still running, unlike the header's "⋯" button).
-        let scroll_viewport = {
-            let tag = block_id.clone();
-            EventHandler::new(scroll_viewport)
-                .on_right_mouse_down(move |event_ctx, _app, position| {
-                    if conversation {
-                        return DispatchEventResult::PropagateToParent;
-                    }
-                    if let Some(rect) = event_ctx.element_position_by_id(&tag) {
-                        let local = position - rect.origin();
-                        event_ctx.dispatch_typed_action(TerminalAction::OpenBlockMenuAtClick {
-                            local_x: local.x(),
-                            local_y: local.y(),
-                        });
-                    }
-                    DispatchEventResult::StopPropagation
-                })
-                .finish()
-        };
-        let wrapped = self.wrap_terminal_input(scroll_viewport, false, mouse_passthrough);
-        let terminal_area = TerminalSizeElement::new(self.resize_tx.clone(), wrapped).finish();
-
-        let output_id = format!("terminal_output_viewport_{}", self.pane_uuid);
-        // FocusOutput only fires when NO child handles the click (no with_always_handle here),
-        // so clicks on embedded editors (e.g. feedback editor in approval blocks) keep their focus.
-        let terminal_with_focus = EventHandler::new(
-            Container::new(SavePosition::new(terminal_area, &output_id).finish())
-                .with_background_color(theme.pane_surface())
-                .finish(),
-        )
-        .on_left_mouse_down(|event_ctx, _app, _position| {
-            event_ctx.dispatch_typed_action(TerminalAction::FocusOutput);
-            DispatchEventResult::PropagateToParent
-        })
-        .finish();
-        // Scroll and mouse-up always fire regardless of whether a child handled the event.
-        let output_area = EventHandler::new(terminal_with_focus)
-            .on_left_mouse_up(|event_ctx, _app, _position| {
-                event_ctx.dispatch_typed_action(TerminalAction::ClearBlockHints);
-                event_ctx.dispatch_typed_action(TerminalAction::UserScrollInteraction);
-                DispatchEventResult::PropagateToParent
-            })
-            .on_scroll_wheel(
-                move |event_ctx, _app, _position, delta, _precise, _modifiers| {
-                    if !conversation && !mouse_passthrough && delta.y().abs() > f32::EPSILON {
-                        event_ctx.dispatch_typed_action(TerminalAction::BlockScroll {
-                            delta_y: delta.y(),
-                        });
-                    }
-                    DispatchEventResult::StopPropagation
-                },
-            )
-            .with_always_handle()
-            .finish();
-
-        let mut pane_col = Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_main_axis_size(MainAxisSize::Max);
-        // The history popover FLOATS over the bottom of the output area rather
-        // than sitting in the column beside it. As a column sibling it consumed
-        // real layout space, so the `Expanded` output above had to shrink and the
-        // terminal content visibly slid up while the popover was being resized.
-        // Stacked here it still lands directly on top of the input bar (the
-        // output area ends exactly where the input begins), but growing it now
-        // covers output instead of displacing it.
-        //
-        // The stack is inside `Expanded`, so its height is BOUNDED — unlike the
-        // `MainAxisSize::Min` column the band used to live in, where an infinite
-        // height constraint made a background Image resolve to an invalid rect.
-        // A bottom-anchored Flex (spacer + band) is used rather than `Align`,
-        // which re-anchors its child's layout each frame.
-        // The rich `!` popover renders in the AI-tool alt-screen path instead.
-        let hist_popover = if self.cmd_hist_rich {
-            None
-        } else {
-            self.render_cmd_history_popover()
-        };
-        let output_area: Box<dyn Element> = match hist_popover {
-            Some(cmd_hist) => {
-                let pinned_to_bottom = Flex::column()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                    .with_main_axis_size(MainAxisSize::Max)
-                    .with_child(Box::new(Expanded::new(
-                        1.0,
-                        warpui::elements::Empty::new().finish(),
-                    )))
-                    .with_child(cmd_hist)
-                    .finish();
-                Box::new(
-                    Stack::new()
-                        .with_child(output_area)
-                        .with_child(pinned_to_bottom),
-                )
-            }
-            None => output_area,
-        };
-        pane_col = pane_col.with_child(Box::new(Expanded::new(1.0, output_area)));
-
-        if let Some(history_overlay) = self.render_history_search_overlay(app) {
-            pane_col = pane_col.with_child(history_overlay);
-        }
-        if let Some(workflow_overlay) = self.render_workflow_search_overlay(app) {
-            pane_col = pane_col.with_child(workflow_overlay);
-        }
-        if let Some(path_overlay) = self.render_path_picker_overlay(app) {
-            pane_col = pane_col.with_child(path_overlay);
-        }
-
-        let active_ai = self.active_ai_tool(app);
-        let non_altscreen_ai = match active_ai {
-            Some(t) if !t.is_alt_screen() => Some(t),
-            _ => None,
-        };
-        if let Some(diff_bar) = self.render_git_diff_bar(app) {
-            pane_col = pane_col.with_child(diff_bar);
-        }
-        if let Some(branch_panel) = self.render_branch_diff_panel(app) {
-            pane_col = pane_col.with_child(branch_panel);
-        }
-        if self.branch_menu_open {
-            pane_col =
-                pane_col.with_child(self.render_branch_menu_panel(app, &theme, self.mono_family));
-        }
-        if let Some(activity_strip) = self.render_agent_activity_strip() {
-            pane_col = pane_col.with_child(activity_strip);
-        }
-        if let Some(heal_strip) = self.render_self_heal_strip(app) {
-            pane_col = pane_col.with_child(heal_strip);
-        }
-        // `!`-command output card, pinned directly above the AI input.
-        if let Some(side_card) = self.render_side_command_card() {
-            pane_col = pane_col.with_child(side_card);
-        }
-
-        // Pending attachments: a strip of thumbnails/chips sitting directly ON
-        // TOP of the input (its own surface, like the agent activity strip) —
-        // never inside the input box.
-        // Dragent's own tab shows them in the tab on its input instead.
-        if !self.pending_attachments.is_empty() && !self.is_builtin_agent_tab() {
-            pane_col = pane_col.with_child(self.render_attachment_strip(&theme, self.mono_family));
-        }
-
-        if self.host_session_lost() {
-            pane_col = pane_col.with_child(self.render_host_session_panel(&theme));
-        } else if let Some(ai_tool) = non_altscreen_ai {
-            let git_status = self.git_repo_status.read(app, |m, _| m.status.clone());
-            let git_cwd = self.git_repo_status.read(app, |m, _| m.cwd.clone());
-            let chrome = self.model.read(app, |m, _| {
-                m.with_core(|core| sample_ai_chrome(core.active_emulator(), &theme))
-            });
-            let panel = ai_toolbar::render_ai_input_panel(
-                &self.rich_input_editor,
-                &theme,
-                chrome,
-                self.mono_family,
-                git_status.as_ref(),
-                Some(git_cwd.as_path()),
-                self.rich_input_active,
-                self.rich_input_proxy_chars > 0,
-                self.voice_ui,
-                self.voice_spin,
-                self.input_notice.as_deref(),
-                None,
-                ai_tool,
-                self.session_agent_image(theme.is_dark),
-                &self.ai_panel_actions_with_view(app),
-                self.chat_model_picker(app)
-                    .map(|_| self.render_model_selector(app, &theme, self.mono_family)),
-            );
-            pane_col = pane_col.with_child(panel);
-        } else {
-            pane_col = pane_col.with_child(self.render_command_input_box(app));
-        }
-
-        let root: Box<dyn Element> = Container::new(pane_col.finish())
-            .with_background_color(theme.pane_surface())
-            .finish();
-        let root = self.render_docked_backdrop(root);
-        // Uniform ~10% tint over the ENTIRE pane (output + input bar). Added here,
-        // before the toast/viewer/confirm-modal overlays below, so those stay
-        // crisp and untinted on top of it.
-        let root = self.with_terminal_scrim(root);
-
-        // Overlay the commit-error toast if one is pending.
-        let root = if let Some((ref title, ref err)) = self.error_toast {
-            let toast = self.render_error_toast(title, err, &theme);
-            let offset = OffsetPositioning::offset_from_parent(
-                warpui::geometry::vector::vec2f(-12.0, -12.0),
-                ParentOffsetBounds::ParentBySize,
-                ParentAnchor::BottomRight,
-                ChildAnchor::BottomRight,
-            );
-            Box::new(
-                Stack::new()
-                    .with_child(root)
-                    .with_positioned_child(toast, offset),
-            ) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        // Image viewer carousel overlays the pane when open.
-        let root = if let Some(idx) = self.image_viewer {
-            let viewer = self.render_image_viewer(idx, &theme);
-            Box::new(Stack::new().with_child(root).with_child(viewer)) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        // Full-size Mermaid diagram viewer overlays the pane when open.
-        let root = if let Some((ref path, width, height)) = self.diagram_viewer {
-            let viewer =
-                self.render_diagram_viewer(path, width, height, self.diagram_viewer_zoom, &theme);
-            Box::new(Stack::new().with_child(root).with_child(viewer)) as Box<dyn Element>
-        } else {
-            root
-        };
-
-        // Confirmation guards overlay everything (close-confirm and pending
-        // destructive-action modals) — shared with the alt-screen path.
-        let root = self.overlay_phone_control(root);
-        let root = self.overlay_confirm_modals(root, theme);
-
-        self.wrap_outer_key_handler(root, app, active_ai)
-    }
-
-    fn on_focus(&mut self, focus_ctx: &FocusContext, ctx: &mut ViewContext<Self>) {
-        self.pane_has_focus = true;
-        self.send_focus_csi(true, ctx);
-        // Hand focus on to the input inside, if it has one. A full-screen
-        // program or running command keeps it right here: asking to focus
-        // itself again would queue that request behind any other pending one,
-        // and two panes doing so pass focus back and forth forever.
-        if focus_ctx.is_self_focused() && !self.keeps_focus_itself(ctx) {
-            self.ensure_command_input_focused(ctx);
-        }
-        ctx.emit(());
-        ctx.notify();
-    }
-
-    fn on_blur(&mut self, _blur_ctx: &warpui::BlurContext, ctx: &mut ViewContext<Self>) {
-        // The command editor normally owns keyboard focus, so leaving this
-        // pane arrives as DescendentBlurred. Keep focus only when it moved to
-        // another child of this same terminal (e.g. its rich input).
-        if self.pane_has_focus(ctx) {
-            return;
-        }
-        self.pane_has_focus = false;
-        self.drag_selecting = false;
-        self.send_focus_csi(false, ctx);
-        ctx.notify();
-    }
-}
-
 impl TerminalView {
     pub fn set_docked_backdrop_enabled(&mut self, enabled: bool) {
         self.docked_backdrop_enabled = enabled;
@@ -1525,7 +1100,7 @@ impl TerminalView {
                 )
                 .finish();
                 let tinted = Container::new(content)
-                    .with_background_color(theme.background)
+                    .with_background_color(theme.content_background())
                     .finish();
                 Container::new(Box::new(Stack::new().with_child(image).with_child(tinted)))
                     .with_background_color(theme.solid_background())
@@ -1569,6 +1144,7 @@ impl TypedActionView for TerminalView {
             | TerminalAction::ToggleToolStep { .. }
             | TerminalAction::ToggleChatLine { .. }
             | TerminalAction::CopyText { .. }
+            | TerminalAction::CopyHighlighted { .. }
             | TerminalAction::CopyWithConfirmation { .. }
             | TerminalAction::ClearInputEditorSelection
             | TerminalAction::SetDirSort(_)
@@ -1742,10 +1318,12 @@ impl TypedActionView for TerminalView {
             | TerminalAction::JumpToLatestChat
             | TerminalAction::ToggleDiffExpand { .. }
             | TerminalAction::CopyText { .. }
+            | TerminalAction::CopyHighlighted { .. }
             | TerminalAction::CopyWithConfirmation { .. }
             | TerminalAction::ToggleBlockMenu { .. }
             | TerminalAction::CloseBlockMenu
             | TerminalAction::TerminateBlock { .. }
+            | TerminalAction::RightClickBlock { .. }
             | TerminalAction::OpenBlockMenuAtClick { .. }
             | TerminalAction::CopyBlockOutput { .. }
             | TerminalAction::CopyBlockCommandAndOutput { .. }
@@ -1823,6 +1401,7 @@ impl TypedActionView for TerminalView {
             | TerminalAction::SwitchBranch { .. }
             | TerminalAction::CreateBranchFromInput
             | TerminalAction::ToggleFolderMenu
+            | TerminalAction::ShowTerminalInput
             | TerminalAction::CloseFolderMenu
             | TerminalAction::FolderListLoaded { .. }
             | TerminalAction::ChangeDirectory { .. } => {

@@ -51,7 +51,9 @@ impl super::session_core_types::TerminalSessionCore {
             remote_machine: None,
             output_at: None,
             output_run_since: None,
+            redraw_asked_at: None,
             host_resize_gate: super::session_core_types::HostResizeGate::Live,
+            host_repaint_pending: false,
             suppress_startup_output,
             active_block_id: None,
             clear_submitted: false,
@@ -70,8 +72,11 @@ impl super::session_core_types::TerminalSessionCore {
 
     pub fn set_host_resume_pending(&mut self, pending: bool) {
         use super::session_core_types::HostResizeGate;
-        self.host_resize_gate =
-            if pending { HostResizeGate::AwaitingCheckpoint } else { HostResizeGate::Live };
+        self.host_resize_gate = if pending {
+            HostResizeGate::AwaitingCheckpoint
+        } else {
+            HostResizeGate::Live
+        };
     }
 
     /// The view has seen the restored state; its next measurement is real.
@@ -144,7 +149,11 @@ impl super::session_core_types::TerminalSessionCore {
             block.cwd = cwd;
         }
         if let Some(lines) = lines {
-            block.lines = std::sync::Arc::new(lines);
+            block.finished = std::sync::Arc::new(
+                dragent_viewer::terminal::model::finished_rows::FinishedRows::from_colored_lines(
+                    &lines,
+                ),
+            );
             block.emulator = None;
         }
         // Only ever SET this, never clear it. The host re-sends a block's lines
@@ -192,7 +201,7 @@ impl super::session_core_types::TerminalSessionCore {
                     Some(emu) if running => {
                         crate::console::escape_parse::snapshot_emulator_lines(emu, theme)
                     }
-                    _ => (*block.lines).clone(),
+                    _ => block.finished.all_colored(theme),
                 };
                 let max = super::COMPLETED_BLOCK_MAX_LINES;
                 if lines.len() > max {
@@ -216,8 +225,12 @@ impl super::session_core_types::TerminalSessionCore {
                     block.dir_entries.clone()
                 } else {
                     crate::console::dir_listing::try_parse_listing(
-                        &block.command, &lines, &block.cwd, theme,
-                    ).map(|l| l.entries)
+                        &block.command,
+                        &lines,
+                        &block.cwd,
+                        theme,
+                    )
+                    .map(|l| l.entries)
                 };
                 super::block_share::HostBlockSnapshot {
                     id: block.id,

@@ -1,127 +1,181 @@
 //! Full-screen TUI canvas.
 //!
-//! `AltScreenElement` is a proper [`Element`] implementation: it claims
-//! `constraint.max` as its size in `layout()` so it always fills the pane, and
-//! it clips its child content so the rendered grid never visually overflows
-//! when the window is narrowed.
+//! `AltScreenElement` is a proper [`Element`] implementation that paints
+//! the grid straight into the scene (shared `cell_painter`, same as
+//! finished blocks) — no per-frame `Flex`/`Text` tree. It claims
+//! `constraint.max` as its size in `layout()` so it always fills the
+//! pane, and clips any horizontal overflow with a background strip so
+//! the rendered grid never visually overflows when the window narrows
+//! (the failure mode of the old Flex-column canvas, whose intrinsic
+//! content width could not shrink: see git history).
 //!
-//! ## Why the old `build_alt_screen_ui` (Flex column) was broken on shrink
-//!
-//! The previous implementation returned a `Flex::column` tree whose intrinsic
-//! width was the widest text row (80 cols × cell_width). When the pane shrank:
-//! - `TerminalSizeElement` correctly told the PTY about the smaller size (channel
-//!   message fired), but
-//! - the `Flex::column`'s `size()` was still reporting the old 80-col content
-//!   width — it had no mechanism to shrink below its natural content size.
-//! - `Align::new(canvas).top_left()` positioned but did not clip, so the grid
-//!   visually overflowed to the right even after the PTY had been told the
-//!   smaller size.
-//!
-//! ## What this struct does
-//!
-//! 1. `layout()` — captures `constraint.max` (the pane's allocated area) and
-//!    passes the SAME constraint down to the inner element so it lays out
-//!    within the pane bounds. Returns `constraint.max` (not content size).
-//! 2. `after_layout()` — delegates to child.
-//! 3. `paint()` — paints child at origin, then overlays a background rectangle
-//!    over any horizontal overflow so visual clipping is clean.
-//! 4. `size()` — returns `pane_size` (the constraint, always the pane), never
-//!    the inner Flex's intrinsic content size.
-//! 5. Saves the element position under `viewport_id` via [`SavePosition`] so
-//!    `TerminalView::viewport_origin()` can find it for mouse hit-testing.
+//! - `layout()` — captures `constraint.max` (the pane's allocated area);
+//!   when the constraint is unbounded (scrollable mirror) it falls back
+//!   to the grid's natural size. Never reports a child's content size.
+//! - `paint()` — pane background, grid-block background, then one
+//!   `cell_painter::paint_line` per row at the bottom-anchored grid top
+//!   (or the fixed top padding for mirrors), then the overflow strip.
+//! - `size()` — the pane size captured in `layout()`, never content.
+//! - The element records its own scene origin in `paint()` so
+//!   `dispatch_event` can convert absolute pointer positions to a grid
+//!   cell for link hover without a `ViewContext` round-trip (this is a
+//!   raw `Element`, not a view — same pattern `BlockListElement` uses).
+//!   The pane position mouse mapping needs still comes from the app's
+//!   outer `SavePosition` (`terminal_alt_viewport_<pane>`), unchanged.
 //!
 //! Keyboard handling lives on [`TerminalView`]'s outer `EventHandler` — do not
 //! wrap this element in another key handler or Ctrl+C and other chords never
 //! reach the PTY.
 
-use std::any::Any;
+use std::cell::RefCell;
 
-use dragent_terminal::{MouseButton, MouseEventKind, StyledLine};
+use dragent_terminal::{CursorShape, MouseButton, MouseEventKind, StyledLine};
 use warpui::elements::Point;
-use warpui::elements::{
-    Align, Container, Expanded, Flex, MainAxisSize, ParentElement, SavePosition,
-};
 use warpui::event::{DispatchedEvent, Event};
 use warpui::fonts::FamilyId;
 use warpui::geometry::rect::RectF;
 use warpui::geometry::vector::{vec2f, Vector2F};
 use warpui::platform::Cursor;
-use warpui_core::event::ModifiersState;
 use warpui::{
     AfterLayoutContext, AppContext, Element, EventContext, LayoutContext, PaintContext,
     SizeConstraint,
 };
+use warpui_core::event::ModifiersState;
 
 use super::block_output::{grid_link_at, GridLink};
+use super::cell_painter::{
+    cursor_shape_is_steady, owned_spans_from_styled, paint_line, resolve_cursor_kind, CursorKind,
+    LinePaintOpts, OwnedSpan, SpanView,
+};
+use super::glyph_cache::CellGlyphCache;
 use super::grid_metrics::CellMetrics;
-use super::grid_renderer::{build_alt_screen_column, GridLineParams, ALT_GRID_PADDING_TOP};
+use super::grid_renderer::{alt_grid_top, ALT_GRID_PADDING_BOTTOM, ALT_GRID_PADDING_TOP};
+use crate::console::editor_settings::EditorSettings;
 use crate::terminal::model::selection::CellSelection;
 use crate::terminal::view::actions::TerminalAction;
-use crate::theme::{terminal_line_height_ratio, Theme, TERMINAL_PADDING_LEFT};
+use crate::theme::{terminal_line_height_ratio, Theme, ALT_SCREEN_PADDING_X};
 
-/// A pane-filling wrapper for the alt-screen grid.
-///
-/// Sizes itself to the pane constraint (not the inner grid's content), then
-/// clips any horizontal overflow so the grid is never wider than the pane.
+thread_local! {
+    /// Glyph cache for alt-screen painting. The element is rebuilt per
+    /// frame by the view, so the cache lives here instead of on the
+    /// element (blocks keep theirs in the view's `Arc<Mutex<…>>`).
+    static ALT_GLYPH_CACHE: RefCell<CellGlyphCache> = RefCell::new(CellGlyphCache::new());
+}
+
+/// A pane-filling alt-screen grid, painted directly into the scene.
 pub struct AltScreenElement {
-    /// Inner element tree (the grid / SavePosition wrapping it).
-    child: Box<dyn Element>,
-    /// The pane size captured from `constraint.max` in `layout()`.
-    pane_size: Option<Vector2F>,
-    /// Background colour for the overflow-fill strip.
-    theme: Theme,
-    /// Plain text of each row, for link hit-testing on hover/click. Mirrors
-    /// what `build_alt_screen_column` rendered this frame.
+    /// Color-resolved spans per row (converted once at build time).
+    rows: Vec<Vec<OwnedSpan>>,
+    /// Plain text of each row, for link hit-testing on hover/click.
     lines: Vec<String>,
-    /// The terminal's soft-wrap flag per row, and the grid width — so a link
-    /// the app (or the terminal) wrapped onto the next row is found whole.
+    /// The terminal's soft-wrap flag per row, and the grid width — so a
+    /// link the app (or the terminal) wrapped onto the next row is found
+    /// whole.
     wrapped: Vec<bool>,
     cols: usize,
     /// Resolves relative paths when confirming a wrapped path exists.
     cwd: Option<std::path::PathBuf>,
+    theme: Theme,
     mono_family: FamilyId,
     font_size: f32,
-    /// This element's own screen-space origin, captured each `paint()` so
-    /// `dispatch_event` can convert absolute pointer positions to a grid
-    /// cell without a `ViewContext` round-trip (this is a raw `Element`, not
-    /// a view — same pattern `BlockListElement` uses for its own hover).
+    cursor_row: usize,
+    cursor_col: usize,
+    /// Emulator cursor-mode visibility (DEC private mode 25), before the
+    /// user blink phase is applied.
+    cursor_mode_visible: bool,
+    /// Current blink phase (`true` = in the "on" half, or blink disabled).
+    /// The legacy builder passes `true` with an already-gated visibility.
+    blink_on: bool,
+    /// DECSCUSR shape the app requested, if any (see `AltScreenState`).
+    app_cursor_shape: Option<CursorShape>,
+    selection: Option<CellSelection>,
+    /// The pane size captured from `constraint.max` in `layout()`.
+    pane_size: Option<Vector2F>,
+    /// Natural grid size, used when the layout constraint is unbounded.
+    fallback_size: Option<Vector2F>,
+    /// This element's own scene-space origin, captured each `paint()`.
     last_origin: Option<Vector2F>,
-    /// Lazily measured from the real font the first time we need to hit-test
-    /// a pointer position; cheap to keep since `AltScreenElement` persists
-    /// across frames like the rest of this element tree.
+    last_point: Option<Point>,
+    /// Lazily measured from the real font the first time we need cell
+    /// geometry; cheap to keep since metrics are font-derived constants.
     cell_metrics: Option<CellMetrics>,
     /// `(row, start_col, end_col)` segments of the link under the pointer,
-    /// terminal columns — drawn as an underline in `paint()` and used by
-    /// `dispatch_event` to avoid redundant cursor churn.
+    /// terminal columns — underlined by the painter in `paint()` and used
+    /// by `dispatch_event` to avoid redundant cursor churn.
     hovered_link: Option<Vec<(usize, usize, usize)>>,
+    /// The grid sits on the canvas's bottom edge (a pane's own terminal);
+    /// false keeps it at the top (a mirror letterboxing the host's grid).
+    bottom_anchor: bool,
 }
 
 impl AltScreenElement {
     #[allow(clippy::too_many_arguments)]
     fn new(
-        child: Box<dyn Element>,
-        theme: Theme,
+        rows: Vec<Vec<OwnedSpan>>,
         lines: Vec<String>,
         wrapped: Vec<bool>,
         cols: usize,
         cwd: Option<std::path::PathBuf>,
+        theme: Theme,
         mono_family: FamilyId,
         font_size: f32,
+        cursor_row: usize,
+        cursor_col: usize,
+        cursor_mode_visible: bool,
+        blink_on: bool,
+        app_cursor_shape: Option<CursorShape>,
+        selection: Option<CellSelection>,
         hovered_link: Option<Vec<(usize, usize, usize)>>,
+        bottom_anchor: bool,
     ) -> Self {
         Self {
-            child,
-            pane_size: None,
-            theme,
+            rows,
             lines,
             wrapped,
             cols,
             cwd,
+            theme,
             mono_family,
             font_size,
+            cursor_row,
+            cursor_col,
+            cursor_mode_visible,
+            blink_on,
+            app_cursor_shape,
+            selection,
+            pane_size: None,
+            fallback_size: None,
             last_origin: None,
+            last_point: None,
             cell_metrics: None,
             hovered_link,
+            bottom_anchor,
+        }
+    }
+
+    /// Distance from this element's top to the first grid row's top.
+    fn grid_top(&self, cell_h: f32) -> f32 {
+        match (self.bottom_anchor, self.pane_size) {
+            (true, Some(pane)) => alt_grid_top(pane.y(), self.lines.len(), cell_h),
+            _ => ALT_GRID_PADDING_TOP,
+        }
+    }
+
+    /// Selection column range for one row, if the row intersects it.
+    fn selection_cols_for_row(&self, row_idx: usize) -> Option<(usize, usize)> {
+        let sel = self.selection.as_ref()?;
+        let ((sr, sc), (er, ec)) = sel.normalized();
+        if row_idx < sr || row_idx > er {
+            return None;
+        }
+        if sr == er {
+            Some((sc, ec + 1))
+        } else if row_idx == sr {
+            Some((sc, usize::MAX))
+        } else if row_idx == er {
+            Some((0, ec + 1))
+        } else {
+            Some((0, usize::MAX))
         }
     }
 
@@ -130,9 +184,9 @@ impl AltScreenElement {
         Box::new(self)
     }
 
-    /// Hit-test a pointer position (absolute/window coordinates) against the
-    /// currently rendered rows. Returns the link with every row segment it
-    /// covers, or `None` outside the grid / not over a link.
+    /// Hit-test a pointer position (absolute/window coordinates) against
+    /// the currently rendered rows. Returns the link with every row
+    /// segment it covers, or `None` outside the grid / not over a link.
     fn link_at(&mut self, app: &AppContext, position: Vector2F) -> Option<GridLink> {
         let origin = self.last_origin?;
         let metrics = *self.cell_metrics.get_or_insert_with(|| {
@@ -143,8 +197,8 @@ impl AltScreenElement {
                 terminal_line_height_ratio(),
             )
         });
-        let rel_x = position.x() - origin.x() - TERMINAL_PADDING_LEFT;
-        let rel_y = position.y() - origin.y() - ALT_GRID_PADDING_TOP;
+        let rel_x = position.x() - origin.x() - ALT_SCREEN_PADDING_X;
+        let rel_y = position.y() - origin.y() - self.grid_top(metrics.height);
         if rel_x < 0.0 || rel_y < 0.0 {
             return None;
         }
@@ -165,98 +219,163 @@ impl Element for AltScreenElement {
     fn layout(
         &mut self,
         constraint: SizeConstraint,
-        ctx: &mut LayoutContext,
+        _ctx: &mut LayoutContext,
         app: &AppContext,
     ) -> Vector2F {
-        // Always report the pane size, not the content size. The inner Flex grid
-        // (80 cols × cell_width) that doesn't shrink; reporting that as our
-        // size would cause the pane to think its content is wider than the
-        // window, preventing correct shrink behaviour.
+        // Always report the pane size, not the content size: reporting the
+        // grid's intrinsic width would make the pane think its content is
+        // wider than the window, preventing correct shrink behaviour.
         let max = constraint.max;
         self.pane_size =
             (max.x().is_finite() && max.y().is_finite() && max.x() >= 1.0 && max.y() >= 1.0)
                 .then_some(max);
 
-        // Layout the child with the SAME constraint so rows are bounded to
-        // the pane width (CrossAxisAlignment::Stretch on the column forces
-        // each row to this width).
-        self.child.layout(constraint, ctx, app);
+        // Fallback for unbounded constraints (a mirror inside a scrollable):
+        // the grid's natural size at this font size.
+        let metrics = CellMetrics::from_font(
+            app.font_cache(),
+            self.mono_family,
+            self.font_size,
+            terminal_line_height_ratio(),
+        );
+        self.fallback_size = Some(vec2f(
+            2.0 * ALT_SCREEN_PADDING_X + self.cols as f32 * metrics.width,
+            ALT_GRID_PADDING_TOP
+                + self.lines.len() as f32 * metrics.height
+                + ALT_GRID_PADDING_BOTTOM,
+        ));
 
-        // Always return the pane allocation — not child.size().
         self.pane_size
-            .unwrap_or_else(|| self.child.size().unwrap_or(Vector2F::zero()))
+            .or(self.fallback_size)
+            .unwrap_or(Vector2F::zero())
     }
 
-    fn after_layout(&mut self, ctx: &mut AfterLayoutContext, app: &AppContext) {
-        self.child.after_layout(ctx, app);
-    }
+    fn after_layout(&mut self, _ctx: &mut AfterLayoutContext, _app: &AppContext) {}
 
     fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, app: &AppContext) {
         self.last_origin = Some(origin);
-        self.child.paint(origin, ctx, app);
+        self.last_point = Some(Point::from_vec2f(origin, ctx.scene.z_index()));
 
-        // If the inner grid overflows the pane horizontally (content wider
-        // than pane_size.x()), fill the overflow strip with the background
-        // colour so stale characters don't bleed past the right edge.
-        if let (Some(pane), Some(child_size)) = (self.pane_size, self.child.size()) {
-            let overflow_w = child_size.x() - pane.x();
-            if overflow_w > 0.5 {
-                let strip_origin = Vector2F::new(origin.x() + pane.x(), origin.y());
-                let strip_size = Vector2F::new(overflow_w + 1.0, pane.y());
-                ctx.scene
-                    .draw_rect_without_hit_recording(RectF::new(strip_origin, strip_size))
-                    .with_background(self.theme.pane_surface());
-            }
+        let metrics = *self.cell_metrics.get_or_insert_with(|| {
+            CellMetrics::from_font(
+                app.font_cache(),
+                self.mono_family,
+                self.font_size,
+                terminal_line_height_ratio(),
+            )
+        });
+        let pane = self.pane_size.or(self.fallback_size).unwrap_or_else(|| {
+            vec2f(
+                2.0 * ALT_SCREEN_PADDING_X + self.cols as f32 * metrics.width,
+                ALT_GRID_PADDING_TOP
+                    + self.lines.len() as f32 * metrics.height
+                    + ALT_GRID_PADDING_BOTTOM,
+            )
+        });
+
+        // Pane background (transparent under an image theme so the
+        // alt-screen canvas stacks no tint of its own — the single
+        // workspace-level tint shows through; opaque on solid themes).
+        ctx.scene
+            .draw_rect_without_hit_recording(RectF::new(origin, pane))
+            .with_background(self.theme.pane_surface());
+
+        let grid_top = self.grid_top(metrics.height);
+
+        // Grid-block background: the old canvas container (top/bottom
+        // padding around the rows) in the content background color,
+        // clipped to the pane height.
+        let block_y = origin.y() + grid_top - ALT_GRID_PADDING_TOP;
+        let block_h = (ALT_GRID_PADDING_TOP
+            + self.lines.len() as f32 * metrics.height
+            + ALT_GRID_PADDING_BOTTOM)
+            .min((origin.y() + pane.y() - block_y).max(0.0));
+        if block_h > 0.0 {
+            ctx.scene
+                .draw_rect_without_hit_recording(RectF::new(
+                    vec2f(origin.x(), block_y),
+                    vec2f(pane.x(), block_h),
+                ))
+                .with_background(self.theme.content_background());
         }
 
-        // Underline the hovered link, same treatment as normal block output —
-        // a link becomes visibly active on hover, not only after a click.
-        if let Some(segments) = self.hovered_link.clone() {
-            let metrics = *self.cell_metrics.get_or_insert_with(|| {
-                CellMetrics::from_font(
-                    app.font_cache(),
+        // Cursor: the app's DECSCUSR shape wins over the user preference;
+        // a steady app shape ignores the user blink phase.
+        let cursor_visible = self.cursor_mode_visible
+            && (self.blink_on || cursor_shape_is_steady(self.app_cursor_shape));
+        let cursor_kind = resolve_cursor_kind(
+            self.app_cursor_shape,
+            EditorSettings::global().terminal.terminal_cursor(),
+        );
+
+        ALT_GLYPH_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            for (row_idx, row_spans) in self.rows.iter().enumerate() {
+                let views: Vec<SpanView<'_>> = row_spans.iter().map(OwnedSpan::view).collect();
+                let hovered: Vec<(usize, usize)> = self
+                    .hovered_link
+                    .as_ref()
+                    .map(|segments| {
+                        segments
+                            .iter()
+                            .filter(|&&(row, _, _)| row == row_idx)
+                            .map(|&(_, s, e)| (s, e))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let opts = LinePaintOpts {
+                    font_size: self.font_size,
+                    cell_width: metrics.width,
+                    cell_height: metrics.height,
+                    cursor_col: (cursor_visible && row_idx == self.cursor_row)
+                        .then_some(self.cursor_col),
+                    cursor_kind,
+                    cursor_fg: self.theme.content_background(),
+                    cursor_recolor_glyph: matches!(cursor_kind, CursorKind::Block),
+                    selection_cols: self.selection_cols_for_row(row_idx),
+                    selection_fg: None,
+                    match_ranges: &[],
+                    hovered_link_ranges: &hovered,
+                    selected_link_range: None,
+                    link_fg: None,
+                };
+                paint_line(
+                    ctx,
+                    app,
+                    &views,
+                    vec2f(
+                        origin.x() + ALT_SCREEN_PADDING_X,
+                        origin.y() + grid_top + row_idx as f32 * metrics.height,
+                    ),
                     self.mono_family,
-                    self.font_size,
-                    terminal_line_height_ratio(),
-                )
-            });
-            for (row, start_col, end_col) in segments {
-                let row_y = origin.y()
-                    + ALT_GRID_PADDING_TOP
-                    + row as f32 * metrics.height
-                    + metrics.height
-                    - 2.0;
-                let x = origin.x() + TERMINAL_PADDING_LEFT + start_col as f32 * metrics.width;
-                let w = end_col.saturating_sub(start_col) as f32 * metrics.width;
-                ctx.scene
-                    .draw_rect_without_hit_recording(RectF::new(vec2f(x, row_y), vec2f(w, 1.0)))
-                    .with_background(self.theme.link());
+                    self.theme,
+                    &opts,
+                    &mut cache,
+                );
             }
+        });
+
+        // If the grid is wider than the pane (content wider than
+        // pane.x()), fill the overflow strip with the background colour
+        // so stale characters don't bleed past the right edge.
+        let grid_w = 2.0 * ALT_SCREEN_PADDING_X + self.cols as f32 * metrics.width;
+        let overflow_w = grid_w - pane.x();
+        if overflow_w > 0.5 {
+            let strip_origin = Vector2F::new(origin.x() + pane.x(), origin.y());
+            let strip_size = Vector2F::new(overflow_w + 1.0, pane.y());
+            ctx.scene
+                .draw_rect_without_hit_recording(RectF::new(strip_origin, strip_size))
+                .with_background(self.theme.pane_surface());
         }
     }
 
     fn size(&self) -> Option<Vector2F> {
-        // Report the pane size — never the inner grid's content width.
-        // Rows/cols derive from pane size, not content size.
-        self.pane_size.or_else(|| self.child.size())
+        // Report the pane size — never the grid's content width.
+        self.pane_size.or(self.fallback_size)
     }
 
     fn origin(&self) -> Option<Point> {
-        self.child.origin()
-    }
-
-    fn bounds(&self) -> Option<RectF> {
-        // Report bounds based on pane_size so hit-testing is correct.
-        if let (Some(origin), Some(pane)) = (self.child.origin(), self.pane_size) {
-            let org = Vector2F::new(origin.x(), origin.y());
-            Some(RectF::new(org, pane))
-        } else {
-            self.child.bounds()
-        }
-    }
-
-    fn parent_data(&self) -> Option<&dyn Any> {
-        self.child.parent_data()
+        self.last_point
     }
 
     fn dispatch_event(
@@ -267,8 +386,7 @@ impl Element for AltScreenElement {
     ) -> bool {
         // Hover-only: this never consumes the event (a TUI's own mouse-tracking
         // mode, drag-selection, and PTY passthrough all still need to see raw
-        // motion), it just updates cursor + underline as a side effect before
-        // falling through to the child exactly as before.
+        // motion), it just updates cursor + underline as a side effect.
         if let Event::MouseMoved { position, .. } = event.raw_event() {
             let new_hover = self.link_at(app, *position).map(|link| link.segments);
             if new_hover != self.hovered_link {
@@ -314,45 +432,16 @@ impl Element for AltScreenElement {
                 modifiers: ModifiersState::default(),
             });
         }
-        self.child.dispatch_event(event, ctx, app)
+        false
     }
 }
 
 // ── builders ────────────────────────────────────────────────────────────────
 
-/// Inner layout tree for the alt-screen grid (the Flex column + SavePosition).
-///
-/// The resulting tree is meant to be wrapped by `AltScreenElement` so its
-/// intrinsic content size is never reported outward.
-fn build_viewport_grid(
-    canvas: Box<dyn Element>,
-    viewport_id: &'static str,
-    theme: Theme,
-) -> Box<dyn Element> {
-    let aligned = Align::new(canvas).top_left().finish();
-    let fill = Container::new(aligned)
-        // Transparent under an image theme so the alt-screen canvas stacks no tint
-        // of its own — the single workspace-level tint shows through, matching the
-        // normal terminal exactly (opaque background on solid themes).
-        .with_background_color(theme.pane_surface())
-        .finish();
-
-    SavePosition::new(
-        Flex::column()
-            .with_main_axis_size(MainAxisSize::Max)
-            .with_child(Box::new(Expanded::new(1.0, fill)))
-            .finish(),
-        viewport_id,
-    )
-    .finish()
-}
-
-/// Build the alt-screen pane-filling element.
-///
-/// Returns an [`AltScreenElement`] that:
-/// - reports `constraint.max` (pane size) as its own size
-/// - clips horizontal overflow with a background fill
-/// - saves viewport position under `"terminal_alt_viewport"` for mouse hit-testing
+/// Build the alt-screen pane-filling element. `cursor_visible` is the
+/// already blink-gated visibility (legacy semantics, kept for callers
+/// that gate outside).
+#[allow(clippy::too_many_arguments)]
 pub fn build_alt_screen_ui(
     lines: Vec<StyledLine>,
     cursor_row: usize,
@@ -365,34 +454,74 @@ pub fn build_alt_screen_ui(
     cols: usize,
     cwd: Option<std::path::PathBuf>,
     hovered_link: Option<Vec<(usize, usize, usize)>>,
+    bottom_anchor: bool,
 ) -> Box<dyn Element> {
-    let canvas = build_alt_screen_column(
-        &lines,
+    build_alt_screen_ui_with_cursor_shape(
+        lines,
         cursor_row,
         cursor_col,
         cursor_visible,
-        selection.as_ref(),
-        GridLineParams {
-            theme,
-            mono_family,
-            padding_left: TERMINAL_PADDING_LEFT,
-            font_size,
-        },
-    );
+        true,
+        None,
+        selection,
+        theme,
+        mono_family,
+        font_size,
+        cols,
+        cwd,
+        hovered_link,
+        bottom_anchor,
+    )
+}
 
+/// Build the alt-screen element with separate cursor-mode visibility,
+/// blink phase and app-requested (DECSCUSR) cursor shape.
+///
+/// - `cursor_mode_visible`: emulator SHOW_CURSOR mode (and any
+///   rich-input suppression) *before* blink gating.
+/// - `blink_on`: current user blink phase.
+/// - `app_cursor_shape`: the app's DECSCUSR shape, if it set one; wins
+///   over the user cursor preference (a steady shape ignores `blink_on`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_alt_screen_ui_with_cursor_shape(
+    lines: Vec<StyledLine>,
+    cursor_row: usize,
+    cursor_col: usize,
+    cursor_mode_visible: bool,
+    blink_on: bool,
+    app_cursor_shape: Option<CursorShape>,
+    selection: Option<CellSelection>,
+    theme: Theme,
+    mono_family: FamilyId,
+    font_size: f32,
+    cols: usize,
+    cwd: Option<std::path::PathBuf>,
+    hovered_link: Option<Vec<(usize, usize, usize)>>,
+    bottom_anchor: bool,
+) -> Box<dyn Element> {
+    let rows: Vec<Vec<OwnedSpan>> = lines
+        .iter()
+        .map(|line| owned_spans_from_styled(line, &theme))
+        .collect();
     let plain_lines: Vec<String> = lines.iter().map(StyledLine::plain_text).collect();
     let wrapped: Vec<bool> = lines.iter().map(|line| line.wrapped).collect();
-    let inner = build_viewport_grid(canvas, "terminal_alt_viewport", theme);
     AltScreenElement::new(
-        inner,
-        theme,
+        rows,
         plain_lines,
         wrapped,
         cols,
         cwd,
+        theme,
         mono_family,
         font_size,
+        cursor_row,
+        cursor_col,
+        cursor_mode_visible,
+        blink_on,
+        app_cursor_shape,
+        selection,
         hovered_link,
+        bottom_anchor,
     )
     .finish()
 }

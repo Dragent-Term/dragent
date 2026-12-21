@@ -99,7 +99,7 @@ impl InputEditor {
     }
 
     fn notify_cursor_moved(&mut self, ctx: &mut ViewContext<Self>) {
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         if self.mode == InputMode::TerminalCommand {
             ctx.emit(InputEditorEvent::Changed {
@@ -161,7 +161,7 @@ impl InputEditor {
                 }
             }
         }
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         if cursor_moved {
             let vls = self.all_visual_lines(self.layout_width.get(), ctx.font_cache());
@@ -336,7 +336,7 @@ impl InputEditor {
         // and source inputs all behave consistently.
         if !extend && matches!(keystroke.key.as_str(), "left" | "right") {
             if self.collapse_selection_for_horizontal_arrow(keystroke.key == "right") {
-                self.cursor_visible = true;
+                self.cursor_visible.set(true);
                 self.schedule_cursor_blink(ctx);
                 ctx.notify();
                 return;
@@ -414,6 +414,9 @@ impl InputEditor {
                 InputMode::RenameTab(_) => {
                     ctx.dispatch_typed_action_deferred(WorkspaceAction::CancelRenameTab);
                 }
+                InputMode::RenameGroup { .. } => {
+                    ctx.dispatch_typed_action_deferred(WorkspaceAction::CancelWorkspaceGroupRename);
+                }
                 InputMode::RenameWorkspaceTab(_) => {
                     ctx.dispatch_typed_action_deferred(WorkspaceAction::CancelRenameWorkspaceTab);
                 }
@@ -446,11 +449,19 @@ impl InputEditor {
                     ctx.dispatch_typed_action_deferred(WorkspaceAction::CommitRenameTab { tab_id });
                     return;
                 }
+                InputMode::RenameGroup { root, group } => {
+                    let root = root.clone();
+                    let group = group.clone();
+                    ctx.dispatch_typed_action_deferred(
+                        WorkspaceAction::CommitWorkspaceGroupRename { root, group },
+                    );
+                    return;
+                }
                 InputMode::RenameWorkspaceTab(workspace_tab_id) => {
                     let workspace_tab_id = *workspace_tab_id;
-                    ctx.dispatch_typed_action_deferred(
-                        WorkspaceAction::CommitRenameWorkspaceTab { workspace_tab_id },
-                    );
+                    ctx.dispatch_typed_action_deferred(WorkspaceAction::CommitRenameWorkspaceTab {
+                        workspace_tab_id,
+                    });
                     return;
                 }
                 InputMode::LanguageRename { cursor } => {
@@ -640,7 +651,7 @@ impl InputEditor {
                 self.definition_click_candidate = None;
                 self.invalidate_buffer_content();
             }
-            self.cursor_visible = true;
+            self.cursor_visible.set(true);
             self.schedule_cursor_blink(ctx);
 
             self.publish_buffer_change(changed, ctx);

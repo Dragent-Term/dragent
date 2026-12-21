@@ -19,7 +19,7 @@ pub fn block_output_lines(
     let mut lines = if let Some(emu) = &block.emulator {
         crate::console::escape_parse::snapshot_emulator_lines(emu, theme)
     } else {
-        (*block.lines).clone()
+        block.finished.all_colored(theme)
     };
 
     if block.emulator.is_some() {

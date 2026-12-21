@@ -5,8 +5,9 @@
 use super::terminal_helpers::*;
 use super::terminal_side_shell::*;
 use super::terminal_view::{
-    AltLeftGesture, AltPanAxis, TerminalView, BLOCK_LIST_BOTTOM_GAP_PX, BLOCK_MENU_EST_HEIGHT, CMD_HIST_CHROME_PX,
-    CMD_HIST_ROW_PX, RESIZE_PADDING_X, RESIZE_PADDING_Y, SCROLL_BOTTOM_EPSILON_PX,
+    AltLeftGesture, AltPanAxis, TerminalView, BLOCK_LIST_BOTTOM_GAP_PX, BLOCK_MENU_EST_HEIGHT,
+    CMD_HIST_CHROME_PX, CMD_HIST_ROW_PX, RESIZE_PADDING_X, RESIZE_PADDING_Y,
+    SCROLL_BOTTOM_EPSILON_PX,
 };
 use crate::agent::input_classifier::{
     heuristic::HeuristicInputClassifier, ClassifyContext, InputClassifier,
@@ -36,10 +37,9 @@ use crate::process_ext::NoWindow;
 use crate::setup::UiSettings;
 use crate::terminal::input::{
     alt_left_button_goes_to_app, encode_keystroke, encode_paste, map_pointer_to_cell,
-    modifiers_from_ui, mouse_event,
-    scroll_arrow_bytes, should_encode_wheel_as_mouse,
-    should_forward_key_to_pty_while_ai_panel_open, should_passthrough_mouse, wheel_button,
-    RichInputKeyContext,
+    modifiers_from_ui, mouse_event, mouse_reporting_allowed, scroll_arrow_bytes,
+    should_encode_wheel_as_mouse, should_forward_key_to_pty_while_ai_panel_open,
+    should_passthrough_mouse, wheel_button, RichInputKeyContext,
 };
 use crate::terminal::manager::TerminalManager;
 use crate::terminal::model::block_height_tree::BlockHeightIndex;
@@ -155,7 +155,10 @@ impl TerminalView {
         // you mean to copy, not an older selection in the output.
         for editor in [self.rich_input_editor.clone(), self.command_editor.clone()] {
             let selected = editor.read(ctx, |editor, app| {
-                editor.is_focused(app).then(|| editor.selected_text()).flatten()
+                editor
+                    .is_focused(app)
+                    .then(|| editor.selected_text())
+                    .flatten()
             });
             if let Some(text) = selected.filter(|t| !t.is_empty()) {
                 self.write_output_clipboard(text, ctx);
@@ -200,7 +203,29 @@ impl TerminalView {
         if !crate::terminal::input::clipboard_on_select_enabled() {
             return;
         }
-        self.copy_selected_output(ctx);
+        if self.copy_selected_output(ctx) {
+            self.show_copied_toast(ctx);
+        }
+    }
+
+    /// Apply the right-click-behaviour setting when no terminal app took the
+    /// click and no context menu is involved: paste, or copy the selection
+    /// when there is one and paste otherwise. Shift+right-click is left for
+    /// the context menu, matching the setting's documented override.
+    pub(crate) fn apply_right_click_behavior(&mut self, ctx: &mut ViewContext<Self>) {
+        use crate::console::editor_settings::RightClickBehavior;
+        if self.shift_held {
+            return;
+        }
+        match self.editor_settings.terminal.right_click_behavior {
+            RightClickBehavior::ContextMenu => {}
+            RightClickBehavior::Paste => self.handle_action(&TerminalAction::Paste, ctx),
+            RightClickBehavior::CopyOrPaste => {
+                if !self.copy_selected_output(ctx) {
+                    self.handle_action(&TerminalAction::Paste, ctx);
+                }
+            }
+        }
     }
 
     /// Middle-click paste.
@@ -221,9 +246,9 @@ impl TerminalView {
         if text.is_empty() {
             return true;
         }
-        let term_mode = self
-            .model
-            .read(ctx, |m, _| m.with_core(|core| core.active_emulator().mode()));
+        let term_mode = self.model.read(ctx, |m, _| {
+            m.with_core(|core| core.active_emulator().mode())
+        });
         let bytes = crate::terminal::input::encode_paste(&text, term_mode);
         self.manager.writer().write(&bytes);
         true
@@ -284,6 +309,12 @@ impl TerminalView {
         let (mouse_reporting, alt_active, size) = self.model.read(ctx, |m, _| {
             (m.mouse_reporting_mode(), m.alt_screen_active(), m.size())
         });
+        // The person can withhold mouse forwarding from apps that ask for it;
+        // the terminal then behaves as if the app never requested the mouse.
+        let mouse_reporting = mouse_reporting_allowed(
+            mouse_reporting,
+            self.editor_settings.terminal.mouse_reporting_enabled,
+        );
         let passthrough = should_passthrough_mouse(alt, mouse_reporting);
 
         if let Some(origin) = self.viewport_origin(ctx) {
@@ -379,6 +410,10 @@ impl TerminalView {
                     {
                         self.manager.writer().write(&bytes);
                     }
+                } else if button == MouseButton::Right && kind == MouseEventKind::Press {
+                    // No app took the click: the right-click behaviour setting
+                    // applies (context menu is built by the caller).
+                    self.apply_right_click_behavior(ctx);
                 }
             }
         }
@@ -531,7 +566,11 @@ impl TerminalView {
             .model
             .read(ctx, |m, _| (m.mouse_reporting_mode(), m.app_cursor_keys()));
 
-        if should_encode_wheel_as_mouse(mouse_reporting) {
+        // Wheel forwarding can be withheld separately from button reporting:
+        // with it off the wheel falls back to local scrolling / arrow keys.
+        if self.editor_settings.terminal.scroll_reporting_enabled
+            && should_encode_wheel_as_mouse(mouse_reporting)
+        {
             let button = wheel_button(delta_y);
             // One browser wheel event maps to one terminal wheel event. The
             // browser delta is a physical distance, not a repeat count; using

@@ -4,13 +4,92 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::Stdio;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use crate::integrations::items::{branch_for, clip, updated_ms, with_comments, Draft, Item, ItemState, StateCategory};
-use crate::integrations::{Provider, Source, Status};
+use crate::integrations::items::{
+    branch_for, clip, updated_ms, with_comments, Draft, Item, ItemState, StateCategory,
+};
+use crate::integrations::{Connection, Provider, Source, Status};
 use crate::process_ext::NoWindow;
 
+#[cfg(not(target_family = "wasm"))]
+fn direct(
+    root: &Path,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Option<Result<Value, String>> {
+    let slug = dragent_host::github::repository_slug(root)?;
+    let path = path.replace("{repo}", &slug);
+    dragent_host::github::api(root, method, &path, body)
+        .map(|result| result.map(|text| serde_json::from_str(&text).unwrap_or(Value::String(text))))
+}
+
+#[cfg(target_family = "wasm")]
+fn direct(_: &Path, _: &str, _: &str, _: Option<&Value>) -> Option<Result<Value, String>> {
+    None
+}
+
+/// A REST issue, in the shape the CLI's `--json` rows used.
+fn rest_issue_row(issue: &Value) -> Value {
+    json!({
+        "number": issue["number"],
+        "title": issue["title"],
+        "url": issue["html_url"],
+        "body": issue["body"],
+        "labels": issue["labels"],
+        "state": issue["state"].as_str().map(str::to_uppercase),
+        "assignees": issue["assignees"],
+        "updatedAt": issue["updated_at"],
+        "isDraft": issue["draft"],
+        "mergedAt": issue["pull_request"]["merged_at"],
+    })
+}
+
+fn encode_query(text: &str) -> String {
+    text.bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+pub(super) fn verify(connection: &mut Connection) -> Result<Option<String>, String> {
+    let host = connection
+        .credentials
+        .get("url")
+        .map(|url| {
+            url.trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .split('/')
+                .next()
+                .unwrap_or("github.com")
+                .to_string()
+        })
+        .unwrap_or_else(|| "github.com".to_string());
+    let token = connection
+        .credentials
+        .get("token")
+        .ok_or("Enter the Token.")?
+        .clone();
+    dragent_host::github::verify_token(&host, &token).map(Some)
+}
+
 pub(in crate::integrations) fn cli_status() -> Status {
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(result) = dragent_host::github::user_login() {
+        return match result {
+            Ok(login) => Status::Connected {
+                account: Some(login).filter(|login| !login.is_empty()),
+                source: Source::GithubCli,
+            },
+            Err(error) => Status::Unavailable(error),
+        };
+    }
     let output = crate::process_ext::gh_command()
         .args(["api", "user", "--jq", ".login"])
         .env("GH_PROMPT_DISABLED", "1")
@@ -40,6 +119,25 @@ pub(in crate::integrations) fn cli_status() -> Status {
 }
 
 pub(in crate::integrations) fn search(root: &Path, query: &str) -> Result<Vec<Item>, String> {
+    let path = if query.is_empty() {
+        "/repos/{repo}/issues?state=open&per_page=40".to_string()
+    } else {
+        format!(
+            "/search/issues?q={}",
+            encode_query(&format!("repo:{{repo}} is:issue state:open {query}"))
+        )
+    };
+    if let Some(result) = direct(root, "GET", &path, None) {
+        let value = result?;
+        let rows: Vec<Value> = value
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .map(rest_issue_row)
+            .collect();
+        return Ok(parse(&rows));
+    }
     let mut command = crate::process_ext::gh_command();
     command.args([
         "issue",
@@ -125,19 +223,54 @@ fn issue(id: &str) -> Result<String, String> {
 }
 
 pub(in crate::integrations) fn read(root: &Path, id: &str) -> Result<Item, String> {
-    let output = gh(
+    let number = issue(id)?;
+    let row: Value = match direct(
         root,
-        &[
-            "issue",
-            "view",
-            &issue(id)?,
-            "--json",
-            "number,title,url,body,labels,state,assignees,updatedAt,comments",
-        ],
+        "GET",
+        &format!("/repos/{{repo}}/issues/{number}"),
         None,
-    )?;
-    let row: Value = serde_json::from_str(&output)
-        .map_err(|error| format!("GitHub returned invalid data: {error}"))?;
+    ) {
+        Some(result) => {
+            let mut row = rest_issue_row(&result?);
+            let comments: Vec<Value> = match direct(
+                root,
+                "GET",
+                &format!("/repos/{{repo}}/issues/{number}/comments?per_page=100"),
+                None,
+            ) {
+                Some(Ok(value)) => value
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|comment| {
+                        json!({
+                            "author": { "login": comment["user"]["login"] },
+                            "body": comment["body"],
+                        })
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            row["comments"] = json!(comments);
+            row
+        }
+        None => {
+            let output = gh(
+                root,
+                &[
+                    "issue",
+                    "view",
+                    &number,
+                    "--json",
+                    "number,title,url,body,labels,state,assignees,updatedAt,comments",
+                ],
+                None,
+            )?;
+            serde_json::from_str(&output)
+                .map_err(|error| format!("GitHub returned invalid data: {error}"))?
+        }
+    };
     let mut item = parse(std::slice::from_ref(&row))
         .pop()
         .ok_or_else(|| format!("GitHub has no issue {id}."))?;
@@ -162,9 +295,19 @@ pub(in crate::integrations) fn read(root: &Path, id: &str) -> Result<Item, Strin
 }
 
 pub(in crate::integrations) fn comment(root: &Path, id: &str, text: &str) -> Result<(), String> {
+    let number = issue(id)?;
+    if let Some(result) = direct(
+        root,
+        "POST",
+        &format!("/repos/{{repo}}/issues/{number}/comments"),
+        Some(&json!({ "body": text })),
+    ) {
+        result?;
+        return Ok(());
+    }
     gh(
         root,
-        &["issue", "comment", &issue(id)?, "--body-file", "-"],
+        &["issue", "comment", &number, "--body-file", "-"],
         Some(text),
     )
     .map(|_| ())
@@ -177,6 +320,16 @@ pub(in crate::integrations) fn set_status(
 ) -> Result<String, String> {
     let open = super::open_or_closed(status).ok_or("GitHub issues are either open or closed.")?;
     let number = issue(id)?;
+    let state = if open { "open" } else { "closed" };
+    if let Some(result) = direct(
+        root,
+        "PATCH",
+        &format!("/repos/{{repo}}/issues/{number}"),
+        Some(&json!({ "state": state })),
+    ) {
+        result?;
+        return Ok(state.into());
+    }
     if open {
         gh(root, &["issue", "reopen", &number], None)?;
         Ok("open".into())
@@ -187,6 +340,40 @@ pub(in crate::integrations) fn set_status(
 }
 
 pub(in crate::integrations) fn create(root: &Path, draft: &Draft) -> Result<Item, String> {
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(slug) = draft
+        .place
+        .clone()
+        .or_else(|| dragent_host::github::repository_slug(root))
+    {
+        if let Some(result) = dragent_host::github::api(
+            root,
+            "POST",
+            &format!("/repos/{slug}/issues"),
+            Some(&json!({ "title": draft.title, "body": draft.body })),
+        ) {
+            let value: Value = serde_json::from_str(&result?).map_err(|error| error.to_string())?;
+            let url = value["html_url"]
+                .as_str()
+                .ok_or("GitHub didn't say where the new issue is.")?
+                .to_string();
+            let number = url.rsplit('/').next().unwrap_or_default().to_string();
+            return Ok(Item {
+                provider: Provider::Github,
+                key: format!("#{number}"),
+                branch: branch_for(&number, &draft.title),
+                title: draft.title.clone(),
+                body: draft.body.clone(),
+                detail: Some("open".into()),
+                reference: None,
+                url,
+                state: Some(ItemState::open("Open")),
+                assignee: None,
+                labels: Vec::new(),
+                updated_at_ms: None,
+            });
+        }
+    }
     let mut args = vec![
         "issue",
         "create",
@@ -260,7 +447,9 @@ fn parse(rows: &[Value]) -> Vec<Item> {
 /// Open or closed from what the CLI reports: issues send `state`, pull
 /// requests also send whether they're a draft or already merged.
 fn state_of(row: &Value) -> Option<ItemState> {
-    if row["mergedAt"].as_str().is_some_and(|merged| !merged.is_empty())
+    if row["mergedAt"]
+        .as_str()
+        .is_some_and(|merged| !merged.is_empty())
         || row["merged"].as_bool() == Some(true)
     {
         return Some(ItemState::done("Merged"));
@@ -302,9 +491,13 @@ mod tests {
     fn states_cover_drafts_and_merges() {
         let open = parse(&[json!({"number": 1, "title": "T", "url": "u", "state": "OPEN"})]);
         assert_eq!(open[0].state, Some(ItemState::open("Open")));
-        let draft = parse(&[json!({"number": 2, "title": "T", "url": "u", "state": "OPEN", "isDraft": true})]);
+        let draft = parse(&[
+            json!({"number": 2, "title": "T", "url": "u", "state": "OPEN", "isDraft": true}),
+        ]);
         assert_eq!(draft[0].state, Some(ItemState::started("Draft")));
-        let merged = parse(&[json!({"number": 3, "title": "T", "url": "u", "state": "MERGED", "mergedAt": "2026-10-24T12:00:00Z"})]);
+        let merged = parse(&[
+            json!({"number": 3, "title": "T", "url": "u", "state": "MERGED", "mergedAt": "2026-10-24T12:00:00Z"}),
+        ]);
         assert_eq!(merged[0].state, Some(ItemState::done("Merged")));
         let closed = parse(&[json!({"number": 4, "title": "T", "url": "u", "state": "CLOSED"})]);
         assert_eq!(closed[0].state, Some(ItemState::done("Closed")));

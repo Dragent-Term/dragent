@@ -21,6 +21,7 @@ pub mod inbox;
 pub mod instance;
 mod integrations;
 mod issues;
+mod mcp_exec;
 pub mod model;
 mod panes;
 pub(crate) mod plugins;
@@ -134,6 +135,7 @@ Agents
 Browser (the browser pane beside this terminal; the person watches)
   browser open URL | snapshot | click REF | type REF TEXT
                                         Open pages, read them, act on them (`dragent browser help`)
+  browser close                         Close the browser tab you opened when you're done with it
   open-url URL                          Open a link as a click in Dragent would (Dragent's
                                         browser for web pages); Dragent terminals' BROWSER
 
@@ -171,6 +173,7 @@ Connected services (Settings → Integrations)
   integrations search SERVICE [WORDS]   Find issues, tasks, errors, threads (`dragent integrations help`)
   integrations describe | show | comment | status | create | api ...
   mcp                                   The same as an MCP server on stdio, for other agents
+  mcp exec SERVER                       Start a stdio server with the environment Dragent holds
 
 Account and app
   capabilities                          What this build supports: commands, tool schemas,
@@ -580,7 +583,10 @@ fn dispatch_command(args: &[String]) -> Result<String, String> {
         "tasks" | "task" => team::run("tasks", rest),
         "issues" => issues::run(rest),
         "msg" | "message" => team::run("msg", rest),
-        "mcp" => crate::integrations::bridge::serve().map(|()| String::new()),
+        "mcp" => match rest.first().map(String::as_str) {
+            Some("exec") => mcp_exec::run(&rest[1..]),
+            _ => crate::integrations::bridge::serve().map(|()| String::new()),
+        },
         "open" => open(rest),
         "status" => status(rest),
         "standup" => standup::run(rest),

@@ -682,7 +682,7 @@ impl ViewerRoot {
                     .finish()
             }
             None => Container::new(content)
-                .with_background_color(self.theme.background)
+                .with_background_color(self.theme.content_background())
                 .finish(),
         }
     }

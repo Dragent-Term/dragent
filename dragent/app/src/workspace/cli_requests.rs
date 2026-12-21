@@ -309,6 +309,24 @@ impl WorkspaceView {
             );
         }
         if new.local {
+            // A multi-repo project's anchor/`local` checkout must never
+            // host a new agent: its members are originals. Fail closed
+            // instead of opening in the anchor; the caller can create
+            // without `local` to materialize a task folder.
+            let local_members = super::task_folder::project_members(&new.project);
+            if super::task_folder::is_task_folder_creation(
+                &new.project,
+                &local_members,
+                super::task_folder::manifest_for(&new.project).is_some(),
+            ) {
+                return fail(
+                    &id,
+                    format!(
+                        "{} is a multi-repo project: create the workspace without --local so a task folder is materialized instead of opening the originals.",
+                        new.project.display()
+                    ),
+                );
+            }
             let root = new
                 .project
                 .canonicalize()
@@ -322,7 +340,21 @@ impl WorkspaceView {
             self.finish_cli_workspace(id, root.clone(), root, branch, title, new, ctx);
             return;
         }
-        let Some(repo) = super::project_sidebar::detect::find_git_root(&new.project) else {
+        // A multi-repo project materializes a task folder instead of a
+        // single worktree — including a plain anchor folder, which is
+        // not itself a git repository.
+        let task_members = super::task_folder::project_members(&new.project);
+        let task_folder_project = new.pull_request.is_none()
+            && super::task_folder::is_task_folder_creation(
+                &new.project,
+                &task_members,
+                super::task_folder::manifest_for(&new.project).is_some(),
+            );
+        let Some(repo) = (if task_folder_project {
+            Some(new.project.clone())
+        } else {
+            super::project_sidebar::detect::find_git_root(&new.project)
+        }) else {
             return fail(
                 &id,
                 format!("{} isn't a git repository.", new.project.display()),
@@ -350,6 +382,32 @@ impl WorkspaceView {
                             .await
                     }
                 };
+                if task_folder_project {
+                    let branch = names.branch.clone();
+                    let members = task_members.clone();
+                    let selected = base_branch.clone();
+                    let manifest = tokio::task::spawn_blocking(move || {
+                        super::task_folder::materialize_for_project(
+                            &source,
+                            &members,
+                            &branch,
+                            selected.as_deref(),
+                        )
+                    })
+                    .await
+                    .map_err(|error| format!("Could not create task folder: {error}"))??;
+                    let init_path = std::path::PathBuf::from(&manifest.task_root);
+                    tokio::task::spawn_blocking(move || {
+                        super::workspace_setup::init_at_creation(&init_path, true)
+                    })
+                    .await
+                    .ok();
+                    return Ok::<_, String>((
+                        std::path::PathBuf::from(&manifest.task_root),
+                        manifest.branch.clone(),
+                        names.title,
+                    ));
+                }
                 let base = source.clone();
                 let start = tokio::task::spawn_blocking(move || match pull_request {
                     Some(number) => fetch_pull_request(&base, number),
@@ -368,12 +426,31 @@ impl WorkspaceView {
                 })
                 .await
                 .map_err(|error| format!("Could not create worktree: {error}"))??;
+                // wait_for_setup: awaited here so the first agent
+                // starts only after setup completes; otherwise init
+                // keeps running in the background as before.
+                let init_path = path.clone();
+                let is_task_folder = task_folder_project;
+                tokio::task::spawn_blocking(move || {
+                    super::workspace_setup::init_at_creation(&init_path, is_task_folder)
+                })
+                .await
+                .ok();
                 Ok::<_, String>((path, branch, names.title))
             },
             move |view, result, ctx| match result {
                 Ok((path, branch, title)) => {
                     let title = new.name.clone().unwrap_or(title);
-                    super::workspace_setup::maybe_init_worktree(&path);
+                    // Distinguished by the kind known at creation time,
+                    // captured here — never re-derived from the manifest
+                    // store at callback time: a task folder whose
+                    // manifest is missing/corrupt at this instant must
+                    // fail closed in the task-folder init path, not
+                    // fall through to whole-project-trust worktree init.
+                    // Init already ran (or awaits setup, when
+                    // wait_for_setup set it) in the creation future;
+                    // here only the ask-policy prompt is recorded.
+                    view.note_creation_setup_prompt(&path, ctx);
                     view.finish_cli_workspace(id, repo, path, Some(branch), title, new, ctx);
                 }
                 Err(error) => CliInbox::respond(&id, &Response::failed(error)),
@@ -468,6 +545,11 @@ impl WorkspaceView {
                     }
                 }
             }
+        }
+        if !new.background {
+            // First activation of the new workspace: default tabs.
+            self.maybe_create_default_tabs_at(&root, ctx);
+            self.maybe_run_create_action_at(&root, ctx);
         }
         if !new.tags.is_empty() {
             self.file_into_folder(&root, &project, &new.tags);
@@ -612,6 +694,8 @@ impl WorkspaceView {
             }
         }
         self.dispose_surface_panes(std::slice::from_ref(&tab), ctx);
+        // Not an action of its own: flush the tabs its agent left behind.
+        self.close_orphaned_agent_browsers(ctx);
         self.sync_left_panel(ctx);
         self.save_session(ctx);
         ctx.notify();
@@ -882,6 +966,7 @@ fn machines_for_cli(ctx: &mut ViewContext<WorkspaceView>) -> Response {
                     "status": match store.status(&machine.id) {
                         MachineStatus::Connected => "connected",
                         MachineStatus::Connecting => "connecting",
+                        MachineStatus::Reconnecting => "reconnecting",
                         MachineStatus::Error => "error",
                         MachineStatus::Idle => "not_connected",
                     },

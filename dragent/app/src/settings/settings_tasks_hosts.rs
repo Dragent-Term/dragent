@@ -97,23 +97,36 @@ fn limits_from(agents: &str, memory: &str) -> Result<(Option<usize>, Option<u64>
         "" => None,
         _ => match agents.parse::<usize>() {
             Ok(n) if n > 0 => Some(n),
-            _ => return Err("How many agents at once? Give a whole number, or leave it empty.".into()),
+            _ => {
+                return Err(
+                    "How many agents at once? Give a whole number, or leave it empty.".into(),
+                )
+            }
         },
     };
     let memory = match memory {
         "" => None,
         _ => match memory.replace(',', ".").parse::<f64>() {
             Ok(gb) if (0.25..=4096.0).contains(&gb) => Some((gb * GB) as u64),
-            _ => return Err("How much memory per agent? Give GB (0.25 or more), or leave it empty.".into()),
+            _ => {
+                return Err(
+                    "How much memory per agent? Give GB (0.25 or more), or leave it empty.".into(),
+                )
+            }
         },
     };
     Ok((agents, memory))
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn save_limits((max_agents, agent_memory_limit_bytes): (Option<usize>, Option<u64>)) -> Result<(), String> {
-    dragent_host::resources::ResourceLimits { max_agents, agent_memory_limit_bytes }
-        .save(&dragent_paths::organisation_dir())
+fn save_limits(
+    (max_agents, agent_memory_limit_bytes): (Option<usize>, Option<u64>),
+) -> Result<(), String> {
+    dragent_host::resources::ResourceLimits {
+        max_agents,
+        agent_memory_limit_bytes,
+    }
+    .save(&dragent_paths::organisation_dir())
 }
 
 #[cfg(target_family = "wasm")]
@@ -126,7 +139,10 @@ fn save_limits(_limits: (Option<usize>, Option<u64>)) -> Result<(), String> {
 fn saved_limits() -> (String, String) {
     let limits = dragent_host::resources::ResourceLimits::load(&dragent_paths::organisation_dir());
     (
-        limits.max_agents().map(|n| n.to_string()).unwrap_or_default(),
+        limits
+            .max_agents()
+            .map(|n| n.to_string())
+            .unwrap_or_default(),
         limits
             .agent_memory_limit()
             .map(|bytes| format!("{}", (bytes as f64 / GB * 100.0).round() / 100.0))
@@ -146,9 +162,19 @@ mod limit_tests {
     #[test]
     fn limits_are_read_as_typed_and_nonsense_is_said_rather_than_dropped() {
         assert_eq!(limits_from("", " "), Ok((None, None)));
-        assert_eq!(limits_from("6", "2.5"), Ok((Some(6), Some((2.5 * GB) as u64))));
+        assert_eq!(
+            limits_from("6", "2.5"),
+            Ok((Some(6), Some((2.5 * GB) as u64)))
+        );
         assert_eq!(limits_from("", "1,5"), Ok((None, Some((1.5 * GB) as u64))));
-        for (agents, memory) in [("0", ""), ("many", ""), ("-1", ""), ("", "0"), ("", "x"), ("", "NaN")] {
+        for (agents, memory) in [
+            ("0", ""),
+            ("many", ""),
+            ("-1", ""),
+            ("", "0"),
+            ("", "x"),
+            ("", "NaN"),
+        ] {
             assert!(limits_from(agents, memory).is_err(), "{agents} {memory}");
         }
     }
@@ -168,7 +194,7 @@ fn make_editor(
         InputEditor::new(
             &placeholder,
             ui,
-            crate::theme::text_size(13.0),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,
@@ -220,12 +246,24 @@ impl TaskHostState {
                 "routing_disabled",
                 |s, t| s.routing_disabled_draft = t,
             ),
-            max_agents_editor: limit_editor(ctx, ui, theme, "No cap", "max_agents", &max_agents, |s, t| {
-                s.max_agents_draft = t
-            }),
-            memory_limit_editor: limit_editor(ctx, ui, theme, "GB per agent", "memory_limit", &memory, |s, t| {
-                s.memory_limit_draft = t
-            }),
+            max_agents_editor: limit_editor(
+                ctx,
+                ui,
+                theme,
+                "No cap",
+                "max_agents",
+                &max_agents,
+                |s, t| s.max_agents_draft = t,
+            ),
+            memory_limit_editor: limit_editor(
+                ctx,
+                ui,
+                theme,
+                "GB per agent",
+                "memory_limit",
+                &memory,
+                |s, t| s.memory_limit_draft = t,
+            ),
             repo_draft: String::new(),
             team_draft: String::new(),
             display_label_draft: String::new(),
@@ -506,7 +544,11 @@ impl SettingsView {
     }
 
     /// Prefill the per-host editors when a machine page opens.
-    pub(crate) fn sync_host_override_editors(&mut self, machine_id: &str, ctx: &mut ViewContext<Self>) {
+    pub(crate) fn sync_host_override_editors(
+        &mut self,
+        machine_id: &str,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let hosts = &self.app_settings.hosts;
         let label = hosts
             .overrides
@@ -657,15 +699,13 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         .collect();
     let defaults = card_rows(
         theme,
-        vec![
-            setting_row(
-                theme,
-                ui,
-                "Default source",
-                Some("Listed first when you link work to a new workspace."),
-                segmented_control(theme, ui, view.view_id, source_options),
-            ),
-        ],
+        vec![setting_row(
+            theme,
+            ui,
+            "Default source",
+            Some("Listed first when you link work to a new workspace."),
+            segmented_control(theme, ui, view.view_id, source_options),
+        )],
     );
 
     // Which services the task pickers offer, each with its logo.
@@ -682,7 +722,14 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
                 theme,
                 logo,
                 mui::medium(ui, provider_human(key), 13.5, theme.main_text()),
-                Some(if visible { "Offered when linking work" } else { "Hidden from task pickers" }.into()),
+                Some(
+                    if visible {
+                        "Offered when linking work"
+                    } else {
+                        "Hidden from task pickers"
+                    }
+                    .into(),
+                ),
                 vec![mui::switch(
                     theme,
                     view.view_id,
@@ -713,7 +760,11 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             )
         })
         .collect();
-    repo_rows.push(adder(&view.task_hosts.repo_add_editor, "repo-add", TaskHostAction::AddDefaultRepo));
+    repo_rows.push(adder(
+        &view.task_hosts.repo_add_editor,
+        "repo-add",
+        TaskHostAction::AddDefaultRepo,
+    ));
 
     let mut team_rows: Vec<Box<dyn Element>> = tasks
         .default_linear_teams
@@ -734,7 +785,11 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
             )
         })
         .collect();
-    team_rows.push(adder(&view.task_hosts.team_add_editor, "team-add", TaskHostAction::AddDefaultTeam));
+    team_rows.push(adder(
+        &view.task_hosts.team_add_editor,
+        "team-add",
+        TaskHostAction::AddDefaultTeam,
+    ));
 
     Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -755,28 +810,30 @@ pub fn render_tasks_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element>
         .finish()
 }
 
-/// Host defaults card for Settings → Machines list: default host, local
-/// runtime + WSL distro, SSH routing + disabled targets. The machine rows
-/// themselves are the remote-servers list (add/remove reused).
-pub fn render_host_settings_card(
+/// `mui::settings_row` has no padding of its own; match `setting_row`.
+fn padded_row(theme: &Theme, row: Box<dyn Element>) -> Box<dyn Element> {
+    Container::new(row)
+        .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+        .with_padding_right(crate::settings::widgets::ROW_INSET_X)
+        .with_padding_top(13.0)
+        .with_padding_bottom(13.0)
+        .finish()
+}
+
+/// Default host for new projects: the picker under the machine list on
+/// Settings → Machines (the list itself comes first). Add-project honours
+/// it through [`default_machine_id`] when the machine still exists.
+pub fn render_default_host_card(
     view: &SettingsView,
     theme: &Theme,
     machines: &[(String, String)],
 ) -> Box<dyn Element> {
-    use super::widgets::{card_rows, setting_group, toggle_row};
-    use crate::settings::widgets_controls::{select_control, SelectItem, SegmentOption, segmented_control};
+    use super::widgets::card_rows;
+    use crate::settings::widgets_controls::{select_control, SelectItem};
 
     let ui = view.ui_font;
     let hosts = &view.app_settings.hosts;
-    // `mui::settings_row` has no padding of its own; match `setting_row`.
-    let padded = |row: Box<dyn Element>| {
-        Container::new(row)
-            .with_padding_left(16.0)
-            .with_padding_right(16.0)
-            .with_padding_top(13.0)
-            .with_padding_bottom(13.0)
-            .finish()
-    };
+    let padded = |row: Box<dyn Element>| padded_row(theme, row);
 
     // Default host for new projects.
     let mut host_rows: Vec<Box<dyn Element>> = Vec::new();
@@ -828,6 +885,22 @@ pub fn render_host_settings_card(
             )),
         )));
     }
+    card_rows(theme, host_rows)
+}
+
+/// Local runtime + WSL distro for Settings → Terminal & input: how local
+/// agent runs execute on this computer. The caller gates on Windows (WSL
+/// exists nowhere else); the rows themselves check too.
+pub fn render_local_runtime_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
+    use super::widgets::card_rows;
+    use crate::settings::widgets_controls::{
+        segmented_control, select_control, SegmentOption, SelectItem,
+    };
+
+    let ui = view.ui_font;
+    let hosts = &view.app_settings.hosts;
+    let padded = |row: Box<dyn Element>| padded_row(theme, row);
+    let mut host_rows: Vec<Box<dyn Element>> = Vec::new();
 
     // Local runtime and WSL distro only mean something where WSL exists.
     if cfg!(windows) {
@@ -858,7 +931,12 @@ pub fn render_host_settings_card(
         // WSL distro picker (options from this machine; manual entry stays via save).
         {
             let mut distros = available_wsl_distros();
-            if let Some(current) = hosts.wsl_distro.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(current) = hosts
+                .wsl_distro
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 if !distros.iter().any(|d| d == current) {
                     distros.push(current.to_string());
                 }
@@ -882,7 +960,10 @@ pub fn render_host_settings_card(
                     action: task_act(TaskHostAction::SetWslDistro(Some(distro.clone()))),
                 });
             }
-            let current = hosts.wsl_distro.clone().unwrap_or_else(|| "None".to_string());
+            let current = hosts
+                .wsl_distro
+                .clone()
+                .unwrap_or_else(|| "None".to_string());
             host_rows.push(padded(mui::settings_row(
                 ui,
                 theme,
@@ -909,43 +990,85 @@ pub fn render_host_settings_card(
         }
     }
 
+    card_rows(theme, host_rows)
+}
+
+/// Agent resource limits for Settings → Agent → Behavior: how many agents
+/// run at once, and the memory each may hold. Native only (the caller
+/// gates): the web viewer runs no agents.
+pub fn render_resources_card(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
+    let ui = view.ui_font;
+    let padded = |row: Box<dyn Element>| padded_row(theme, row);
+    let caption = view.task_hosts.limits_note.clone().unwrap_or_else(|| {
+        "Left empty, any number of agents start; new ones wait only while memory is critically low. \
+         An idle agent over the memory limit is paused until you resume it (one in the middle of a \
+         task is left to finish); with no limit set, only one that takes over a quarter of the memory \
+         while it is critically low."
+            .into()
+    });
+    let save = small_add_button(
+        view,
+        theme,
+        "resources-save",
+        "Save",
+        TaskHostAction::SaveResourceLimits,
+    );
+    let clear = small_add_button(
+        view,
+        theme,
+        "resources-clear",
+        "Clear",
+        TaskHostAction::ClearResourceLimits,
+    );
+    let editors = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+        .with_spacing(8.0)
+        .with_child(
+            Expanded::new(
+                1.0,
+                text_input(view, theme, &view.task_hosts.max_agents_editor),
+            )
+            .finish(),
+        )
+        .with_child(
+            Expanded::new(
+                1.0,
+                text_input(view, theme, &view.task_hosts.memory_limit_editor),
+            )
+            .finish(),
+        )
+        .with_child(save)
+        .with_child(clear)
+        .finish();
+    let mut resource_rows = vec![padded(mui::settings_row(
+        ui,
+        theme,
+        "Agents at once · memory limit per agent (GB)",
+        vec![],
+        Some(mui::text(ui, caption, 12.0, theme.sub_text())),
+        None,
+    ))];
+    resource_rows.push(editors);
+    mui::list_card(theme, resource_rows)
+}
+
+/// SSH workspace routing for the collapsed Advanced disclosure at the
+/// bottom of Settings → Machines: when typing `ssh` opens a machine's
+/// workspace runtime instead of a plain SSH shell, which targets are
+/// skipped, and which are not probed on connect.
+pub fn render_routing_card(
+    view: &SettingsView,
+    theme: &Theme,
+    machines: &[(String, String)],
+) -> Box<dyn Element> {
+    use super::widgets::{card_rows, setting_group, toggle_row};
+
+    let ui = view.ui_font;
+    let hosts = &view.app_settings.hosts;
+    let padded = |row: Box<dyn Element>| padded_row(theme, row);
     let mut column = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-        .with_spacing(12.0)
-        .with_child(mui::eyebrow(ui, theme, "Hosts"))
-        .with_child(card_rows(theme, host_rows));
-
-    // Native only: the web viewer runs no agents.
-    #[cfg(not(target_family = "wasm"))]
-    {
-        let caption = view.task_hosts.limits_note.clone().unwrap_or_else(|| {
-            "Left empty, any number of agents start; new ones wait only while memory is critically low. \
-             An idle agent over the memory limit is paused until you resume it (one in the middle of a \
-             task is left to finish); with no limit set, only one that takes over a quarter of the memory \
-             while it is critically low."
-                .into()
-        });
-        let save = small_add_button(view, theme, "resources-save", "Save", TaskHostAction::SaveResourceLimits);
-        let clear = small_add_button(view, theme, "resources-clear", "Clear", TaskHostAction::ClearResourceLimits);
-        let editors = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(8.0)
-            .with_child(Expanded::new(1.0, text_input(view, theme, &view.task_hosts.max_agents_editor)).finish())
-            .with_child(Expanded::new(1.0, text_input(view, theme, &view.task_hosts.memory_limit_editor)).finish())
-            .with_child(save)
-            .with_child(clear)
-            .finish();
-        let mut resource_rows = vec![padded(mui::settings_row(
-            ui,
-            theme,
-            "Agents at once · memory limit per agent (GB)",
-            vec![],
-            Some(mui::text(ui, caption, 12.0, theme.sub_text())),
-            None,
-        ))];
-        resource_rows.push(editors);
-        column = column.with_child(setting_group(theme, ui, "Resources", vec![mui::list_card(theme, resource_rows)]));
-    }
+        .with_spacing(12.0);
 
     // SSH workspace routing.
     let mut routing_rows = vec![toggle_row(
@@ -968,9 +1091,12 @@ pub fn render_host_settings_card(
                 None,
                 mui::medium(ui, target.clone(), 13.0, theme.main_text()),
                 Some("Plain SSH (routing skipped)".into()),
-                vec![
-                    remove_button(view, theme, &format!("routedis:{target}"), TaskHostAction::RemoveRoutingDisabled(target.clone())),
-                ],
+                vec![remove_button(
+                    view,
+                    theme,
+                    &format!("routedis:{target}"),
+                    TaskHostAction::RemoveRoutingDisabled(target.clone()),
+                )],
             )
         })
         .collect();
@@ -979,8 +1105,20 @@ pub fn render_host_settings_card(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
-            .with_child(Expanded::new(1.0, text_input(view, theme, &view.task_hosts.routing_disabled_editor)).finish())
-            .with_child(small_add_button(view, theme, "routing-add", "Skip", TaskHostAction::AddRoutingDisabled))
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    text_input(view, theme, &view.task_hosts.routing_disabled_editor),
+                )
+                .finish(),
+            )
+            .with_child(small_add_button(
+                view,
+                theme,
+                "routing-add",
+                "Skip",
+                TaskHostAction::AddRoutingDisabled,
+            ))
             .finish(),
     );
     routing_rows.push(padded(mui::settings_row(
@@ -997,7 +1135,12 @@ pub fn render_host_settings_card(
         None,
     )));
     column = column
-        .with_child(setting_group(theme, ui, "SSH workspace routing", vec![card_rows(theme, routing_rows)]))
+        .with_child(setting_group(
+            theme,
+            ui,
+            "SSH workspace routing",
+            vec![card_rows(theme, routing_rows)],
+        ))
         .with_child(setting_group(
             theme,
             ui,
@@ -1017,7 +1160,11 @@ pub fn render_host_settings_card(
                     view.view_id,
                     view.hover(&format!("taskhost:probe:{id}")),
                     name,
-                    Some(if skipped { "Probe skipped." } else { "Probed on connect." }),
+                    Some(if skipped {
+                        "Probe skipped."
+                    } else {
+                        "Probed on connect."
+                    }),
                     !skipped,
                     task_act(TaskHostAction::ToggleProbeSkippedTarget(id.clone())),
                 )
@@ -1039,7 +1186,12 @@ pub fn render_host_settings_card(
                 task_act(TaskHostAction::ToggleProbeSkippedTarget(target.clone())),
             ));
         }
-        column = column.with_child(setting_group(theme, ui, "Probe-skipped targets", vec![card_rows(theme, probe_rows)]));
+        column = column.with_child(setting_group(
+            theme,
+            ui,
+            "Probe-skipped targets",
+            vec![card_rows(theme, probe_rows)],
+        ));
     }
 
     Container::new(column.finish())
@@ -1049,11 +1201,21 @@ pub fn render_host_settings_card(
 
 /// Per-host overrides on the machine detail page: display label + default
 /// worktree location, saved to [`HostSettings`](crate::settings::task_settings::HostSettings).
-pub fn render_host_override_card(view: &SettingsView, theme: &Theme, machine_id: &str) -> Box<dyn Element> {
+pub fn render_host_override_card(
+    view: &SettingsView,
+    theme: &Theme,
+    machine_id: &str,
+) -> Box<dyn Element> {
     use super::widgets::setting_group;
 
     let ui = view.ui_font;
-    let save_label = small_add_button(view, theme, &format!("label-save:{machine_id}"), "Save", TaskHostAction::SetHostDisplayLabel(machine_id.to_string()));
+    let save_label = small_add_button(
+        view,
+        theme,
+        &format!("label-save:{machine_id}"),
+        "Save",
+        TaskHostAction::SetHostDisplayLabel(machine_id.to_string()),
+    );
     let save_location = small_add_button(
         view,
         theme,
@@ -1064,13 +1226,25 @@ pub fn render_host_override_card(view: &SettingsView, theme: &Theme, machine_id:
     let label_row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0)
-        .with_child(Expanded::new(1.0, text_input(view, theme, &view.task_hosts.display_label_editor)).finish())
+        .with_child(
+            Expanded::new(
+                1.0,
+                text_input(view, theme, &view.task_hosts.display_label_editor),
+            )
+            .finish(),
+        )
         .with_child(save_label)
         .finish();
     let location_row = Flex::row()
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_spacing(8.0)
-        .with_child(Expanded::new(1.0, text_input(view, theme, &view.task_hosts.worktree_location_editor)).finish())
+        .with_child(
+            Expanded::new(
+                1.0,
+                text_input(view, theme, &view.task_hosts.worktree_location_editor),
+            )
+            .finish(),
+        )
         .with_child(save_location)
         .finish();
     setting_group(
@@ -1078,7 +1252,13 @@ pub fn render_host_override_card(view: &SettingsView, theme: &Theme, machine_id:
         ui,
         "Host display & worktrees",
         vec![
-            mui::field(ui, theme, "Display label", label_row, Some("Shown in lists and the new-project screen. Empty restores the machine name.")),
+            mui::field(
+                ui,
+                theme,
+                "Display label",
+                label_row,
+                Some("Shown in lists and the new-project screen. Empty restores the machine name."),
+            ),
             mui::field(
                 ui,
                 theme,

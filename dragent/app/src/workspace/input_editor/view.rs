@@ -78,7 +78,7 @@ impl View for InputEditor {
         let is_multiline = matches!(self.mode, InputMode::MultiLine { .. });
         let is_review_instructions = matches!(&self.mode,InputMode::MultiLine{key,..} if key=="review_instructions" || key=="preview_review");
         // A chat box: Enter sends (the parent catches it), Shift+Enter is a new line.
-        let enter_sends = matches!(&self.mode, InputMode::MultiLine { key, .. } if key == "team_message");
+        let enter_sends = matches!(&self.mode, InputMode::MultiLine { key, .. } if key == "team_message" || key == "project_prompt");
         let is_source_editor = self.is_source_editor();
         let mut row = Flex::row()
             // A source editor is a viewport, not an intrinsically-sized input.
@@ -195,6 +195,8 @@ impl View for InputEditor {
         // (commit) and Escape (cancel) are handled by this editor itself in
         // handle_keydown, not by an enclosing view.
         let is_plain = matches!(self.mode, InputMode::Plain { .. });
+        let is_list_filter =
+            matches!(&self.mode, InputMode::Plain { key } if key.starts_with("list:"));
         let is_explorer_name = matches!(
             &self.mode,
             InputMode::Plain { key } if key == "explorer_entry_name"
@@ -271,7 +273,9 @@ impl View for InputEditor {
                 // Native slash commands belong to the wrapped CLI, including
                 // the initial slash. Do not also insert them into this buffer.
                 if native_slash_trigger
-                    && !chat_shown.as_ref().is_some_and(|f| f.load(Ordering::Relaxed))
+                    && !chat_shown
+                        .as_ref()
+                        .is_some_and(|f| f.load(Ordering::Relaxed))
                     && keystroke.key == "/"
                     && !keystroke.cmd
                     && !keystroke.ctrl
@@ -347,12 +351,17 @@ impl View for InputEditor {
                 // (once). Handling the key here too moved the highlight two
                 // rows per press, and picked and sent on one Enter.
                 if mention_active
-                    && chat_shown.as_ref().is_some_and(|f| f.load(Ordering::Relaxed))
+                    && chat_shown
+                        .as_ref()
+                        .is_some_and(|f| f.load(Ordering::Relaxed))
                     && !keystroke.cmd
                     && !keystroke.ctrl
                     && !keystroke.alt
                     && !keystroke.meta
-                    && matches!(keystroke.key.as_str(), "up" | "down" | "escape" | "enter" | "tab")
+                    && matches!(
+                        keystroke.key.as_str(),
+                        "up" | "down" | "escape" | "enter" | "tab"
+                    )
                 {
                     return DispatchEventResult::PropagateToParent;
                 }
@@ -407,13 +416,18 @@ impl View for InputEditor {
                     }
                     return DispatchEventResult::PropagateToParent;
                 }
+                // A list's filter field: ↑/↓ move the list's highlight.
+                if is_list_filter && matches!(keystroke.key.as_str(), "up" | "down") {
+                    return DispatchEventResult::PropagateToParent;
+                }
                 // Plain single-line (e.g. block filter): let the parent handle
                 // Enter/Escape (e.g. to close), but keep all text-editing keys.
                 if is_plain && (keystroke.key == "escape" || keystroke.key == "enter") {
                     // Explorer naming handles commit/cancel in handle_keydown;
                     // forwarding these keys to the parent bypasses that logic.
                     if is_explorer_name {
-                        event_ctx.dispatch_typed_action(InputEditorAction::KeyDown(keystroke.clone()));
+                        event_ctx
+                            .dispatch_typed_action(InputEditorAction::KeyDown(keystroke.clone()));
                         return DispatchEventResult::StopPropagation;
                     }
                     return DispatchEventResult::PropagateToParent;
@@ -438,9 +452,16 @@ impl View for InputEditor {
                         }
                         return DispatchEventResult::PropagateToParent;
                     }
-                    if keystroke.key == "escape" || (keystroke.key == "tab" && !is_source_editor)
-                        || (is_review_instructions && keystroke.key=="enter" && (keystroke.cmd || keystroke.ctrl))
-                        || (enter_sends && keystroke.key == "enter" && !keystroke.shift && !keystroke.alt) {
+                    if keystroke.key == "escape"
+                        || (keystroke.key == "tab" && !is_source_editor)
+                        || (is_review_instructions
+                            && keystroke.key == "enter"
+                            && (keystroke.cmd || keystroke.ctrl))
+                        || (enter_sends
+                            && keystroke.key == "enter"
+                            && !keystroke.shift
+                            && !keystroke.alt)
+                    {
                         return DispatchEventResult::PropagateToParent;
                     }
                     // enter (with or without shift) → insert newline handled in handle_keydown
@@ -547,14 +568,14 @@ impl View for InputEditor {
     fn on_focus(&mut self, _focus_ctx: &warpui::FocusContext, ctx: &mut ViewContext<Self>) {
         // No shadow bool to set — is_focused() queries the framework directly
         // via focus_handle.  Just start the cursor blink.
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
     }
 
     fn on_blur(&mut self, _blur_ctx: &warpui::BlurContext, ctx: &mut ViewContext<Self>) {
         // No shadow bool to clear — is_focused() queries the framework directly.
-        self.cursor_visible = false;
+        self.cursor_visible.set(false);
         self.definition_modifier_held = false;
         self.last_pointer_position = None;
         self.definition_hover = None;

@@ -26,21 +26,26 @@ pub struct EditorPalette {
 }
 
 impl EditorPalette {
+    /// Code colours follow the GitHub palettes, dark or light by the active
+    /// theme ([`Theme::code_token_color`]), checked for contrast on the
+    /// theme's own background so any theme stays readable.
     pub fn from_theme(theme: &Theme) -> Self {
-        let readable = |color| ensure_contrast(color, theme.background, MIN_CODE_CONTRAST);
+        let readable =
+            |color| ensure_contrast(color, theme.content_background(), MIN_CODE_CONTRAST);
+        let token = |kind| readable(theme.code_token_color(kind));
         Self {
             plain: readable(theme.main_text()),
-            comment: readable(with_alpha(theme.ansi_normal[2], 0.78)),
-            keyword: readable(theme.ansi_normal[4]),
-            function: readable(theme.ansi_bright[3]),
-            type_name: readable(theme.ansi_normal[6]),
-            string: readable(theme.ansi_bright[2]),
-            number: readable(theme.ansi_bright[2]),
-            constant: readable(theme.ansi_bright[3]),
-            operator: readable(theme.main_text()),
-            property: readable(theme.ansi_bright[4]),
-            macro_name: readable(theme.ansi_bright[5]),
-            delimiter: readable(theme.ansi_bright[3]),
+            comment: token(TokenKind::Comment),
+            keyword: token(TokenKind::Keyword),
+            function: token(TokenKind::Function),
+            type_name: token(TokenKind::Type),
+            string: token(TokenKind::String),
+            number: token(TokenKind::Number),
+            constant: token(TokenKind::Constant),
+            operator: token(TokenKind::Operator),
+            property: token(TokenKind::Property),
+            macro_name: token(TokenKind::Macro),
+            delimiter: readable(theme.main_text()),
         }
     }
 
@@ -188,9 +193,9 @@ mod tests {
             let theme = Theme::from_id(info.id);
             let palette = EditorPalette::from_theme(&theme);
             let background = ColorU::new(
-                theme.background.r,
-                theme.background.g,
-                theme.background.b,
+                theme.content_background().r,
+                theme.content_background().g,
+                theme.content_background().b,
                 255,
             );
             assert!(contrast_ratio(palette.plain(), background) >= MIN_CODE_CONTRAST);

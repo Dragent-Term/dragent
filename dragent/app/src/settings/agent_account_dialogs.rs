@@ -1,480 +1,211 @@
-//! The Agent Accounts page's pop-ups: add an account (or replace its key),
-//! signed in, rename and remove. The subscription sign-in between them is the
-//! workspace's pop-up terminal, in the same place on screen.
-use super::agent_accounts::{
-    agent_label, machine_label_for, AccountAction, AccountDialog, AccountForm, Editing, FormStep,
-};
-use super::api_key_check::key_issuer;
+//! The Provider accounts page's Add account dialog. Signing in happens in
+//! the workspace's guided sign-in dialog; removing is immediate.
+use super::agent_account_detail::{accent_control, dir_field, input, labelled};
+use super::agent_accounts::{provider_icon, AccountAction};
 use super::{SettingsAction, SettingsView};
 use crate::icons::{render_icon, AppIcon};
-use crate::machine_ui::{self as mui, Size, Tone, Variant};
-use crate::shared_input::{shared_input, SharedInputOpts};
+use crate::machine_ui::{self as mui, Size, Variant};
 use crate::theme::Theme;
-use crate::workspace::InputEditor;
-use dragent_host::agent_accounts::CredentialKind;
+use dragent_host::provider_accounts as pa;
 use warpui::elements::{
-    Container, CrossAxisAlignment, DispatchEventResult, Element, EventHandler, Expanded, Flex,
-    ParentElement,
+    ConstrainedBox, Container, CrossAxisAlignment, Element, Expanded, Flex, ParentElement,
 };
 use warpui::platform::Cursor;
-use warpui::ViewHandle;
 use warpui_core::elements::Hoverable;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 
-const WIDTH: f32 = 520.0;
+const WIDTH: f32 = 448.0;
 
 fn act(action: AccountAction) -> SettingsAction {
     SettingsAction::AgentAccount(action)
 }
 
 impl SettingsView {
-    /// The pop-up over the Agent Accounts page, if one is open.
+    /// The pop-up over the Provider accounts page, if one is open.
     pub(super) fn render_account_dialog(
         &self,
         theme: &Theme,
         app: &warpui::AppContext,
     ) -> Option<Box<dyn Element>> {
-        let state = &self.agent_accounts;
-        match &state.dialog {
-            AccountDialog::Form(form) => return Some(self.account_form(theme, form)),
-            AccountDialog::Done {
-                provider,
-                label,
-                note,
-                make_default,
-                ..
-            } => {
-                return Some(self.account_done(theme, provider, label, note.as_deref(), *make_default))
-            }
-            // The pop-up terminal shows this step.
-            AccountDialog::Waiting { .. } | AccountDialog::Closed => {}
-        }
-        let snapshot = state.snapshot();
-        if let Some(Editing::Rename(id)) = &state.editing {
-            let profile = snapshot.profiles.iter().find(|p| p.id == *id)?;
-            return Some(self.account_rename(theme, &profile.provider, &profile.label));
-        }
-        let id = state.pending_remove?;
-        let profile = snapshot.profiles.iter().find(|p| p.id == id)?;
-        let machine = match &state.selected {
-            None => "this computer".to_string(),
-            selected => machine_label_for(app, selected),
-        };
-        Some(self.account_remove(theme, &profile.provider, &profile.label, &machine))
-    }
-
-    fn account_form(&self, theme: &Theme, form: &AccountForm) -> Box<dyn Element> {
+        let add = self.agent_accounts.add.as_ref()?;
         let ui = self.ui_font;
-        let agent = agent_label(&form.provider);
-        let busy = form.step != FormStep::Editing;
-        let issuer = key_issuer(&form.provider);
-        let mut body = Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_spacing(18.0);
-        if form.target.is_none() {
-            let plans = if form.provider == "codex" {
-                "Your ChatGPT plan"
-            } else {
-                "Your Pro or Max plan"
-            };
-            body = body
-                .with_child(
-                    Flex::row()
-                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                        .with_spacing(10.0)
-                        .with_child(self.kind_card(theme, form, CredentialKind::Subscription, AppIcon::User, "Subscription", plans))
-                        .with_child(self.kind_card(theme, form, CredentialKind::ApiKey, AppIcon::Key, "API key", "Pay for what you use"))
-                        .finish(),
-                )
-                .with_child(mui::field(
-                    ui,
-                    theme,
-                    "Name",
-                    self.account_input(theme, &self.agent_accounts.name, None),
-                    None,
-                ));
-        }
-        if form.kind == CredentialKind::ApiKey {
-            let show = mui::button(
-                theme,
-                ui,
-                self.view_id,
-                self.hover("accounts-key-show"),
-                None,
-                if form.show_key { "Hide" } else { "Show" },
-                Variant::Ghost,
-                Size::Xs,
-                true,
-                act(AccountAction::ToggleShowKey),
-            );
-            let place = if form.machine_id.is_some() {
-                format!("on {}", form.machine_label)
-            } else {
-                "on this computer".to_string()
-            };
-            body = body.with_child(mui::field(
-                ui,
-                theme,
-                "API key",
-                self.account_input(theme, &self.agent_accounts.key, Some(show)),
-                Some(&format!(
-                    "Checked with {issuer}, then kept only {place}. It never goes to Dragent's servers."
-                )),
-            ));
-        } else {
-            body = body.with_child(mui::text(
-                ui,
-                "Next, you sign in with your browser. Skills, settings and MCP servers stay separate from your other accounts.",
-                12.0,
-                theme.disabled_text(),
-            ));
-        }
-        if let Some(error) = &form.error {
-            body = body.with_child(mui::notice(
-                theme,
-                ui,
-                Tone::Error,
-                if form.offer_unchecked { "Key not checked" } else { "Not saved yet" },
-                Some(error.clone()),
-                None,
-            ));
-        }
-        let primary = match (form.step, form.kind, &form.target) {
-            (FormStep::Checking, ..) => "Checking key…",
-            (FormStep::Saving, CredentialKind::ApiKey, _) => "Saving…",
-            (FormStep::Saving, ..) => "Opening sign-in…",
-            (_, CredentialKind::Subscription, _) => "Continue",
-            (_, _, Some(_)) => "Save key",
-            (_, _, None) => "Add account",
-        };
-        let unchecked = form.offer_unchecked.then(|| {
-            mui::button(
-                theme,
-                ui,
-                self.view_id,
-                self.hover("accounts-form-unchecked"),
-                None,
-                "Add without checking",
-                Variant::Ghost,
-                Size::Md,
-                !busy,
-                act(AccountAction::AddUnchecked),
-            )
-        });
-        let footer = mui::dialog_footer(
-            unchecked,
-            vec![
-                self.account_button(theme, "accounts-form-cancel", "Cancel", Variant::Secondary, true, AccountAction::CloseDialog),
-                self.account_button(theme, "accounts-form-submit", primary, Variant::Primary, !busy, AccountAction::ConfirmAdd),
-            ],
-        );
-        let (title, subtitle) = match &form.target {
-            Some((_, label)) => (
-                format!("Replace the key for {label}"),
-                agent.clone(),
-            ),
-            None => (
-                format!("Add {agent} account"),
-                format!("On {}", if form.machine_id.is_some() { form.machine_label.as_str() } else { "this computer" }),
-            ),
-        };
-        self.account_dialog(
-            theme,
-            &form.provider,
-            &title,
-            Some(&subtitle),
-            self.account_keys(body.finish(), AccountAction::ConfirmAdd, AccountAction::CloseDialog),
-            footer,
-            AccountAction::CloseDialog,
-        )
-    }
+        let editors = &self.agent_accounts.editors;
+        let provider = add.provider.clone();
 
-    /// One way to pay, as a card; the chosen one has an accent outline.
-    fn kind_card(
-        &self,
-        theme: &Theme,
-        form: &AccountForm,
-        kind: CredentialKind,
-        icon: AppIcon,
-        title: &'static str,
-        subtitle: &'static str,
-    ) -> Box<dyn Element> {
-        let selected = form.kind == kind;
-        let ui = self.ui_font;
-        let id = self.view_id;
-        let theme = *theme;
-        let card = Hoverable::new(self.hover(&format!("accounts-kind-{}", kind.as_str())), move |hover| {
-            let color = if selected { theme.accent } else { theme.sub_text() };
-            let row = Flex::row()
-                .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                .with_spacing(11.0)
-                .with_child(render_icon(icon, color, 17.0))
-                .with_child(
-                    Expanded::new(
-                        1.0,
-                        Flex::column()
-                            .with_cross_axis_alignment(CrossAxisAlignment::Start)
-                            .with_spacing(3.0)
-                            .with_child(mui::medium(ui, title, 13.0, theme.main_text()))
-                            .with_child(mui::text(ui, subtitle, 11.5, theme.sub_text()))
+        // Provider: a select listing every provider that can hold accounts.
+        let select = {
+            let theme_c = *theme;
+            let id = self.view_id;
+            let name = pa::provider_name(&provider);
+            let icon_provider = provider.clone();
+            Hoverable::new(self.hover("accounts-add-provider"), move |state| {
+                let border = if state.is_hovered() {
+                    theme_c.border()
+                } else {
+                    theme_c.outline()
+                };
+                ConstrainedBox::new(
+                    Container::new(
+                        Flex::row()
+                            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                            .with_spacing(8.0)
+                            .with_child(provider_icon(&theme_c, &icon_provider, 14.0))
+                            .with_child(
+                                Expanded::new(
+                                    1.0,
+                                    mui::line(ui, name.clone(), 13.0, theme_c.main_text()),
+                                )
+                                .finish(),
+                            )
+                            .with_child(render_icon(AppIcon::ChevronDown, theme_c.sub_text(), 12.0))
                             .finish(),
                     )
+                    .with_background_color(theme_c.surface_1())
+                    .with_border(Border::all(1.0).with_border_color(border))
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CONTROL)))
+                    .with_padding_left(10.0)
+                    .with_padding_right(10.0)
                     .finish(),
                 )
-                .finish();
-            Container::new(row)
-                .with_background_color(if selected {
-                    mui::alpha(theme.accent, 22)
-                } else if hover.is_hovered() {
-                    theme.surface_2()
-                } else {
-                    theme.surface_1()
-                })
-                .with_border(Border::all(if selected { 1.5 } else { 1.0 }).with_border_color(if selected {
-                    theme.accent
-                } else {
-                    theme.outline()
-                }))
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(mui::RADIUS_CARD)))
-                .with_padding_left(13.0)
-                .with_padding_right(13.0)
-                .with_padding_top(12.0)
-                .with_padding_bottom(12.0)
+                .with_height(mui::CONTROL_HEIGHT_SM + 2.0)
                 .finish()
-        })
-        .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(id, act(AccountAction::SetKind(kind))))
-        .finish();
-        Expanded::new(1.0, card).finish()
-    }
+            })
+            .with_cursor(Cursor::PointingHand)
+            .on_click(move |ctx, _, _| {
+                ctx.dispatch_typed_action_for(id, act(AccountAction::ToggleAddProvider))
+            })
+            .finish()
+        };
+        let menu = add.provider_open.then(|| {
+            let rows = pa::PROVIDERS
+                .iter()
+                .map(|p| {
+                    mui::menu_row(
+                        theme,
+                        ui,
+                        self.view_id,
+                        self.hover(&format!("accounts-add-provider-{p}")),
+                        Some(provider_icon(theme, p, 14.0)),
+                        &pa::provider_name(p),
+                        None,
+                        *p == provider,
+                        false,
+                        act(AccountAction::AddProvider(p.to_string())),
+                    )
+                })
+                .collect();
+            mui::menu_panel(theme, rows, WIDTH - 48.0)
+        });
+        let select = mui::with_menu(select, menu, false);
 
-    fn account_done(
-        &self,
-        theme: &Theme,
-        provider: &str,
-        label: &str,
-        note: Option<&str>,
-        make_default: Option<bool>,
-    ) -> Box<dyn Element> {
-        let ui = self.ui_font;
+        let id_error = self.add_id_error(app);
+        let id_help = match &id_error {
+            Some(error) => Some((error.clone(), true)),
+            None => Some(("Internal key that threads and sessions use to find this account. Allowed: letters, digits, '-' and '_'.".to_string(), false)),
+        };
         let mut body = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_spacing(18.0)
-            .with_child(mui::notice(
+            .with_spacing(14.0)
+            .with_child(labelled(theme, ui, "Provider", select, None))
+            .with_child(labelled(
                 theme,
                 ui,
-                Tone::Success,
-                &format!("{label} is set up"),
-                note.map(str::to_string),
-                None,
-            ));
-        if let Some(on) = make_default {
-            body = body.with_child(
-                Flex::row()
-                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                    .with_spacing(12.0)
-                    .with_child(
-                        Expanded::new(
-                            1.0,
-                            mui::text(ui, "Use for new sessions", 13.0, theme.main_text()),
-                        )
-                        .finish(),
-                    )
-                    .with_child(mui::switch(
-                        theme,
-                        self.view_id,
-                        self.hover("accounts-done-default"),
-                        on,
-                        act(AccountAction::ToggleDialogDefault),
-                    ))
-                    .finish(),
-            );
-        }
-        let footer = mui::dialog_footer(
-            None,
-            vec![self.account_button(theme, "accounts-done", "Done", Variant::Primary, true, AccountAction::FinishDialog)],
-        );
-        self.account_dialog(
-            theme,
-            provider,
-            &format!("{} account", agent_label(provider)),
-            None,
-            body.finish(),
-            footer,
-            AccountAction::CloseDialog,
-        )
-    }
-
-    fn account_rename(&self, theme: &Theme, provider: &str, label: &str) -> Box<dyn Element> {
-        let body = mui::field(
-            self.ui_font,
-            theme,
-            "Name",
-            self.account_input(theme, &self.agent_accounts.name, None),
-            Some("Only the name changes; the sign-in stays."),
-        );
-        let footer = mui::dialog_footer(
-            None,
-            vec![
-                self.account_button(theme, "accounts-rename-cancel", "Cancel", Variant::Secondary, true, AccountAction::CancelEdit),
-                self.account_button(theme, "accounts-rename-save", "Save", Variant::Primary, true, AccountAction::Save),
-            ],
-        );
-        self.account_dialog(
-            theme,
-            provider,
-            &format!("Rename {label}"),
-            None,
-            self.account_keys(body, AccountAction::Save, AccountAction::CancelEdit),
-            footer,
-            AccountAction::CancelEdit,
-        )
-    }
-
-    fn account_remove(&self, theme: &Theme, provider: &str, label: &str, machine: &str) -> Box<dyn Element> {
-        let body = mui::text(
-            self.ui_font,
-            format!("Removes {label} from {machine}. Its sign-in files stay on that machine."),
-            13.0,
-            theme.sub_text(),
-        );
-        let footer = mui::dialog_footer(
-            None,
-            vec![
-                self.account_button(theme, "accounts-remove-cancel", "Cancel", Variant::Secondary, true, AccountAction::CancelRemove),
-                self.account_button(theme, "accounts-remove-confirm", "Remove", Variant::Destructive, true, AccountAction::ConfirmRemove),
-            ],
-        );
-        self.account_dialog(
-            theme,
-            provider,
-            &format!("Remove {label}?"),
-            None,
-            body,
-            footer,
-            AccountAction::CancelRemove,
-        )
-    }
-
-    /// The shared frame. Only its own controls close it: a click beside it
-    /// must not throw away what was typed.
-    #[allow(clippy::too_many_arguments)]
-    fn account_dialog(
-        &self,
-        theme: &Theme,
-        provider: &str,
-        title: &str,
-        subtitle: Option<&str>,
-        body: Box<dyn Element>,
-        footer: Box<dyn Element>,
-        close: AccountAction,
-    ) -> Box<dyn Element> {
-        let ui = self.ui_font;
-        let mut labels = Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .with_spacing(3.0)
-            .with_child(mui::semibold(ui, title, 16.0, theme.main_text()));
-        if let Some(subtitle) = subtitle {
-            labels = labels.with_child(mui::text(ui, subtitle, 12.5, theme.sub_text()));
-        }
-        let mut header = Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Center)
-            .with_spacing(13.0);
-        if let Some(agent) = crate::workspace::PromptAgent::ALL
-            .into_iter()
-            .find(|agent| agent.command_key() == provider)
-        {
-            header = header.with_child(crate::workspace::agent_image(agent, theme, 28.0, 1.0));
-        }
-        let header = header
-            .with_child(Expanded::new(1.0, labels.finish()).finish())
-            .with_child(mui::button(
-                theme,
-                ui,
-                self.view_id,
-                self.hover("accounts-dialog-x"),
-                Some(AppIcon::XClose),
-                "",
-                Variant::Ghost,
-                Size::Xs,
-                true,
-                act(close),
+                "Name",
+                input(theme, &editors.add_name),
+                Some((
+                    "Name shown in the accounts list and model picker. You can skip it."
+                        .to_string(),
+                    false,
+                )),
             ))
-            .finish();
-        mui::dialog::<SettingsAction>(
+            .with_child(labelled(
+                theme,
+                ui,
+                "Account ID",
+                input(theme, &editors.add_id),
+                id_help,
+            ))
+            .with_child(labelled(
+                theme,
+                ui,
+                "Accent color",
+                accent_control(
+                    self,
+                    theme,
+                    "add",
+                    add.accent.as_deref(),
+                    AccountAction::AddAccent,
+                ),
+                Some((
+                    "Optional tint that marks this account's icon in the model picker.".to_string(),
+                    false,
+                )),
+            ));
+        if let Some((label, _, help)) = dir_field(&provider) {
+            if self.agent_accounts.selected.is_none() {
+                body = body.with_child(labelled(
+                    theme,
+                    ui,
+                    label,
+                    input(theme, &editors.add_dir),
+                    Some((help.to_string(), false)),
+                ));
+            }
+        }
+        if let Some(error) = &add.error {
+            body = body.with_child(mui::text(ui, error.clone(), 12.0, theme.ui_red()));
+        }
+        let footer = mui::dialog_footer(
+            None,
+            vec![
+                mui::button(
+                    theme,
+                    ui,
+                    self.view_id,
+                    self.hover("accounts-add-cancel"),
+                    None,
+                    "Cancel",
+                    Variant::Secondary,
+                    Size::Md,
+                    true,
+                    act(AccountAction::CloseAdd),
+                ),
+                mui::button(
+                    theme,
+                    ui,
+                    self.view_id,
+                    self.hover("accounts-add-confirm"),
+                    None,
+                    if add.saving {
+                        "Adding…"
+                    } else {
+                        "Add account"
+                    },
+                    Variant::Primary,
+                    Size::Md,
+                    !add.saving,
+                    act(AccountAction::ConfirmAdd),
+                ),
+            ],
+        );
+        let title = mui::dialog_title(
+            theme,
+            ui,
+            AppIcon::User,
+            "Add account",
+            Some("Every account has its own login and its own tab in the model picker."),
+        );
+        Some(mui::dialog::<SettingsAction>(
             theme,
             ui,
             self.view_id,
-            self.hover("accounts-dialog-unused"),
+            self.hover("accounts-add-x"),
             &self.agent_accounts.scroll,
-            header,
-            body,
+            title,
+            body.finish(),
             Some(footer),
             WIDTH,
-            None,
-        )
-    }
-
-    fn account_button(
-        &self,
-        theme: &Theme,
-        key: &str,
-        label: &str,
-        variant: Variant,
-        enabled: bool,
-        action: AccountAction,
-    ) -> Box<dyn Element> {
-        mui::button(
-            theme,
-            self.ui_font,
-            self.view_id,
-            self.hover(key),
-            None,
-            label,
-            variant,
-            Size::Md,
-            enabled,
-            act(action),
-        )
-    }
-
-    fn account_input(
-        &self,
-        theme: &Theme,
-        editor: &ViewHandle<InputEditor>,
-        trailing: Option<Box<dyn Element>>,
-    ) -> Box<dyn Element> {
-        shared_input(
-            theme,
-            editor,
-            SharedInputOpts {
-                height: Some(mui::CONTROL_HEIGHT),
-                radius: mui::RADIUS_CONTROL,
-                pad_left: 11.0,
-                pad_right: if trailing.is_some() { 4.0 } else { 11.0 },
-                pad_top: 0.0,
-                pad_bottom: 0.0,
-                trailing,
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Enter and Escape in a pop-up's fields.
-    fn account_keys(&self, body: Box<dyn Element>, enter: AccountAction, escape: AccountAction) -> Box<dyn Element> {
-        let id = self.view_id;
-        EventHandler::new(body)
-            .on_keydown(move |ctx, _, keystroke| match keystroke.key.as_str() {
-                "enter" => {
-                    ctx.dispatch_typed_action_for(id, act(enter.clone()));
-                    DispatchEventResult::StopPropagation
-                }
-                "escape" => {
-                    ctx.dispatch_typed_action_for(id, act(escape.clone()));
-                    DispatchEventResult::StopPropagation
-                }
-                _ => DispatchEventResult::PropagateToParent,
-            })
-            .finish()
+            Some(act(AccountAction::CloseAdd)),
+        ))
     }
 }

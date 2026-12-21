@@ -369,7 +369,7 @@ fn a_paste_in_another_panes_field_is_not_taken_by_a_terminal() {
     });
 }
 
-/// The pop-up terminal over a page (Settings → Agent accounts → sign in),
+/// The pop-up terminal over a page (Settings → Provider accounts → sign in),
 /// inside the workspace's "click on nothing" handler, which takes the
 /// keyboard back (`WorkspaceAction::BlurAll`).
 struct Popup {
@@ -562,17 +562,26 @@ fn the_popup_terminal_writes_its_shell_setup_once() {
             view.submit_shell_command_preserving_focus("gh auth login", ctx);
         });
         let first = String::from_utf8_lossy(&written.lock().unwrap()).into_owned();
-        assert!(first.contains("export BROWSER=open; gh auth login"), "{first:?}");
+        assert!(
+            first.contains("export BROWSER=open; gh auth login"),
+            "{first:?}"
+        );
         terminal.read(&app, |view, _| {
             assert!(view.links_open_in_system_browser);
             assert_eq!(view.pending_shell_setup, None);
-            assert_eq!(view.current_running_command.as_deref(), Some("gh auth login"));
+            assert_eq!(
+                view.current_running_command.as_deref(),
+                Some("gh auth login")
+            );
         });
         written.lock().unwrap().clear();
         terminal.update(&mut app, |view, ctx| {
             view.submit_shell_command_preserving_focus("echo again", ctx);
         });
         let second = String::from_utf8_lossy(&written.lock().unwrap()).into_owned();
-        assert!(second.contains("echo again") && !second.contains("BROWSER"), "{second:?}");
+        assert!(
+            second.contains("echo again") && !second.contains("BROWSER"),
+            "{second:?}"
+        );
     });
 }

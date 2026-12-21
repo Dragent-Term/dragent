@@ -15,7 +15,10 @@ fn shown_text(error: &str) -> String {
         None => error.to_string(),
         Some((cut, _)) => {
             let more = error[cut..].lines().count();
-            format!("{}…\n\n({more} more lines: Copy has the whole text)", &error[..cut])
+            format!(
+                "{}…\n\n({more} more lines: Copy has the whole text)",
+                &error[..cut]
+            )
         }
     }
 }
@@ -54,9 +57,13 @@ pub(crate) fn render<A: Action + Clone>(
 
     let copy_btn: Box<dyn Element> = if copied {
         Container::new(
-            Text::new("Copied!".to_string(), mono, crate::theme::text_size(11.0))
-                .with_color(theme.ui_green())
-                .finish(),
+            Text::new(
+                "Copied!".to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
+            )
+            .with_color(theme.ui_green())
+            .finish(),
         )
         .with_padding_left(4.0)
         .with_padding_right(4.0)
@@ -86,9 +93,13 @@ pub(crate) fn render<A: Action + Clone>(
     let title_row = Flex::row()
         .with_child(Box::new(Expanded::new(
             1.0,
-            Text::new(title.to_string(), mono, crate::theme::text_size(11.5))
-                .with_color(red)
-                .finish(),
+            Text::new(
+                title.to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::small(),
+            )
+            .with_color(red)
+            .finish(),
         )))
         .with_child(copy_btn)
         .with_child(close_btn)
@@ -98,9 +109,13 @@ pub(crate) fn render<A: Action + Clone>(
     // is readable; a very long one shows its start (the popup lays its text
     // out on every frame), and Copy still takes all of it.
     let body_text = Container::new(
-        Text::new(shown_text(error), mono, crate::theme::text_size(11.0))
-            .with_color(theme.sub_text())
-            .finish(),
+        Text::new(
+            shown_text(error),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
+        )
+        .with_color(theme.sub_text())
+        .finish(),
     )
     .with_padding_top(6.0)
     .finish();

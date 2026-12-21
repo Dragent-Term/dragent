@@ -663,3 +663,53 @@ fn test_flex_cross_axis_alignment() {
         });
     })
 }
+
+/// A column of one 30pt child inside a box at least 100pt tall.
+fn min_height_column(align_within_min: bool) -> Box<dyn Element> {
+    let column = Flex::column()
+        .with_main_axis_size(MainAxisSize::Min)
+        .with_main_axis_alignment(MainAxisAlignment::Center)
+        .with_child(
+            ConstrainedBox::new(Rect::new().finish())
+                .with_height(30.)
+                .with_width(40.)
+                .finish(),
+        );
+    let column = if align_within_min {
+        column.align_within_min_size()
+    } else {
+        column
+    };
+    ConstrainedBox::new(column.finish())
+        .with_min_height(100.)
+        .finish()
+}
+
+#[test]
+fn test_flex_aligns_within_min_size_when_asked() {
+    App::test((), |mut app| async move {
+        let app = &mut app;
+        let (window_id, test_view) = app.add_window(WindowStyle::NotStealFocus, |_| {
+            TestDynamicView::new(|_| min_height_column(true))
+        });
+        test_view.update(app, |_, ctx| ctx.notify());
+        // 100 - 30 = 70 spare, half of it above the child.
+        assert_bounds_of_rects(
+            app,
+            window_id,
+            [RectF::new(vec2f(0., 35.), vec2f(40., 30.))],
+        );
+    })
+}
+
+#[test]
+fn test_flex_keeps_min_size_room_after_children_by_default() {
+    App::test((), |mut app| async move {
+        let app = &mut app;
+        let (window_id, test_view) = app.add_window(WindowStyle::NotStealFocus, |_| {
+            TestDynamicView::new(|_| min_height_column(false))
+        });
+        test_view.update(app, |_, ctx| ctx.notify());
+        assert_bounds_of_rects(app, window_id, [RectF::new(vec2f(0., 0.), vec2f(40., 30.))]);
+    })
+}

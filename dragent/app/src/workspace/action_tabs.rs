@@ -150,10 +150,16 @@ impl WorkspaceView {
             {
                 let target = self.parked_workspace_tabs.remove(pos);
                 self.store_active_workspace_tab();
-                self.restore_workspace_tab(target);
+                self.restore_workspace_tab(target, ctx);
             }
         }
         if self.tabs.iter().any(|t| t.id == tab_id) {
+            // The one place a tab becomes active: a tab chosen while a
+            // full-window screen covers the workspace must be shown, so go
+            // home first (the same as GoHome). Nothing changes otherwise.
+            if self.full_window_screen() || self.kanban_open {
+                self.go_home_from_full_window(ctx);
+            }
             self.project_start_visible = false;
             self.project_start_mode = None;
             self.project_start_error = None;
@@ -162,7 +168,15 @@ impl WorkspaceView {
             self.switch_workspace_work_for_tab(tab_id, ctx);
             self.active_tab_id = tab_id;
             self.touch_tab_mru(tab_id);
-            self.restore_document_owner_tab(tab_id, ctx);
+            // The right sidebar belongs to the WORKSPACE, not to one main tab:
+            // its editor, Files/Changes/Review page and docked terminals stay
+            // exactly as they are when another tab is selected, and only change
+            // on a workspace switch (where the surface state is restored). The
+            // one exception is a pending restore of saved editor tabs at
+            // startup, which still needs the owner tab resolved.
+            if self.document_restore_pending {
+                self.restore_document_owner_tab(tab_id, ctx);
+            }
             self.set_active_terminal_sticky_headers(true, ctx);
             self.update_active_pane_with_focus(take_focus, ctx);
             let selected_work_pane = take_focus
@@ -172,9 +186,7 @@ impl WorkspaceView {
                     .tabs
                     .iter()
                     .find(|tab| tab.id == tab_id)
-                    .is_some_and(|tab| {
-                        tab.work_item_id == Some(self.workspace_work_item_id)
-                    });
+                    .is_some_and(|tab| tab.work_item_id == Some(self.workspace_work_item_id));
             if selected_work_pane {
                 ctx.update_view(&self.shape_composer_editor, |editor, editor_ctx| {
                     editor.request_focus(editor_ctx)
@@ -200,8 +212,6 @@ impl WorkspaceView {
         match action {
             WorkspaceAction::NewTab => {
                 self.new_tab_picker_open = false;
-                self.document_center_open = false;
-                self.document_terminal_visible = false;
                 let new_tab = self.create_tab(ctx, None, None);
                 self.active_tab_id = new_tab.id;
                 self.split_tree = None;
@@ -221,8 +231,6 @@ impl WorkspaceView {
             }
             WorkspaceAction::NewTabWithShell(shell) => {
                 self.new_tab_picker_open = false;
-                self.document_center_open = false;
-                self.document_terminal_visible = false;
                 let new_tab = self.create_tab(ctx, None, Some(shell.clone()));
                 self.active_tab_id = new_tab.id;
                 self.split_tree = None;
@@ -242,8 +250,6 @@ impl WorkspaceView {
             }
             WorkspaceAction::NewAgentTab => {
                 self.new_tab_picker_open = false;
-                self.document_center_open = false;
-                self.document_terminal_visible = false;
                 let new_tab = self.create_agent_tab(ctx);
                 new_tab.pane.set_agent_id(ctx, Some("dragent".to_string()));
                 self.active_tab_id = new_tab.id;
@@ -264,6 +270,39 @@ impl WorkspaceView {
             }
             WorkspaceAction::SelectTab { tab_id } => {
                 self.select_tab_with_focus(*tab_id, true, ctx);
+            }
+            WorkspaceAction::ReviewSetup { root } => {
+                self.open_setup_review(root.clone(), ctx);
+            }
+            WorkspaceAction::RunSetup { root } => {
+                self.start_setup_run_root(root.clone(), ctx);
+            }
+            WorkspaceAction::DismissSetupCard { root } => {
+                self.dismiss_setup_card(root, ctx);
+            }
+            WorkspaceAction::RestoreSetupCard { root } => {
+                self.restore_setup_card(root, ctx);
+            }
+            WorkspaceAction::CloseSetupReview => {
+                self.setup_review = None;
+                ctx.notify();
+            }
+            WorkspaceAction::TrustAndRunSetup => {
+                self.trust_and_run_setup(ctx);
+            }
+            WorkspaceAction::RunSetupOnce => {
+                self.run_setup_once(ctx);
+            }
+            WorkspaceAction::SaveDetectedSetup => {
+                self.save_detected_setup(ctx);
+            }
+            WorkspaceAction::SetSetupReviewPolicy { policy } => {
+                self.set_setup_review_policy(policy.clone(), ctx);
+            }
+            WorkspaceAction::OpenAgentPane { pane } => {
+                if let Some(tab_id) = self.tab_with_pane(pane, ctx) {
+                    self.select_tab_with_focus(tab_id, true, ctx);
+                }
             }
             WorkspaceAction::FocusSplitPane { tab_id } => {
                 let tab_id = *tab_id;
@@ -375,6 +414,11 @@ impl WorkspaceView {
             }
             WorkspaceAction::CloseTabConfirmed { tab_id } => {
                 let tab_id = *tab_id;
+                self.project_action_runs
+                    .retain(|_, run| run.tab_id != tab_id);
+                // Closing the Setup tab ends the visible setup run: the
+                // card must not stay on Running for a tab that is gone.
+                self.clear_setup_running_on_tab_close(tab_id);
                 if self.closing_worktree_tab.is_some() {
                     return;
                 }
@@ -396,6 +440,37 @@ impl WorkspaceView {
                         let data = super::project_data::ProjectData::locate(&root);
                         ctx.spawn(
                             async move {
+                                // A multi-repo task folder: companions,
+                                // links and safe branch pruning go via
+                                // its manifest before the root removal.
+                                if let Some(manifest) = super::task_folder::manifest_for(&root) {
+                                    let teardown_root = root.clone();
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        super::task_folder::teardown_companions(&teardown_root);
+                                    })
+                                    .await;
+                                    // Root removal gated on the
+                                    // manifest's recorded gitdir, like
+                                    // every companion — never the
+                                    // generic path for a task folder.
+                                    let result = match tokio::task::spawn_blocking({
+                                        let manifest = manifest.clone();
+                                        move || {
+                                            super::task_folder::remove_root_worktree_gated(
+                                                &manifest,
+                                            )
+                                        }
+                                    })
+                                    .await
+                                    {
+                                        Ok(result) => result,
+                                        Err(error) => Err(error.to_string()),
+                                    };
+                                    if result.is_ok() {
+                                        super::task_folder::finish_task_folder_teardown(&manifest);
+                                    }
+                                    return result;
+                                }
                                 crate::git_status::worktree::force_remove_worktree(&main, &root)
                             },
                             move |view, result: Result<(), String>, ctx| {
@@ -467,6 +542,8 @@ impl WorkspaceView {
                     }
                 }
                 self.remove_tab_from_split(tab_id);
+                // An agent's browser tabs close with the tab it ran in.
+                self.agent_browsers.owner_gone(tab_id);
                 self.tab_mru.retain(|id| *id != tab_id);
                 if let Some(pos) = self.tabs.iter().position(|t| t.id == tab_id) {
                     let removed = self.tabs.remove(pos);
@@ -492,9 +569,8 @@ impl WorkspaceView {
                         }
                         self.active_tab_id = 0;
                         self.active_pane_id = None;
-                        let editor_survives = self.document_center_open
-                            && !self.document_open_paths.is_empty()
-                            && self.editor_pane_in_layout();
+                        let editor_survives =
+                            self.document_center_open && !self.document_open_paths.is_empty();
                         if editor_survives {
                             self.editor_pane_focused = true;
                             self.project_start_visible = false;
@@ -583,8 +659,105 @@ impl WorkspaceView {
                 self.switch_tab_by_order(ctx, false);
             }
             WorkspaceAction::ToggleLeftPanel => {
+                // The panel is Home's: a full-window screen hides it, and a
+                // toggle there would flip the remembered choice unseen.
+                if self.full_window_screen() {
+                    return;
+                }
+                let from = self
+                    .left_panel_slide
+                    .map(|slide| slide.shown())
+                    .unwrap_or(if self.left_panel_visible { 1.0 } else { 0.0 });
                 self.left_panel_visible = !self.left_panel_visible;
+                let slide = super::slide_panel::Slide::new(
+                    from,
+                    if self.left_panel_visible { 1.0 } else { 0.0 },
+                );
+                self.left_panel_slide = Some(slide);
+                // Drop the slide once it has run so the panel (or its absence)
+                // is the plain layout again.
+                ctx.spawn(
+                    warpui::r#async::Timer::after(
+                        super::slide_panel::SLIDE_DURATION + std::time::Duration::from_millis(30),
+                    ),
+                    |view, _, ctx| {
+                        if view.left_panel_slide.is_some_and(|s| s.finished()) {
+                            view.left_panel_slide = None;
+                            ctx.notify();
+                        }
+                    },
+                );
                 ctx.notify();
+            }
+            WorkspaceAction::ToggleEnvironmentOverlay | WorkspaceAction::ToggleRightSidebar => {
+                use super::environment_float::{
+                    decide_panel_toggle, PanelButton, PanelToggleInput, PanelToggleOutcome,
+                };
+                use super::environment_panel::EnvironmentPage;
+                let outcome = decide_panel_toggle(PanelToggleInput {
+                    sidebar_open: self.right_panel_visible,
+                    environment_home: self.environment_page == EnvironmentPage::Home,
+                    floating: self.environment_overlay_floating,
+                    overlay_before_sidebar: self.overlay_before_sidebar,
+                    button: if matches!(action, WorkspaceAction::ToggleEnvironmentOverlay) {
+                        PanelButton::Overlay
+                    } else {
+                        PanelButton::Sidebar
+                    },
+                });
+                // Every outcome but opening the card leaves it closed:
+                // closing the sidebar (or restoring the docked overlay)
+                // takes the floating card with it.
+                self.environment_overlay_floating = false;
+                match outcome {
+                    PanelToggleOutcome::CloseFloating => {
+                        ctx.notify();
+                    }
+                    PanelToggleOutcome::OpenFloating => {
+                        self.environment_overlay_floating = true;
+                        self.refresh_workspace_repo_statuses(false, ctx);
+                        ctx.notify();
+                    }
+                    PanelToggleOutcome::RestoreDockedOverlay => {
+                        // Closing the sidebar that was opened over the showing
+                        // Environment overlay brings the overlay back.
+                        self.overlay_before_sidebar = false;
+                        self.handle_action(
+                            &WorkspaceAction::SetEnvironmentPage {
+                                page: EnvironmentPage::Home,
+                            },
+                            ctx,
+                        );
+                    }
+                    PanelToggleOutcome::HideColumn => {
+                        self.handle_action(&WorkspaceAction::ToggleRightPanel, ctx);
+                    }
+                    PanelToggleOutcome::ShowOverlayColumn
+                    | PanelToggleOutcome::ShowSidebarColumn => {
+                        if !self.right_panel_visible {
+                            self.handle_action(&WorkspaceAction::ToggleRightPanel, ctx);
+                            if !self.right_panel_visible {
+                                // Waiting on workspace trust.
+                                return;
+                            }
+                        }
+                        let page = if outcome == PanelToggleOutcome::ShowOverlayColumn {
+                            EnvironmentPage::Home
+                        } else if let Some(tab) = self.sidebar_open_tabs.active {
+                            EnvironmentPage::for_tab(tab)
+                        } else {
+                            // No tab open: show the card grid without
+                            // opening one on the person's behalf.
+                            if self.environment_page == EnvironmentPage::Home {
+                                self.overlay_before_sidebar = self.right_panel_visible;
+                            }
+                            self.environment_page = EnvironmentPage::Files;
+                            ctx.notify();
+                            return;
+                        };
+                        self.handle_action(&WorkspaceAction::SetEnvironmentPage { page }, ctx);
+                    }
+                }
             }
             WorkspaceAction::ToggleRightPanel => {
                 if !self.right_panel_visible {
@@ -606,9 +779,19 @@ impl WorkspaceView {
                 // auto-visibility, opening hands control back to it.
                 self.right_panel_user_closed = !self.right_panel_visible;
                 if !self.right_panel_visible {
+                    // Hidden altogether: nothing to come back to.
+                    self.overlay_before_sidebar = false;
+                    // The floating card belongs to the open sidebar.
+                    self.environment_overlay_floating = false;
                     // The Review dropdown anchors to the strip, which
                     // collapses with the panel — never strand it open.
                     self.review_menu_open = false;
+                    // The editor hides with the column.
+                    if self.editor_pane_focused {
+                        self.editor_pane_focused = false;
+                        self.editor_expanded = false;
+                        self.update_active_pane(ctx);
+                    }
                 }
                 ctx.notify();
             }
@@ -617,8 +800,12 @@ impl WorkspaceView {
                     let pending_document = self.pending_workspace_trust_document.take();
                     let pending_project_intent = self.pending_project_folder_intent.take();
                     self.workspace_trust.trust(&root);
-                    #[cfg(not(target_family="wasm"))]
-                    if self.review_setup.as_ref().is_some_and(|review| review.target.root == root) {
+                    #[cfg(not(target_family = "wasm"))]
+                    if self
+                        .review_setup
+                        .as_ref()
+                        .is_some_and(|review| review.target.root == root)
+                    {
                         self.start_review_setup(ctx);
                         return;
                     }
@@ -654,7 +841,16 @@ impl WorkspaceView {
                     lp_ctx.notify();
                 });
             }
+            // The header magnifier and its shortcut: the search window, from
+            // every screen, with or without the left panel.
+            WorkspaceAction::OpenSearch => self.toggle_search_palette(ctx),
+            WorkspaceAction::SearchPalette(action) => {
+                self.handle_search_palette_action(action, ctx)
+            }
             WorkspaceAction::FocusSidebarSearch => {
+                if self.full_window_screen() || !self.left_panel_visible {
+                    return;
+                }
                 ctx.update_view(&self.left_panel_view, |lp, lp_ctx| {
                     lp.sidebar_focus = SidebarFocus::Search;
                     lp.sidebar_menu_tab_id = None;
@@ -892,7 +1088,12 @@ impl WorkspaceView {
         if shared {
             return None;
         }
-        super::project_naming::worktree_main_checkout(root).map(|main| (main, root.clone()))
+        if let Some(main) = super::project_naming::worktree_main_checkout(root) {
+            return Some((main, root.clone()));
+        }
+        // A plain task folder has no worktree of its own to name, but
+        // closing its last tab still removes it (via its manifest).
+        super::task_folder::manifest_for(root).map(|_| (root.clone(), root.clone()))
     }
 
     /// Record `tab_id` as most-recently-used (front of [`Self::tab_mru`]).

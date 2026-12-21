@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::theme::{Theme, DEFAULT_THEME_ID};
 
@@ -82,6 +83,13 @@ pub struct UiSettings {
     pub github_cli_setup_completed: bool,
     #[serde(default)]
     pub gitlab_cli_setup_completed: bool,
+    /// The first-run guided tour has been shown (or skipped).
+    #[serde(default)]
+    pub app_tour_seen: bool,
+    /// The sidebar's Scripts section is folded.
+    #[serde(default)]
+    pub scripts_collapsed: bool,
+    #[serde(default = "default_theme_id")]
     pub theme_id: String,
     /// Follow the OS light/dark mode (Warp "Sync with OS" pattern).
     #[serde(default)]
@@ -92,6 +100,17 @@ pub struct UiSettings {
     /// Theme applied when the OS is in dark mode while syncing.
     #[serde(default = "default_sync_dark_id")]
     pub sync_dark_id: String,
+    /// Window material for light themes (Settings → Appearance).
+    #[serde(default)]
+    pub translucency_light: WindowMaterialSetting,
+    /// Window material for dark themes (Settings → Appearance).
+    #[serde(default)]
+    pub translucency_dark: WindowMaterialSetting,
+    /// The Dock icon shown while the app runs (Settings → Appearance).
+    /// Independent of the theme; older settings files without the key
+    /// load as the default icon.
+    #[serde(default)]
+    pub app_icon_style: crate::app_icon::AppIconStyle,
     /// User-defined launch commands keyed by PromptAgent::command_key().
     #[serde(default)]
     pub agent_commands: HashMap<String, String>,
@@ -103,12 +122,47 @@ pub struct UiSettings {
     pub custom_agents: Vec<crate::workspace::CustomAgentDefinition>,
 }
 
+/// A fresh install starts in Dragent's own dark theme, not the OS scheme.
+fn default_theme_id() -> String {
+    DEFAULT_THEME_ID.to_string()
+}
+
 fn default_sync_light_id() -> String {
-    "gruvbox_light".to_string()
+    "light".to_string()
+}
+
+/// How a window backs its surfaces: solid (fully opaque) or translucent
+/// glass at `opacity` percent, optionally limited to the sidebar/rail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowMaterialSetting {
+    #[serde(default = "default_material_opaque")]
+    pub opaque: bool,
+    #[serde(default = "default_material_opacity")]
+    pub opacity: u8,
+    #[serde(default)]
+    pub sidebar_only: bool,
+}
+
+fn default_material_opaque() -> bool {
+    true
+}
+
+fn default_material_opacity() -> u8 {
+    90
+}
+
+impl Default for WindowMaterialSetting {
+    fn default() -> Self {
+        Self {
+            opaque: true,
+            opacity: 90,
+            sidebar_only: false,
+        }
+    }
 }
 
 fn default_sync_dark_id() -> String {
-    DEFAULT_THEME_ID.to_string()
+    default_theme_id()
 }
 
 impl Default for UiSettings {
@@ -121,10 +175,15 @@ impl Default for UiSettings {
             onboarding_completed: false,
             github_cli_setup_completed: false,
             gitlab_cli_setup_completed: false,
-            theme_id: DEFAULT_THEME_ID.to_string(),
+            app_tour_seen: false,
+            scripts_collapsed: false,
+            theme_id: default_theme_id(),
             sync_os: false,
             sync_light_id: default_sync_light_id(),
             sync_dark_id: default_sync_dark_id(),
+            translucency_light: WindowMaterialSetting::default(),
+            translucency_dark: WindowMaterialSetting::default(),
+            app_icon_style: crate::app_icon::AppIconStyle::default(),
             agent_commands: HashMap::new(),
             agent_command_configs: HashMap::new(),
             custom_agents: Vec::new(),
@@ -134,7 +193,17 @@ impl Default for UiSettings {
 
 impl UiSettings {
     pub fn theme(&self) -> Theme {
-        Theme::from_id(&self.theme_id)
+        self.themed(Theme::from_id(&self.theme_id))
+    }
+
+    /// `theme` with this settings' window material for its variant applied.
+    pub fn themed(&self, theme: Theme) -> Theme {
+        let material = if theme.is_dark {
+            &self.translucency_dark
+        } else {
+            &self.translucency_light
+        };
+        theme.with_window_material(material.opaque, material.opacity, material.sidebar_only)
     }
 
     /// Theme id dictated by the OS mode when syncing, `None` when sync is off.
@@ -144,6 +213,10 @@ impl UiSettings {
         }
         Some(if os_dark {
             self.sync_dark_id.clone()
+        } else if self.sync_light_id == "gruvbox_light" {
+            // Older saved settings pointed OS-light sync at Gruvbox; the
+            // light sync theme is the plain `light` theme now.
+            "light".to_string()
         } else {
             self.sync_light_id.clone()
         })
@@ -184,7 +257,36 @@ impl UiSettings {
             std::fs::create_dir_all(parent)?;
         }
         let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, json)
+        std::fs::write(path, json)?;
+        Self::refresh_global(self);
+        Ok(())
+    }
+
+    // ── Global snapshot ───────────────────────────────────────────────────────
+    //
+    // Hot paths (agent launch) read this cached snapshot instead of the file:
+    // a launch must never stop the UI thread on disk. `save` refreshes it, so
+    // a change made in Settings is visible everywhere on the next read.
+
+    fn global_cell() -> &'static RwLock<Arc<UiSettings>> {
+        static GLOBAL: OnceLock<RwLock<Arc<UiSettings>>> = OnceLock::new();
+        GLOBAL.get_or_init(|| RwLock::new(Arc::new(UiSettings::load())))
+    }
+
+    /// Current settings snapshot (cheap: one RwLock read + Arc clone).
+    pub fn global() -> Arc<UiSettings> {
+        Self::global_cell()
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|p| p.into_inner().clone())
+    }
+
+    fn refresh_global(settings: &UiSettings) {
+        let snapshot = Arc::new(settings.clone());
+        match Self::global_cell().write() {
+            Ok(mut g) => *g = snapshot,
+            Err(mut p) => **p.get_mut() = snapshot,
+        }
     }
 }
 
@@ -209,7 +311,11 @@ fn force_show_onboarding() -> bool {
 pub fn reset_for_onboarding() -> bool {
     if let Some(path) = settings_path() {
         if path.exists() {
-            return std::fs::remove_file(path).is_ok();
+            let removed = std::fs::remove_file(path).is_ok();
+            if removed {
+                UiSettings::refresh_global(&UiSettings::load());
+            }
+            return removed;
         }
     }
     false
@@ -223,7 +329,68 @@ mod tests {
     fn default_onboarding_not_completed() {
         let s = UiSettings::default();
         assert!(!s.onboarding_completed);
+        // A fresh install is Dragent Dark, not the OS scheme (which could be
+        // light).
         assert_eq!(s.theme_id, DEFAULT_THEME_ID);
+        assert_eq!(s.theme_id, "dark");
+        assert!(!s.sync_os);
+        assert_eq!(s.sync_light_id, "light");
+        assert_eq!(s.sync_dark_id, "dark");
+        assert!(s.theme().is_dark);
+        assert_eq!(s.os_matched_id(true), None);
+    }
+
+    #[test]
+    fn legacy_settings_without_theme_fields_default_to_dragent_dark() {
+        // Older settings files may not carry the theme fields. Missing ones
+        // take the new defaults; everything else saved stays as it was.
+        let legacy = serde_json::json!({
+            "onboarding_completed": true,
+            "agent_commands": { "claude": "claude --x" }
+        });
+        let loaded: UiSettings = serde_json::from_value(legacy).unwrap();
+        assert!(loaded.onboarding_completed);
+        assert_eq!(loaded.theme_id, "dark");
+        assert!(!loaded.sync_os);
+        assert_eq!(loaded.sync_light_id, "light");
+        assert_eq!(loaded.sync_dark_id, "dark");
+        assert_eq!(loaded.agent_commands["claude"], "claude --x");
+    }
+
+    #[test]
+    fn app_icon_defaults_to_default_icon_without_the_key() {
+        // Settings saved before the icon choice existed must load with the
+        // default icon and keep everything else as it was.
+        let legacy = serde_json::json!({ "onboarding_completed": true });
+        let loaded: UiSettings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(
+            loaded.app_icon_style,
+            crate::app_icon::AppIconStyle::Default
+        );
+
+        assert_eq!(
+            UiSettings::default().app_icon_style,
+            crate::app_icon::AppIconStyle::Default
+        );
+    }
+
+    #[test]
+    fn app_icon_style_round_trips_through_json() {
+        for (style, wire) in [
+            (crate::app_icon::AppIconStyle::Default, "default"),
+            (crate::app_icon::AppIconStyle::Snow, "snow"),
+            (crate::app_icon::AppIconStyle::Classic, "classic"),
+        ] {
+            let mut settings = UiSettings::default();
+            settings.app_icon_style = style;
+            let json = serde_json::to_string(&settings).unwrap();
+            assert!(
+                json.contains(&format!(r#""app_icon_style":"{wire}""#)),
+                "got: {json}"
+            );
+            let restored: UiSettings = serde_json::from_str(&json).unwrap();
+            assert_eq!(restored.app_icon_style, style);
+        }
     }
 
     #[test]
@@ -257,14 +424,18 @@ mod tests {
         let loaded: UiSettings = serde_json::from_str(&json).unwrap();
         let saved = &loaded.agent_command_configs["claude"];
         assert_eq!(saved, &config);
-        let launch = saved.build_prompt_command("hello", "/bin/zsh", false).unwrap();
+        let launch = saved
+            .build_prompt_command("hello", "/bin/zsh", false)
+            .unwrap();
         assert!(launch.starts_with("capture --prompt --suffix <<'"));
         assert!(launch.contains("\nhello\n"));
         let mut argument = saved.clone();
         argument.prompt_stdin = false;
         argument.prompt_command.clear();
         assert_eq!(
-            argument.build_prompt_command("hello", "/bin/zsh", false).unwrap(),
+            argument
+                .build_prompt_command("hello", "/bin/zsh", false)
+                .unwrap(),
             "capture --plain 'hello' --suffix"
         );
     }

@@ -4,7 +4,9 @@ use async_channel::Sender;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use crate::terminal::render::block_grid_painter::paint_grid_line;
+use crate::terminal::render::block_grid_painter::{
+    paint_grid_line, paint_grid_line_with_cursor_shape,
+};
 use crate::terminal::render::block_list_element::BlockListElement;
 use crate::terminal::render::block_list_geom::body_wrap_cols;
 use crate::terminal::render::block_list_geom::count_wrapped_rows;
@@ -259,6 +261,10 @@ impl Element for BlockListElement {
         // glaring visual overlap, and looks permanent if nothing happens to
         // trigger another repaint right after.
         if !changed_heights.is_empty() || !changed_agent_heights.is_empty() {
+            // Measured heights are CONTENT heights; visible entries carry
+            // TOTAL heights (content + bottom padding inside the block),
+            // so the padding goes back on before patching this frame.
+            let bottom_padding_px = self.height_index.bottom_padding_px();
             let mut delta = 0.0f32;
             for entry in self.visible_entries.iter_mut() {
                 entry.y_offset_in_viewport += delta;
@@ -274,27 +280,27 @@ impl Element for BlockListElement {
                     _ => None,
                 };
                 if let Some(h) = new_h {
-                    delta += h - entry.height_px;
-                    entry.height_px = h;
+                    let total_h = h + bottom_padding_px;
+                    delta += total_h - entry.height_px;
+                    entry.height_px = total_h;
                 }
             }
         }
 
         if !changed_heights.is_empty() || !changed_agent_heights.is_empty() {
-            let _ = self.heights_tx.try_send(());
+            let _ = self.heights_tx.try_send(
+                crate::terminal::render::block_list_element::MeasuredHeightChanges {
+                    blocks: changed_heights.clone(),
+                    agents: changed_agent_heights.clone(),
+                },
+            );
         }
     }
 
     fn paint(&mut self, origin: Vector2F, ctx: &mut PaintContext, app: &AppContext) {
         let mut glyph_cache = self.glyph_cache.lock().unwrap();
         self.origin = Some(Point::from_vec2f(origin, ctx.scene.z_index()));
-        let total_h = self.height_index.total_height_px();
-        let viewport_h = self.viewport_height;
-        let align_offset = if total_h < viewport_h {
-            viewport_h - total_h
-        } else {
-            0.0
-        };
+        let align_offset = self.align_offset_px();
         let mut y = align_offset;
 
         let selection_data = if let Some(sel) = ctx.current_selection {
@@ -353,6 +359,9 @@ impl Element for BlockListElement {
                     }
                 }
                 VisibleEntryKind::Block { block_id } => {
+                    // Error tint covers the TOTAL entry height (content +
+                    // inner bottom padding), so tinted blocks run edge to
+                    // edge into the next block with no pane strip between.
                     if self
                         .block_status
                         .get(block_id)
@@ -450,14 +459,48 @@ impl Element for BlockListElement {
                                 let offsets = &self.row_offsets[block_id];
                                 let first_row =
                                     ((win_top - line_y).max(0.0) / cell_h).floor() as usize;
+                                // Finished blocks paint from their compressed
+                                // store: only the visible slice materialises.
+                                // (Exact when the paint list is the whole store;
+                                // tail-truncated paint lists keep the old path.)
+                                let finished_store = self
+                                    .finished_blocks
+                                    .get(block_id)
+                                    .cloned()
+                                    .filter(|store| store.line_count() == text_lines.len());
+                                let total_lines = finished_store
+                                    .as_ref()
+                                    .map_or(text_lines.len(), |s| s.line_count());
                                 let first_line = offsets
                                     .partition_point(|row| *row <= first_row)
                                     .saturating_sub(1)
-                                    .min(text_lines.len());
+                                    .min(total_lines);
+                                let body_top_y = line_y;
+                                // Last painted line: first whose top is below
+                                // the window bottom (loop-break equivalent).
+                                let end_line = offsets
+                                    .partition_point(|row| {
+                                        body_top_y + *row as f32 * cell_h <= win_bot
+                                    })
+                                    .min(total_lines)
+                                    .max(first_line);
+                                let base_line = first_line;
+                                let display_lines: std::borrow::Cow<'_, [ColoredLine]> =
+                                    if let Some(store) = &finished_store {
+                                        std::borrow::Cow::Owned(store.colored_range(
+                                            first_line,
+                                            end_line,
+                                            &self.theme,
+                                            &mut self.paint_palette,
+                                        ))
+                                    } else {
+                                        std::borrow::Cow::Borrowed(
+                                            &text_lines[first_line.min(text_lines.len())..],
+                                        )
+                                    };
                                 line_y += offsets[first_line] as f32 * cell_h;
-                                for (line_idx, line) in
-                                    text_lines.iter().enumerate().skip(first_line)
-                                {
+                                for (rel_idx, line) in display_lines.iter().enumerate() {
+                                    let line_idx = base_line + rel_idx;
                                     if line_y > win_bot {
                                         break;
                                     }
@@ -583,7 +626,7 @@ impl Element for BlockListElement {
                                             })
                                             .collect();
 
-                                        paint_grid_line(
+                                        paint_grid_line_with_cursor_shape(
                                             ctx,
                                             app,
                                             &*chunk_line,
@@ -598,6 +641,7 @@ impl Element for BlockListElement {
                                             chunk_selected,
                                             &chunk_matches,
                                             &mut *glyph_cache,
+                                            self.primary_cursor_shape,
                                         );
                                         line_y += self.cell_metrics.height;
                                     }
@@ -628,6 +672,19 @@ impl Element for BlockListElement {
                             app,
                         );
                     }
+
+                    // Hairline at the bottom edge, inside the block (last
+                    // row of its inner bottom padding), when enabled.
+                    let vw = self.viewport_size.map(|s| s.x()).unwrap_or(0.0);
+                    crate::terminal::render::block_divider::paint_block_divider(
+                        ctx,
+                        origin,
+                        y,
+                        entry.height_px,
+                        vw,
+                        &self.theme,
+                        self.block_divider_enabled,
+                    );
                 }
                 VisibleEntryKind::AgentBlock { agent_block_id } => {
                     if let Some(el) = self.agent_block_elements.get_mut(agent_block_id) {
@@ -661,7 +718,7 @@ impl Element for BlockListElement {
                                         origin + vec2f(start_x, line_y),
                                         vec2f(end_x - start_x, self.cell_metrics.height),
                                     );
-                                    let selection_bg = ColorU::new(25, 90, 120, 180);
+                                    let selection_bg = self.theme.selection_fill();
                                     ctx.scene
                                         .draw_rect_without_hit_recording(rect)
                                         .with_background(selection_bg);
@@ -669,8 +726,21 @@ impl Element for BlockListElement {
                             }
                         }
                     }
+
+                    // Agent blocks carry the same inner bottom padding and
+                    // divider as shell blocks (entry height is total).
+                    let vw = self.viewport_size.map(|s| s.x()).unwrap_or(0.0);
+                    crate::terminal::render::block_divider::paint_block_divider(
+                        ctx,
+                        origin,
+                        y,
+                        entry.height_px,
+                        vw,
+                        &self.theme,
+                        self.block_divider_enabled,
+                    );
                 }
-                VisibleEntryKind::ViewportClearGap | VisibleEntryKind::BlockSpacing => {}
+                VisibleEntryKind::ViewportClearGap => {}
                 VisibleEntryKind::LivePrompt => {
                     if let Some(prompt) = &self.live_prompt {
                         let mut line_y = y + 8.0;
@@ -701,7 +771,7 @@ impl Element for BlockListElement {
                             let (hovered_range, selected_range) =
                                 self.get_url_ranges_for_line(usize::MAX - 1, line_idx, &colored);
 
-                            paint_grid_line(
+                            paint_grid_line_with_cursor_shape(
                                 ctx,
                                 app,
                                 &colored,
@@ -716,6 +786,7 @@ impl Element for BlockListElement {
                                 selected_range,
                                 &[],
                                 &mut *glyph_cache,
+                                prompt.cursor_shape,
                             );
                             line_y += self.cell_metrics.height;
                         }

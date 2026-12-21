@@ -105,7 +105,7 @@ export default function SessionControl({ session, scheme, state }: SessionContro
       <div className="space-y-3">
         <button
           onClick={triggerDeepLink}
-          className="w-full py-3.5 bg-brand-cyan hover:bg-brand-cyan/90 active:bg-brand-cyan/85 text-white font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 text-sm shadow-lg shadow-brand-cyan/20"
+          className="w-full py-3.5 bg-brand-accent hover:bg-brand-accent/90 active:bg-brand-accent/85 text-white font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 text-sm shadow-lg shadow-brand-accent/20"
         >
           <span>Launch Desktop App</span>
           <ExternalLink className="w-4 h-4" />

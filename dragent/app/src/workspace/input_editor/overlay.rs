@@ -58,7 +58,7 @@ use warpui::{
     SizeConstraint, TypedActionView, View, ViewContext, ViewHandle,
 };
 use warpui_core::clipboard::ClipboardContent;
-use warpui_core::elements::{Hoverable, MouseStateHandle, SELECTED_HIGHLIGHT_COLOR};
+use warpui_core::elements::{Hoverable, MouseStateHandle, PaintGate, SELECTED_HIGHLIGHT_COLOR};
 use warpui_core::event::DispatchedEvent;
 use warpui_core::event::KeyState;
 use warpui_core::event::ModifiersState;
@@ -313,8 +313,7 @@ impl InputEditor {
             }
         }
 
-        if self.remote_caret.is_some() || (self.focus_handle.is_focused(app) && self.cursor_visible)
-        {
+        if self.remote_caret.is_some() || self.focus_handle.is_focused(app) {
             if let Some(cursor_col) = line_cursor_col {
                 let cursor_x = self.caret_x_on_line(line_text, cursor_col, app, syntax_highlighted);
                 // Centred on the line, as the line's text (and an empty
@@ -342,9 +341,9 @@ impl InputEditor {
                         ChildAnchor::BottomLeft
                     },
                 );
-                let cursor = self
-                    .remote_caret_element()
-                    .unwrap_or_else(|| self.cursor_element());
+                let cursor = self.remote_caret_element().unwrap_or_else(|| {
+                    PaintGate::new(self.cursor_element(), self.cursor_visible.clone()).finish()
+                });
                 stack = stack.with_positioned_child(cursor, cursor_offset);
             }
         }
@@ -423,7 +422,7 @@ impl InputEditor {
                     .with_spacing(8.0)
                     .with_child(render_icon(icon, self.theme.sub_text(), 13.0))
                     .with_child(Box::new(
-                        Text::new(label, self.ui_font, crate::theme::text_size(12.0))
+                        Text::new(label, self.ui_font, crate::theme::type_scale::body())
                             .with_color(self.theme.main_text()),
                     ))
                     .finish(),
@@ -681,9 +680,13 @@ impl InputEditor {
     ) -> Box<dyn Element> {
         EventHandler::new(
             Container::new(
-                Text::new(label.into(), self.ui_font, crate::theme::text_size(11.5))
-                    .with_color(self.theme.accent)
-                    .finish(),
+                Text::new(
+                    label.into(),
+                    self.ui_font,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(self.theme.accent)
+                .finish(),
             )
             .with_padding_left(8.0)
             .with_padding_right(8.0)
@@ -734,7 +737,7 @@ impl InputEditor {
                 Text::new(
                     resolved.diagnostic.message.clone(),
                     self.ui_font,
-                    crate::theme::text_size(12.5),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(self.theme.main_text())
                 .soft_wrap(true)
@@ -742,7 +745,7 @@ impl InputEditor {
             )
             .with_child(
                 Container::new(
-                    Text::new(label, self.ui_font, crate::theme::text_size(11.0))
+                    Text::new(label, self.ui_font, crate::theme::type_scale::small())
                         .with_color(self.theme.disabled_text())
                         .finish(),
                 )
@@ -851,7 +854,7 @@ impl InputEditor {
             .with_main_axis_size(MainAxisSize::Max)
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(
-                Text::new("×", self.ui_font, crate::theme::text_size(17.0))
+                Text::new("×", self.ui_font, crate::theme::type_scale::title())
                     .with_color(self.diagnostic_color(resolved.diagnostic.severity))
                     .finish(),
             )
@@ -864,7 +867,7 @@ impl InputEditor {
                             self.source_diagnostics.len()
                         ),
                         self.ui_font,
-                        crate::theme::text_size(11.5),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(self.theme.main_text())
                     .finish(),
@@ -904,7 +907,7 @@ impl InputEditor {
             )
             .with_child(
                 Container::new(
-                    Text::new(message, self.ui_font, crate::theme::text_size(12.0))
+                    Text::new(message, self.ui_font, crate::theme::type_scale::body())
                         .with_color(self.theme.main_text())
                         .soft_wrap(true)
                         .finish(),
@@ -1032,7 +1035,11 @@ impl InputEditor {
         } else if self.mention_sources
             && self.slash_menu
             && c == '/'
-            && (edit_at == 0 || self.char_vec().get(edit_at - 1).is_some_and(|p| p.is_whitespace()))
+            && (edit_at == 0
+                || self
+                    .char_vec()
+                    .get(edit_at - 1)
+                    .is_some_and(|p| p.is_whitespace()))
         {
             // At the start of the message, or after a space mid-sentence
             // (where the view offers only the person's own commands and

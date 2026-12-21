@@ -508,6 +508,18 @@ impl<'a, T: View> ViewContext<'a, T> {
             });
     }
 
+    /// Asks for a new frame of this view's window without re-rendering any
+    /// view. For visuals that elements read while painting (a caret blink, a
+    /// clock): the frame keeps every view's element tree and layout and only
+    /// paints again.
+    pub fn request_redraw(&mut self) {
+        self.app
+            .window_invalidations
+            .entry(self.window_id)
+            .or_default()
+            .redraw_requested = true;
+    }
+
     /// Requests permissions to send desktop notifications. The `on_completion callback` can be invoked to
     /// propagate the outcome of the request (accepted/denied/other) back to the app.
     ///
@@ -984,6 +996,18 @@ impl<V: View> UpdateView for ViewContext<'_, V> {
         F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
     {
         self.app.update_view(handle, update)
+    }
+
+    fn try_update_view<T, F, S>(
+        &mut self,
+        handle: &ViewHandle<T>,
+        update: F,
+    ) -> Result<S, crate::ViewUpdateError>
+    where
+        T: View,
+        F: FnOnce(&mut T, &mut ViewContext<T>) -> S,
+    {
+        self.app.try_update_view(handle, update)
     }
 }
 

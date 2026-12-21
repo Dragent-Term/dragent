@@ -447,11 +447,11 @@ impl AppContext {
         self.window_invalidations.remove(&window_id);
         autotracking::close_window(window_id);
 
-        let mut subscriptions = HashMap::new();
-        let mut observations = HashMap::new();
+        let mut subscriptions = crate::EntityIdMap::default();
+        let mut observations = crate::EntityIdMap::default();
         // Back up view_to_window mappings so they can be restored if the window is reopened
         // via reopen_closed_window(). This preserves the view-to-window associations.
-        let mut view_to_window_backup = HashMap::new();
+        let mut view_to_window_backup = crate::EntityIdMap::default();
         for view_id in view_ids.into_iter().flatten() {
             if let Some(subs) = self.subscriptions.remove(&view_id) {
                 subscriptions.insert(view_id, subs);

@@ -29,6 +29,7 @@ use crate::settings::pages::integrations::{dialog, page, Model};
 use crate::settings::SettingsSection;
 use crate::theme::Theme;
 use crate::workspace::{InputEditor, InputMode, LinkKind, PromptAgent, PromptLink, PromptMenu};
+use crate::workspace::{RailPreviewMenu, WindowPreviewScreen};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Scene {
@@ -42,9 +43,70 @@ enum Scene {
     CoordinationSidebar {
         dark: bool,
     },
+    EnvironmentPanel {
+        dark: bool,
+    },
+    /// The main window's tones in one named theme: rail, sidebar panel,
+    /// a terminal pane with blocks, a card and an open menu.
+    ThemeTones(&'static str),
+    /// The rail's app update control in one state, with its tooltip, the
+    /// Help menu's update row or a manual check's notice.
+    AppUpdate {
+        dark: bool,
+        view: UpdatePreview,
+    },
+    /// The app rail beside the sidebar panel.
+    AppRail {
+        dark: bool,
+        menu: RailPreviewMenu,
+    },
+    /// The whole window in a named theme, with real panes on the content
+    /// surface: Home (terminal + editor + right sidebar), a browser pane,
+    /// Settings or Automations.
+    ThemedWindow {
+        theme: &'static str,
+        screen: demo::ThemedScreen,
+    },
+    /// The whole window: Home with the left panel, or a full-window screen.
+    WindowScreens {
+        dark: bool,
+        screen: WindowPreviewScreen,
+    },
+    /// A start screen on its slow glow, in the whole window: Start with a
+    /// project, or the New Workspace prompt.
+    AmbientScreen {
+        theme: &'static str,
+        prompt: bool,
+    },
+    /// The search window over Home: nothing typed (recent items), a
+    /// query with results, or one with none.
+    SearchPalette {
+        dark: bool,
+        query: &'static str,
+    },
+    /// The editor's file tab strip: open, unsaved and idle tabs.
+    EditorTabs {
+        dark: bool,
+    },
+    /// A rail usage ring's hover card: Codex (one ring) or Claude (two
+    /// rings, Details open).
+    RailUsageCard {
+        dark: bool,
+        claude: bool,
+    },
     /// The chat's effort slider at several levels.
     EffortSlider {
         dark: bool,
+    },
+    /// The provider-account sign-in dialog in one state.
+    ProviderSignIn {
+        dark: bool,
+        state: SignInPreview,
+    },
+    /// A provider account's usage card: limits, or a sign-in note.
+    AccountUsage {
+        dark: bool,
+        ok: bool,
     },
     /// The current sidebar, for the marketing site's Codex clip.
     MarketingSidebar,
@@ -52,10 +114,16 @@ enum Scene {
     HoverCard {
         dark: bool,
     },
+    /// Project/workspace menus and the Pinned section (0, 1, 2).
+    ProjectMenus {
+        dark: bool,
+        kind: u8,
+    },
     /// The header usage popover on one agent's tab (0 Claude, 1 Codex, 2 OpenCode).
     UsagePopover(usize),
     AgentTranscript {
         narrow: bool,
+        dark: bool,
     },
     PullRequests(usize),
     CommandTerminal {
@@ -112,6 +180,11 @@ enum Scene {
     TeamsStoppedEarly,
     TeamsEmpty,
     TeamMenu,
+    /// The creation prompt's agent picker: agents strip, models, and the
+    /// account / effort / mode pane, with three accounts to choose from.
+    AgentPicker {
+        dark: bool,
+    },
     LeadModelMenu,
     TaskModelMenu,
     /// The dev-only performance overlay card over a plain backdrop.
@@ -140,7 +213,594 @@ const SCENES: &[(&str, Scene)] = &[
         Scene::WorkspaceActivity { dark: false },
     ),
     ("marketing_sidebar", Scene::MarketingSidebar),
+    (
+        "theme_tones_gruvbox_dark",
+        Scene::ThemeTones("gruvbox_dark"),
+    ),
+    ("theme_tones_github_dark", Scene::ThemeTones("github_dark")),
+    ("theme_tones_ayu_dark", Scene::ThemeTones("ayu_dark")),
+    (
+        "theme_tones_gruvbox_light",
+        Scene::ThemeTones("gruvbox_light"),
+    ),
+    ("theme_tones_light", Scene::ThemeTones("light")),
+    (
+        "app_update_downloading_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::Downloading(Some(42)),
+        },
+    ),
+    (
+        "app_update_downloading_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::Downloading(Some(42)),
+        },
+    ),
+    (
+        "app_update_downloading_waiting_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::Downloading(None),
+        },
+    ),
+    (
+        "app_update_downloading_waiting_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::Downloading(None),
+        },
+    ),
+    (
+        "app_update_ready_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::Ready,
+        },
+    ),
+    (
+        "app_update_ready_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::Ready,
+        },
+    ),
+    (
+        "app_update_ready_help_menu_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::ReadyHelpMenu,
+        },
+    ),
+    (
+        "app_update_ready_help_menu_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::ReadyHelpMenu,
+        },
+    ),
+    (
+        "app_update_installing_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::Installing,
+        },
+    ),
+    (
+        "app_update_installing_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::Installing,
+        },
+    ),
+    (
+        "app_update_error_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::Error,
+        },
+    ),
+    (
+        "app_update_error_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::Error,
+        },
+    ),
+    (
+        "app_update_updated_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::Updated,
+        },
+    ),
+    (
+        "app_update_updated_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::Updated,
+        },
+    ),
+    (
+        "app_update_up_to_date_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::UpToDate,
+        },
+    ),
+    (
+        "app_update_up_to_date_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::UpToDate,
+        },
+    ),
+    (
+        "app_update_check_failed_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::CheckFailed,
+        },
+    ),
+    (
+        "app_update_check_failed_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::CheckFailed,
+        },
+    ),
+    (
+        "app_update_offline_dark",
+        Scene::AppUpdate {
+            dark: true,
+            view: UpdatePreview::Offline,
+        },
+    ),
+    (
+        "app_update_offline_light",
+        Scene::AppUpdate {
+            dark: false,
+            view: UpdatePreview::Offline,
+        },
+    ),
+    (
+        "app_rail_dark",
+        Scene::AppRail {
+            dark: true,
+            menu: RailPreviewMenu::None,
+        },
+    ),
+    (
+        "app_rail_light",
+        Scene::AppRail {
+            dark: false,
+            menu: RailPreviewMenu::None,
+        },
+    ),
+    (
+        "app_rail_account_menu_dark",
+        Scene::AppRail {
+            dark: true,
+            menu: RailPreviewMenu::Account,
+        },
+    ),
+    (
+        "app_rail_account_menu_light",
+        Scene::AppRail {
+            dark: false,
+            menu: RailPreviewMenu::Account,
+        },
+    ),
+    (
+        "app_rail_signed_out_menu_dark",
+        Scene::AppRail {
+            dark: true,
+            menu: RailPreviewMenu::AccountSignedOut,
+        },
+    ),
+    (
+        "app_rail_signed_out_menu_light",
+        Scene::AppRail {
+            dark: false,
+            menu: RailPreviewMenu::AccountSignedOut,
+        },
+    ),
+    (
+        "app_rail_help_menu_dark",
+        Scene::AppRail {
+            dark: true,
+            menu: RailPreviewMenu::Help,
+        },
+    ),
+    (
+        "app_rail_help_menu_light",
+        Scene::AppRail {
+            dark: false,
+            menu: RailPreviewMenu::Help,
+        },
+    ),
+    (
+        "dark_panes_gruvbox_dark_home",
+        Scene::ThemedWindow {
+            theme: "gruvbox_dark",
+            screen: demo::ThemedScreen::Home,
+        },
+    ),
+    (
+        "dark_panes_gruvbox_dark_browser",
+        Scene::ThemedWindow {
+            theme: "gruvbox_dark",
+            screen: demo::ThemedScreen::Browser,
+        },
+    ),
+    (
+        "dark_panes_gruvbox_dark_settings",
+        Scene::ThemedWindow {
+            theme: "gruvbox_dark",
+            screen: demo::ThemedScreen::Settings,
+        },
+    ),
+    (
+        "dark_panes_gruvbox_dark_automations",
+        Scene::ThemedWindow {
+            theme: "gruvbox_dark",
+            screen: demo::ThemedScreen::Automations,
+        },
+    ),
+    (
+        "dark_panes_github_dark_home",
+        Scene::ThemedWindow {
+            theme: "github_dark",
+            screen: demo::ThemedScreen::Home,
+        },
+    ),
+    (
+        "dark_panes_github_dark_browser",
+        Scene::ThemedWindow {
+            theme: "github_dark",
+            screen: demo::ThemedScreen::Browser,
+        },
+    ),
+    (
+        "dark_panes_github_dark_settings",
+        Scene::ThemedWindow {
+            theme: "github_dark",
+            screen: demo::ThemedScreen::Settings,
+        },
+    ),
+    (
+        "dark_panes_github_dark_automations",
+        Scene::ThemedWindow {
+            theme: "github_dark",
+            screen: demo::ThemedScreen::Automations,
+        },
+    ),
+    (
+        "dark_panes_gruvbox_light_home",
+        Scene::ThemedWindow {
+            theme: "gruvbox_light",
+            screen: demo::ThemedScreen::Home,
+        },
+    ),
+    (
+        "dark_panes_gruvbox_light_browser",
+        Scene::ThemedWindow {
+            theme: "gruvbox_light",
+            screen: demo::ThemedScreen::Browser,
+        },
+    ),
+    (
+        "dark_panes_gruvbox_light_settings",
+        Scene::ThemedWindow {
+            theme: "gruvbox_light",
+            screen: demo::ThemedScreen::Settings,
+        },
+    ),
+    (
+        "dark_panes_gruvbox_light_automations",
+        Scene::ThemedWindow {
+            theme: "gruvbox_light",
+            screen: demo::ThemedScreen::Automations,
+        },
+    ),
+    (
+        "search_empty_dark",
+        Scene::SearchPalette {
+            dark: true,
+            query: "",
+        },
+    ),
+    (
+        "search_empty_light",
+        Scene::SearchPalette {
+            dark: false,
+            query: "",
+        },
+    ),
+    (
+        "search_results_dark",
+        Scene::SearchPalette {
+            dark: true,
+            query: "login",
+        },
+    ),
+    (
+        "search_results_light",
+        Scene::SearchPalette {
+            dark: false,
+            query: "login",
+        },
+    ),
+    (
+        "search_none_dark",
+        Scene::SearchPalette {
+            dark: true,
+            query: "zqxv",
+        },
+    ),
+    (
+        "search_none_light",
+        Scene::SearchPalette {
+            dark: false,
+            query: "zqxv",
+        },
+    ),
+    (
+        "ambient_start_dark",
+        Scene::AmbientScreen {
+            theme: "dark",
+            prompt: false,
+        },
+    ),
+    (
+        "ambient_start_light",
+        Scene::AmbientScreen {
+            theme: "light",
+            prompt: false,
+        },
+    ),
+    (
+        "ambient_prompt_dark",
+        Scene::AmbientScreen {
+            theme: "dark",
+            prompt: true,
+        },
+    ),
+    (
+        "ambient_prompt_light",
+        Scene::AmbientScreen {
+            theme: "light",
+            prompt: true,
+        },
+    ),
+    (
+        "ambient_start_gruvbox",
+        Scene::AmbientScreen {
+            theme: "gruvbox_dark",
+            prompt: false,
+        },
+    ),
+    (
+        "ambient_prompt_gruvbox_light",
+        Scene::AmbientScreen {
+            theme: "gruvbox_light",
+            prompt: true,
+        },
+    ),
+    (
+        "window_home_dark",
+        Scene::WindowScreens {
+            dark: true,
+            screen: WindowPreviewScreen::Home,
+        },
+    ),
+    (
+        "window_home_light",
+        Scene::WindowScreens {
+            dark: false,
+            screen: WindowPreviewScreen::Home,
+        },
+    ),
+    (
+        "window_automations_dark",
+        Scene::WindowScreens {
+            dark: true,
+            screen: WindowPreviewScreen::Automations,
+        },
+    ),
+    (
+        "window_automations_light",
+        Scene::WindowScreens {
+            dark: false,
+            screen: WindowPreviewScreen::Automations,
+        },
+    ),
+    (
+        "window_settings_dark",
+        Scene::WindowScreens {
+            dark: true,
+            screen: WindowPreviewScreen::Settings,
+        },
+    ),
+    (
+        "window_settings_light",
+        Scene::WindowScreens {
+            dark: false,
+            screen: WindowPreviewScreen::Settings,
+        },
+    ),
+    ("editor_tabs_dark", Scene::EditorTabs { dark: true }),
+    ("editor_tabs_light", Scene::EditorTabs { dark: false }),
+    (
+        "rail_usage_card_one_dark",
+        Scene::RailUsageCard {
+            dark: true,
+            claude: false,
+        },
+    ),
+    (
+        "rail_usage_card_one_light",
+        Scene::RailUsageCard {
+            dark: false,
+            claude: false,
+        },
+    ),
+    (
+        "rail_usage_card_two_dark",
+        Scene::RailUsageCard {
+            dark: true,
+            claude: true,
+        },
+    ),
+    (
+        "rail_usage_card_two_light",
+        Scene::RailUsageCard {
+            dark: false,
+            claude: true,
+        },
+    ),
     ("language_servers", Scene::LanguageServers),
+    (
+        "provider_sign_in_waiting_dark",
+        Scene::ProviderSignIn {
+            dark: true,
+            state: SignInPreview::Waiting,
+        },
+    ),
+    (
+        "provider_sign_in_waiting_light",
+        Scene::ProviderSignIn {
+            dark: false,
+            state: SignInPreview::Waiting,
+        },
+    ),
+    (
+        "provider_sign_in_connected_dark",
+        Scene::ProviderSignIn {
+            dark: true,
+            state: SignInPreview::Connected,
+        },
+    ),
+    (
+        "provider_sign_in_connected_light",
+        Scene::ProviderSignIn {
+            dark: false,
+            state: SignInPreview::Connected,
+        },
+    ),
+    (
+        "provider_sign_in_stalled_dark",
+        Scene::ProviderSignIn {
+            dark: true,
+            state: SignInPreview::Stalled,
+        },
+    ),
+    (
+        "provider_sign_in_stalled_light",
+        Scene::ProviderSignIn {
+            dark: false,
+            state: SignInPreview::Stalled,
+        },
+    ),
+    (
+        "provider_sign_in_ended_dark",
+        Scene::ProviderSignIn {
+            dark: true,
+            state: SignInPreview::Ended,
+        },
+    ),
+    (
+        "provider_sign_in_ended_light",
+        Scene::ProviderSignIn {
+            dark: false,
+            state: SignInPreview::Ended,
+        },
+    ),
+    (
+        "provider_sign_in_failed_dark",
+        Scene::ProviderSignIn {
+            dark: true,
+            state: SignInPreview::Failed,
+        },
+    ),
+    (
+        "provider_sign_in_failed_light",
+        Scene::ProviderSignIn {
+            dark: false,
+            state: SignInPreview::Failed,
+        },
+    ),
+    (
+        "provider_sign_in_unverified_dark",
+        Scene::ProviderSignIn {
+            dark: true,
+            state: SignInPreview::Unverified,
+        },
+    ),
+    (
+        "provider_sign_in_unverified_light",
+        Scene::ProviderSignIn {
+            dark: false,
+            state: SignInPreview::Unverified,
+        },
+    ),
+    (
+        "provider_sign_in_paste_code_dark",
+        Scene::ProviderSignIn {
+            dark: true,
+            state: SignInPreview::PasteCode,
+        },
+    ),
+    (
+        "provider_sign_in_paste_code_light",
+        Scene::ProviderSignIn {
+            dark: false,
+            state: SignInPreview::PasteCode,
+        },
+    ),
+    (
+        "provider_sign_in_interactive_dark",
+        Scene::ProviderSignIn {
+            dark: true,
+            state: SignInPreview::Interactive,
+        },
+    ),
+    (
+        "provider_sign_in_interactive_light",
+        Scene::ProviderSignIn {
+            dark: false,
+            state: SignInPreview::Interactive,
+        },
+    ),
+    (
+        "provider_usage_card_ok_dark",
+        Scene::AccountUsage {
+            dark: true,
+            ok: true,
+        },
+    ),
+    (
+        "provider_usage_card_ok_light",
+        Scene::AccountUsage {
+            dark: false,
+            ok: true,
+        },
+    ),
+    (
+        "provider_usage_card_needs_sign_in_dark",
+        Scene::AccountUsage {
+            dark: true,
+            ok: false,
+        },
+    ),
+    (
+        "provider_usage_card_needs_sign_in_light",
+        Scene::AccountUsage {
+            dark: false,
+            ok: false,
+        },
+    ),
     ("effort_slider_dark", Scene::EffortSlider { dark: true }),
     ("effort_slider_light", Scene::EffortSlider { dark: false }),
     (
@@ -151,11 +811,61 @@ const SCENES: &[(&str, Scene)] = &[
         "coordination_sidebar_light",
         Scene::CoordinationSidebar { dark: false },
     ),
+    (
+        "environment_panel_dark",
+        Scene::EnvironmentPanel { dark: true },
+    ),
+    (
+        "environment_panel_light",
+        Scene::EnvironmentPanel { dark: false },
+    ),
     ("usage_popover_claude", Scene::UsagePopover(0)),
     ("usage_popover_codex", Scene::UsagePopover(1)),
     ("usage_popover_opencode", Scene::UsagePopover(2)),
     ("hover_card_dark", Scene::HoverCard { dark: true }),
     ("hover_card_light", Scene::HoverCard { dark: false }),
+    (
+        "project_menu_dark",
+        Scene::ProjectMenus {
+            dark: true,
+            kind: 0,
+        },
+    ),
+    (
+        "project_menu_light",
+        Scene::ProjectMenus {
+            dark: false,
+            kind: 0,
+        },
+    ),
+    (
+        "workspace_menu_dark",
+        Scene::ProjectMenus {
+            dark: true,
+            kind: 1,
+        },
+    ),
+    (
+        "workspace_menu_light",
+        Scene::ProjectMenus {
+            dark: false,
+            kind: 1,
+        },
+    ),
+    (
+        "pinned_section_dark",
+        Scene::ProjectMenus {
+            dark: true,
+            kind: 2,
+        },
+    ),
+    (
+        "pinned_section_light",
+        Scene::ProjectMenus {
+            dark: false,
+            kind: 2,
+        },
+    ),
     ("pr_overview", Scene::PullRequests(0)),
     ("pr_files", Scene::PullRequests(1)),
     ("pr_checks", Scene::PullRequests(2)),
@@ -346,6 +1056,8 @@ const SCENES: &[(&str, Scene)] = &[
     ("teams_stopped_early", Scene::TeamsStoppedEarly),
     ("teams_empty", Scene::TeamsEmpty),
     ("prompt_team_menu", Scene::TeamMenu),
+    ("agent_picker_dark", Scene::AgentPicker { dark: true }),
+    ("agent_picker_light", Scene::AgentPicker { dark: false }),
     ("coordination_lead_model", Scene::LeadModelMenu),
     ("coordination_task_model", Scene::TaskModelMenu),
     (
@@ -381,8 +1093,16 @@ const SCENES: &[(&str, Scene)] = &[
     ),
     ("demo_ssh_machines", Scene::Demo(demo::DemoScene::Machines)),
     (
+        "demo_ssh_machines_light",
+        Scene::Demo(demo::DemoScene::MachinesLight),
+    ),
+    (
         "demo_ssh_system",
         Scene::Demo(demo::DemoScene::MachineSystem),
+    ),
+    (
+        "demo_ssh_system_light",
+        Scene::Demo(demo::DemoScene::MachineSystemLight),
     ),
     (
         "demo_ssh_agents",
@@ -421,14 +1141,54 @@ const SCENES: &[(&str, Scene)] = &[
     ),
     ("demo_appearance", Scene::Demo(demo::DemoScene::Appearance)),
     ("demo_privacy", Scene::Demo(demo::DemoScene::Privacy)),
-    ("agent_transcript", Scene::AgentTranscript { narrow: false }),
+    (
+        "agent_transcript",
+        Scene::AgentTranscript {
+            narrow: false,
+            dark: true,
+        },
+    ),
     (
         "agent_transcript_narrow",
-        Scene::AgentTranscript { narrow: true },
+        Scene::AgentTranscript {
+            narrow: true,
+            dark: true,
+        },
+    ),
+    (
+        "agent_transcript_light",
+        Scene::AgentTranscript {
+            narrow: false,
+            dark: false,
+        },
     ),
     ("settings_account", settings(SettingsSection::Account)),
     ("settings_general", settings(SettingsSection::General)),
     ("settings_appearance", settings(SettingsSection::Appearance)),
+    (
+        "settings_appearance_light",
+        settings_after(SettingsSection::Appearance, "appearance_light"),
+    ),
+    (
+        "settings_appearance_editor",
+        settings_after(SettingsSection::Appearance, "theme_editor"),
+    ),
+    (
+        "settings_appearance_editor_advanced",
+        settings_after(SettingsSection::Appearance, "theme_editor_advanced_light"),
+    ),
+    (
+        "settings_appearance_typography",
+        settings_after(SettingsSection::Appearance, "typography"),
+    ),
+    (
+        "settings_appearance_typography_light",
+        settings_after(SettingsSection::Appearance, "typography_light"),
+    ),
+    (
+        "settings_appearance_import",
+        settings_after(SettingsSection::Appearance, "theme_import"),
+    ),
     (
         "settings_terminal_input",
         settings(SettingsSection::TerminalInput),
@@ -511,18 +1271,166 @@ const SCENES: &[(&str, Scene)] = &[
         settings(SettingsSection::AgentAccounts),
     ),
     (
-        "settings_agent_accounts_add",
-        settings_after(SettingsSection::AgentAccounts, "accounts_add"),
+        "provider_new_chat_row_dark",
+        settings_after(SettingsSection::AgentGeneral, "accounts_new_chat_dark"),
     ),
     (
-        "settings_agent_accounts_add_apikey",
-        settings_after(SettingsSection::AgentAccounts, "accounts_add_apikey"),
+        "provider_new_chat_row_light",
+        settings_after(SettingsSection::AgentGeneral, "accounts_new_chat_light"),
+    ),
+    (
+        "provider_accounts_list_dark",
+        settings_after(SettingsSection::AgentAccounts, "accounts_list_dark"),
+    ),
+    (
+        "provider_accounts_list_light",
+        settings_after(SettingsSection::AgentAccounts, "accounts_list_light"),
+    ),
+    (
+        "provider_accounts_detail_dark",
+        settings_after(SettingsSection::AgentAccounts, "accounts_detail_dark"),
+    ),
+    (
+        "provider_accounts_detail_light",
+        settings_after(SettingsSection::AgentAccounts, "accounts_detail_light"),
+    ),
+    (
+        "provider_accounts_detail_default_dark",
+        settings_after(
+            SettingsSection::AgentAccounts,
+            "accounts_detail_default_dark",
+        ),
+    ),
+    (
+        "provider_accounts_detail_default_light",
+        settings_after(
+            SettingsSection::AgentAccounts,
+            "accounts_detail_default_light",
+        ),
+    ),
+    (
+        "provider_accounts_detail_signed_out_dark",
+        settings_after(
+            SettingsSection::AgentAccounts,
+            "accounts_detail_signed_out_dark",
+        ),
+    ),
+    (
+        "provider_accounts_detail_signed_out_light",
+        settings_after(
+            SettingsSection::AgentAccounts,
+            "accounts_detail_signed_out_light",
+        ),
+    ),
+    (
+        "provider_accounts_add_dark",
+        settings_after(SettingsSection::AgentAccounts, "accounts_add_dark"),
+    ),
+    (
+        "provider_accounts_add_light",
+        settings_after(SettingsSection::AgentAccounts, "accounts_add_light"),
+    ),
+    (
+        "provider_accounts_add_error_dark",
+        settings_after(SettingsSection::AgentAccounts, "accounts_add_error_dark"),
+    ),
+    (
+        "provider_accounts_add_error_light",
+        settings_after(SettingsSection::AgentAccounts, "accounts_add_error_light"),
     ),
     ("settings_usage", settings(SettingsSection::Usage)),
     ("settings_editor", settings(SettingsSection::Editor)),
     ("settings_code_index", settings(SettingsSection::CodeIndex)),
     ("settings_teams", settings(SettingsSection::Teams)),
     ("settings_projects", settings(SettingsSection::Projects)),
+    (
+        "project_settings_general_dark",
+        settings_after(SettingsSection::Projects, "project_general_dark"),
+    ),
+    (
+        "project_settings_general_light",
+        settings_after(SettingsSection::Projects, "project_general_light"),
+    ),
+    (
+        "project_settings_general_saved_dark",
+        settings_after(SettingsSection::Projects, "project_general_saved_dark"),
+    ),
+    (
+        "project_settings_general_saved_light",
+        settings_after(SettingsSection::Projects, "project_general_saved_light"),
+    ),
+    (
+        "project_settings_workspaces_dark",
+        settings_after(SettingsSection::Projects, "project_workspaces_dark"),
+    ),
+    (
+        "project_settings_workspaces_light",
+        settings_after(SettingsSection::Projects, "project_workspaces_light"),
+    ),
+    (
+        "project_settings_commands_dark",
+        settings_after(SettingsSection::Projects, "project_commands_dark"),
+    ),
+    (
+        "project_settings_commands_light",
+        settings_after(SettingsSection::Projects, "project_commands_light"),
+    ),
+    (
+        "project_settings_commands_unsaved_dark",
+        settings_after(SettingsSection::Projects, "project_commands_unsaved_dark"),
+    ),
+    (
+        "project_settings_commands_unsaved_light",
+        settings_after(SettingsSection::Projects, "project_commands_unsaved_light"),
+    ),
+    (
+        "project_settings_commands_error_dark",
+        settings_after(SettingsSection::Projects, "project_commands_error_dark"),
+    ),
+    (
+        "project_settings_commands_error_light",
+        settings_after(SettingsSection::Projects, "project_commands_error_light"),
+    ),
+    (
+        "project_settings_commands_empty_dark",
+        settings_after(SettingsSection::Projects, "project_commands_empty_dark"),
+    ),
+    (
+        "project_settings_commands_empty_light",
+        settings_after(SettingsSection::Projects, "project_commands_empty_light"),
+    ),
+    (
+        "project_settings_files_dark",
+        settings_after(SettingsSection::Projects, "project_files_dark"),
+    ),
+    (
+        "project_settings_files_light",
+        settings_after(SettingsSection::Projects, "project_files_light"),
+    ),
+    (
+        "project_settings_defaults_dark",
+        settings_after(SettingsSection::Projects, "project_defaults_dark"),
+    ),
+    (
+        "project_settings_defaults_light",
+        settings_after(SettingsSection::Projects, "project_defaults_light"),
+    ),
+    (
+        "project_settings_defaults_menu_dark",
+        settings_after(SettingsSection::Projects, "project_defaults_menu_dark"),
+    ),
+    (
+        "project_settings_defaults_menu_light",
+        settings_after(SettingsSection::Projects, "project_defaults_menu_light"),
+    ),
+    (
+        "project_settings_danger_dark",
+        settings_after(SettingsSection::Projects, "project_danger_dark"),
+    ),
+    (
+        "project_settings_danger_light",
+        settings_after(SettingsSection::Projects, "project_danger_light"),
+    ),
     ("settings_members", settings(SettingsSection::Members)),
     ("settings_billing", settings(SettingsSection::Billing)),
     (
@@ -639,6 +1547,82 @@ const SCENES: &[(&str, Scene)] = &[
     ("perf_overlay_light", Scene::PerfOverlay { dark: false }),
 ];
 
+/// Which update control state an `AppUpdate` scene shows (fixtures only:
+/// nothing is checked, downloaded, installed or restarted).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UpdatePreview {
+    Downloading(Option<u8>),
+    Ready,
+    ReadyHelpMenu,
+    Installing,
+    Error,
+    Updated,
+    UpToDate,
+    CheckFailed,
+    Offline,
+}
+
+fn app_update_preview(
+    ui: FamilyId,
+    theme: &Theme,
+    view_id: EntityId,
+    search: &ViewHandle<InputEditor>,
+    view: UpdatePreview,
+) -> Box<dyn Element> {
+    use crate::autoupdate::{CheckOutcome, UpdateState};
+    use crate::workspace::{RailPreviewMenu, RailUpdate};
+    const VERSION: &str = "0.3.0";
+    let state = match view {
+        UpdatePreview::Downloading(percent) => UpdateState::Downloading {
+            version: VERSION.into(),
+            percent,
+        },
+        UpdatePreview::Ready | UpdatePreview::ReadyHelpMenu => UpdateState::Ready(VERSION.into()),
+        UpdatePreview::Installing => UpdateState::Installing(VERSION.into()),
+        UpdatePreview::Error => UpdateState::Error("The download didn't pass verification".into()),
+        UpdatePreview::Updated => UpdateState::Updated(VERSION.into()),
+        UpdatePreview::UpToDate | UpdatePreview::CheckFailed | UpdatePreview::Offline => {
+            UpdateState::Idle
+        }
+    };
+    let update = RailUpdate {
+        state: state.clone(),
+        // A quarter turn into the waiting ring.
+        clock_ms: 250,
+        updated_elapsed: Some(std::time::Duration::from_millis(1_800)),
+    };
+    let notice = |outcome: CheckOutcome| {
+        let states = RefCell::new(HashMap::new());
+        let notice = crate::workspace::UpdateNotice::from_outcome(&outcome, 1)
+            .expect("outcome has a notice");
+        Some(crate::workspace::render_update_notice(
+            &notice, theme, ui, view_id, &states,
+        ))
+    };
+    let (menu, overlay) = match view {
+        UpdatePreview::ReadyHelpMenu => (RailPreviewMenu::Help, None),
+        UpdatePreview::UpToDate => (
+            RailPreviewMenu::None,
+            notice(CheckOutcome::UpToDate(VERSION.into())),
+        ),
+        UpdatePreview::CheckFailed => (
+            RailPreviewMenu::None,
+            notice(CheckOutcome::Failed(String::new())),
+        ),
+        UpdatePreview::Offline => (RailPreviewMenu::None, notice(CheckOutcome::Offline)),
+        _ => (
+            RailPreviewMenu::None,
+            Some(crate::workspace::rail_tooltip_beside(
+                crate::workspace::RAIL_UPDATE_TAG,
+                crate::autoupdate::tooltip(&state),
+                theme,
+                ui,
+            )),
+        ),
+    };
+    crate::workspace::app_rail_preview_with(ui, theme, view_id, search, menu, update, overlay)
+}
+
 const fn settings(section: SettingsSection) -> Scene {
     Scene::Demo(demo::DemoScene::Settings(section))
 }
@@ -681,7 +1665,12 @@ pub fn run(out: PathBuf, save: Save) {
                 } else {
                     1180.0
                 },
-                900.0,
+                // Tall runs (DRAGENT_PREVIEW_HEIGHT) show a long page's Save
+                // button, Saved note and validation errors in one frame.
+                std::env::var("DRAGENT_PREVIEW_HEIGHT")
+                    .ok()
+                    .and_then(|h| h.parse::<f32>().ok())
+                    .unwrap_or(900.0),
             )),
             window_style: warpui::platform::WindowStyle::NotStealFocus,
             ..Default::default()
@@ -710,7 +1699,12 @@ struct Preview {
     integrations: IntegrationsState,
     hovers: RefCell<HashMap<String, MouseStateHandle>>,
     scroll: ClippedScrollStateHandle,
+    /// The Environment card's Servers list.
+    servers_scroll: ClippedScrollStateHandle,
     search: ViewHandle<InputEditor>,
+    /// The sign-in dialog's code field, per theme.
+    paste_code: [ViewHandle<InputEditor>; 2],
+    palette: ViewHandle<InputEditor>,
     teams: ViewHandle<crate::teams::TeamsView>,
     tasks: ViewHandle<crate::tasks_page::TasksView>,
     demo: demo::DemoViews,
@@ -729,7 +1723,7 @@ fn editor(
         InputEditor::new(
             placeholder,
             ui,
-            crate::theme::text_size(12.5),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,
@@ -743,6 +1737,16 @@ fn editor(
 }
 
 impl Preview {
+    /// The search field's text and colours for a search window scene.
+    fn prepare_palette(&mut self, dark: bool, query: &str, ctx: &mut ViewContext<Self>) {
+        let theme = if dark { Theme::dark() } else { Theme::light() };
+        let query = query.to_string();
+        ctx.update_view(&self.palette, |editor, editor_ctx| {
+            editor.set_theme(theme, editor_ctx);
+            editor.set_text(&query, editor_ctx);
+        });
+    }
+
     fn new(ctx: &mut ViewContext<Self>, out: PathBuf, save: Save) -> Self {
         let ui = FontCache::handle(ctx).update(ctx, |cache, _| crate::fonts::ui_family(cache));
         let theme = Theme::dark();
@@ -751,7 +1755,26 @@ impl Preview {
         integrations.server = true;
         integrations.admin = true;
         let search = editor(ctx, ui, theme, "Search");
+        let palette = ctx.add_typed_action_view(move |inner| {
+            InputEditor::new(
+                crate::workspace::search_palette_view::PLACEHOLDER,
+                ui,
+                crate::theme::type_scale::large(),
+                theme.main_text(),
+                theme.disabled_text(),
+                theme.accent,
+                theme,
+                InputMode::Plain {
+                    key: "preview_search_palette".into(),
+                },
+                inner.focus_handle(),
+            )
+        });
         let mono = FontCache::handle(ctx).update(ctx, |cache, _| crate::fonts::code_family(cache));
+        let paste_code = [
+            editor(ctx, mono, Theme::dark(), "Paste code"),
+            editor(ctx, mono, Theme::light(), "Paste code"),
+        ];
         let teams =
             ctx.add_typed_action_view(|inner| crate::teams::TeamsView::new(inner, ui, mono, theme));
         ctx.update_view(&teams, |page, page_ctx| {
@@ -797,7 +1820,7 @@ impl Preview {
             InputEditor::new(
                 "Review instructions…",
                 mono,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -852,7 +1875,10 @@ impl Preview {
             integrations,
             hovers: RefCell::default(),
             scroll: ClippedScrollStateHandle::default(),
+            servers_scroll: ClippedScrollStateHandle::default(),
             search,
+            paste_code,
+            palette,
             teams,
             tasks,
             demo,
@@ -886,6 +1912,15 @@ impl Preview {
         } else {
             if let Scene::Demo(scene) = SCENES[initial_scene].1 {
                 preview.demo.prepare(scene, ctx);
+            }
+            if let Scene::WindowScreens { dark, screen } = SCENES[initial_scene].1 {
+                preview.demo.prepare_window_screen(screen, dark, ctx);
+            }
+            if let Scene::SearchPalette { dark, query } = SCENES[initial_scene].1 {
+                preview.prepare_palette(dark, query, ctx);
+            }
+            if let Scene::ThemedWindow { theme, screen } = SCENES[initial_scene].1 {
+                preview.demo.prepare_themed_window(screen, theme, ctx);
             }
             preview.schedule_capture(ctx);
         }
@@ -988,7 +2023,10 @@ impl Preview {
         let last = (std::env::var_os("DRAGENT_PREVIEW_AGENT_ONLY").is_some()
             && matches!(
                 SCENES[self.scene].1,
-                Scene::AgentTranscript { narrow: true }
+                Scene::AgentTranscript {
+                    narrow: true,
+                    dark: true,
+                }
             ))
             || next_wanted(self.scene).is_none()
             || (std::env::var_os("DRAGENT_PREVIEW_PR_ONLY").is_some()
@@ -1023,6 +2061,9 @@ impl Preview {
                     let scene = SCENES[view.scene].1;
                     if let Scene::PullRequests(scene)=scene { let prs=view.prs.clone();ctx.update_view(&prs,|p,c|crate::pull_requests::preview::seed(p,scene,c)); }
                     if let Scene::Demo(scene) = scene { view.demo.prepare(scene, ctx); }
+                    if let Scene::WindowScreens { dark, screen } = scene { view.demo.prepare_window_screen(screen, dark, ctx); }
+                    if let Scene::SearchPalette { dark, query } = scene { view.prepare_palette(dark, query, ctx); }
+                    if let Scene::ThemedWindow { theme, screen } = scene { view.demo.prepare_themed_window(screen, theme, ctx); }
                     if let Scene::Tasks { dark, board, tracker } = scene {
                         let tasks = view.tasks.clone();
                         ctx.update_view(&tasks, |page, page_ctx| {
@@ -1512,9 +2553,19 @@ impl View for Preview {
             | Scene::DevBadge { dark: false }
             | Scene::PhoneCover { dark: false, .. }
             | Scene::Teams { dark: false }
+            | Scene::AgentPicker { dark: false }
+            | Scene::AgentTranscript { dark: false, .. }
+            | Scene::Demo(demo::DemoScene::MachinesLight)
+            | Scene::Demo(demo::DemoScene::MachineSystemLight)
             | Scene::Demo(demo::DemoScene::SettingsAfter(SettingsSection::Mobile, "live_light")) => {
                 Theme::light()
             }
+            Scene::Demo(demo::DemoScene::SettingsAfter(
+                SettingsSection::Projects
+                | SettingsSection::AgentAccounts
+                | SettingsSection::AgentGeneral,
+                state,
+            )) if state.ends_with("_light") => Theme::light(),
             _ => Theme::dark(),
         };
         let hover = |key: &str| self.hover(key);
@@ -1531,30 +2582,190 @@ impl View for Preview {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::workspace::workspace_activity::preview(self.ui, &theme)
             }
+            Scene::ThemeTones(id) => {
+                let theme = Theme::from_id(id);
+                theme_tones_preview(self.ui, &theme, self.view_id, &self.search)
+            }
+            Scene::AppUpdate { dark, view } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                app_update_preview(self.ui, &theme, self.view_id, &self.search, view)
+            }
+            Scene::AppRail { dark, menu } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                crate::workspace::app_rail_preview(
+                    self.ui,
+                    &theme,
+                    self.view_id,
+                    &self.search,
+                    menu,
+                )
+            }
+            Scene::ThemedWindow { theme, screen } => {
+                let theme = Theme::from_id(theme);
+                let content = self.demo.themed_window_content(screen, self.ui, &theme);
+                crate::workspace::window_screens_preview(
+                    self.ui,
+                    &theme,
+                    self.view_id,
+                    &self.search,
+                    screen.window(),
+                    content,
+                )
+            }
+            Scene::SearchPalette { dark, query } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                let content =
+                    self.demo
+                        .window_screen_content(WindowPreviewScreen::Home, self.ui, &theme);
+                let window = crate::workspace::window_screens_preview(
+                    self.ui,
+                    &theme,
+                    self.view_id,
+                    &self.search,
+                    WindowPreviewScreen::Home,
+                    content,
+                );
+                let state = crate::workspace::search_palette_view::preview_state(query, dark);
+                let mut stack = Stack::new().with_child(window);
+                stack.add_overlay_child(
+                    crate::workspace::search_palette_view::search_palette_overlay(
+                        crate::workspace::search_palette_view::SearchPaletteProps {
+                            state: &state,
+                            editor: &self.palette,
+                            theme: &theme,
+                            ui: self.ui,
+                            view_id: self.view_id,
+                            window: Some(warpui::geometry::vector::vec2f(1180.0, 900.0)),
+                        },
+                    ),
+                );
+                stack.finish()
+            }
+            Scene::AmbientScreen { theme, prompt } => {
+                let theme = Theme::from_id(theme);
+                let content = self.demo.ambient_screen(prompt, self, &theme);
+                crate::workspace::window_screens_preview(
+                    self.ui,
+                    &theme,
+                    self.view_id,
+                    &self.search,
+                    WindowPreviewScreen::Home,
+                    content,
+                )
+            }
+            Scene::WindowScreens { dark, screen } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                let content = self.demo.window_screen_content(screen, self.ui, &theme);
+                crate::workspace::window_screens_preview(
+                    self.ui,
+                    &theme,
+                    self.view_id,
+                    &self.search,
+                    screen,
+                    content,
+                )
+            }
+            Scene::EditorTabs { dark } => {
+                use crate::workspace::editor_tabs::{render, HeaderTab};
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                let tab = |path: &str, active: bool, dirty: bool| HeaderTab {
+                    path: path.into(),
+                    label: None,
+                    active,
+                    dirty,
+                    work_item: None,
+                    agent: None,
+                };
+                let tabs = vec![
+                    tab("src/invitations.ts", true, false),
+                    tab("src/mail.ts", false, true),
+                    tab("tests/invitations.test.ts", false, false),
+                    tab("README.md", false, false),
+                ];
+                let states = std::cell::RefCell::new(std::collections::HashMap::new());
+                let drags = std::cell::RefCell::new(std::collections::HashMap::new());
+                let strip = render(
+                    tabs,
+                    &theme,
+                    self.ui,
+                    self.view_id,
+                    &states,
+                    &drags,
+                    Default::default(),
+                );
+                warpui::elements::Container::new(crate::workspace::ide_chrome::nav_header_bar(
+                    strip, &theme, 0.0, 8.0, 0.0,
+                ))
+                .with_background_color(theme.content_background())
+                .finish()
+            }
+            Scene::RailUsageCard { dark, claude } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                crate::workspace::usage_card_preview(self.ui, &theme, self.view_id, claude)
+            }
+            Scene::EnvironmentPanel { dark } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                crate::workspace::environment_panel_preview(self.ui, &theme, self.view_id)
+            }
             Scene::CoordinationSidebar { dark } => {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::workspace::panel_coordination_preview(self.ui, &theme, self.view_id)
             }
             Scene::LanguageServers => {
-                use crate::workspace::language_services_tray::{render_tray, ServiceSnapshot, ServiceState};
-                let row = |id: &str, label: &str, detail: &str, state, memory: Option<u64>| ServiceSnapshot {
-                    server_id: id.into(),
-                    label: label.into(),
-                    detail: detail.into(),
-                    state,
-                    installable: true,
-                    memory,
+                use crate::workspace::language_services_tray::{
+                    render_tray, ServiceSnapshot, ServiceState,
+                };
+                let row = |id: &str, label: &str, detail: &str, state, memory: Option<u64>| {
+                    ServiceSnapshot {
+                        server_id: id.into(),
+                        label: label.into(),
+                        detail: detail.into(),
+                        state,
+                        installable: true,
+                        memory,
+                    }
                 };
                 let services = [
-                    row("rust-analyzer", "rust-analyzer", "Ready", ServiceState::Ready, Some(9_473 * 1024 * 1024)),
-                    row("typescript-language-server", "TypeScript", "Asleep · wakes when you open its files", ServiceState::Stopped, None),
-                    row("pyright", "Pyright", "Not installed", ServiceState::Unavailable, None),
-                    row("gopls", "gopls", "Initializing", ServiceState::Starting, None),
+                    row(
+                        "rust-analyzer",
+                        "rust-analyzer",
+                        "Ready",
+                        ServiceState::Ready,
+                        Some(9_473 * 1024 * 1024),
+                    ),
+                    row(
+                        "typescript-language-server",
+                        "TypeScript",
+                        "Asleep · wakes when you open its files",
+                        ServiceState::Stopped,
+                        None,
+                    ),
+                    row(
+                        "pyright",
+                        "Pyright",
+                        "Not installed",
+                        ServiceState::Unavailable,
+                        None,
+                    ),
+                    row(
+                        "gopls",
+                        "gopls",
+                        "Initializing",
+                        ServiceState::Starting,
+                        None,
+                    ),
                 ];
                 let states = std::cell::RefCell::new(std::collections::HashMap::new());
-                Container::new(render_tray(&services, &theme, self.ui, self.ui, self.view_id, &states))
-                    .with_uniform_padding(24.0)
-                    .finish()
+                Container::new(render_tray(
+                    &services,
+                    &theme,
+                    self.ui,
+                    self.ui,
+                    self.view_id,
+                    &states,
+                ))
+                .with_uniform_padding(24.0)
+                .finish()
             }
             Scene::MarketingSidebar => crate::workspace::panel_coordination::marketing_sidebar(
                 self.ui,
@@ -1568,6 +2779,22 @@ impl View for Preview {
                 &self.search,
                 (252.0, 900.0),
             ),
+            Scene::ProviderSignIn { dark, state } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                provider_sign_in_preview(
+                    self.ui,
+                    self.code,
+                    &theme,
+                    self.view_id,
+                    &self.hovers,
+                    &self.paste_code[usize::from(!dark)],
+                    state,
+                )
+            }
+            Scene::AccountUsage { dark, ok } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                account_usage_preview(self.ui, &theme, ok)
+            }
             Scene::EffortSlider { dark } => {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::terminal::view::effort_slider_preview(self.ui, &theme)
@@ -1590,7 +2817,11 @@ impl View for Preview {
                 let theme = if dark { Theme::dark() } else { Theme::light() };
                 crate::workspace::hover_card_preview(self.ui, &theme, self.view_id)
             }
-            Scene::AgentTranscript { narrow } => self.agent_transcript_preview(narrow),
+            Scene::ProjectMenus { dark, kind } => {
+                let theme = if dark { Theme::dark() } else { Theme::light() };
+                crate::workspace::project_menus_preview(self.ui, &theme, self.view_id, kind)
+            }
+            Scene::AgentTranscript { narrow, dark } => self.agent_transcript_preview(narrow, dark),
             Scene::ComputerAsk { .. } => crate::workspace::render_computer_preview(
                 &theme,
                 self.ui,
@@ -1628,6 +2859,9 @@ impl View for Preview {
                             GitProvider::Github
                         },
                         git: &status,
+                        token_editor: None,
+                        token_status: None,
+                        token_busy: false,
                     },
                     |key| self.hover(key),
                     self.hover("back"),
@@ -1690,11 +2924,15 @@ impl View for Preview {
                         ],
                     ),
                     Some("Sonnet 4.6"),
+                    None,
                     false,
                     narrow,
                     crate::voice::VoiceUiState::Idle,
                     0,
                     &self.hovers,
+                    Vec::new(),
+                    Vec::new(),
+                    None,
                 );
                 Container::new(
                     Align::new(
@@ -1765,7 +3003,7 @@ impl View for Preview {
                         warpui::elements::Text::new(
                             lines.to_string(),
                             self.ui,
-                            crate::theme::text_size(13.0),
+                            crate::theme::type_scale::body(),
                         )
                         .with_color(theme.main_text())
                         .finish(),
@@ -1774,7 +3012,7 @@ impl View for Preview {
                     .finish(),
                 )
                 .with_uniform_padding(18.0)
-                .with_background_color(theme.background)
+                .with_background_color(theme.content_background())
                 .finish();
                 let cover = crate::terminal::view::terminal_overlays::phone_cover_copy(&control)
                     .expect("covered");
@@ -1798,7 +3036,7 @@ impl View for Preview {
                     warpui::elements::Text::new(
                         samples.to_string(),
                         self.ui,
-                        crate::theme::text_size(12.5),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
@@ -1892,6 +3130,110 @@ impl View for Preview {
                 .with_padding_top(60.0)
                 .finish()
             }
+            Scene::AgentPicker { .. } => {
+                use dragent_host::agent_accounts::Selection;
+                let installed: HashSet<PromptAgent> = [
+                    PromptAgent::Claude,
+                    PromptAgent::Codex,
+                    PromptAgent::Gemini,
+                    PromptAgent::OpenCode,
+                    PromptAgent::Copilot,
+                ]
+                .into();
+                let work = Selection::Profile(uuid::Uuid::from_u128(2));
+                let accounts = vec![
+                    crate::workspace::PickerAccount {
+                        label: "Personal".into(),
+                        short: "Personal".into(),
+                        selection: Selection::Profile(uuid::Uuid::from_u128(1)),
+                        accent: Some(theme.ansi_normal[2]),
+                    },
+                    crate::workspace::PickerAccount {
+                        label: "Work".into(),
+                        short: "Work".into(),
+                        selection: work.clone(),
+                        accent: Some(theme.ansi_normal[4]),
+                    },
+                    crate::workspace::PickerAccount {
+                        label: "System login".into(),
+                        short: "System".into(),
+                        selection: Selection::System,
+                        accent: None,
+                    },
+                ];
+                let models: Vec<(Option<String>, String)> = vec![
+                    (None, "Default".into()),
+                    (Some("opus".into()), "Opus 5.5".into()),
+                    (Some("sonnet".into()), "Sonnet 5.5".into()),
+                    (Some("fable".into()), "Fable 5.2".into()),
+                    (Some("haiku".into()), "Haiku 5.5".into()),
+                ];
+                let stops: Vec<String> = ["low", "medium", "high", "xhigh", "max"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect();
+                let strip_scroll = warpui::elements::ClippedScrollStateHandle::new();
+                let menu = crate::workspace::render_prompt_menu(
+                    self.view_id,
+                    &theme,
+                    self.ui,
+                    &self.hovers,
+                    &self.scroll,
+                    &strip_scroll,
+                    PromptMenu::Agent,
+                    PromptAgent::Claude,
+                    (false, &[], dragent_host::team::Cost::Balanced),
+                    &[],
+                    None,
+                    None,
+                    &installed,
+                    false,
+                    "This Mac",
+                    false,
+                    &[],
+                    &[],
+                    None,
+                    None,
+                    &[],
+                    &Default::default(),
+                    None,
+                    &self.search,
+                    "",
+                    &self.search,
+                    "",
+                    &self.search,
+                    &[],
+                    &[],
+                    false,
+                    None,
+                    false,
+                    &[],
+                    &accounts,
+                    &work,
+                    &models,
+                    Some("opus"),
+                    Some("high"),
+                    &stops,
+                    None,
+                    false,
+                    None,
+                    crate::workspace::CreationReposMenu {
+                        expanded: None,
+                        statuses: &Default::default(),
+                        pinned: &[],
+                        notice: None,
+                        member_bases: &Default::default(),
+                        member_branches: None,
+                        workspace_repos: &[],
+                        batch_excluded: &Default::default(),
+                        batch_busy: None,
+                    },
+                );
+                Container::new(Align::new(menu).top_left().finish())
+                    .with_padding_left(40.0)
+                    .with_padding_top(40.0)
+                    .finish()
+            }
             Scene::TeamMenu => {
                 let installed: HashSet<PromptAgent> = [
                     PromptAgent::Claude,
@@ -1902,12 +3244,14 @@ impl View for Preview {
                 ]
                 .into();
                 let menu_for = |menu: PromptMenu| {
+                    let strip_scroll = warpui::elements::ClippedScrollStateHandle::new();
                     crate::workspace::render_prompt_menu(
                         self.view_id,
                         &theme,
                         self.ui,
                         &self.hovers,
                         &self.scroll,
+                        &strip_scroll,
                         menu,
                         PromptAgent::Claude,
                         (
@@ -1927,6 +3271,7 @@ impl View for Preview {
                         None,
                         None,
                         &[],
+                        &Default::default(),
                         None,
                         &self.search,
                         "",
@@ -1939,6 +3284,26 @@ impl View for Preview {
                         None,
                         false,
                         &[],
+                        &[],
+                        &dragent_host::agent_accounts::Selection::Inherit,
+                        &[],
+                        None,
+                        None,
+                        &[],
+                        None,
+                        false,
+                        None,
+                        crate::workspace::CreationReposMenu {
+                            expanded: None,
+                            statuses: &Default::default(),
+                            pinned: &[],
+                            notice: None,
+                            member_bases: &Default::default(),
+                            member_branches: None,
+                            workspace_repos: &[],
+                            batch_excluded: &Default::default(),
+                            batch_busy: None,
+                        },
                     )
                 };
                 // The agent menu beside it: the two should look alike.
@@ -2035,7 +3400,7 @@ impl View for Preview {
                         Text::new(
                             "dev perf overlay (cmd-shift-O)",
                             self.ui,
-                            crate::theme::text_size(13.0),
+                            crate::theme::type_scale::body(),
                         )
                         .with_color(theme.sub_text())
                         .finish(),
@@ -2075,7 +3440,7 @@ impl View for Preview {
                     warpui::elements::Text::new(
                         crate::workspace::window_title("acme"),
                         self.ui,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
@@ -2096,12 +3461,14 @@ impl View for Preview {
                 } else {
                     Vec::new()
                 };
+                let strip_scroll = warpui::elements::ClippedScrollStateHandle::new();
                 let menu = crate::workspace::render_prompt_menu(
                     self.view_id,
                     &theme,
                     self.ui,
                     &self.hovers,
                     &self.scroll,
+                    &strip_scroll,
                     if scene == Scene::Results {
                         PromptMenu::Links(LinkKind::Item(Provider::Linear))
                     } else {
@@ -2121,6 +3488,7 @@ impl View for Preview {
                     None,
                     None,
                     &[],
+                    &Default::default(),
                     None,
                     &self.search,
                     "",
@@ -2138,6 +3506,26 @@ impl View for Preview {
                         LinkKind::Item(Provider::Sentry),
                         LinkKind::Item(Provider::Slack),
                     ],
+                    &[],
+                    &dragent_host::agent_accounts::Selection::Inherit,
+                    &[],
+                    None,
+                    None,
+                    &[],
+                    None,
+                    false,
+                    None,
+                    crate::workspace::CreationReposMenu {
+                        expanded: None,
+                        statuses: &Default::default(),
+                        pinned: &[],
+                        notice: None,
+                        member_bases: &Default::default(),
+                        member_branches: None,
+                        workspace_repos: &[],
+                        batch_excluded: &Default::default(),
+                        batch_busy: None,
+                    },
                 );
                 Container::new(Align::new(menu).top_left().finish())
                     .with_padding_left(60.0)
@@ -2146,7 +3534,7 @@ impl View for Preview {
             }
         };
         Container::new(content)
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish()
     }
 }
@@ -2158,10 +3546,14 @@ impl TypedActionView for Preview {
 }
 
 impl Preview {
-    fn agent_transcript_preview(&self, narrow: bool) -> Box<dyn Element> {
+    fn agent_transcript_preview(&self, narrow: bool, dark: bool) -> Box<dyn Element> {
         use crate::agent::controller::block::{AgentBlock, AgentBlockKind as Kind, ToolStepStatus};
         use warpui::elements::{ClippedScrollable, CrossAxisAlignment, Flex, ScrollbarWidth};
-        let theme = Theme::default();
+        let theme = if dark {
+            Theme::default()
+        } else {
+            Theme::light()
+        };
         let make = |id, kind| AgentBlock::new(id, uuid::Uuid::nil(), kind);
         let tool = |id, name: &str, args: &str, output: &str, expanded| {
             make(
@@ -2215,6 +3607,7 @@ impl Preview {
             question_editor: None,
             block_filter_editor: None,
             block_filter_match_index: 0,
+            block_divider_enabled: true,
             copied_key: None,
         };
         // Laid out as `render_agent_transcript` lays out the real conversation.
@@ -2237,7 +3630,7 @@ impl Preview {
             .with_padding_right(edge)
             .with_padding_top(16.0)
             .with_padding_bottom(24.0)
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish();
         let body = ConstrainedBox::new(body)
             .with_width(if narrow { 490.0 } else { 950.0 })
@@ -2248,8 +3641,326 @@ impl Preview {
             ScrollbarWidth::Auto,
             theme.sub_text().into(),
             theme.main_text().into(),
-            theme.background.into(),
+            theme.content_background().into(),
         )
         .finish()
     }
+}
+
+/// The main window in one theme, for comparing surface tones: rail and
+/// sidebar panel, a terminal pane with two blocks, a card, and a menu with
+/// one hovered row, all on the window body.
+fn theme_tones_preview(
+    ui: FamilyId,
+    theme: &Theme,
+    view_id: EntityId,
+    search: &ViewHandle<InputEditor>,
+) -> Box<dyn Element> {
+    use warpui::elements::{CrossAxisAlignment, Expanded, Flex, MainAxisSize};
+    use warpui_core::scene::{Border, CornerRadius, Radius};
+    let label = |text: &str, size: f32, color| {
+        Text::new(text.to_owned(), ui, crate::theme::text_size(size))
+            .with_color(color)
+            .finish()
+    };
+    let round = |r: f32| CornerRadius::with_all(Radius::Pixels(r));
+    let block = |cmd: &str, out: &str| {
+        Container::new(
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_spacing(8.0)
+                .with_child(label(&format!("›  {cmd}"), 13.0, theme.accent))
+                .with_child(label(out, 13.0, theme.main_text()))
+                .with_child(label("finished in 1.2 s", 12.0, theme.sub_text()))
+                .with_child(label("exit 0", 12.0, theme.disabled_text()))
+                .finish(),
+        )
+        .with_uniform_padding(16.0)
+        .with_background_color(theme.block_background())
+        .with_corner_radius(round(8.0))
+        .finish()
+    };
+    let card = Container::new(
+        Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_spacing(10.0)
+            .with_child(label("Card on the panel tone", 13.0, theme.main_text()))
+            .with_child(
+                Container::new(label("Input on surface 1", 13.0, theme.sub_text()))
+                    .with_uniform_padding(8.0)
+                    .with_background_color(theme.surface_1())
+                    .with_border(Border::all(1.0).with_border_color(theme.outline()))
+                    .with_corner_radius(round(6.0))
+                    .finish(),
+            )
+            .with_child(
+                Container::new(label("Accent fill", 13.0, theme.main_text()))
+                    .with_uniform_padding(8.0)
+                    .with_background_color(theme.accent_bg())
+                    .with_corner_radius(round(6.0))
+                    .finish(),
+            )
+            .finish(),
+    )
+    .with_uniform_padding(16.0)
+    .with_background_color(theme.panel_background())
+    .with_border(Border::all(1.0).with_border_color(theme.outline()))
+    .with_corner_radius(round(10.0))
+    .finish();
+    let menu_row = |text: &str, hovered: bool| {
+        let row = Container::new(label(text, 13.0, theme.main_text()))
+            .with_padding_left(10.0)
+            .with_padding_right(10.0)
+            .with_padding_top(6.0)
+            .with_padding_bottom(6.0)
+            .with_corner_radius(round(6.0));
+        if hovered {
+            row.with_background_color(theme.sidebar_menu_hover())
+                .finish()
+        } else {
+            row.finish()
+        }
+    };
+    let menu = Container::new(
+        Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_child(menu_row("Rename", false))
+            .with_child(menu_row("Duplicate", true))
+            .with_child(menu_row("Close tab", false))
+            .finish(),
+    )
+    .with_uniform_padding(5.0)
+    .with_background_color(theme.sidebar_menu_background())
+    .with_border(Border::all(1.0).with_border_color(theme.outline()))
+    .with_corner_radius(round(10.0))
+    .finish();
+    let pane = Container::new(
+        Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_spacing(14.0)
+            .with_child(block("git status --short", " M src/theme.rs"))
+            .with_child(block("cargo test", "test result: ok. 42 passed"))
+            .with_child(
+                Flex::row()
+                    .with_spacing(14.0)
+                    .with_child(ConstrainedBox::new(card).with_width(300.0).finish())
+                    .with_child(ConstrainedBox::new(menu).with_width(180.0).finish())
+                    .finish(),
+            )
+            .finish(),
+    )
+    .with_uniform_padding(20.0)
+    .with_background_color(theme.pane_surface())
+    .with_border(Border::all(1.0).with_border_color(theme.border()))
+    .with_corner_radius(round(8.0))
+    .finish();
+    let tab_strip = Container::new(label(theme.id, 13.0, theme.sub_text()))
+        .with_padding_left(14.0)
+        .with_padding_top(11.0)
+        .with_padding_bottom(11.0)
+        .finish();
+    Container::new(
+        Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_child(crate::workspace::app_rail_preview(
+                ui,
+                theme,
+                view_id,
+                search,
+                crate::workspace::RailPreviewMenu::None,
+            ))
+            .with_child(
+                Expanded::new(
+                    1.0,
+                    Flex::column()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                        .with_child(tab_strip)
+                        .with_child(
+                            Expanded::new(
+                                1.0,
+                                Container::new(pane)
+                                    .with_padding_right(6.0)
+                                    .with_padding_bottom(6.0)
+                                    .finish(),
+                            )
+                            .finish(),
+                        )
+                        .finish(),
+                )
+                .finish(),
+            )
+            .finish(),
+    )
+    .with_background_color(theme.window_background())
+    .finish()
+}
+
+/// Which state a `ProviderSignIn` scene shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignInPreview {
+    Waiting,
+    Connected,
+    Stalled,
+    Ended,
+    Failed,
+    Unverified,
+    PasteCode,
+    Interactive,
+}
+
+fn provider_sign_in_preview(
+    ui: FamilyId,
+    code: FamilyId,
+    theme: &Theme,
+    view_id: EntityId,
+    hovers: &RefCell<HashMap<String, MouseStateHandle>>,
+    editor: &ViewHandle<InputEditor>,
+    state: SignInPreview,
+) -> Box<dyn Element> {
+    use crate::workspace::provider_sign_in::{self as sign_in, ProviderSignIn, SignInRequest};
+    use dragent_host::provider_accounts::{Attempt, Flow, Phase};
+    let provider = match state {
+        SignInPreview::Interactive => "pi",
+        SignInPreview::Unverified => "opencode",
+        SignInPreview::PasteCode => "claude",
+        _ => "codex",
+    };
+    let flow = if state == SignInPreview::Interactive {
+        Flow::Interactive
+    } else {
+        Flow::Browser
+    };
+    let mut attempt = Attempt::new(flow, None);
+    attempt.phase = match state {
+        SignInPreview::Connected => Phase::Connected,
+        SignInPreview::Stalled => Phase::Stalled,
+        SignInPreview::Ended => Phase::Ended,
+        SignInPreview::Failed => Phase::Failed,
+        SignInPreview::Unverified => Phase::Unverified,
+        _ => Phase::Waiting,
+    };
+    if state == SignInPreview::Connected {
+        attempt.email = Some("coder@example.com".into());
+    }
+    if state == SignInPreview::Failed {
+        attempt.problem = Some("Agent CLI is unavailable on this host".into());
+    }
+    attempt.exited = matches!(state, SignInPreview::Ended | SignInPreview::Unverified);
+    let url = matches!(
+        state,
+        SignInPreview::Waiting | SignInPreview::Stalled | SignInPreview::PasteCode
+    )
+    .then(|| "https://auth.example.com/oauth/authorize?client_id=demo".to_string());
+    let elapsed = match state {
+        SignInPreview::Stalled => 121,
+        SignInPreview::Interactive => 42,
+        _ => 7,
+    };
+    let sign_in = ProviderSignIn {
+        request: SignInRequest {
+            machine_id: None,
+            provider: provider.into(),
+            target: None,
+            label: "Work".into(),
+            command: String::new(),
+            baseline: None,
+            close_when_connected: false,
+        },
+        attempt,
+        output: String::new(),
+        url,
+        asks_code: state == SignInPreview::PasteCode,
+        elapsed,
+        details_open: matches!(
+            state,
+            SignInPreview::Stalled
+                | SignInPreview::Ended
+                | SignInPreview::Failed
+                | SignInPreview::Interactive
+        ),
+        code: editor.clone(),
+        copied: false,
+        alert: None,
+        options_sent: false,
+        probing: false,
+        generation: 0,
+    };
+    let lines = match state {
+        SignInPreview::Interactive => "$ pi\nWelcome to Pi. Choose a provider to sign in:\n> Anthropic\n  OpenAI",
+        SignInPreview::Failed => "$ codex login\nzsh: command not found: codex",
+        _ => "$ codex login\nStarting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:",
+    };
+    let terminal = Container::new(
+        warpui::elements::Text::new(lines.to_string(), code, crate::theme::type_scale::body())
+            .with_color(theme.main_text())
+            .finish(),
+    )
+    .with_uniform_padding(10.0)
+    .finish();
+    let dialog = sign_in::render(sign_in::SignInProps {
+        view_id,
+        theme,
+        ui,
+        states: hovers,
+        sign_in: &sign_in,
+        terminal: Some(terminal),
+        code: Some(sign_in::code_field(theme, editor)),
+    });
+    Container::new(Align::new(dialog).finish())
+        .with_background_color(theme.solid_background())
+        .with_uniform_padding(24.0)
+        .finish()
+}
+
+fn account_usage_preview(ui: FamilyId, theme: &Theme, ok: bool) -> Box<dyn Element> {
+    use dragent_host::agent_usage::{Usage, UsageLine, Window};
+    let now = crate::settings::agent_accounts::now_secs();
+    let usage = if ok {
+        Usage {
+            provider: "claude".into(),
+            account: "work".into(),
+            windows: vec![
+                Window {
+                    label: "5h".into(),
+                    used_percent: 42.0,
+                    resets_at: Some(now + 2 * 3600),
+                },
+                Window {
+                    label: "Weekly".into(),
+                    used_percent: 81.0,
+                    resets_at: Some(now + 3 * 86400),
+                },
+            ],
+            plan: Some("Max".into()),
+            updated_at: now,
+            note: None,
+            lines: vec![UsageLine {
+                label: "Extra usage".into(),
+                value: "Off".into(),
+            }],
+        }
+    } else {
+        Usage {
+            provider: "codex".into(),
+            account: "work".into(),
+            windows: Vec::new(),
+            plan: None,
+            updated_at: now,
+            note: Some("Sign in with `codex` to see usage.".into()),
+            lines: Vec::new(),
+        }
+    };
+    let provider = if ok { "claude" } else { "codex" };
+    let card = crate::settings::agent_account_detail::usage_card(
+        theme,
+        ui,
+        provider,
+        Some("Work"),
+        Some(&usage),
+    );
+    Container::new(Align::new(ConstrainedBox::new(card).with_width(560.0).finish()).finish())
+        .with_background_color(theme.solid_background())
+        .with_uniform_padding(24.0)
+        .finish()
 }

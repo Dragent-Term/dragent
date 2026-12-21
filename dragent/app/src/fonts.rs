@@ -14,23 +14,41 @@ pub const DEFAULT_TERMINAL_FONT_LABEL: &str = "Menlo";
 #[cfg(not(target_os = "macos"))]
 pub const DEFAULT_TERMINAL_FONT_LABEL: &str = "Fira Code";
 
-/// Bundled Inter is the interface font on every platform by default.
+/// The interface font when none is chosen: the system font on macOS (as
+/// native apps draw), bundled Inter elsewhere.
+#[cfg(target_os = "macos")]
+pub const DEFAULT_UI_FONT_LABEL: &str = SYSTEM_UI_FONT_LABEL;
+#[cfg(not(target_os = "macos"))]
 pub const DEFAULT_UI_FONT_LABEL: &str = "Inter";
 
 /// The macOS system font, offered as an interface font choice.
 #[cfg(target_os = "macos")]
 pub const SYSTEM_UI_FONT_LABEL: &str = "SF Pro";
 
-/// The interface and code font roles. Every view keeps these ids; the
-/// families and weight behind them follow Settings → Appearance → Text, so
-/// a change reaches all text at once (see [`apply_typography`]).
-static ROLES: OnceLock<(FamilyId, FamilyId)> = OnceLock::new();
+/// The four font roles every view keeps: interface, prompt, code and
+/// terminal. The families and weight behind them follow Settings →
+/// Appearance → Typography, so a change reaches all text at once (see
+/// [`apply_typography`]).
+#[derive(Clone, Copy)]
+struct Roles {
+    ui: FamilyId,
+    prompt: FamilyId,
+    code: FamilyId,
+    terminal: FamilyId,
+}
 
-fn roles(cache: &mut FontCache) -> (FamilyId, FamilyId) {
+static ROLES: OnceLock<Roles> = OnceLock::new();
+
+fn roles(cache: &mut FontCache) -> Roles {
     if let Some(roles) = ROLES.get() {
         return *roles;
     }
-    let fresh = (roles::create(FamilyId(0)), roles::create(FamilyId(0)));
+    let fresh = Roles {
+        ui: roles::create(FamilyId(0)),
+        prompt: roles::create(FamilyId(0)),
+        code: roles::create(FamilyId(0)),
+        terminal: roles::create(FamilyId(0)),
+    };
     let roles = *ROLES.get_or_init(|| fresh);
     apply_typography(cache);
     roles
@@ -38,57 +56,74 @@ fn roles(cache: &mut FontCache) -> (FamilyId, FamilyId) {
 
 /// The font for all interface text.
 pub fn ui_family(cache: &mut FontCache) -> FamilyId {
-    roles(cache).0
+    roles(cache).ui
 }
 
 /// Use the current interface role in render helpers without a font-cache borrow.
 pub fn ui_role(fallback: FamilyId) -> FamilyId {
-    ROLES.get().map(|roles| roles.0).unwrap_or(fallback)
+    ROLES.get().map(|roles| roles.ui).unwrap_or(fallback)
 }
 
-/// The font for terminals, editors, diffs and code everywhere.
+/// The font for the boxes people write prompts in.
+pub fn prompt_family(cache: &mut FontCache) -> FamilyId {
+    roles(cache).prompt
+}
+
+/// The prompt role without a font-cache borrow.
+pub fn prompt_role(fallback: FamilyId) -> FamilyId {
+    ROLES.get().map(|roles| roles.prompt).unwrap_or(fallback)
+}
+
+/// The font for code: editors, diffs, code blocks, paths and commands.
 pub fn code_family(cache: &mut FontCache) -> FamilyId {
-    roles(cache).1
+    roles(cache).code
 }
 
-/// Point both roles at the families and weight in the saved settings.
-/// Returns whether any text now draws differently; callers then repaint.
-///
-/// `Some` overrides the terminal code font for the
-/// shared code role; `None` follows the terminal font. The code role is shared
-/// by terminals, editors and diffs, so an editor override also re-points
-/// terminal text until the roles split.
+/// The code role without a font-cache borrow.
+pub fn code_role(fallback: FamilyId) -> FamilyId {
+    ROLES.get().map(|roles| roles.code).unwrap_or(fallback)
+}
+
+/// The font for terminal output and the shell's command line.
+pub fn terminal_family(cache: &mut FontCache) -> FamilyId {
+    roles(cache).terminal
+}
+
+/// The terminal role without a font-cache borrow.
+pub fn terminal_role(fallback: FamilyId) -> FamilyId {
+    ROLES.get().map(|roles| roles.terminal).unwrap_or(fallback)
+}
+
+/// Point every role at the families in the saved settings. The weight
+/// setting moves monospace text only: interface headings and body keep the
+/// weights they were designed with. Returns whether any text now draws
+/// differently; callers then repaint.
 pub fn apply_typography(cache: &mut FontCache) -> bool {
-    let (ui, code) = roles(cache);
+    let roles = roles(cache);
     let settings = EditorSettings::global();
-    let shift = roles::shift_for(settings.editor.font_weight);
-    let ui_changed = roles::retarget(
-        ui,
-        interface_family(cache, settings.terminal.ui_font_family.as_deref()),
-        shift,
-    );
-    let code_pref = settings
-        .editor
-        .font_family
-        .as_deref()
-        .or(settings.terminal.font_family.as_deref());
-    let code_changed = roles::retarget(code, terminal_family(cache, code_pref), shift);
-    ui_changed || code_changed
+    let mono_shift = roles::shift_for(settings.editor.font_weight);
+    let ui = interface_family(cache, settings.interface_family());
+    let prompt = interface_family(cache, settings.prompt_family());
+    let code = mono_family(cache, settings.code_family());
+    let terminal = mono_family(cache, settings.terminal_family());
+    let mut changed = roles::retarget(roles.ui, ui, 0);
+    changed |= roles::retarget(roles.prompt, prompt, 0);
+    changed |= roles::retarget(roles.code, code, mono_shift);
+    changed |= roles::retarget(roles.terminal, terminal, mono_shift);
+    changed
 }
 
-/// Resolve the source-editor family: explicit editor override wins,
-/// otherwise the terminal code font (empty = follow terminal).
+/// The source editor's family name (code font).
 pub fn editor_family_name() -> Option<String> {
-    let settings = EditorSettings::global();
-    settings
-        .editor
-        .font_family
-        .clone()
-        .or(settings.terminal.font_family.clone())
+    EditorSettings::global().code_family().map(str::to_string)
 }
 
-/// Resolve the chosen interface family; bundled Inter is the default.
+/// Resolve an interface family by name; `None` is the platform default
+/// (the system font on macOS, bundled Inter elsewhere). Any family can
+/// draw interface text, monospace ones included.
 fn interface_family(cache: &mut FontCache, preferred: Option<&str>) -> FamilyId {
+    #[cfg(target_os = "macos")]
+    let preferred = preferred.or(Some(SYSTEM_UI_FONT_LABEL));
     if let Some(family) = preferred.filter(|family| !family.eq_ignore_ascii_case("Inter")) {
         #[cfg(target_os = "macos")]
         let loaded = if family.eq_ignore_ascii_case(SYSTEM_UI_FONT_LABEL) {
@@ -101,13 +136,13 @@ fn interface_family(cache: &mut FontCache, preferred: Option<&str>) -> FamilyId 
         if let Ok(id) = loaded {
             return id;
         }
-        log::warn!("[fonts] interface font '{family}' unavailable; using {DEFAULT_UI_FONT_LABEL}");
+        log::warn!("[fonts] interface font '{family}' unavailable; using Inter");
     }
     bundled_inter(cache)
         .or_else(|_| cache.load_system_font("Inter"))
         .or_else(|_| cache.load_system_font("Segoe UI"))
         .or_else(|_| cache.load_system_font("Arial"))
-        .unwrap_or_else(|_| terminal_family(cache, None))
+        .unwrap_or_else(|_| mono_family(cache, None))
 }
 
 /// A family by name: the bundled monospace families, else an installed one.
@@ -161,8 +196,8 @@ pub fn bundled_jetbrains_mono(cache: &mut FontCache) -> anyhow::Result<FamilyId>
     )
 }
 
-/// Resolve the chosen code family. Menlo is the macOS default.
-fn terminal_family(cache: &mut FontCache, preferred: Option<&str>) -> FamilyId {
+/// Resolve a monospace family by name. Menlo is the macOS default.
+fn mono_family(cache: &mut FontCache, preferred: Option<&str>) -> FamilyId {
     if let Some(family) = preferred {
         if let Ok(id) = concrete_family(cache, family) {
             return id;

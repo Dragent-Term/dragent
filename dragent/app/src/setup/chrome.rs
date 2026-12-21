@@ -18,10 +18,10 @@ use crate::theme::Theme;
 
 use super::onboarding_flow::OnboardingAction;
 
-pub const INTRO_CONTENT_MAX_WIDTH: f32 = 421.0;
+pub const INTRO_CONTENT_MAX_WIDTH: f32 = 720.0;
 pub const SETUP_CONTENT_MAX_WIDTH: f32 = 608.0;
 
-pub const INTRO_TITLE_SIZE: f32 = 30.0;
+pub const INTRO_TITLE_SIZE: f32 = 44.0;
 pub const SETUP_TITLE_SIZE: f32 = 24.0;
 pub const SUBTITLE_SIZE: f32 = 18.0;
 pub const BODY_SIZE: f32 = 15.0;
@@ -33,7 +33,14 @@ pub const LOGO_SIZE_WELCOME: f32 = 72.0;
 
 /// Small uppercase section label in the accent color.
 pub fn eyebrow(text: &str, theme: &Theme, ui_font: FamilyId) -> Box<dyn Element> {
-    Box::new(Text::new(text.to_uppercase(), ui_font, crate::theme::text_size(EYEBROW_SIZE)).with_color(theme.accent))
+    Box::new(
+        Text::new(
+            text.to_uppercase(),
+            ui_font,
+            crate::theme::text_size(EYEBROW_SIZE),
+        )
+        .with_color(theme.accent),
+    )
 }
 
 /// Pill step dots: the active step is a long pill, completed
@@ -141,7 +148,12 @@ pub fn status_ping(theme: &Theme, ui_font: FamilyId, label: &str) -> Box<dyn Ele
             .finish(),
         )
         .with_child(Box::new(
-            Text::new(label.to_string(), ui_font, crate::theme::text_size(CAPTION_SIZE)).with_color(theme.sub_text()),
+            Text::new(
+                label.to_string(),
+                ui_font,
+                crate::theme::text_size(CAPTION_SIZE),
+            )
+            .with_color(theme.sub_text()),
         ))
         .finish()
 }
@@ -198,7 +210,14 @@ pub fn render_primary_button(
             } else {
                 accent
             };
-            let text = Box::new(Text::new(label_owned.clone(), ui_font, crate::theme::text_size(BODY_SIZE)).with_color(fg));
+            let text = Box::new(
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::text_size(BODY_SIZE),
+                )
+                .with_color(fg),
+            );
             let body = button_label_body(text, full_width);
             let button = Container::new(body)
                 .with_background_color(bg)
@@ -232,8 +251,12 @@ pub fn render_naked_button(
     Box::new(
         Hoverable::new(hover, move |state| {
             Container::new(Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::text_size(BODY_SIZE))
-                    .with_color(if state.is_hovered() { main } else { sub }),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::text_size(BODY_SIZE),
+                )
+                .with_color(if state.is_hovered() { main } else { sub }),
             ))
             .with_padding_top(10.0)
             .with_padding_bottom(10.0)
@@ -271,8 +294,14 @@ pub fn render_secondary_button(
                 warpui::color::ColorU::new(0, 0, 0, 0)
             };
             let text_color = if state.is_hovered() { main } else { sub };
-            let text =
-                Box::new(Text::new(label_owned.clone(), ui_font, crate::theme::text_size(BODY_SIZE)).with_color(text_color));
+            let text = Box::new(
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::text_size(BODY_SIZE),
+                )
+                .with_color(text_color),
+            );
             let body = button_label_body(text, full_width);
             let button = Container::new(body)
                 .with_background_color(bg)
@@ -329,8 +358,12 @@ pub fn render_text_link(
     Box::new(
         Hoverable::new(hover, move |state| {
             Box::new(
-                Text::new(label_owned.clone(), ui_font, crate::theme::text_size(CAPTION_SIZE))
-                    .with_color(if state.is_hovered() { link } else { sub }),
+                Text::new(
+                    label_owned.clone(),
+                    ui_font,
+                    crate::theme::text_size(CAPTION_SIZE),
+                )
+                .with_color(if state.is_hovered() { link } else { sub }),
             )
         })
         .on_click(move |ctx, _, _| {

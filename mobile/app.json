@@ -18,6 +18,10 @@
       "**/*"
     ],
     "ios": {
+      "icon": {
+        "light": "./assets/icon-light.png",
+        "dark": "./assets/icon.png"
+      },
       "supportsTablet": true,
       "bundleIdentifier": "com.dragent.mobile",
       "infoPlist": {
@@ -41,7 +45,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/adaptive-icon-monochrome.png",
-        "backgroundColor": "#0e131b"
+        "backgroundColor": "#111111"
       },
       "permissions": [
         "android.permission.CAMERA",
@@ -58,10 +62,10 @@
           "image": "./assets/splash.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#07090d",
+          "backgroundColor": "#111111",
           "dark": {
             "image": "./assets/splash.png",
-            "backgroundColor": "#07090d"
+            "backgroundColor": "#111111"
           }
         }
       ],
@@ -77,7 +81,7 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#19aad8"
+          "color": "#f2612d"
         }
       ],
       "./plugins/e2ee-nse/app.plugin.js",

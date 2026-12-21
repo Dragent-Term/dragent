@@ -35,6 +35,12 @@ impl IdeMetrics {
     // past it), so font metrics cannot overflow.
     pub const TAB_PAD_Y: f32 = 5.5;
     pub const TAB_ACTIVE_RAIL: f32 = 2.0;
+    /// Rounded tab chips (main tabs and the right sidebar's tabs).
+    pub const TAB_CHIP_HEIGHT: f32 = 32.0;
+    pub const TAB_CHIP_RADIUS: f32 = 6.0;
+    pub const TAB_CHIP_GAP: f32 = 4.0;
+    pub const TAB_DIVIDER_HEIGHT: f32 = 20.0;
+    pub const TAB_STRIP_INSET: f32 = 6.0;
 
     pub const TOOLBAR_HEIGHT: f32 = 36.0;
     pub const CONTROL_SIZE: f32 = 28.0;
@@ -75,7 +81,7 @@ pub fn nav_header_bar(
 ) -> Box<dyn Element> {
     ConstrainedBox::new(
         Container::new(content)
-            .with_background_color(theme.panel_background())
+            .with_background_color(theme.content_background())
             .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
             .with_padding_left(padding_left)
             .with_padding_right(padding_right)
@@ -123,7 +129,7 @@ pub(crate) fn tooltip_above(
     }
     let styles = UiComponentStyles {
         font_family_id: Some(font),
-        font_size: Some(crate::theme::text_size(10.5)),
+        font_size: Some(crate::theme::type_scale::caption()),
         font_color: Some(theme.main_text()),
         background: Some(Fill::Solid(theme.surface_2())),
         border_color: Some(Fill::Solid(theme.outline())),
@@ -166,7 +172,7 @@ pub(crate) fn tooltip_below(
     }
     let styles = UiComponentStyles {
         font_family_id: Some(font),
-        font_size: Some(crate::theme::text_size(10.5)),
+        font_size: Some(crate::theme::type_scale::caption()),
         font_color: Some(theme.main_text()),
         background: Some(Fill::Solid(theme.surface_2())),
         border_color: Some(Fill::Solid(theme.outline())),

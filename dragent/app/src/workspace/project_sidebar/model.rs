@@ -1276,8 +1276,12 @@ impl ProjectSidebarModel {
             return false;
         };
         // Branch notifications can arrive while runtime detection is running.
-        // Enrichment must not roll their newer branch back.
-        info.branch = project.branch.clone();
+        // Enrichment must not roll their newer branch back — but a remote
+        // folder's synchronous branch may simply be unknown yet (its probe
+        // was cold), in which case the background pass's answer stands.
+        if info.branch.is_none() || project.branch.is_some() {
+            info.branch = project.branch.clone();
+        }
         self.project_info_cache
             .insert(info.path.clone(), info.clone());
         *project = info;
@@ -1302,8 +1306,9 @@ impl ProjectSidebarModel {
         for git_root in affected {
             ctx.spawn(
                 async move {
-                    let branch = super::super::project_naming::linked_worktree_branch(&git_root)
-                        .or_else(|| detect::read_git_branch(&git_root));
+                    let branch =
+                        super::super::project_naming::linked_worktree_branch_blocking(&git_root)
+                            .or_else(|| detect::read_git_branch_blocking(&git_root));
                     (git_root, branch)
                 },
                 move |model, (git_root, branch), ctx| {
@@ -1374,17 +1379,36 @@ fn cwds_differ(a: &Option<PathBuf>, b: &Option<PathBuf>) -> bool {
 
 fn build_project_identity(cwd: &PathBuf, git_root: &PathBuf) -> ProjectInfo {
     let main_checkout = super::super::project_naming::worktree_main_checkout(git_root);
-    let name = main_checkout
+    let mut name = main_checkout
         .as_ref()
         .and_then(|path| path.file_name().and_then(|name| name.to_str()))
         .map(str::to_string)
         .unwrap_or_else(|| detect::project_name(cwd, git_root));
+    let mut branch = super::super::project_naming::linked_worktree_branch(git_root)
+        .or_else(|| detect::read_git_branch(git_root));
+    if crate::remote_fs::is_remote(git_root) {
+        // Cold probes answer with fallbacks; seed from the last session's
+        // worked-out identity so reopening doesn't flash the folder name.
+        if let Some((seed_name, seed_branch)) =
+            super::super::project_naming::remote_identity_seed(git_root)
+        {
+            let folder = git_root
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("project");
+            if name == folder {
+                name = seed_name;
+            }
+            if branch.is_none() {
+                branch = seed_branch;
+            }
+        }
+    }
     ProjectInfo {
         name,
         path: cwd.clone(),
         git_root: git_root.clone(),
-        branch: super::super::project_naming::linked_worktree_branch(git_root)
-            .or_else(|| detect::read_git_branch(git_root)),
+        branch,
         status_label: None,
         is_monorepo: false,
         runtimes: Vec::new(),
@@ -1398,6 +1422,29 @@ fn build_project_info(cwd: &PathBuf, git_root: &PathBuf) -> ProjectInfo {
     info.is_monorepo = detect::is_monorepo(git_root);
     info.runtimes = detect::detect_runtimes(cwd);
     info.quick_actions = detect::discover_quick_actions(cwd);
+    if crate::remote_fs::is_remote(git_root) {
+        // The synchronous identity answered from cold probes (folder name,
+        // no branch). This pass runs in the background, so it may wait for
+        // the machine's manifests and HEAD; applying it notifies the UI.
+        info.name = super::super::project_naming::worktree_main_checkout_blocking(git_root)
+            .and_then(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| detect::project_name_blocking(cwd, git_root));
+        if info.branch.is_none() {
+            info.branch = super::super::project_naming::linked_worktree_branch_blocking(git_root)
+                .or_else(|| detect::read_git_branch_blocking(git_root));
+        }
+        // Remember for the next open (and notify promptly via the caller's
+        // apply, which emits the sidebar change).
+        super::super::project_naming::remember_remote_identity(
+            git_root,
+            &info.name,
+            info.branch.as_deref(),
+        );
+    }
     info
 }
 
@@ -1434,341 +1481,7 @@ fn classify_error_line(line: &str) -> Option<ErrorLevel> {
 }
 
 #[cfg(test)]
-mod workspace_switch_tests {
-    use super::*;
-    use std::path::Path;
-    use std::process::Command;
-
-    struct Checkouts {
-        _temp: tempfile::TempDir,
-        main: PathBuf,
-        linked: PathBuf,
-    }
-
-    impl Checkouts {
-        fn new() -> Self {
-            let temp = tempfile::tempdir().unwrap();
-            let main = temp.path().join("project");
-            let linked = temp.path().join("automation-workspace");
-            std::fs::create_dir(&main).unwrap();
-            git(&main, &["init", "-q", "-b", "main"]);
-            git(
-                &main,
-                &[
-                    "-c",
-                    "user.name=Test",
-                    "-c",
-                    "user.email=test@example.com",
-                    "commit",
-                    "--allow-empty",
-                    "-qm",
-                    "initial",
-                ],
-            );
-            git(
-                &main,
-                &[
-                    "worktree",
-                    "add",
-                    "-qb",
-                    "automation/daily-review",
-                    linked.to_str().unwrap(),
-                ],
-            );
-            Self {
-                _temp: temp,
-                main: detect::normalize_path(&main),
-                linked: detect::normalize_path(&linked),
-            }
-        }
-    }
-
-    fn git(root: &Path, args: &[&str]) {
-        let output = Command::new("git")
-            .args([
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "core.hooksPath=.git/no-test-hooks",
-            ])
-            .args(args)
-            .current_dir(root)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    fn select(model: &mut ProjectSidebarModel, cwd: &PathBuf) -> u64 {
-        model
-            .update_project_context(std::slice::from_ref(cwd), Some(cwd.clone()))
-            .unwrap()
-            .0
-    }
-
-    fn assert_card(model: &ProjectSidebarModel, cwd: &Path, root: &Path, branch: &str) {
-        assert_eq!(model.active_cwd.as_deref(), Some(cwd));
-        assert_eq!(model.projects.len(), 1);
-        assert_eq!(model.projects[0].path, cwd);
-        assert_eq!(model.projects[0].git_root, root);
-        assert_eq!(model.projects[0].branch.as_deref(), Some(branch));
-    }
-
-    #[test]
-    fn public_refresh_updates_identity_in_the_same_ui_update() {
-        use warpui::{App, UpdateModel};
-
-        let checkouts = Checkouts::new();
-        App::test((), |mut app| async move {
-            app.update(|ctx| {
-                let sidebar = ctx.add_model(|_| ProjectSidebarModel::new());
-                ctx.update_model(&sidebar, |model, model_ctx| {
-                    // Assert before returning control to the UI event loop:
-                    // no background callback can have published a card yet.
-                    for (root, branch) in [
-                        (&checkouts.main, "main"),
-                        (&checkouts.linked, "automation/daily-review"),
-                        (&checkouts.main, "main"),
-                    ] {
-                        model.refresh_all_cwds(
-                            std::slice::from_ref(root),
-                            Some(root.clone()),
-                            model_ctx,
-                        );
-                        assert_card(model, root, root, branch);
-                    }
-                });
-            });
-        });
-    }
-
-    #[test]
-    fn workspace_identity_updates_before_background_detection() {
-        let checkouts = Checkouts::new();
-        let mut model = ProjectSidebarModel::new();
-
-        select(&mut model, &checkouts.main);
-        assert_card(&model, &checkouts.main, &checkouts.main, "main");
-        select(&mut model, &checkouts.linked);
-        assert_card(
-            &model,
-            &checkouts.linked,
-            &checkouts.linked,
-            "automation/daily-review",
-        );
-        assert_eq!(model.projects[0].name, "project");
-        select(&mut model, &checkouts.main);
-        assert_card(&model, &checkouts.main, &checkouts.main, "main");
-    }
-
-    #[test]
-    fn delayed_detection_cannot_restore_an_inactive_workspace() {
-        let checkouts = Checkouts::new();
-        let mut model = ProjectSidebarModel::new();
-        let old_generation = select(&mut model, &checkouts.main);
-        let delayed = build_project_identity(&checkouts.main, &checkouts.main);
-        let generation = select(&mut model, &checkouts.linked);
-
-        assert!(!model.apply_project_info(old_generation, delayed));
-        assert_card(
-            &model,
-            &checkouts.linked,
-            &checkouts.linked,
-            "automation/daily-review",
-        );
-        assert!(model.apply_project_info(
-            generation,
-            build_project_identity(&checkouts.linked, &checkouts.linked)
-        ));
-        assert_card(
-            &model,
-            &checkouts.linked,
-            &checkouts.linked,
-            "automation/daily-review",
-        );
-    }
-
-    #[test]
-    fn rapid_round_trip_rejects_the_first_visit_even_for_the_same_root() {
-        let checkouts = Checkouts::new();
-        let mut model = ProjectSidebarModel::new();
-        let old_generation = select(&mut model, &checkouts.main);
-        let mut delayed = build_project_identity(&checkouts.main, &checkouts.main);
-        delayed.status_label = Some("outdated status".into());
-        select(&mut model, &checkouts.linked);
-        let generation = select(&mut model, &checkouts.main);
-
-        assert!(!model.apply_project_info(old_generation, delayed));
-        assert!(model.projects[0].status_label.is_none());
-        assert!(model.apply_project_info(
-            generation,
-            build_project_identity(&checkouts.main, &checkouts.main)
-        ));
-    }
-
-    #[test]
-    fn returning_to_cached_workspace_reads_its_current_branch() {
-        let checkouts = Checkouts::new();
-        let mut model = ProjectSidebarModel::new();
-        let generation = select(&mut model, &checkouts.main);
-        let mut info = build_project_identity(&checkouts.main, &checkouts.main);
-        info.runtimes.push(RuntimeInfo {
-            kind: detect::RuntimeKind::Rust,
-            version: "cached".into(),
-        });
-        assert!(model.apply_project_info(generation, info));
-        select(&mut model, &checkouts.linked);
-        git(
-            &checkouts.main,
-            &["checkout", "-qb", "renamed-while-inactive"],
-        );
-
-        let (_, pending) = model
-            .update_project_context(
-                std::slice::from_ref(&checkouts.main),
-                Some(checkouts.main.clone()),
-            )
-            .unwrap();
-        assert!(
-            pending.is_empty(),
-            "completed runtime detection should be reused"
-        );
-        assert_card(
-            &model,
-            &checkouts.main,
-            &checkouts.main,
-            "renamed-while-inactive",
-        );
-        assert_eq!(model.projects[0].runtimes[0].version, "cached");
-    }
-
-    #[test]
-    fn cwd_change_inside_the_same_repository_updates_the_displayed_path() {
-        let checkouts = Checkouts::new();
-        let nested = checkouts.main.join("src");
-        std::fs::create_dir(&nested).unwrap();
-        let mut model = ProjectSidebarModel::new();
-        let generation = select(&mut model, &checkouts.main);
-        assert!(model.apply_project_info(
-            generation,
-            build_project_identity(&checkouts.main, &checkouts.main)
-        ));
-
-        select(&mut model, &nested);
-        assert_card(&model, &nested, &checkouts.main, "main");
-        assert!(model
-            .update_project_context(std::slice::from_ref(&nested), Some(nested.clone()))
-            .is_none());
-    }
-
-    #[test]
-    fn leaving_git_or_clearing_context_rejects_pending_cards() {
-        let checkouts = Checkouts::new();
-        let plain = checkouts._temp.path().join("plain");
-        std::fs::create_dir(&plain).unwrap();
-        let mut model = ProjectSidebarModel::new();
-        let generation = select(&mut model, &checkouts.main);
-
-        select(&mut model, &plain);
-        assert!(model.projects.is_empty());
-        assert!(!model.apply_project_info(
-            generation,
-            build_project_identity(&checkouts.main, &checkouts.main)
-        ));
-        let generation = select(&mut model, &checkouts.linked);
-        model.update_project_context(&[], None).unwrap();
-        assert!(model.projects.is_empty());
-        assert!(model.active_cwd.is_none());
-        assert!(!model.apply_project_info(
-            generation,
-            build_project_identity(&checkouts.linked, &checkouts.linked)
-        ));
-    }
-
-    #[test]
-    fn runtime_detection_does_not_overwrite_a_newer_branch_notification() {
-        let checkouts = Checkouts::new();
-        let mut model = ProjectSidebarModel::new();
-        let generation = select(&mut model, &checkouts.main);
-        let delayed = build_project_identity(&checkouts.main, &checkouts.main);
-        model.projects[0].branch = Some("new-branch".into());
-
-        assert!(model.apply_project_info(generation, delayed));
-        assert_card(&model, &checkouts.main, &checkouts.main, "new-branch");
-    }
-}
+mod workspace_switch_tests;
 
 #[cfg(test)]
-mod document_tree_tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn nested_documents_require_all_parent_directories_to_be_expanded() {
-        let mut model = ProjectSidebarModel::new();
-        assert!(model.is_document_visible(Path::new("README.md")));
-        assert!(!model.is_document_visible(Path::new("src/features/editor.rs")));
-
-        model.expanded_directories.insert(PathBuf::from("src"));
-        assert!(model.is_document_visible(Path::new("src/lib.rs")));
-        assert!(!model.is_document_visible(Path::new("src/features/editor.rs")));
-
-        model
-            .expanded_directories
-            .insert(PathBuf::from("src/features"));
-        assert!(model.is_document_visible(Path::new("src/features/editor.rs")));
-    }
-
-    #[test]
-    fn restored_expanded_directories_remain_loaded_for_refreshes() {
-        let mut model = ProjectSidebarModel::new();
-        model.configure_recovery(
-            PathBuf::from("/workspace"),
-            Vec::new(),
-            vec![PathBuf::from("src"), PathBuf::from("src/features")],
-        );
-
-        let loaded = model.loaded_directories();
-        assert!(loaded.contains(&PathBuf::new()));
-        assert!(loaded.contains(&PathBuf::from("src")));
-        assert!(loaded.contains(&PathBuf::from("src/features")));
-    }
-
-    #[test]
-    fn draft_identity_includes_the_workspace_root() {
-        let mut model = ProjectSidebarModel::new();
-        model.workspace_root = PathBuf::from("/workspace/one");
-        let first = model.draft_key(Path::new("src/main.rs"));
-        model.workspace_root = PathBuf::from("/workspace/two");
-        let second = model.draft_key(Path::new("src/main.rs"));
-
-        assert_ne!(first, second);
-    }
-
-    #[test]
-    fn inactive_editor_tab_reports_its_recovery_copy_as_dirty() {
-        let mut model = ProjectSidebarModel::new();
-        let root = PathBuf::from("/workspace/one");
-        let path = PathBuf::from("src/main.rs");
-        model.workspace_root = root.clone();
-        model.document_drafts.insert(
-            (root.clone(), path.clone()),
-            PersistedWorkingCopy {
-                workspace_root: root.clone(),
-                relative_path: path.clone(),
-                draft_text: "fn changed() {}".to_string(),
-                base_hash: 1,
-                base_size: 1,
-                base_modified_unix_ms: None,
-                revision: 1,
-                updated_at_unix_ms: 1,
-            },
-        );
-
-        assert!(model.document_is_dirty(&root, &path));
-        assert!(!model.document_is_dirty(&root, Path::new("src/lib.rs")));
-    }
-}
+mod document_tree_tests;

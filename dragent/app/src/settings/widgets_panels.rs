@@ -30,8 +30,12 @@ pub fn account_avatar(theme: &Theme, ui_font: FamilyId, initials: &str) -> Box<d
     Container::new(
         ConstrainedBox::new(
             Align::new(Box::new(
-                Text::new(initials.to_string(), ui_font, crate::theme::text_size(17.0))
-                    .with_color(theme.main_text()),
+                Text::new(
+                    initials.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::title(),
+                )
+                .with_color(theme.main_text()),
             ))
             .finish(),
         )
@@ -119,9 +123,13 @@ fn nav_item_inner(
                 .with_spacing(10.0)
                 .with_child(render_icon(map_icon_str(&icon_owned), icon_color, 14.0))
                 .with_child(
-                    Text::new(label_owned.clone(), ui_font, crate::theme::text_size(font_size))
-                        .with_color(color)
-                        .finish(),
+                    Text::new(
+                        label_owned.clone(),
+                        ui_font,
+                        crate::theme::text_size(font_size),
+                    )
+                    .with_color(color)
+                    .finish(),
                 )
                 .finish();
 
@@ -164,8 +172,12 @@ pub fn alert_banner(theme: &Theme, ui_font: FamilyId, message: &str) -> Box<dyn 
                 Shrinkable::new(
                     1.0,
                     Box::new(
-                        Text::new(message.to_string(), ui_font, crate::theme::text_size(12.0))
-                            .with_color(theme.main_text()),
+                        Text::new(
+                            message.to_string(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(theme.main_text()),
                     ),
                 )
                 .finish(),
@@ -188,13 +200,17 @@ pub fn empty_state(theme: &Theme, ui_font: FamilyId, title: &str, body: &str) ->
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Start)
             .with_child(
-                Text::new(title.to_string(), ui_font, crate::theme::text_size(15.0))
-                    .with_color(theme.main_text())
-                    .finish(),
+                Text::new(
+                    title.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::heading(),
+                )
+                .with_color(theme.main_text())
+                .finish(),
             )
             .with_child(
                 Container::new(Box::new(
-                    Text::new(body.to_string(), ui_font, crate::theme::text_size(13.0))
+                    Text::new(body.to_string(), ui_font, crate::theme::type_scale::body())
                         .with_color(theme.sub_text()),
                 ))
                 .with_padding_top(8.0)
@@ -229,7 +245,12 @@ pub fn status_badge(
         (ColorU::new(c.r, c.g, c.b, 40), theme.ui_yellow())
     };
     Container::new(Box::new(
-        Text::new(label.to_string(), ui_font, crate::theme::text_size(11.0)).with_color(color),
+        Text::new(
+            label.to_string(),
+            ui_font,
+            crate::theme::type_scale::small(),
+        )
+        .with_color(color),
     ))
     .with_background_color(bg)
     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
@@ -250,7 +271,7 @@ pub fn circular_avatar(theme: &Theme, ui_font: FamilyId, text: &str) -> Box<dyn 
     Container::new(
         ConstrainedBox::new(
             Align::new(Box::new(
-                Text::new(text_owned, ui_font, crate::theme::text_size(13.0))
+                Text::new(text_owned, ui_font, crate::theme::type_scale::body())
                     .with_color(theme.main_text()),
             ))
             .finish(),
@@ -309,14 +330,15 @@ pub fn usage_percent_row(
     let label_row = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(
-            Text::new(label.to_string(), ui_font, crate::theme::text_size(13.0))
+            Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
                 .with_color(theme.main_text())
                 .finish(),
         )
         .with_child(
-            Text::new(format!("{pct}%"), ui_font, crate::theme::text_size(12.0))
+            Text::new(format!("{pct}%"), ui_font, crate::theme::type_scale::body())
                 .with_color(if pct >= 90 {
                     theme.ui_red()
                 } else {
@@ -335,8 +357,8 @@ pub fn usage_percent_row(
             .with_child(track)
             .finish(),
     )
-    .with_padding_left(16.0)
-    .with_padding_right(16.0)
+    .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+    .with_padding_right(crate::settings::widgets::ROW_INSET_X)
     .with_padding_top(14.0)
     .with_padding_bottom(14.0)
     .finish()
@@ -397,9 +419,10 @@ pub fn usage_progress_row(
     let label_row = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+        .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
         .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(
-            Text::new(label.to_string(), ui_font, crate::theme::text_size(13.0))
+            Text::new(label.to_string(), ui_font, crate::theme::type_scale::body())
                 .with_color(theme.main_text())
                 .finish(),
         )
@@ -407,7 +430,7 @@ pub fn usage_progress_row(
             Text::new(
                 format!("{} / {}", format_num(used), format_num(max)),
                 ui_font,
-                crate::theme::text_size(12.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -423,8 +446,8 @@ pub fn usage_progress_row(
             .with_child(track)
             .finish(),
     )
-    .with_padding_left(16.0)
-    .with_padding_right(16.0)
+    .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+    .with_padding_right(crate::settings::widgets::ROW_INSET_X)
     .with_padding_top(14.0)
     .with_padding_bottom(14.0)
     .finish()

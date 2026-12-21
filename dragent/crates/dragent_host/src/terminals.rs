@@ -37,13 +37,16 @@ pub const MAX_DIM: u16 = 1024;
 pub(crate) fn integrated_shell(preferred: Option<&str>) -> Result<String, String> {
     use dragent_shell_hooks::ShellKind;
     let shell = dragent_pty::resolve_shell(preferred.map(str::to_owned));
-    if ShellKind::from_program(&shell) != ShellKind::Other {
+    if ShellKind::from_program(&shell).has_hooks() {
         return Ok(shell);
     }
-    let name = std::path::Path::new(&shell).file_name().and_then(|s| s.to_str());
+    let name = std::path::Path::new(&shell)
+        .file_name()
+        .and_then(|s| s.to_str());
     if matches!(name, Some("sh" | "dash" | "ash")) {
-        if let Some(choice) = dragent_pty::available_shells().iter()
-            .find(|choice| ShellKind::from_program(&choice.path) != ShellKind::Other)
+        if let Some(choice) = dragent_pty::available_shells()
+            .iter()
+            .find(|choice| ShellKind::from_program(&choice.path).has_hooks())
         {
             return Ok(choice.path.clone());
         }
@@ -285,13 +288,27 @@ struct Startup {
 impl Startup {
     #[cfg(unix)]
     fn ready() -> Arc<Mutex<Self>> {
-        Arc::new(Mutex::new(Self { ready: true, pending: Vec::new() }))
+        Arc::new(Mutex::new(Self {
+            ready: true,
+            pending: Vec::new(),
+        }))
     }
 }
 
 /// How long held input waits for a shell at its first prompt to start editing
 /// lines itself, where a line is longer than the terminal holds until then.
 const LINE_WAIT: Duration = Duration::from_secs(10);
+
+/// Hard deadline for held startup input: a shell that never shows a prompt
+/// (a wedged profile, hooks that never answer) must not hold it forever.
+const STARTUP_RELEASE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Whether held startup input may go now: the first prompt arrived, or the
+/// hard deadline passed. (The prompt path additionally defers a line the
+/// terminal would cut, up to [`LINE_WAIT`].)
+fn startup_flush_due(prompt_ready: bool, elapsed: Duration) -> bool {
+    prompt_ready || elapsed >= STARTUP_RELEASE_TIMEOUT
+}
 
 /// What delivering a starting shell's held input needs.
 struct Starting {
@@ -300,6 +317,8 @@ struct Starting {
     fanout: Arc<Fanout>,
     startup: Arc<Mutex<Startup>>,
     handle: dragent_pty::PtySessionHandle,
+    /// Set (and notified) by the output feed at the first prompt.
+    prompt: Arc<(Mutex<bool>, Condvar)>,
 }
 
 fn longest_line(input: &[u8]) -> usize {
@@ -323,9 +342,13 @@ fn say(
     let frame = screen
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .feed(bytes.as_bytes());
+        .feed_maybe(bytes.as_bytes());
     ring.push(bytes.as_bytes());
-    fanout.publish_operations(&frame);
+    // `None` while a synchronized frame is coalescing: the text joins it
+    // and publishes when the frame releases.
+    if let Some(frame) = frame {
+        fanout.publish_operations(&frame);
+    }
 }
 
 /// The most input held for one starting shell.
@@ -338,6 +361,8 @@ struct Plumbing {
     ring: Arc<Mutex<ReplayBuffer>>,
     screen: Arc<Mutex<super::terminal_screen::SessionScreen>>,
     fanout: Arc<Fanout>,
+    /// Signalled by the feed when the screen first reports a prompt.
+    prompt: Arc<(Mutex<bool>, Condvar)>,
     feed: dragent_pty::FeedCallback,
     sync_len: dragent_pty::SyncBufferLenCallback,
     wakeup: dragent_pty::WakeupCallback,
@@ -435,6 +460,24 @@ impl TerminalRegistry {
         rows: u16,
         shell: Option<&str>,
     ) -> Result<TerminalSession, String> {
+        self.create_with_env(home, workspace_id, command, cwd, cols, rows, shell, None)
+    }
+
+    /// Like [`Self::create_with_shell`], plus extra variables in the new
+    /// shell's environment (applied after the daemon's own integration
+    /// variables, so they win on a name clash).
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_with_env(
+        &self,
+        home: &WorktreeHome,
+        workspace_id: &str,
+        command: Option<&str>,
+        cwd: Option<&str>,
+        cols: u16,
+        rows: u16,
+        shell: Option<&str>,
+        extra_env: Option<&std::collections::BTreeMap<String, String>>,
+    ) -> Result<TerminalSession, String> {
         if !matches!(home.state, WorktreeState::Live) || home.workspace_id != workspace_id {
             return Err(format!("unknown worktree {}", home.id));
         }
@@ -491,12 +534,25 @@ impl TerminalRegistry {
             let quote = |s: &str| crate::agent_sessions::quote(s, &resolved_shell);
             let vars = match shell_kind {
                 dragent_shell_hooks::ShellKind::PowerShell => format!(
-                    "$env:DRAGENT_HOST_WORKSPACE_ID={}; $env:DRAGENT_HOST_TERMINAL_ID={}; ", quote(workspace_id), quote(&id)),
+                    "$env:DRAGENT_HOST_WORKSPACE_ID={}; $env:DRAGENT_HOST_TERMINAL_ID={}; ",
+                    quote(workspace_id),
+                    quote(&id)
+                ),
                 dragent_shell_hooks::ShellKind::Fish => format!(
-                    "set -gx DRAGENT_HOST_WORKSPACE_ID {}; set -gx DRAGENT_HOST_TERMINAL_ID {}; ", quote(workspace_id), quote(&id)),
+                    "set -gx DRAGENT_HOST_WORKSPACE_ID {}; set -gx DRAGENT_HOST_TERMINAL_ID {}; ",
+                    quote(workspace_id),
+                    quote(&id)
+                ),
                 dragent_shell_hooks::ShellKind::Nu => format!(
-                    "$env.DRAGENT_HOST_WORKSPACE_ID = {}; $env.DRAGENT_HOST_TERMINAL_ID = {}; ", quote(workspace_id), quote(&id)),
-                _ => format!("export DRAGENT_HOST_WORKSPACE_ID={} DRAGENT_HOST_TERMINAL_ID={}; ", quote(workspace_id), quote(&id)),
+                    "$env.DRAGENT_HOST_WORKSPACE_ID = {}; $env.DRAGENT_HOST_TERMINAL_ID = {}; ",
+                    quote(workspace_id),
+                    quote(&id)
+                ),
+                _ => format!(
+                    "export DRAGENT_HOST_WORKSPACE_ID={} DRAGENT_HOST_TERMINAL_ID={}; ",
+                    quote(workspace_id),
+                    quote(&id)
+                ),
             };
             bootstrap.insert_str(0, &vars);
             // Where Cargo builds in a worktree, and the build slots every
@@ -529,13 +585,23 @@ impl TerminalRegistry {
             bootstrap
         };
         use dragent_shell_hooks::SetupDelivery;
-        let (args, env, typed) = match dragent_shell_hooks::deliver_setup(shell_kind, &integration) {
-            Some(SetupDelivery::Typed { value, line }) => {
-                (Vec::new(), vec![(dragent_shell_hooks::SETUP_ENV, value)], Some(line))
-            }
-            Some(SetupDelivery::Arguments(args)) => (args, Vec::new(), None),
-            None => (Vec::new(), Vec::new(), None),
-        };
+        let (args, mut env, typed) =
+            match dragent_shell_hooks::deliver_setup(shell_kind, &integration) {
+                Some(SetupDelivery::Typed { value, line }) => (
+                    Vec::new(),
+                    vec![(dragent_shell_hooks::SETUP_ENV, value)],
+                    Some(line),
+                ),
+                Some(SetupDelivery::Arguments(args)) => (args, Vec::new(), None),
+                None => (Vec::new(), Vec::new(), None),
+            };
+        if let Some(extra) = extra_env {
+            env.extend(
+                extra
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.clone())),
+            );
+        }
         if has_bootstrap {
             // Before the shell exists, so no prompt can beat it.
             plumbing
@@ -559,7 +625,11 @@ impl TerminalRegistry {
             plumbing.wakeup,
         )
         .map_err(|e| format!("pty spawn failed: {e:#}"))?;
-        plumbing.replies.lock().unwrap_or_else(|p| p.into_inner()).bind(handle.clone());
+        plumbing
+            .replies
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .bind(handle.clone());
         if let Some(line) = typed {
             if let Err(error) = handle.write(format!("{line}\r").as_bytes()) {
                 let _ = handle.shutdown();
@@ -596,6 +666,7 @@ impl TerminalRegistry {
             fanout: plumbing.fanout.clone(),
             startup: startup.clone(),
             handle: handle.clone(),
+            prompt: plumbing.prompt.clone(),
         });
 
         let record = TerminalSession {
@@ -609,7 +680,11 @@ impl TerminalRegistry {
             created_at_unix_ms: now_ms(),
         };
         if let Some(store) = self.history.as_ref() {
-            store.write_meta(&HistoryRecord {
+            // Off the create path: the daemon spawn has already happened,
+            // and this tiny disk write must not delay the reply. The
+            // store's per-session sequencing keeps it ordered against the
+            // close-time write even if the session exits immediately.
+            store.write_meta_async(HistoryRecord {
                 session_id: record.id.clone(),
                 workspace_id: record.workspace_id.clone(),
                 home_id: record.worktree_id.clone(),
@@ -638,31 +713,52 @@ impl TerminalRegistry {
     }
 
     /// Deliver a starting shell's held input once its first prompt arrives.
-    /// There is no deadline: a slow shell is still a working shell, and the
-    /// user can close the terminal. The watcher ends with the session.
-    fn release_when_ready(
-        &self,
-        id: String,
-        shell: String,
-        starting: Starting,
-    ) {
+    /// The output feed signals the prompt (it is where output is scanned),
+    /// so this watcher wakes on the event instead of polling. A shell that
+    /// never prompts still releases at [`STARTUP_RELEASE_TIMEOUT`], so held
+    /// input can never wait forever; the user can also close the terminal.
+    /// The watcher ends with the session.
+    fn release_when_ready(&self, id: String, shell: String, starting: Starting) {
         let sessions = self.sessions.clone();
         std::thread::spawn(move || {
-            let Starting { screen, ring, fanout, startup, handle } = starting;
+            let Starting {
+                screen,
+                ring,
+                fanout,
+                startup,
+                handle,
+                prompt,
+            } = starting;
             let started = std::time::Instant::now();
             let mut reported_slow = false;
             let mut held_back: Option<std::time::Instant> = None;
             loop {
-                if screen.lock().unwrap_or_else(|p| p.into_inner()).shell_ready() {
+                let elapsed = started.elapsed();
+                let prompt_ready = *prompt.0.lock().unwrap_or_else(|p| p.into_inner())
+                    || screen
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .shell_ready();
+                if startup_flush_due(prompt_ready, elapsed) {
+                    let timed_out = !prompt_ready;
                     let mut startup = startup.lock().unwrap_or_else(|p| p.into_inner());
                     let longest = longest_line(&startup.pending);
                     // The prompt's marker comes just before the shell starts
                     // editing lines itself; until then the terminal would
                     // cut a longer one.
                     let cut = handle.line_limit().is_some_and(|limit| longest > limit);
-                    if cut && held_back.get_or_insert_with(std::time::Instant::now).elapsed() < LINE_WAIT {
+                    if prompt_ready
+                        && cut
+                        && held_back
+                            .get_or_insert_with(std::time::Instant::now)
+                            .elapsed()
+                            < LINE_WAIT
+                    {
                         drop(startup);
                     } else {
+                        if timed_out {
+                            log::warn!("[terminal] {id}: {shell} still starting after {elapsed:?}; releasing held input");
+                        }
                         if cut {
                             let text = format!(
                                 "Dragent couldn't type a command of {longest} bytes here: this terminal only takes shorter lines right now. Nothing was run."
@@ -671,25 +767,40 @@ impl TerminalRegistry {
                             say(&text, &screen, &ring, &fanout);
                         } else if !startup.pending.is_empty() {
                             if let Err(error) = handle.write(&startup.pending) {
-                                log::warn!("[terminal] {id}: delivering held input failed: {error:#}");
+                                log::warn!(
+                                    "[terminal] {id}: delivering held input failed: {error:#}"
+                                );
                             }
                         }
                         startup.pending.clear();
                         startup.ready = true;
                         if reported_slow {
-                            log::info!("[terminal] {id}: {shell} ready after {:?}", started.elapsed());
+                            log::info!(
+                                "[terminal] {id}: {shell} ready after {:?}",
+                                started.elapsed()
+                            );
                         }
                         return;
                     }
                 }
-                if !sessions.lock().unwrap_or_else(|p| p.into_inner()).contains_key(&id) {
+                if !sessions
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .contains_key(&id)
+                {
                     return;
                 }
-                if !reported_slow && started.elapsed() >= Duration::from_secs(10) {
+                if !reported_slow && elapsed >= Duration::from_secs(10) {
                     reported_slow = true;
                     log::info!("[terminal] {id}: {shell} is still starting after 10s");
                 }
-                std::thread::sleep(Duration::from_millis(25));
+                // Wake the moment the feed signals the first prompt; the
+                // short wait only re-checks the session and the deadline.
+                let guard = prompt.0.lock().unwrap_or_else(|p| p.into_inner());
+                let _ = prompt
+                    .1
+                    .wait_timeout(guard, Duration::from_millis(250))
+                    .unwrap_or_else(|p| p.into_inner());
             }
         });
     }
@@ -715,6 +826,8 @@ impl TerminalRegistry {
         let feed_screen = screen.clone();
         let ring: Arc<Mutex<ReplayBuffer>> = Arc::new(Mutex::new(ring));
         let fanout = Arc::new(Fanout::default());
+        let prompt: Arc<(Mutex<bool>, Condvar)> = Arc::new((Mutex::new(false), Condvar::new()));
+        let feed_prompt = prompt.clone();
         let feed_ring = ring.clone();
         let feed_fanout = fanout.clone();
         let feed_history = self
@@ -730,38 +843,73 @@ impl TerminalRegistry {
         let feed: dragent_pty::FeedCallback = Box::new(move |bytes: &[u8]| {
             // Release the parser lock between bounded chunks so snapshots and
             // resizes do not wait behind an arbitrarily large output batch.
-            for chunk in bytes.chunks(4096) {
+            // An empty feed is the PTY loop's synchronized-output deadline
+            // tick: run it through the screen as one empty chunk so a due
+            // frame flushes and publishes.
+            let mut processed = 0usize;
+            let mut chunks: Vec<&[u8]> = bytes.chunks(4096).collect();
+            if chunks.is_empty() {
+                chunks.push(&[]);
+            }
+            for chunk in chunks {
                 // Update the screen and publish bytes under the replay lock.
                 // A snapshot's offset must never run ahead of published output.
                 let mut ring = feed_ring.lock().unwrap_or_else(|p| p.into_inner());
-                let (frame, replies) = {
+                let (frame, replies, ready) = {
                     let mut screen = feed_screen.lock().unwrap_or_else(|p| p.into_inner());
-                    let frame = screen.feed(chunk);
-                    (frame, screen.take_replies())
+                    let frame = screen.feed_maybe(chunk);
+                    let ready = screen.shell_ready();
+                    (frame, screen.take_replies(), ready)
                 };
+                if ready {
+                    // The first prompt just landed in the scanned output:
+                    // wake the startup watcher where it happens.
+                    let mut flag = feed_prompt.0.lock().unwrap_or_else(|p| p.into_inner());
+                    if !*flag {
+                        *flag = true;
+                        feed_prompt.1.notify_all();
+                    }
+                }
                 // This only enqueues writes onto the PTY event loop; it never
                 // waits for a UI or a host RPC to answer the foreground app.
                 if let Some(sink) = feed_replies.upgrade() {
                     sink.lock().unwrap_or_else(|p| p.into_inner()).send(replies);
                 }
                 ring.push(chunk);
-                feed_fanout.publish_operations(&frame);
+                // While synchronized output coalesces a frame, feed_maybe
+                // returns None and nothing publishes until it releases.
+                if let Some(frame) = frame {
+                    processed += frame.data.len();
+                    feed_fanout.publish_operations(&frame);
+                }
             }
             if let Some(writer) = feed_history.as_ref() {
                 writer.append(bytes);
             }
             dragent_pty::PtyFeedStats {
-                bytes_processed: bytes.len(),
+                bytes_processed: if bytes.is_empty() {
+                    processed
+                } else {
+                    bytes.len()
+                },
             }
         });
-        let len_ring = ring.clone();
-        let sync_len: dragent_pty::SyncBufferLenCallback =
-            Box::new(move || Some(len_ring.lock().unwrap_or_else(|p| p.into_inner()).len()));
+        // Real synchronized-output state from the screen's emulator. (This
+        // used to return the replay ring's total length, which read as
+        // "always buffering" and suppressed every wakeup.)
+        let sync_screen = screen.clone();
+        let sync_len: dragent_pty::SyncBufferLenCallback = Box::new(move || {
+            sync_screen
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .sync_buffered_len()
+        });
         Plumbing {
             replies,
             screen,
             ring,
             fanout,
+            prompt,
             feed,
             sync_len,
             wakeup: Box::new(|| {}),
@@ -913,14 +1061,17 @@ impl TerminalRegistry {
             session.cols,
             session.cwd.clone(),
         );
-        {
+        let repaint = {
             let mut screen = plumbing.screen.lock().unwrap_or_else(|p| p.into_inner());
             // Historical resize/grid state is still absent from legacy handoff.
-            if session.ring_start != 0 { screen.mark_incomplete(); }
+            if session.ring_start != 0 {
+                screen.mark_incomplete();
+            }
             if let Some(checkpoint) = session.operations {
                 screen.restore_operations(checkpoint)?;
             }
-        }
+            screen.take_repaint_needed()
+        };
         // SAFETY: the predecessor passed this fd for this session only.
         let (handle, event_rx) = unsafe {
             dragent_pty::adopt_interactive_paused(
@@ -932,8 +1083,19 @@ impl TerminalRegistry {
             )
         }
         .map_err(|e| format!("adopt {}: {e:#}", session.id))?;
+        if repaint {
+            // The predecessor's screen was unreadable, so this one starts
+            // blank: a size change makes full-screen programs redraw.
+            let (rows, cols) = (session.rows.max(2), session.cols.max(1));
+            let _ = handle.resize(rows - 1, cols);
+            let _ = handle.resize(rows, cols);
+        }
         plumbing.fanout.hold(true);
-        plumbing.replies.lock().unwrap_or_else(|p| p.into_inner()).bind(handle.clone());
+        plumbing
+            .replies
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .bind(handle.clone());
         let record = TerminalSession {
             id: session.id,
             workspace_id: session.workspace_id,
@@ -1214,8 +1376,12 @@ impl TerminalRegistry {
     }
 
     pub fn running_count(&self) -> usize {
-        self.sessions.lock().unwrap_or_else(|p| p.into_inner()).values()
-            .filter(|(record, _)| matches!(record.state, TerminalState::Running)).count()
+        self.sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .filter(|(record, _)| matches!(record.state, TerminalState::Running))
+            .count()
     }
 
     /// Close everything; returns how many sessions were dropped.
@@ -1249,11 +1415,13 @@ fn launcher_path_entry(
     let (dir, _) = launcher(shell_kind, "dragent")?;
     let dir = quote(&dir);
     Some(match shell_kind {
-        ShellKind::PowerShell => format!("$env:PATH = {dir} + [IO.Path]::PathSeparator + $env:PATH; "),
+        ShellKind::PowerShell => {
+            format!("$env:PATH = {dir} + [IO.Path]::PathSeparator + $env:PATH; ")
+        }
         ShellKind::Nu => format!("$env.PATH = ($env.PATH | prepend {dir}); "),
         ShellKind::Fish => format!("set -gx PATH {dir} $PATH; "),
         ShellKind::Zsh | ShellKind::Bash => format!("export PATH={dir}:\"$PATH\"; "),
-        ShellKind::Other => return None,
+        ShellKind::Cmd | ShellKind::Other => return None,
     })
 }
 
@@ -1271,8 +1439,10 @@ fn browser_entry(
         ShellKind::PowerShell => format!("if (-not $env:BROWSER) {{ $env:BROWSER = {file} }}; "),
         ShellKind::Nu => format!("$env.BROWSER = ($env.BROWSER? | default {file}); "),
         ShellKind::Fish => format!("set -q BROWSER; or set -gx BROWSER {file}; "),
-        ShellKind::Zsh | ShellKind::Bash => format!("[ -n \"$BROWSER\" ] || export BROWSER={file}; "),
-        ShellKind::Other => return None,
+        ShellKind::Zsh | ShellKind::Bash => {
+            format!("[ -n \"$BROWSER\" ] || export BROWSER={file}; ")
+        }
+        ShellKind::Cmd | ShellKind::Other => return None,
     })
 }
 
@@ -1296,7 +1466,7 @@ pub fn system_browser_entry(
             ShellKind::Nu => "hide-env -i BROWSER; ".into(),
             ShellKind::Fish => "set -e BROWSER; ".into(),
             ShellKind::Zsh | ShellKind::Bash => "unset BROWSER; ".into(),
-            ShellKind::Other => return None,
+            ShellKind::Cmd | ShellKind::Other => return None,
         });
     }
     let opener = if os == "macos" { "open" } else { "xdg-open" };
@@ -1305,7 +1475,7 @@ pub fn system_browser_entry(
         ShellKind::Nu => format!("$env.BROWSER = '{opener}'; "),
         ShellKind::Fish => format!("set -gx BROWSER {opener}; "),
         ShellKind::Zsh | ShellKind::Bash => format!("export BROWSER={opener}; "),
-        ShellKind::Other => return None,
+        ShellKind::Cmd | ShellKind::Other => return None,
     })
 }
 
@@ -1316,7 +1486,8 @@ pub fn system_browser_entry(
 fn launcher(shell_kind: dragent_shell_hooks::ShellKind, name: &str) -> Option<(String, String)> {
     use dragent_shell_hooks::ShellKind;
     let bin = dragent_paths::organisation_dir().join("bin");
-    let windows_native = cfg!(windows) && matches!(shell_kind, ShellKind::PowerShell | ShellKind::Nu);
+    let windows_native =
+        cfg!(windows) && matches!(shell_kind, ShellKind::PowerShell | ShellKind::Nu);
     let (dir, file) = if !cfg!(windows) {
         (bin, name.to_string())
     } else if windows_native {
@@ -1339,141 +1510,4 @@ fn launcher(shell_kind: dragent_shell_hooks::ShellKind, name: &str) -> Option<(S
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn system_browser_entry_names_the_platforms_opener_for_each_shell() {
-        use dragent_shell_hooks::ShellKind;
-        let entry = |kind, os| system_browser_entry(kind, os);
-        assert_eq!(entry(ShellKind::Zsh, "macos").as_deref(), Some("export BROWSER=open; "));
-        assert_eq!(entry(ShellKind::Bash, "linux").as_deref(), Some("export BROWSER=xdg-open; "));
-        assert_eq!(entry(ShellKind::Fish, "macos").as_deref(), Some("set -gx BROWSER open; "));
-        assert_eq!(entry(ShellKind::Nu, "linux").as_deref(), Some("$env.BROWSER = 'xdg-open'; "));
-        assert_eq!(entry(ShellKind::PowerShell, "macos").as_deref(), Some("$env:BROWSER = 'open'; "));
-        // Windows: no BROWSER, so programs open the default browser.
-        assert_eq!(
-            entry(ShellKind::PowerShell, "windows").as_deref(),
-            Some("Remove-Item Env:BROWSER -ErrorAction SilentlyContinue; ")
-        );
-        assert_eq!(entry(ShellKind::Bash, "windows").as_deref(), Some("unset BROWSER; "));
-        assert_eq!(entry(ShellKind::Nu, "windows").as_deref(), Some("hide-env -i BROWSER; "));
-        assert_eq!(entry(ShellKind::Other, "macos"), None);
-        // Never Dragent's own launcher.
-        for os in ["macos", "linux", "windows"] {
-            for kind in [ShellKind::Zsh, ShellKind::Bash, ShellKind::Fish, ShellKind::PowerShell, ShellKind::Nu] {
-                assert!(!entry(kind, os).unwrap().contains("dragent"));
-            }
-        }
-    }
-
-
-    #[test]
-    fn every_spawn_that_waits_gets_its_turn() {
-        let gate = Arc::new(SpawnGate::default());
-        let spawns: Vec<_> = (0..40)
-            .map(|_| {
-                let gate = gate.clone();
-                std::thread::spawn(move || {
-                    let permit = gate.acquire().map(|permit| {
-                        std::thread::sleep(Duration::from_millis(5));
-                        drop(permit);
-                    });
-                    permit
-                })
-            })
-            .collect();
-        for spawn in spawns {
-            spawn.join().unwrap().unwrap();
-        }
-        assert_eq!(gate.in_flight(), 0);
-    }
-
-    #[test]
-    fn ring_push_snapshot_fidelity_and_cap() {
-        let mut ring = ReplayBuffer::default();
-        ring.push(b"hello ");
-        ring.push(b"world");
-        assert_eq!(ring.snapshot(), b"hello world");
-        assert_eq!(ring.len(), 11);
-        assert_eq!(ring.total(), 11);
-        // Overflow evicts oldest first, total keeps counting.
-        let big = vec![b'x'; REPLAY_CAP + 1000];
-        ring.push(&big);
-        assert_eq!(ring.len(), REPLAY_CAP);
-        assert_eq!(ring.start(), 1011);
-        assert_eq!(ring.total(), 11 + REPLAY_CAP as u64 + 1000);
-        assert!(ring.snapshot().iter().all(|b| *b == b'x'));
-    }
-
-    #[test]
-    fn tail_text_takes_bottom_lines_capped() {
-        let mut ring = ReplayBuffer::default();
-        for i in 0..10 {
-            ring.push(format!("line-{i:02}\n").as_bytes());
-        }
-        let tail = ring.tail_text(Some(3));
-        assert_eq!(tail, "line-07\nline-08\nline-09\n");
-        // None returns everything (capped at READ_LINE_CAP).
-        assert_eq!(ring.tail_text(None).lines().count(), 10);
-        // Over-large requests clamp, never exceed the cap.
-        let mut many = ReplayBuffer::default();
-        for i in 0..(READ_LINE_CAP + 50) {
-            many.push(format!("l{i}\n").as_bytes());
-        }
-        assert_eq!(many.tail_text(None).lines().count(), READ_LINE_CAP);
-        assert_eq!(
-            many.tail_text(Some(usize::MAX)).lines().count(),
-            READ_LINE_CAP
-        );
-        assert_eq!(ring.tail_text(Some(0)), "");
-    }
-
-    #[test]
-    fn read_since_slices_and_turnover_gap() {
-        let mut ring = ReplayBuffer::default();
-        ring.push(b"0123456789");
-        let (data, base, total) = ring.read_since(0, 4);
-        assert_eq!((data.as_slice(), base, total), (b"0123".as_slice(), 0, 10));
-        let (data, base, total) = ring.read_since(8, 100);
-        assert_eq!((data.as_slice(), base, total), (b"89".as_slice(), 8, 10));
-        // Turnover: base jumps past a stale request.
-        let big = vec![b'y'; REPLAY_CAP];
-        ring.push(&big);
-        let start = ring.start();
-        assert!(start > 0);
-        let (data, base, total) = ring.read_since(0, 10);
-        assert_eq!(base, start);
-        assert_eq!(data, vec![b'y'; 10]);
-        assert_eq!(total, ring.total());
-        // Offset past total clamps to total with empty data.
-        let (data, base, total) = ring.read_since(u64::MAX, 10);
-        assert!(data.is_empty());
-        assert_eq!(base, total);
-    }
-
-    #[test]
-    fn dims_validate_default_and_clamp() {
-        assert_eq!(normalize_dims(0, 0), (80, 24));
-        assert_eq!(normalize_dims(0, 40), (80, 40));
-        assert_eq!(normalize_dims(100, 0), (100, 24));
-        assert_eq!(normalize_dims(80, 24), (80, 24));
-        assert_eq!(normalize_dims(5000, 9000), (1024, 1024));
-        assert_eq!(normalize_dims(1024, 1024), (1024, 1024));
-    }
-
-    #[test]
-    fn spawn_gate_enforces_max_and_times_out() {
-        let gate = SpawnGate::default();
-        let _a = gate.acquire().expect("slot 1");
-        let _b = gate.acquire().expect("slot 2");
-        let _c = gate.acquire().expect("slot 3");
-        assert_eq!(gate.in_flight(), 3);
-        assert!(gate.acquire_with(Duration::from_millis(50)).is_err());
-        drop(_c);
-        let _d = gate
-            .acquire_with(Duration::from_secs(1))
-            .expect("slot freed");
-        assert_eq!(gate.in_flight(), 3);
-    }
-}
+mod tests;

@@ -202,7 +202,7 @@ pub(crate) fn activity_dock_background(
             )
             .finish();
             let tinted = Container::new(content)
-                .with_background_color(theme.background)
+                .with_background_color(theme.content_background())
                 .finish();
             Container::new(Box::new(Stack::new().with_child(image).with_child(tinted)))
                 .with_background_color(theme.solid_background())

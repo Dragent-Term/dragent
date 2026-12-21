@@ -347,6 +347,10 @@ impl Provider {
     }
 
     pub fn auth(self) -> Auth {
+        const GITHUB: &[Field] = &[
+            server("Host", "https://github.com"),
+            secret("token", "Token", "ghp_… or github_pat_…"),
+        ];
         const GITLAB: &[Field] = &[
             secret("token", "Access token", "glpat-…"),
             server("Server", "https://gitlab.com"),
@@ -394,7 +398,7 @@ impl Provider {
         ];
         const SLACK: &[Field] = &[secret("token", "User token", "xoxp-…")];
         match self {
-            Self::Github => Auth::GithubCli,
+            Self::Github => Auth::Fields(GITHUB),
             Self::Gitlab => Auth::Fields(GITLAB),
             Self::Forgejo => Auth::Fields(FORGEJO),
             Self::Linear => Auth::Fields(LINEAR),
@@ -426,8 +430,8 @@ impl Provider {
     pub fn help(self) -> (&'static str, &'static str) {
         match self {
             Self::Github => (
-                "Dragent uses the GitHub CLI's own sign-in for GitHub issues and pull requests.",
-                "https://cli.github.com",
+                "Create a personal access token with repo scope, or sign in with the GitHub CLI. Leave Host empty for github.com.",
+                "https://github.com/settings/tokens/new",
             ),
             Self::Gitlab => (
                 "Create a personal access token with the api scope (read_api if agents should only read). Leave Server empty for gitlab.com.",
@@ -623,27 +627,23 @@ trait Secrets: Send + Sync {
 /// The OS keychain, beside the model provider keys.
 struct Keychain;
 
-
 impl Secrets for Keychain {
     fn load(&self, account: &str) -> Option<String> {
-        keyring::Entry::new(dragent_paths::keychain_service(), account)
-            .ok()?
-            .get_password()
+        dragent_host::secrets::get(dragent_paths::keychain_service(), account)
             .ok()
+            .flatten()
     }
 
     fn save(&self, account: &str, value: &str) -> Result<(), String> {
-        keyring::Entry::new(dragent_paths::keychain_service(), account)
-            .and_then(|entry| entry.set_password(value))
+        dragent_host::secrets::set(dragent_paths::keychain_service(), account, value)
             .map_err(|error| format!("Couldn't save to the keychain: {error}"))
     }
 
     fn delete(&self, account: &str) {
-        if let Ok(entry) = keyring::Entry::new(dragent_paths::keychain_service(), account) {
-            match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => {}
-                Err(error) => log::warn!("[integrations] keychain delete for {account}: {error}"),
-            }
+        if let Err(error) =
+            dragent_host::secrets::delete(dragent_paths::keychain_service(), account)
+        {
+            log::warn!("[integrations] keychain delete for {account}: {error}");
         }
     }
 }
@@ -838,7 +838,10 @@ pub fn with_account<T>(selector: Option<&str>, work: impl FnOnce() -> T) -> T {
             ACCOUNT.with(|account| *account.borrow_mut() = self.0.take());
         }
     }
-    let selector = selector.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let selector = selector
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let _restore = Restore(ACCOUNT.with(|account| account.replace(selector)));
     work()
 }
@@ -865,6 +868,9 @@ pub struct Account {
 /// for GitHub (asks the GitHub CLI).
 pub fn accounts(provider: Provider) -> Vec<Account> {
     if provider == Provider::Github {
+        if let Some(connection) = local_connection(provider) {
+            return build_accounts(provider, Some(connection), &remote::current().connections);
+        }
         return match services::github::cli_status() {
             Status::Connected { account, .. } => vec![Account {
                 selector: "github_cli".into(),
@@ -878,7 +884,11 @@ pub fn accounts(provider: Provider) -> Vec<Account> {
             _ => Vec::new(),
         };
     }
-    build_accounts(provider, local_connection(provider), &remote::current().connections)
+    build_accounts(
+        provider,
+        local_connection(provider),
+        &remote::current().connections,
+    )
 }
 
 fn build_accounts(
@@ -890,7 +900,11 @@ fn build_accounts(
     if let Some(local) = local {
         found.push(Account {
             selector: "local".into(),
-            kind: if local.source == Source::Environment { "environment" } else { "local" },
+            kind: if local.source == Source::Environment {
+                "environment"
+            } else {
+                "local"
+            },
             label: local.account,
             default: false,
             shared_by: None,
@@ -898,13 +912,17 @@ fn build_accounts(
             state: String::new(),
         });
     }
-    for kept in connections.iter().filter(|c| c.provider() == Some(provider)) {
+    for kept in connections
+        .iter()
+        .filter(|c| c.provider() == Some(provider))
+    {
         found.push(Account {
             selector: if kept.shared { "team" } else { "personal" }.into(),
             kind: if kept.shared { "team" } else { "personal" },
             label: kept.account.clone(),
             default: false,
-            shared_by: Some(kept.owner_name.clone()).filter(|_| kept.shared && !kept.owner_name.is_empty()),
+            shared_by: Some(kept.owner_name.clone())
+                .filter(|_| kept.shared && !kept.owner_name.is_empty()),
             can_manage: kept.can_manage || !kept.shared,
             state: kept.status.clone(),
         });
@@ -1046,6 +1064,12 @@ pub fn disconnect(provider: Provider) -> Result<(), String> {
 /// run it off the main thread.
 pub fn status(provider: Provider) -> Status {
     if provider == Provider::Github {
+        if let Some(connection) = connection(provider) {
+            return Status::Connected {
+                account: connection.account,
+                source: connection.source,
+            };
+        }
         return services::github::cli_status();
     }
     match connection(provider) {
@@ -1189,7 +1213,11 @@ pub(crate) fn expired_message(label: &str, team: bool) -> String {
 }
 
 pub(crate) fn forbidden_message(label: &str, team: bool) -> String {
-    let whose = if team { "the team's connection" } else { "the connected account" };
+    let whose = if team {
+        "the team's connection"
+    } else {
+        "the connected account"
+    };
     format!("{label} {REFUSED_REQUEST}: {whose} is signed in, but lacks the permission, token scope or access to this resource that it needs. Reconnecting the same account won't fix that.")
 }
 
@@ -1263,7 +1291,11 @@ mod tests {
             config: BTreeMap::new(),
             key_hint: Some("sk-…abcd".into()),
             status: "ok".into(),
-            owner_name: if shared { "Grace".into() } else { String::new() },
+            owner_name: if shared {
+                "Grace".into()
+            } else {
+                String::new()
+            },
             can_manage: false,
         }
     }
@@ -1279,8 +1311,14 @@ mod tests {
         assert!(!serde_json::to_string(&found).unwrap().contains("abcd"));
         assert!(build_accounts(Provider::Linear, None, &connections).is_empty());
         // The same choice `connection` makes: the user's own before the team's.
-        assert_eq!(pick(&connections, Provider::Sentry, "personal").unwrap().id, "c2");
-        assert_eq!(pick(&connections, Provider::Sentry, "team").unwrap().id, "c1");
+        assert_eq!(
+            pick(&connections, Provider::Sentry, "personal").unwrap().id,
+            "c2"
+        );
+        assert_eq!(
+            pick(&connections, Provider::Sentry, "team").unwrap().id,
+            "c1"
+        );
         assert_eq!(pick(&connections, Provider::Sentry, "c1").unwrap().id, "c1");
         assert!(pick(&connections, Provider::Linear, "team").is_none());
     }
@@ -1298,9 +1336,21 @@ mod tests {
 
     #[test]
     fn a_rejected_key_and_a_refused_request_read_differently() {
-        let team = interpret(Provider::Sentry, reqwest::StatusCode::UNAUTHORIZED, Value::Null, true).unwrap_err();
+        let team = interpret(
+            Provider::Sentry,
+            reqwest::StatusCode::UNAUTHORIZED,
+            Value::Null,
+            true,
+        )
+        .unwrap_err();
         assert!(team.contains(REJECTED_KEY) && team.contains("replace it"));
-        let denied = interpret(Provider::Jira, reqwest::StatusCode::FORBIDDEN, Value::Null, false).unwrap_err();
+        let denied = interpret(
+            Provider::Jira,
+            reqwest::StatusCode::FORBIDDEN,
+            Value::Null,
+            false,
+        )
+        .unwrap_err();
         assert!(denied.contains(REFUSED_REQUEST) && denied.contains("won't fix"));
         assert!(!denied.contains(REJECTED_KEY));
     }

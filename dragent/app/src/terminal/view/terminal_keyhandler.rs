@@ -129,7 +129,8 @@ impl TerminalView {
         // Shown as a chat, Esc stops the agent (when it works) and never
         // closes the input the chat is typed in.
         let chat_shown = self.showing_cli_chat(app);
-        self.chat_shown_flag.store(chat_shown, std::sync::atomic::Ordering::Relaxed);
+        self.chat_shown_flag
+            .store(chat_shown, std::sync::atomic::Ordering::Relaxed);
         let chat_busy = chat_shown && self.cli_chat_busy(app);
         let rich_input_proxy_chars = self.rich_input_proxy_chars;
         let history_search_open = self.history_search.open;
@@ -142,15 +143,6 @@ impl TerminalView {
         let slash_project_root = self.cwd(app);
         let cmd_hist_open = self.cmd_hist_open;
 
-        let (app_cursor_mode, app_keypad_mode) = self.model.read(app, |m, _| {
-            m.with_core(|core| {
-                let mode = core.active_emulator().mode();
-                (
-                    mode.contains(TermMode::APP_CURSOR),
-                    mode.contains(TermMode::APP_KEYPAD),
-                )
-            })
-        });
         let command_running = self.model.read(app, |m, _| m.is_command_running());
         // An open ask_user card enables Alt-gated keyboard nav (Alt+Up/Down to
         // move, Alt+1..9 to pick, Alt+Enter to select). Read up front so the
@@ -172,6 +164,12 @@ impl TerminalView {
                 m.with_core(|core| core.active_emulator().mode()),
             )
         });
+        // With kitty disambiguation (flag 1) or report-all (flag 8) active
+        // and a command running, Ctrl+C belongs to the application as a
+        // CSI u escape code, not to the app-level Interrupt shortcut.
+        let kitty_disambiguates_ctrl_c = command_running
+            && (term_mode.contains(TermMode::KEYBOARD_DISAMBIGUATE_ESCAPE)
+                || term_mode.contains(TermMode::KEYBOARD_REPORT_ALL_AS_ESCAPE));
 
         let root = if remote_read_only {
             root
@@ -222,10 +220,8 @@ impl TerminalView {
                     // them (palette, input-type lock…). Copy/paste, the
                     // Ctrl+C interrupt, and Alt-gated question nav stay with
                     // the app. App-first (default) keeps today's behavior.
-                    let is_interrupt = keystroke.key == "c"
-                        && keystroke.ctrl
-                        && !keystroke.alt
-                        && !keystroke.cmd;
+                    let is_interrupt =
+                        keystroke.key == "c" && keystroke.ctrl && !keystroke.alt && !keystroke.cmd;
                     if !shortcuts.terminal_shortcut_policy.app_chords_win()
                         && command_running
                         && pane_active
@@ -234,11 +230,7 @@ impl TerminalView {
                         && clipboard_shortcut_action(keystroke).is_none()
                         && chord_modifier_active(keystroke)
                     {
-                        if let Some(bytes) = terminal_keystroke_to_pty_bytes(
-                            keystroke,
-                            app_cursor_mode,
-                            app_keypad_mode,
-                        ) {
+                        if let Some(bytes) = terminal_keystroke_to_pty_bytes(keystroke, term_mode) {
                             event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                             return DispatchEventResult::StopPropagation;
                         }
@@ -304,11 +296,10 @@ impl TerminalView {
                 // output copy/paste: that can overwrite the selected input text
                 // or paste into the PTY instead.  The focused editor owns these
                 // standard clipboard chords completely.
-                let rich_proxy_focused = focused == Some(rich_input_editor_view_id)
-                    && rich_input_proxy_chars > 0;
-                let paste_shortcut = (keystroke.cmd || keystroke.ctrl)
-                    && !keystroke.alt
-                    && keystroke.key == "v";
+                let rich_proxy_focused =
+                    focused == Some(rich_input_editor_view_id) && rich_input_proxy_chars > 0;
+                let paste_shortcut =
+                    (keystroke.cmd || keystroke.ctrl) && !keystroke.alt && keystroke.key == "v";
                 // Except the command editor while a command runs: it is hidden
                 // and takes no keys then, so the program gets the paste.
                 let editor_inert = command_running && focused == Some(command_editor_view_id);
@@ -364,11 +355,9 @@ impl TerminalView {
                         // Focus orphaned entirely: forward keys to the PTY so
                         // interactive prompts (y/n, arrows) keep working.
                         if focused.is_none() {
-                            if let Some(bytes) = terminal_keystroke_to_pty_bytes(
-                                keystroke,
-                                app_cursor_mode,
-                                app_keypad_mode,
-                            ) {
+                            if let Some(bytes) =
+                                terminal_keystroke_to_pty_bytes(keystroke, term_mode)
+                            {
                                 event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                                 return DispatchEventResult::StopPropagation;
                             }
@@ -515,13 +504,21 @@ impl TerminalView {
                     && !keystroke.ctrl
                     && !keystroke.alt
                     && !keystroke.meta
-                    && matches!(keystroke.key.as_str(), "up" | "down" | "enter" | "escape" | "tab")
+                    && matches!(
+                        keystroke.key.as_str(),
+                        "up" | "down" | "enter" | "escape" | "tab"
+                    )
                     && rich_input_editor_handle.read(app, |editor, _| {
                         // Only while it has rows: with nothing to pick, Enter sends.
-                        editor.is_focused(app) && editor.chat_mention_menu().is_some_and(|(_, _, rows, _, _)| !rows.is_empty())
+                        editor.is_focused(app)
+                            && editor
+                                .chat_mention_menu()
+                                .is_some_and(|(_, _, rows, _, _)| !rows.is_empty())
                     })
                 {
-                    event_ctx.dispatch_typed_action(TerminalAction::ChatMenuKey { key: keystroke.key.clone() });
+                    event_ctx.dispatch_typed_action(TerminalAction::ChatMenuKey {
+                        key: keystroke.key.clone(),
+                    });
                     return DispatchEventResult::StopPropagation;
                 }
                 // Rich input live-proxy mode: typing "/" as the very first
@@ -545,12 +542,8 @@ impl TerminalView {
                                 && !keystroke.alt
                                 && !keystroke.meta)
                         {
-                            let bytes = terminal_keystroke_to_pty_bytes(
-                                keystroke,
-                                app_cursor_mode,
-                                app_keypad_mode,
-                            )
-                            .unwrap_or_default();
+                            let bytes = terminal_keystroke_to_pty_bytes(keystroke, term_mode)
+                                .unwrap_or_default();
                             event_ctx.dispatch_typed_action(
                                 TerminalAction::ForwardRichInputProxyKey {
                                     bytes,
@@ -559,11 +552,7 @@ impl TerminalView {
                             );
                             return DispatchEventResult::StopPropagation;
                         }
-                        if let Some(bytes) = terminal_keystroke_to_pty_bytes(
-                            keystroke,
-                            app_cursor_mode,
-                            app_keypad_mode,
-                        ) {
+                        if let Some(bytes) = terminal_keystroke_to_pty_bytes(keystroke, term_mode) {
                             let no_mods = !keystroke.cmd
                                 && !keystroke.ctrl
                                 && !keystroke.alt
@@ -593,11 +582,9 @@ impl TerminalView {
                             && rich_input_editor_handle
                                 .read(app, |editor, _| editor.get_text().trim().is_empty());
                         if is_slash_trigger {
-                            if let Some(bytes) = terminal_keystroke_to_pty_bytes(
-                                keystroke,
-                                app_cursor_mode,
-                                app_keypad_mode,
-                            ) {
+                            if let Some(bytes) =
+                                terminal_keystroke_to_pty_bytes(keystroke, term_mode)
+                            {
                                 event_ctx.dispatch_typed_action(
                                     TerminalAction::ForwardRichInputProxyKey { bytes, delta: 1 },
                                 );
@@ -635,9 +622,7 @@ impl TerminalView {
                         ai_tool_active,
                     )
                 {
-                    if let Some(bytes) =
-                        terminal_keystroke_to_pty_bytes(keystroke, app_cursor_mode, app_keypad_mode)
-                    {
+                    if let Some(bytes) = terminal_keystroke_to_pty_bytes(keystroke, term_mode) {
                         event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                         return DispatchEventResult::StopPropagation;
                     }
@@ -701,11 +686,9 @@ impl TerminalView {
                             return DispatchEventResult::StopPropagation;
                         }
                         if keystroke.ctrl && keystroke.key != "g" {
-                            if let Some(bytes) = terminal_keystroke_to_pty_bytes(
-                                keystroke,
-                                app_cursor_mode,
-                                app_keypad_mode,
-                            ) {
+                            if let Some(bytes) =
+                                terminal_keystroke_to_pty_bytes(keystroke, term_mode)
+                            {
                                 event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                                 return DispatchEventResult::StopPropagation;
                             }
@@ -729,13 +712,17 @@ impl TerminalView {
                 // is running: its handler copies a selection when the terminal is
                 // idle and only sends the interrupt when something is running.
                 if keystroke.key == "c" && keystroke.ctrl && !keystroke.alt && !keystroke.cmd {
+                    if kitty_disambiguates_ctrl_c {
+                        if let Some(bytes) = terminal_keystroke_to_pty_bytes(keystroke, term_mode) {
+                            event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
+                            return DispatchEventResult::StopPropagation;
+                        }
+                    }
                     event_ctx.dispatch_typed_action(TerminalAction::Interrupt);
                     return DispatchEventResult::StopPropagation;
                 }
                 if command_running && pane_focused {
-                    if let Some(bytes) =
-                        terminal_keystroke_to_pty_bytes(keystroke, app_cursor_mode, app_keypad_mode)
-                    {
+                    if let Some(bytes) = terminal_keystroke_to_pty_bytes(keystroke, term_mode) {
                         event_ctx.dispatch_typed_action(TerminalAction::SendPty(bytes));
                         return DispatchEventResult::StopPropagation;
                     }

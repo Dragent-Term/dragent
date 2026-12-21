@@ -113,7 +113,9 @@ impl AgentAsk {
     /// malformed (the chat then offers the terminal rather than answer part
     /// of a form).
     pub fn from_input(input: &serde_json::Value) -> Option<Self> {
-        let text = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let text = |v: Option<&serde_json::Value>| {
+            v.and_then(|v| v.as_str()).unwrap_or("").trim().to_string()
+        };
         let questions: Option<Vec<AskQuestion>> = input
             .get("questions")?
             .as_array()?
@@ -132,7 +134,10 @@ impl AgentAsk {
                     .map(|list| {
                         list.iter()
                             .map(|o| match o.as_str() {
-                                Some(label) => AskOption { label: label.trim().to_string(), description: String::new() },
+                                Some(label) => AskOption {
+                                    label: label.trim().to_string(),
+                                    description: String::new(),
+                                },
                                 None => AskOption {
                                     label: text(o.get("label").or_else(|| o.get("value"))),
                                     description: text(o.get("description")),
@@ -146,7 +151,11 @@ impl AgentAsk {
                 let words_only = q.get("type").and_then(|t| t.as_str()) == Some("text");
                 let header = {
                     let header = text(q.get("header"));
-                    if header.is_empty() && title != question { title.clone() } else { header }
+                    if header.is_empty() && title != question {
+                        title.clone()
+                    } else {
+                        header
+                    }
                 };
                 (!question.is_empty() && (!options.is_empty() || words_only)).then(|| AskQuestion {
                     header,
@@ -156,7 +165,8 @@ impl AgentAsk {
                         .or_else(|| q.get("multiple"))
                         .and_then(|m| m.as_bool())
                         .unwrap_or(false),
-                    custom: options.is_empty() || q.get("custom").and_then(|c| c.as_bool()).unwrap_or(true),
+                    custom: options.is_empty()
+                        || q.get("custom").and_then(|c| c.as_bool()).unwrap_or(true),
                     options,
                 })
             })
@@ -330,7 +340,10 @@ fn tool_row(
     } else {
         tool_summary(&name, input)
     };
-    let ask = QUESTION_TOOLS.contains(&name.as_str()).then(|| AgentAsk::from_input(input)).flatten();
+    let ask = QUESTION_TOOLS
+        .contains(&name.as_str())
+        .then(|| AgentAsk::from_input(input))
+        .flatten();
     Row {
         tool: Some(name),
         ask,
@@ -447,7 +460,7 @@ pub fn claude_conversation_file(id: &str) -> Option<PathBuf> {
 /// Where Claude Code has to run to continue the conversation in `file`.
 /// It files conversations under a folder named after the path it was
 /// started from, and looks only there, so the same directory reached another
-/// way (through a symlink such as `~/.superset` → `~/.paradev`, or resolved)
+/// way (through a symlink such as `~/.old-name` → `~/.new-name`, or resolved)
 /// finds nothing. Tries `cwd` as given, resolved, and through each symlink in
 /// the home folder, and returns the spelling whose folder holds `file`.
 pub fn claude_resume_dir(file: &Path, cwd: &Path) -> Option<PathBuf> {
@@ -1275,7 +1288,7 @@ pub fn reads_latest(provider: &str) -> bool {
 
 /// Cursor's folder name for a working directory: every run of characters
 /// that isn't a letter or digit becomes one `-`.
-fn cursor_project_folder(cwd: &Path) -> String {
+pub(crate) fn cursor_project_folder(cwd: &Path) -> String {
     let mut out = String::new();
     for c in cwd.to_string_lossy().chars() {
         if c.is_ascii_alphanumeric() {
@@ -1524,12 +1537,26 @@ mod tests {
         let ask = row.ask.clone().unwrap();
         assert_eq!(ask.questions.len(), 1);
         let q = &ask.questions[0];
-        assert_eq!((q.header.as_str(), q.question.as_str(), q.multi_select, q.custom), ("DB", "Which database?", false, true));
+        assert_eq!(
+            (
+                q.header.as_str(),
+                q.question.as_str(),
+                q.multi_select,
+                q.custom
+            ),
+            ("DB", "Which database?", false, true)
+        );
         assert_eq!(
             q.options,
             vec![
-                AskOption { label: "Postgres".into(), description: "x".into() },
-                AskOption { label: "SQLite".into(), description: "y".into() },
+                AskOption {
+                    label: "Postgres".into(),
+                    description: "x".into()
+                },
+                AskOption {
+                    label: "SQLite".into(),
+                    description: "y".into()
+                },
             ]
         );
         // A form keeps every question, in order.
@@ -1537,28 +1564,59 @@ mod tests {
             {"header":"Color","question":"Pick a color","options":[{"label":"Red"},{"label":"Blue"}]},
             {"header":"Tools","question":"Pick tools","multiSelect":true,"options":["Hammer","Saw"]}
         ]})).unwrap();
-        assert_eq!(form.questions.iter().map(|q| (q.question.as_str(), q.multi_select)).collect::<Vec<_>>(), vec![("Pick a color", false), ("Pick tools", true)]);
+        assert_eq!(
+            form.questions
+                .iter()
+                .map(|q| (q.question.as_str(), q.multi_select))
+                .collect::<Vec<_>>(),
+            vec![("Pick a color", false), ("Pick tools", true)]
+        );
         // OpenCode: `multiple`, `custom: false` (no own words).
         let open = AgentAsk::from_input(&serde_json::json!({"questions":[
             {"header":"H","question":"Pick","multiple":true,"custom":false,"options":[{"label":"A","description":"a"}]}
         ]})).unwrap();
         assert!(open.questions[0].multi_select && !open.questions[0].custom);
         // Gemini: a question answered only in words.
-        let words = AgentAsk::from_input(&serde_json::json!({"questions":[{"question":"Your name?","type":"text"}]})).unwrap();
+        let words = AgentAsk::from_input(
+            &serde_json::json!({"questions":[{"question":"Your name?","type":"text"}]}),
+        )
+        .unwrap();
         assert!(words.questions[0].options.is_empty() && words.questions[0].custom);
         // Codex's async form: `title`, plain-string options.
         let codex = AgentAsk::from_input(&serde_json::json!({"questions":[
             {"title":"Tools","question":"Which tools do you use?","options":["Git","Docker"]},
             {"title":"Which size?","options":["S","M"]}
-        ]})).unwrap();
-        assert_eq!((codex.questions[0].header.as_str(), codex.questions[0].question.as_str()), ("Tools", "Which tools do you use?"));
-        assert_eq!((codex.questions[1].header.as_str(), codex.questions[1].question.as_str()), ("", "Which size?"));
+        ]}))
+        .unwrap();
+        assert_eq!(
+            (
+                codex.questions[0].header.as_str(),
+                codex.questions[0].question.as_str()
+            ),
+            ("Tools", "Which tools do you use?")
+        );
+        assert_eq!(
+            (
+                codex.questions[1].header.as_str(),
+                codex.questions[1].question.as_str()
+            ),
+            ("", "Which size?")
+        );
         assert_eq!(codex.questions[0].options[1].label, "Docker");
         // Other tools carry no question.
         let bash = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"b","name":"Bash","input":{"command":"ls"}}]}}"#;
-        assert_eq!(parse_claude(&lines(&format!("{bash}\n"))).last().unwrap().ask, None);
+        assert_eq!(
+            parse_claude(&lines(&format!("{bash}\n")))
+                .last()
+                .unwrap()
+                .ask,
+            None
+        );
         // A malformed question is no question.
-        assert_eq!(AgentAsk::from_input(&serde_json::json!({"questions":[{"question":"?","options":[]}]})), None);
+        assert_eq!(
+            AgentAsk::from_input(&serde_json::json!({"questions":[{"question":"?","options":[]}]})),
+            None
+        );
     }
 
     #[test]
@@ -1964,10 +2022,10 @@ mod tests {
         // A project reached through a symlink in the home folder, its
         // conversation filed under the link's spelling.
         let home = std::env::temp_dir().join(format!("claude-resume-{}", std::process::id()));
-        let real = home.join(".paradev").join("work");
+        let real = home.join(".new-name").join("work");
         std::fs::create_dir_all(&real).unwrap();
-        std::os::unix::fs::symlink(home.join(".paradev"), home.join(".superset")).ok();
-        let linked = home.join(".superset").join("work");
+        std::os::unix::fs::symlink(home.join(".new-name"), home.join(".old-name")).ok();
+        let linked = home.join(".old-name").join("work");
         let projects = home
             .join(".claude")
             .join("projects")

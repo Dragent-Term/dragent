@@ -7,7 +7,7 @@ import { normalizeAgentKind } from "../src/components/agentArtwork";
 import { AGENTS } from "./agent-marks-table.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const desktop = path.resolve(here, "../../dragent/app/src/workspace/action.rs");
+const desktop = path.resolve(here, "../../dragent/app/src/workspace/action_enums.rs");
 const images = path.resolve(here, "../../dragent/app/assets/dragent/agent-images");
 const generated = path.resolve(here, "../src/components/agentMarks.generated.ts");
 

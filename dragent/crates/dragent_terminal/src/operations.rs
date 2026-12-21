@@ -1,14 +1,20 @@
 //! Decoded VT operations shared by the daemon parser and display interpreters.
 //! Printable runs are packed together rather than sending one object per cell.
+//! The wire encoding (see `operations_wire`) is kept compatible with builds
+//! that predate subparameters, so mixed daemon/app/remote versions keep
+//! streaming.
 use crate::parser::VtActor;
-use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
     Text(String),
     Control(u8),
     Csi {
         params: Vec<u16>,
+        /// Parallel to `params`: true when that parameter was preceded by
+        /// `:` (subparameter) rather than `;`. Empty means all semicolons;
+        /// only a CSI with colons travels in the newer wire variant.
+        colon_before: Vec<bool>,
         private: Option<u8>,
         intermediates: Vec<u8>,
         action: u8,
@@ -33,10 +39,11 @@ impl Operation {
             Self::Control(byte) => actor.control(*byte),
             Self::Csi {
                 params,
+                colon_before,
                 private,
                 intermediates,
                 action,
-            } => actor.csi(params, *private, intermediates, *action),
+            } => actor.csi_with_colons(params, colon_before, *private, intermediates, *action),
             Self::Esc {
                 intermediates,
                 byte,
@@ -55,9 +62,10 @@ impl Operation {
                 Self::Control(_) => 0,
                 Self::Csi {
                     params,
+                    colon_before,
                     intermediates,
                     ..
-                } => params.capacity() * 2 + intermediates.capacity(),
+                } => params.capacity() * 2 + colon_before.capacity() + intermediates.capacity(),
                 Self::Esc { intermediates, .. } => intermediates.capacity(),
                 Self::Osc(bytes) | Self::Apc(bytes) | Self::Dcs(bytes) => bytes.capacity(),
             }
@@ -83,9 +91,21 @@ impl<T: VtActor> VtActor for Recorder<'_, T> {
         self.operations.push(Operation::Control(byte));
     }
     fn csi(&mut self, params: &[u16], private: Option<u8>, intermediates: &[u8], action: u8) {
-        self.actor.csi(params, private, intermediates, action);
+        self.csi_with_colons(params, &[], private, intermediates, action);
+    }
+    fn csi_with_colons(
+        &mut self,
+        params: &[u16],
+        colon_before: &[bool],
+        private: Option<u8>,
+        intermediates: &[u8],
+        action: u8,
+    ) {
+        self.actor
+            .csi_with_colons(params, colon_before, private, intermediates, action);
         self.operations.push(Operation::Csi {
             params: params.to_vec(),
+            colon_before: colon_before.to_vec(),
             private,
             intermediates: intermediates.to_vec(),
             action,

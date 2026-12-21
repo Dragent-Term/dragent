@@ -132,7 +132,7 @@ pub fn render_header(
                         Expanded::new(
                             1.0,
                             Clipped::new(
-                                Text::new(label.clone(), ui_font, crate::theme::text_size(13.0))
+                                Text::new(label.clone(), ui_font, crate::theme::type_scale::body())
                                     .with_color(text_color)
                                     .soft_wrap(false)
                                     .with_clip(ClipConfig::ellipsis())

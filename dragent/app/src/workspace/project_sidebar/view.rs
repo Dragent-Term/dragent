@@ -6,7 +6,6 @@ use super::sidebar_explorer::{
     render_documents_section, render_explorer_context_menu, render_explorer_header,
     render_search_file_identity,
 };
-use super::sidebar_githistory::render_sidebar_tab_header;
 use super::sidebar_panels::{
     render_errors_section, render_language_diagnostics_section, render_project_section,
 };
@@ -202,8 +201,18 @@ pub struct LanguageLocationItem {
 
 #[derive(Clone, Debug)]
 pub enum SidebarAction {
-    DiffCommentStart { path: PathBuf, target: crate::git_status::diff_head::GitDiffTarget, line: usize, deleted: bool },
-    DiffCommentExtend { path: PathBuf, target: crate::git_status::diff_head::GitDiffTarget, line: usize, deleted: bool },
+    DiffCommentStart {
+        path: PathBuf,
+        target: crate::git_status::diff_head::GitDiffTarget,
+        line: usize,
+        deleted: bool,
+    },
+    DiffCommentExtend {
+        path: PathBuf,
+        target: crate::git_status::diff_head::GitDiffTarget,
+        line: usize,
+        deleted: bool,
+    },
     DiffCommentFinish,
     DiffCommentCancel,
     /// Open or close one of the composer's menus (agent or placement).
@@ -337,8 +346,9 @@ pub struct ProjectSidebarView {
     pub(crate) diff_comment_search: ViewHandle<InputEditor>,
     /// Hover state for diff lines and composer controls, keyed so it
     /// survives redraws (a fresh handle per draw never reports hover).
-    pub(crate) diff_comment_mouse:
-        std::cell::RefCell<std::collections::HashMap<String, warpui_core::elements::MouseStateHandle>>,
+    pub(crate) diff_comment_mouse: std::cell::RefCell<
+        std::collections::HashMap<String, warpui_core::elements::MouseStateHandle>,
+    >,
     pub model: ModelHandle<ProjectSidebarModel>,
     pub(crate) workspace_view_id: EntityId,
     pub theme: Theme,
@@ -385,6 +395,10 @@ pub struct ProjectSidebarView {
     pub(crate) buffer_search_options: BufferSearchOptions,
     /// Which surface the sidebar shows: file explorer or source control.
     pub sidebar_tab: super::SidebarTab,
+    /// Mirror of the workspace's open sidebar tabs (the workspace view owns
+    /// the list; see `sidebar_open_tabs`). Empty shows the card grid
+    /// instead of a surface; the strip reads the workspace's copy.
+    pub(crate) open_sidebar_tabs: Vec<super::SidebarTab>,
     /// Commit message editor for the source-control panel.
     pub git_commit_editor: ViewHandle<InputEditor>,
     /// File filter editor + state for the source-control panel. Filters
@@ -424,6 +438,9 @@ pub struct ProjectSidebarView {
     pub(crate) view_id: EntityId,
     pub(crate) sidebar_tab_mouse_states:
         RefCell<std::collections::HashMap<String, MouseStateHandle>>,
+    /// Each sidebar tab's drag, for reordering the strip.
+    pub(crate) sidebar_tab_drag_states:
+        RefCell<std::collections::HashMap<super::SidebarTab, warpui::elements::DraggableState>>,
     pub(crate) git_panel_mouse_states: RefCell<std::collections::HashMap<String, MouseStateHandle>>,
     pub(crate) buffer_search_matches: Vec<std::ops::Range<usize>>,
     pub(crate) buffer_search_active: Option<usize>,
@@ -498,35 +515,27 @@ impl View for ProjectSidebarView {
 
             let mut sections: Vec<Box<dyn Element>> = Vec::new();
 
-            if self.sidebar_tab == super::SidebarTab::Files {
+            // No open tab: the body is the card grid (sidebar_empty), not a
+            // surface — the strip's `+` and the cards open tabs from here.
+            let tabs_empty = self.open_sidebar_tabs.is_empty();
+
+            if self.sidebar_tab == super::SidebarTab::Files && !tabs_empty {
                 // File names are part of the code workspace, so they follow the
                 // user's selected editor family and size rather than the fixed UI
                 // font used by surrounding sidebar chrome.
                 sections.push(render_documents_section(m, ui, mono, &theme, self));
             }
 
-            let changed_file_count = self
-                .git_panel
-                .borrow()
-                .git_model
-                .as_ref()
-                .and_then(|model| {
-                    model.read(app, |model, _| {
-                        model.status.as_ref().map(|status| status.total_changes())
-                    })
-                })
-                .unwrap_or(0);
-            // Tab strip: Files (explorer) | Changes (git workspace).
-            let tab_header = render_sidebar_tab_header(
-                self.sidebar_tab,
-                changed_file_count,
-                self.workspace_view_id,
-                ui,
-                &theme,
-                &self.sidebar_tab_mouse_states,
-            );
-
-            let middle: Box<dyn Element> = if self.sidebar_tab == super::SidebarTab::SourceControl {
+            // The Files | Search (Changes | Review) strip sits in the top bar,
+            // in the right sidebar's own header.
+            let middle: Box<dyn Element> = if tabs_empty {
+                super::sidebar_empty::render_sidebar_empty_state(
+                    self.workspace_view_id,
+                    ui,
+                    &theme,
+                    &self.sidebar_tab_mouse_states,
+                )
+            } else if self.sidebar_tab == super::SidebarTab::SourceControl {
                 self.render_git_panel(app, &theme, ui, mono)
             } else if self.sidebar_tab == super::SidebarTab::Search {
                 self.render_search_panel(ui, mono, &theme, app)
@@ -546,7 +555,7 @@ impl View for ProjectSidebarView {
                     ScrollbarWidth::Auto,
                     theme.disabled_text().into(),
                     theme.sub_text().into(),
-                    theme.panel_background().into(),
+                    theme.content_background().into(),
                 )
                 .with_overlayed_scrollbar()
                 .finish()
@@ -580,7 +589,7 @@ impl View for ProjectSidebarView {
                 ScrollbarWidth::Auto,
                 theme.disabled_text().into(),
                 theme.sub_text().into(),
-                theme.panel_background().into(),
+                theme.content_background().into(),
             )
             .finish();
             // Default tray height raised 40% (0.30 → 0.42). With quick
@@ -602,25 +611,23 @@ impl View for ProjectSidebarView {
             let mut body = Flex::column()
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_main_axis_size(MainAxisSize::Max);
-            body = body.with_child(tab_header);
-            if let Some(project) = active_project {
-                if self.sidebar_tab == super::SidebarTab::Files {
-                    // Project identity and runtime metadata remain pinned while
-                    // the document tree below it scrolls independently. The
-                    // source-control tab hides it: the git panel header carries
-                    // branch/repo identity instead.
-                    body = body.with_child(render_project_section(project, true, ui, mono, &theme));
-                }
-            }
-            if self.sidebar_tab == super::SidebarTab::Files {
+            if self.sidebar_tab == super::SidebarTab::Files && !tabs_empty {
                 body = body.with_child(render_explorer_header(m, ui, &theme, self));
             }
-            body = body
-                .with_child(Expanded::new(1.0, middle).finish())
-                .with_child(error_panel);
+            body = body.with_child(Expanded::new(1.0, middle).finish());
+            // The errors and language diagnostics tray belongs to the
+            // explorer pair (Files | Search), not Changes | Review.
+            if !tabs_empty
+                && matches!(
+                    self.sidebar_tab,
+                    super::SidebarTab::Files | super::SidebarTab::Search
+                )
+            {
+                body = body.with_child(error_panel);
+            }
 
             let body = Container::new(body.finish())
-                .with_background_color(theme.panel_background())
+                .with_background_color(theme.content_background())
                 .with_border(Border::left(1.0).with_border_color(theme.border()))
                 .finish();
             let body = SavePosition::new(body, "project_sidebar_context_root").finish();

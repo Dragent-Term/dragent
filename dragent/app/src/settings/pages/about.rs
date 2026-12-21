@@ -50,7 +50,7 @@ pub fn render_about(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                         warpui::elements::Text::new(
                             dragent_paths::app_name().to_string(),
                             ui_font,
-                            crate::theme::text_size(22.0),
+                            crate::theme::type_scale::display(),
                         )
                         .with_color(theme.main_text())
                         .finish(),
@@ -60,7 +60,7 @@ pub fn render_about(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                             warpui::elements::Text::new(
                                 format!("Version {version}"),
                                 ui_font,
-                                crate::theme::text_size(13.0),
+                                crate::theme::type_scale::body(),
                             )
                             .with_color(theme.sub_text()),
                         ))
@@ -72,7 +72,7 @@ pub fn render_about(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                             warpui::elements::Text::new(
                                 format!("Copyright 2026 {}", dragent_paths::app_name()),
                                 ui_font,
-                                crate::theme::text_size(12.0),
+                                crate::theme::type_scale::body(),
                             )
                             .with_color(theme.disabled_text()),
                         ))
@@ -102,7 +102,7 @@ pub fn render_about(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                                 format!("{} is open source (AGPL-3.0).", dragent_paths::app_name())
                             },
                             ui_font,
-                            crate::theme::text_size(13.0),
+                            crate::theme::type_scale::body(),
                         )
                         .with_color(theme.sub_text())
                         .finish(),

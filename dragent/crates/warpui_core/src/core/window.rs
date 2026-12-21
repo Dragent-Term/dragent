@@ -1,5 +1,4 @@
 use core::fmt;
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -39,7 +38,7 @@ impl fmt::Display for WindowId {
 #[derive(Default)]
 pub(super) struct Window {
     /// The set of views owned by this window, keyed by view ID.
-    pub views: HashMap<EntityId, Box<dyn AnyView>>,
+    pub views: crate::EntityIdMap<Box<dyn AnyView>>,
 
     /// A handle to the window's root view (top of the view hierarchy), if any.
     pub root_view: Option<AnyViewHandle>,

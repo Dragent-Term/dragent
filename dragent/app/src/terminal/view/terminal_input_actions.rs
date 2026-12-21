@@ -109,7 +109,9 @@ impl TerminalView {
         action: &TerminalAction,
         ctx: &mut ViewContext<Self>,
     ) {
-        if self.host_notice_active { return; }
+        if self.host_notice_active {
+            return;
+        }
         match action {
             TerminalAction::FocusOutput => {
                 // Any click outside an open input-bar dropdown dismisses it.
@@ -150,8 +152,15 @@ impl TerminalView {
             TerminalAction::ChatMenuKey { key } => {
                 self.chat_menu_scrolled.set(false);
                 // Tab picks too, as Enter does.
-                let key = if key == "tab" { "enter".to_string() } else { key.clone() };
-                let keystroke = warpui::keymap::Keystroke { key, ..Default::default() };
+                let key = if key == "tab" {
+                    "enter".to_string()
+                } else {
+                    key.clone()
+                };
+                let keystroke = warpui::keymap::Keystroke {
+                    key,
+                    ..Default::default()
+                };
                 ctx.update_view(&self.rich_input_editor, |editor, ectx| {
                     warpui::TypedActionView::handle_action(
                         editor,
@@ -168,26 +177,42 @@ impl TerminalView {
                 if self.chat_menu_pointer.replace(Some(at)) != Some(at) {
                     let index = *index;
                     let editor = self.menu_editor(ctx);
-                    ctx.update_view(&editor, |editor, ectx| editor.set_mention_selected(index, ectx));
+                    ctx.update_view(&editor, |editor, ectx| {
+                        editor.set_mention_selected(index, ectx)
+                    });
                 }
             }
             TerminalAction::ScrollChatMenu { down } => {
-                let rows = self.menu_editor(ctx).read(ctx, |e, _| e.chat_mention_menu().map(|m| m.2.len()).unwrap_or(0));
+                let rows = self.menu_editor(ctx).read(ctx, |e, _| {
+                    e.chat_mention_menu().map(|m| m.2.len()).unwrap_or(0)
+                });
                 let top = rows.saturating_sub(super::chat_mentions::MENU_VISIBLE_ROWS);
                 let offset = self.chat_menu_offset.get();
-                self.chat_menu_offset.set(if *down { (offset + 1).min(top) } else { offset.saturating_sub(1) });
+                self.chat_menu_offset.set(if *down {
+                    (offset + 1).min(top)
+                } else {
+                    offset.saturating_sub(1)
+                });
                 self.chat_menu_scrolled.set(true);
                 ctx.notify();
             }
             TerminalAction::OpenContextMenu => {
                 // The chat's input, or Dragent's own.
-                let editor = if self.showing_cli_chat(ctx) { self.rich_input_editor.clone() } else { self.command_editor.clone() };
+                let editor = if self.showing_cli_chat(ctx) {
+                    self.rich_input_editor.clone()
+                } else {
+                    self.command_editor.clone()
+                };
                 ctx.update_view(&editor, |editor, ectx| editor.open_mention_menu(ectx));
                 ctx.notify();
             }
             TerminalAction::UseSuggestion { text } => {
                 // The chat's input, or Dragent's own.
-                let editor = if self.showing_cli_chat(ctx) { self.rich_input_editor.clone() } else { self.command_editor.clone() };
+                let editor = if self.showing_cli_chat(ctx) {
+                    self.rich_input_editor.clone()
+                } else {
+                    self.command_editor.clone()
+                };
                 let text = text.clone();
                 ctx.update_view(&editor, |editor, ectx| {
                     editor.set_text(&text, ectx);
@@ -357,6 +382,10 @@ impl TerminalView {
                 } else {
                     ctx.focus_self();
                 }
+                // The agent composer is an agent-mode signal: entering or
+                // leaving it re-plans the input position (never the saved
+                // preference).
+                self.sync_agent_input_position(ctx);
                 ctx.notify();
             }
             TerminalAction::SubmitRichInput => {
@@ -381,7 +410,11 @@ impl TerminalView {
                     .read(ctx, |editor, _| {
                         // In a chat, `@` skills and MCP servers are spelled
                         // out so any agent knows what they name.
-                        if chat { editor.text_with_named_chips() } else { editor.get_text().to_string() }
+                        if chat {
+                            editor.text_with_named_chips()
+                        } else {
+                            editor.get_text().to_string()
+                        }
                     })
                     .trim()
                     .to_string();
@@ -400,7 +433,10 @@ impl TerminalView {
                 if self.chat_relaunching(ctx) && self.cli_chat_on {
                     // Typed into a half-started agent it would be lost or
                     // misread: keep it in the box until the agent is back.
-                    self.show_chat_notice("Still restarting — send it again in a moment.".into(), ctx);
+                    self.show_chat_notice(
+                        "Still restarting — send it again in a moment.".into(),
+                        ctx,
+                    );
                     return;
                 }
                 let tool = self.active_ai_tool(ctx);
@@ -585,8 +621,13 @@ impl TerminalView {
                     return;
                 };
                 let total = self.block_height_index.total_height_px();
+                let chron_delta =
+                    crate::terminal::view::terminal_input_position::drag_select_chron_delta_px(
+                        self.input_position_is_pinned_to_top(),
+                        scroll_delta,
+                    );
                 let new_pos = self.block_scroll_pos.lock().unwrap().scroll_by(
-                    scroll_delta,
+                    chron_delta,
                     total,
                     self.output_viewport_height_px,
                 );

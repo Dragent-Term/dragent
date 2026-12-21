@@ -13,7 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use dragent_tasks::{LinkKind, NewTask, Person, Priority, ProjectRef, Status, Task, TaskDetail, TaskPatch};
+use dragent_tasks::{
+    LinkKind, NewTask, Person, Priority, ProjectRef, Status, Task, TaskDetail, TaskPatch,
+};
 use warpui::elements::ClippedScrollStateHandle;
 use warpui::fonts::FamilyId;
 use warpui::r#async::Timer;
@@ -122,7 +124,10 @@ pub enum TasksAction {
     /// Save a tracker item as a native task, linked back to the item.
     ImportItem(String),
     /// A tracker item's card dropped on another status's column.
-    MoveItem { id: String, status: Status },
+    MoveItem {
+        id: String,
+        status: Status,
+    },
     SetStatusFilter(StatusFilter),
     SetAssignee(AssigneeFilter),
     SetLabel(Option<String>),
@@ -135,7 +140,10 @@ pub enum TasksAction {
     /// Open a task's page.
     Open(String),
     /// A card dropped on another status's column.
-    Move { id: String, status: Status },
+    Move {
+        id: String,
+        status: Status,
+    },
     /// Every selected task to this status.
     SetSelectedStatus(Status),
     /// Start the selected tasks (or this one) in workspaces.
@@ -160,7 +168,10 @@ pub enum TasksEvent {
     OpenWorkspace(Task),
     OpenUrl(String),
     /// Start a tracker item in a workspace, from this project.
-    StartItem { item: TrackerItem, root: Option<PathBuf> },
+    StartItem {
+        item: TrackerItem,
+        root: Option<PathBuf>,
+    },
 }
 
 /// The task whose page is open over the list.
@@ -256,7 +267,7 @@ fn editor(
         InputEditor::new(
             placeholder,
             ui_font,
-            crate::theme::text_size(13.0),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,
@@ -268,8 +279,21 @@ fn editor(
 }
 
 impl TasksView {
-    pub fn new(ctx: &mut ViewContext<Self>, ui_font: FamilyId, mono_font: FamilyId, theme: Theme) -> Self {
-        let search_editor = editor(ctx, "Search tasks", ui_font, theme, InputMode::Plain { key: "tasks_search".into() });
+    pub fn new(
+        ctx: &mut ViewContext<Self>,
+        ui_font: FamilyId,
+        mono_font: FamilyId,
+        theme: Theme,
+    ) -> Self {
+        let search_editor = editor(
+            ctx,
+            "Search tasks",
+            ui_font,
+            theme,
+            InputMode::Plain {
+                key: "tasks_search".into(),
+            },
+        );
         ctx.subscribe_to_view(&search_editor, |view, editor, _, ctx| {
             let text = ctx.update_view(&editor, |editor, _| editor.get_text().to_string());
             if text != view.search {
@@ -277,7 +301,15 @@ impl TasksView {
                 ctx.notify();
             }
         });
-        let title_editor = editor(ctx, "Task title", ui_font, theme, InputMode::Plain { key: "tasks_new_title".into() });
+        let title_editor = editor(
+            ctx,
+            "Task title",
+            ui_font,
+            theme,
+            InputMode::Plain {
+                key: "tasks_new_title".into(),
+            },
+        );
         let description_editor = editor(
             ctx,
             "Description (optional)",
@@ -288,9 +320,20 @@ impl TasksView {
                 max_height: 220,
             },
         );
-        let item_place_editor = editor(ctx, "Where (team, project, owner/repo — blank for default)", ui_font, theme, InputMode::Plain { key: "tasks_new_item_place".into() });
-        let detail_view = ctx.add_typed_action_view(|inner| TaskDetailView::new(inner, ui_font, mono_font, theme));
-        ctx.subscribe_to_view(&detail_view, |view, _, event, ctx| view.on_detail_event(event, ctx));
+        let item_place_editor = editor(
+            ctx,
+            "Where (team, project, owner/repo — blank for default)",
+            ui_font,
+            theme,
+            InputMode::Plain {
+                key: "tasks_new_item_place".into(),
+            },
+        );
+        let detail_view = ctx
+            .add_typed_action_view(|inner| TaskDetailView::new(inner, ui_font, mono_font, theme));
+        ctx.subscribe_to_view(&detail_view, |view, _, event, ctx| {
+            view.on_detail_event(event, ctx)
+        });
         Self {
             open: None,
             detail_view,
@@ -339,23 +382,41 @@ impl TasksView {
     }
 
     pub(crate) fn mouse(&self, key: &str) -> MouseStateHandle {
-        self.mouse.borrow_mut().entry(key.to_string()).or_default().clone()
+        self.mouse
+            .borrow_mut()
+            .entry(key.to_string())
+            .or_default()
+            .clone()
     }
 
     pub(crate) fn drag(&self, id: &str) -> DraggableState {
-        self.drags.borrow_mut().entry(id.to_string()).or_default().clone()
+        self.drags
+            .borrow_mut()
+            .entry(id.to_string())
+            .or_default()
+            .clone()
     }
 
     pub(crate) fn column_scroll(&self, status: Status) -> ClippedScrollStateHandle {
-        self.column_scrolls.borrow_mut().entry(status).or_default().clone()
+        self.column_scrolls
+            .borrow_mut()
+            .entry(status)
+            .or_default()
+            .clone()
     }
 
     pub(crate) fn tasks(&self) -> &[Task] {
-        self.snapshot.as_ref().map(|snapshot| snapshot.tasks.as_slice()).unwrap_or(&[])
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.tasks.as_slice())
+            .unwrap_or(&[])
     }
 
     pub(crate) fn members(&self) -> &[Person] {
-        self.snapshot.as_ref().map(|snapshot| snapshot.members.as_slice()).unwrap_or(&[])
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.members.as_slice())
+            .unwrap_or(&[])
     }
 
     pub(crate) fn task(&self, id: &str) -> Option<&Task> {
@@ -371,14 +432,22 @@ impl TasksView {
             label: self.label.as_deref(),
             words: &self.search,
         };
-        let mut tasks: Vec<&Task> = self.tasks().iter().filter(|task| filter.matches(task)).collect();
+        let mut tasks: Vec<&Task> = self
+            .tasks()
+            .iter()
+            .filter(|task| filter.matches(task))
+            .collect();
         sort_tasks(&mut tasks);
         tasks
     }
 
     /// Every label in use, for the label filter.
     pub(crate) fn labels(&self) -> Vec<String> {
-        let mut labels: Vec<String> = self.tasks().iter().flat_map(|task| task.labels.iter().cloned()).collect();
+        let mut labels: Vec<String> = self
+            .tasks()
+            .iter()
+            .flat_map(|task| task.labels.iter().cloned())
+            .collect();
         labels.sort();
         labels.dedup();
         labels
@@ -386,7 +455,13 @@ impl TasksView {
 
     /// The page came on screen, `root` being the project in front and
     /// `projects` the local projects a task can attach to.
-    pub fn show(&mut self, theme: Theme, root: Option<PathBuf>, projects: Vec<ProjectRef>, ctx: &mut ViewContext<Self>) {
+    pub fn show(
+        &mut self,
+        theme: Theme,
+        root: Option<PathBuf>,
+        projects: Vec<ProjectRef>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         self.set_theme(theme, ctx);
         self.visible = true;
         self.available_projects = projects;
@@ -412,16 +487,27 @@ impl TasksView {
 
     pub fn set_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
         self.theme = theme;
-        for editor in [&self.search_editor, &self.title_editor, &self.description_editor, &self.item_place_editor] {
+        for editor in [
+            &self.search_editor,
+            &self.title_editor,
+            &self.description_editor,
+            &self.item_place_editor,
+        ] {
             ctx.update_view(editor, |editor, ctx| editor.set_theme(theme, ctx));
         }
-        ctx.update_view(&self.detail_view, |detail, ctx| detail.set_theme(theme, ctx));
+        ctx.update_view(&self.detail_view, |detail, ctx| {
+            detail.set_theme(theme, ctx)
+        });
     }
 
     /// Fresh attachable projects after the open projects changed while the
     /// page stayed visible; an open detail panel picks them up at once.
     /// Unchanged lists skip the repaint.
-    pub fn set_available_projects(&mut self, projects: Vec<ProjectRef>, ctx: &mut ViewContext<Self>) {
+    pub fn set_available_projects(
+        &mut self,
+        projects: Vec<ProjectRef>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         if projects != self.available_projects {
             self.available_projects = projects;
             self.push_detail(ctx);
@@ -457,7 +543,8 @@ impl TasksView {
                 match loaded {
                     Ok(snapshot) => {
                         view.error = None;
-                        view.selected.retain(|id| snapshot.tasks.iter().any(|task| &task.id == id));
+                        view.selected
+                            .retain(|id| snapshot.tasks.iter().any(|task| &task.id == id));
                         view.snapshot = Some(snapshot);
                     }
                     Err(error) => view.error = Some(error),
@@ -567,13 +654,17 @@ impl TasksView {
             .links_of(LinkKind::Item)
             .filter_map(|link| {
                 let (provider, key) = link.reference.split_once(':')?;
-                Provider::from_key(provider.trim()).map(|provider| (provider, key.trim().to_string()))
+                Provider::from_key(provider.trim())
+                    .map(|provider| (provider, key.trim().to_string()))
             })
             .collect();
         if items.is_empty() {
             return;
         }
-        let root = self.root.clone().unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
+        let root = self
+            .root
+            .clone()
+            .unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
         ctx.spawn(
             async move {
                 tokio::task::spawn_blocking(move || {
@@ -604,7 +695,9 @@ impl TasksView {
                 _ => Status::Todo,
             },
             priority: Priority::None,
-            assignee: (self.assignee == AssigneeFilter::Me).then(|| self.me.clone()).flatten(),
+            assignee: (self.assignee == AssigneeFilter::Me)
+                .then(|| self.me.clone())
+                .flatten(),
             saving: false,
         });
         for editor in [&self.title_editor, &self.description_editor] {
@@ -617,12 +710,16 @@ impl TasksView {
         let Some(draft) = self.draft.as_mut().filter(|draft| !draft.saving) else {
             return;
         };
-        let title = ctx.update_view(&self.title_editor, |editor, _| editor.get_text().trim().to_string());
+        let title = ctx.update_view(&self.title_editor, |editor, _| {
+            editor.get_text().trim().to_string()
+        });
         if title.is_empty() {
             ctx.focus(&self.title_editor);
             return;
         }
-        let description = ctx.update_view(&self.description_editor, |editor, _| editor.get_text().trim().to_string());
+        let description = ctx.update_view(&self.description_editor, |editor, _| {
+            editor.get_text().trim().to_string()
+        });
         draft.saving = true;
         let new = NewTask {
             title,
@@ -633,23 +730,31 @@ impl TasksView {
             labels: self.label.clone().map(|label| vec![label]),
             ..Default::default()
         };
-        self.change(ctx, move |org| data::create(org, &new), |view, _| {
-            match &view.error {
-                // Keep what was typed so it can be sent again.
-                Some(_) => {
-                    if let Some(draft) = view.draft.as_mut() {
-                        draft.saving = false;
+        self.change(
+            ctx,
+            move |org| data::create(org, &new),
+            |view, _| {
+                match &view.error {
+                    // Keep what was typed so it can be sent again.
+                    Some(_) => {
+                        if let Some(draft) = view.draft.as_mut() {
+                            draft.saving = false;
+                        }
                     }
+                    None => view.draft = None,
                 }
-                None => view.draft = None,
-            }
-        });
+            },
+        );
     }
 
     fn open_item_form(&mut self, ctx: &mut ViewContext<Self>) {
         self.draft = None;
         self.item_draft = Some(ItemDraft { saving: false });
-        for editor in [&self.title_editor, &self.description_editor, &self.item_place_editor] {
+        for editor in [
+            &self.title_editor,
+            &self.description_editor,
+            &self.item_place_editor,
+        ] {
             ctx.update_view(editor, |editor, ctx| editor.set_text("", ctx));
         }
         ctx.focus(&self.title_editor);
@@ -662,23 +767,32 @@ impl TasksView {
         let Some(draft) = self.item_draft.as_mut().filter(|draft| !draft.saving) else {
             return;
         };
-        let title = ctx.update_view(&self.title_editor, |editor, _| editor.get_text().trim().to_string());
+        let title = ctx.update_view(&self.title_editor, |editor, _| {
+            editor.get_text().trim().to_string()
+        });
         if title.is_empty() {
             ctx.focus(&self.title_editor);
             return;
         }
-        let description = ctx.update_view(&self.description_editor, |editor, _| editor.get_text().trim().to_string());
+        let description = ctx.update_view(&self.description_editor, |editor, _| {
+            editor.get_text().trim().to_string()
+        });
         let place = ctx.update_view(&self.item_place_editor, |editor, _| {
             let place = editor.get_text().trim().to_string();
             (!place.is_empty()).then_some(place)
         });
         draft.saving = true;
-        let root = self.root.clone().unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
+        let root = self
+            .root
+            .clone()
+            .unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
         ctx.spawn(
             async move {
-                tokio::task::spawn_blocking(move || data::create_tracker_item(provider, &root, title, description, place))
-                    .await
-                    .map_err(|error| error.to_string())?
+                tokio::task::spawn_blocking(move || {
+                    data::create_tracker_item(provider, &root, title, description, place)
+                })
+                .await
+                .map_err(|error| error.to_string())?
             },
             move |view, result: Result<TrackerItem, String>, ctx| {
                 match result {
@@ -719,14 +833,22 @@ impl TasksView {
     /// duplicating, wherever the import happened from.
     pub(crate) fn imported_task(&self, item: &TrackerItem) -> Option<Task> {
         let reference = dragent_tasks::item_reference(item.provider.key(), &item.key);
-        self.tasks().iter().find(|task| {
-            task.links_of(LinkKind::Item).any(|link| link.reference == reference)
-        }).cloned()
+        self.tasks()
+            .iter()
+            .find(|task| {
+                task.links_of(LinkKind::Item)
+                    .any(|link| link.reference == reference)
+            })
+            .cloned()
     }
 
     /// The open tracker's items the filters let through, by status.
     pub(crate) fn visible_items(&self) -> Vec<&TrackerItem> {
-        let words: Vec<String> = self.search.split_whitespace().map(str::to_lowercase).collect();
+        let words: Vec<String> = self
+            .search
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
         let mut items: Vec<&TrackerItem> = self
             .tracker_items
             .iter()
@@ -736,7 +858,11 @@ impl TasksView {
                 words.iter().all(|word| haystack.contains(word))
             })
             .collect();
-        items.sort_by(|a, b| a.status.cmp(&b.status).then(b.updated_at_ms.cmp(&a.updated_at_ms)));
+        items.sort_by(|a, b| {
+            a.status
+                .cmp(&b.status)
+                .then(b.updated_at_ms.cmp(&a.updated_at_ms))
+        });
         items
     }
 
@@ -744,7 +870,11 @@ impl TasksView {
     /// connections can touch the keychain: off the main thread).
     fn load_providers(&mut self, ctx: &mut ViewContext<Self>) {
         ctx.spawn(
-            async move { tokio::task::spawn_blocking(crate::integrations::tracker::connected_trackers).await.unwrap_or_default() },
+            async move {
+                tokio::task::spawn_blocking(crate::integrations::tracker::connected_trackers)
+                    .await
+                    .unwrap_or_default()
+            },
             |view, providers, ctx| {
                 if let Source::Tracker(provider) = view.source {
                     if !providers.contains(&provider) {
@@ -765,12 +895,17 @@ impl TasksView {
         self.tracker_generation = self.tracker_generation.wrapping_add(1);
         let generation = self.tracker_generation;
         self.tracker_loading = true;
-        let root = self.root.clone().unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
+        let root = self
+            .root
+            .clone()
+            .unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
         ctx.spawn(
             async move {
-                tokio::task::spawn_blocking(move || crate::integrations::tracker::list(provider, &root, ""))
-                    .await
-                    .map_err(|error| error.to_string())?
+                tokio::task::spawn_blocking(move || {
+                    crate::integrations::tracker::list(provider, &root, "")
+                })
+                .await
+                .map_err(|error| error.to_string())?
             },
             move |view, listed, ctx| {
                 if view.tracker_generation != generation {
@@ -800,12 +935,17 @@ impl TasksView {
         let previous = item.status;
         item.status = status;
         let moved = item.clone();
-        let root = self.root.clone().unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
+        let root = self
+            .root
+            .clone()
+            .unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
         ctx.spawn(
             async move {
-                tokio::task::spawn_blocking(move || crate::integrations::tracker::set_status(&root, &moved, status))
-                    .await
-                    .map_err(|error| error.to_string())?
+                tokio::task::spawn_blocking(move || {
+                    crate::integrations::tracker::set_status(&root, &moved, status)
+                })
+                .await
+                .map_err(|error| error.to_string())?
             },
             move |view, result, ctx| {
                 if let Err(error) = result {
@@ -878,7 +1018,10 @@ impl TasksView {
         let openable_links = detail
             .task
             .links_of(LinkKind::Workspace)
-            .filter(|link| dragent_tasks::parse_workspace_reference(&link.reference).is_some_and(|(machine, _)| machine == device))
+            .filter(|link| {
+                dragent_tasks::parse_workspace_reference(&link.reference)
+                    .is_some_and(|(machine, _)| machine == device)
+            })
             .map(|link| link.id.clone())
             .collect();
         let props = TaskDetailProps {
@@ -891,11 +1034,17 @@ impl TasksView {
             busy: open.busy,
             error: open.error.clone(),
         };
-        ctx.update_view(&self.detail_view, |detail, ctx| detail.set_props(props, ctx));
+        ctx.update_view(&self.detail_view, |detail, ctx| {
+            detail.set_props(props, ctx)
+        });
     }
 
     /// Run a change to the open task off the main thread, then show it again.
-    fn change_open(&mut self, ctx: &mut ViewContext<Self>, work: impl FnOnce(&str, &str) -> Result<(), String> + Send + 'static) {
+    fn change_open(
+        &mut self,
+        ctx: &mut ViewContext<Self>,
+        work: impl FnOnce(&str, &str) -> Result<(), String> + Send + 'static,
+    ) {
         let (Some(org), Some(open)) = (self.org.clone(), self.open.as_mut()) else {
             return;
         };
@@ -918,7 +1067,9 @@ impl TasksView {
     }
 
     fn patch_open(&mut self, patch: TaskPatch, ctx: &mut ViewContext<Self>) {
-        self.change_open(ctx, move |org, id| data::update(org, id, &patch).map(|_| ()));
+        self.change_open(ctx, move |org, id| {
+            data::update(org, id, &patch).map(|_| ())
+        });
     }
 
     /// Set the open task's status, then push it to linked tracker items
@@ -927,7 +1078,10 @@ impl TasksView {
         let (Some(org), Some(open)) = (self.org.clone(), self.open.as_mut()) else {
             return;
         };
-        let patch = TaskPatch { status: Some(status), ..Default::default() };
+        let patch = TaskPatch {
+            status: Some(status),
+            ..Default::default()
+        };
         let id = open.id.clone();
         let done_id = id.clone();
         open.busy = true;
@@ -967,7 +1121,10 @@ impl TasksView {
                     .collect()
             })
             .unwrap_or_default();
-        let patch = TaskPatch { project: Some(project.clone()), ..Default::default() };
+        let patch = TaskPatch {
+            project: Some(project.clone()),
+            ..Default::default()
+        };
         let id = open.id.clone();
         open.busy = true;
         self.push_detail(ctx);
@@ -991,7 +1148,11 @@ impl TasksView {
     }
 
     fn on_detail_event(&mut self, event: &TaskDetailEvent, ctx: &mut ViewContext<Self>) {
-        let task = self.open.as_ref().and_then(|open| open.detail.as_ref()).map(|detail| detail.task.clone());
+        let task = self
+            .open
+            .as_ref()
+            .and_then(|open| open.detail.as_ref())
+            .map(|detail| detail.task.clone());
         match event {
             TaskDetailEvent::Back => {
                 self.open = None;
@@ -1048,21 +1209,43 @@ impl TasksView {
                     },
                 );
             }
-            TaskDetailEvent::Rename(title) => self.patch_open(TaskPatch { title: Some(title.clone()), ..Default::default() }, ctx),
-            TaskDetailEvent::SaveDescription(text) => {
-                self.patch_open(TaskPatch { description: Some(text.clone()), ..Default::default() }, ctx)
-            }
+            TaskDetailEvent::Rename(title) => self.patch_open(
+                TaskPatch {
+                    title: Some(title.clone()),
+                    ..Default::default()
+                },
+                ctx,
+            ),
+            TaskDetailEvent::SaveDescription(text) => self.patch_open(
+                TaskPatch {
+                    description: Some(text.clone()),
+                    ..Default::default()
+                },
+                ctx,
+            ),
             TaskDetailEvent::SetStatus(status) => self.patch_status_open(*status, ctx),
-            TaskDetailEvent::SetPriority(priority) => {
-                self.patch_open(TaskPatch { priority: Some(*priority), ..Default::default() }, ctx)
-            }
-            TaskDetailEvent::SetAssignee(assignee) => {
-                self.patch_open(TaskPatch { assignee_id: Some(assignee.clone()), ..Default::default() }, ctx)
-            }
-            TaskDetailEvent::SetProject(project) => {
-                self.patch_project_open(project.clone(), ctx)
-            }
-            TaskDetailEvent::SetDue(due) => self.patch_open(TaskPatch { due_at_ms: Some(*due), ..Default::default() }, ctx),
+            TaskDetailEvent::SetPriority(priority) => self.patch_open(
+                TaskPatch {
+                    priority: Some(*priority),
+                    ..Default::default()
+                },
+                ctx,
+            ),
+            TaskDetailEvent::SetAssignee(assignee) => self.patch_open(
+                TaskPatch {
+                    assignee_id: Some(assignee.clone()),
+                    ..Default::default()
+                },
+                ctx,
+            ),
+            TaskDetailEvent::SetProject(project) => self.patch_project_open(project.clone(), ctx),
+            TaskDetailEvent::SetDue(due) => self.patch_open(
+                TaskPatch {
+                    due_at_ms: Some(*due),
+                    ..Default::default()
+                },
+                ctx,
+            ),
             TaskDetailEvent::AddLabel(label) | TaskDetailEvent::RemoveLabel(label) => {
                 let Some(task) = task else {
                     return;
@@ -1077,7 +1260,13 @@ impl TasksView {
                 } else {
                     labels.retain(|known| *known != label);
                 }
-                self.patch_open(TaskPatch { labels: Some(labels), ..Default::default() }, ctx);
+                self.patch_open(
+                    TaskPatch {
+                        labels: Some(labels),
+                        ..Default::default()
+                    },
+                    ctx,
+                );
             }
             TaskDetailEvent::AddComment(body) => {
                 let body = body.clone();
@@ -1085,7 +1274,9 @@ impl TasksView {
             }
             TaskDetailEvent::EditComment { id: comment, body } => {
                 let (comment, body) = (comment.clone(), body.clone());
-                self.change_open(ctx, move |org, id| data::edit_comment(org, id, &comment, &body));
+                self.change_open(ctx, move |org, id| {
+                    data::edit_comment(org, id, &comment, &body)
+                });
             }
             TaskDetailEvent::DeleteComment(comment) => {
                 let comment = comment.clone();
@@ -1099,7 +1290,9 @@ impl TasksView {
 /// The signed-in organisation and user, when there are both.
 pub(crate) fn signed_in(app: &AppContext) -> (Option<String>, Option<String>) {
     let me = crate::settings::AccountStore::handle(app)
-        .read(app, |store, _| store.data.as_ref().map(|data| data.user.id.clone()))
+        .read(app, |store, _| {
+            store.data.as_ref().map(|data| data.user.id.clone())
+        })
         .filter(|id| !id.is_empty());
     let org = me.as_ref().and_then(|_| {
         crate::organisation_context::OrganisationContext::handle(app)
@@ -1138,7 +1331,11 @@ impl Filter<'_> {
             return false;
         }
         if let Some(label) = self.label {
-            if !task.labels.iter().any(|known| known.eq_ignore_ascii_case(label)) {
+            if !task
+                .labels
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(label))
+            {
                 return false;
             }
         }
@@ -1201,7 +1398,10 @@ impl TypedActionView for TasksView {
             }
             TasksAction::StartItem(id) => {
                 if let Some(item) = self.tracker_item(id).cloned() {
-                    ctx.emit(TasksEvent::StartItem { item, root: self.root.clone() });
+                    ctx.emit(TasksEvent::StartItem {
+                        item,
+                        root: self.root.clone(),
+                    });
                 }
             }
             TasksAction::ImportItem(id) => {
@@ -1219,14 +1419,14 @@ impl TypedActionView for TasksView {
                 if self.org.is_none() || !self.importing.insert(id.clone()) {
                     return;
                 }
-                    let importing = id.clone();
-                    self.change(
-                        ctx,
-                        move |org| data::import_item(org, &item),
-                        move |view, _| {
-                            view.importing.remove(&importing);
-                        },
-                    );
+                let importing = id.clone();
+                self.change(
+                    ctx,
+                    move |org| data::import_item(org, &item),
+                    move |view, _| {
+                        view.importing.remove(&importing);
+                    },
+                );
             }
             TasksAction::MoveItem { id, status } => self.move_item(id.clone(), *status, ctx),
             TasksAction::SetStatusFilter(filter) => {
@@ -1320,7 +1520,9 @@ mod tests {
                 view.change(
                     ctx,
                     |_| Err("could not create the task".into()),
-                    move |_, _| { let _ = failed.send(()); },
+                    move |_, _| {
+                        let _ = failed.send(());
+                    },
                 );
             });
             failure.await.unwrap();
@@ -1337,12 +1539,21 @@ mod tests {
                 );
             });
             let (error, created) = success.await.unwrap();
-            assert_eq!(error, None, "the retry completion must see a successful save");
+            assert_eq!(
+                error, None,
+                "the retry completion must see a successful save"
+            );
             assert!(created);
         });
     }
 
-    fn task(key: &str, status: Status, priority: Priority, assignee: Option<&str>, updated: i64) -> Task {
+    fn task(
+        key: &str,
+        status: Status,
+        priority: Priority,
+        assignee: Option<&str>,
+        updated: i64,
+    ) -> Task {
         Task {
             id: key.to_lowercase(),
             key: key.into(),
@@ -1384,10 +1595,15 @@ mod tests {
         assert!(filter(StatusFilter::Open, AssigneeFilter::Me, "").matches(&mine));
         assert!(!filter(StatusFilter::Open, AssigneeFilter::Me, "").matches(&done));
         assert!(filter(StatusFilter::All, AssigneeFilter::Me, "").matches(&done));
-        assert!(!filter(StatusFilter::Active, AssigneeFilter::Anyone, "").matches(&theirs), "backlog isn't active");
+        assert!(
+            !filter(StatusFilter::Active, AssigneeFilter::Anyone, "").matches(&theirs),
+            "backlog isn't active"
+        );
         assert!(filter(StatusFilter::Open, AssigneeFilter::Unassigned, "").matches(&nobody));
         assert!(filter(StatusFilter::Open, AssigneeFilter::Anyone, "dra-4 TITLE").matches(&nobody));
-        assert!(!filter(StatusFilter::Open, AssigneeFilter::Anyone, "dra-4 missing").matches(&nobody));
+        assert!(
+            !filter(StatusFilter::Open, AssigneeFilter::Anyone, "dra-4 missing").matches(&nobody)
+        );
         let labelled = Filter {
             label: Some("BUG"),
             ..filter(StatusFilter::All, AssigneeFilter::Anyone, "")
@@ -1397,7 +1613,10 @@ mod tests {
             me: None,
             ..filter(StatusFilter::All, AssigneeFilter::Me, "")
         };
-        assert!(!signed_out.matches(&mine), "no one is 'me' while signed out");
+        assert!(
+            !signed_out.matches(&mine),
+            "no one is 'me' while signed out"
+        );
     }
 
     #[test]

@@ -82,8 +82,8 @@ function Card({ children, className = "" }: { children: React.ReactNode; classNa
  */
 function UpgradeGate({ what, isOwner }: { what: string; isOwner: boolean }) {
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-[#19aad8]/20 bg-[#19aad8]/[0.06] px-4 py-3.5 text-sm">
-      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#4fd4f6]" />
+    <div className="flex items-start gap-3 rounded-xl border border-[#f2612d]/20 bg-[#f2612d]/[0.06] px-4 py-3.5 text-sm">
+      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#ffb08a]" />
       <div>
         <p className="text-white/80">This organization is on the Free plan, which is local-only.</p>
         <p className="mt-1 text-white/45">
@@ -129,7 +129,7 @@ export default function OrganizationSection({ token, org }: { token: string; org
           <p className="mt-1 text-sm text-white/45">Manage members, invitations, teams, and billing.</p>
         </div>
         {billing && (
-          <span className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${isPaid ? "border border-[#19aad8]/30 bg-[#19aad8]/10 text-[#9be7ff]" : "border border-white/15 text-white/50"}`}>
+          <span className={`rounded-full px-3 py-1 text-xs font-medium capitalize ${isPaid ? "border border-[#f2612d]/30 bg-[#f2612d]/10 text-[#ffb08a]" : "border border-white/15 text-white/50"}`}>
             {billing.tier} plan
           </span>
         )}
@@ -140,7 +140,7 @@ export default function OrganizationSection({ token, org }: { token: string; org
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
-            className={`flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm transition-colors ${tab === t.key ? "border-[#19aad8] text-white" : "border-transparent text-white/45 hover:text-white/75"}`}
+            className={`flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm transition-colors ${tab === t.key ? "border-[#f2612d] text-white" : "border-transparent text-white/45 hover:text-white/75"}`}
           >
             <t.icon className="h-4 w-4" />
             {t.label}
@@ -238,7 +238,7 @@ function MembersTab({ api, org, isAdmin, setError }: { api: ReturnType<typeof ap
         <div className="divide-y divide-white/6">
           {members.map((m) => (
             <div key={m.user_id} className="flex items-center gap-3 px-4 py-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#2fd4c8]/30 to-[#6b5bd6]/30 text-xs font-semibold text-[#9be7ff]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#ff8a4d]/30 to-[#d4471a]/30 text-xs font-semibold text-[#ffb08a]">
                 {m.email[0]?.toUpperCase() ?? "?"}
               </span>
               <div className="min-w-0 flex-1">
@@ -248,7 +248,7 @@ function MembersTab({ api, org, isAdmin, setError }: { api: ReturnType<typeof ap
               <RoleBadge role={m.role} />
               {isAdmin && m.role !== "owner" && (
                 <div className="flex items-center gap-1.5">
-                  <select value={m.role} disabled={busy === m.user_id} onChange={(e) => void changeRole(m.user_id, e.target.value as "member" | "admin")} className="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-white/70 focus:border-[#19aad8]/40 focus:outline-none disabled:opacity-40">
+                  <select value={m.role} disabled={busy === m.user_id} onChange={(e) => void changeRole(m.user_id, e.target.value as "member" | "admin")} className="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-white/70 focus:border-[#f2612d]/40 focus:outline-none disabled:opacity-40">
                     <option value="member">Member</option>
                     <option value="admin">Admin</option>
                   </select>
@@ -273,7 +273,7 @@ function MembersTab({ api, org, isAdmin, setError }: { api: ReturnType<typeof ap
 }
 
 function RoleBadge({ role }: { role: string }) {
-  if (role === "owner") return <span className="inline-flex items-center gap-1 rounded-full border border-[#19aad8]/30 bg-[#19aad8]/10 px-2.5 py-1 text-[11px] font-medium text-[#9be7ff]"><Crown className="h-3 w-3" /> Owner</span>;
+  if (role === "owner") return <span className="inline-flex items-center gap-1 rounded-full border border-[#f2612d]/30 bg-[#f2612d]/10 px-2.5 py-1 text-[11px] font-medium text-[#ffb08a]"><Crown className="h-3 w-3" /> Owner</span>;
   if (role === "admin") return <span className="inline-flex items-center gap-1 rounded-full border border-white/15 px-2.5 py-1 text-[11px] font-medium text-white/60"><Shield className="h-3 w-3" /> Admin</span>;
   return <span className="rounded-full border border-white/10 px-2.5 py-1 text-[11px] text-white/40">Member</span>;
 }
@@ -334,12 +334,12 @@ function InvitationsTab({ api, org, isAdmin, setError }: { api: ReturnType<typeo
     <div className="space-y-4">
       <Card>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void invite()} placeholder="teammate@company.com" type="email" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-[#19aad8]/40 focus:outline-none" />
-          <select value={role} onChange={(e) => setRole(e.target.value as "member" | "admin")} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/70 focus:border-[#19aad8]/40 focus:outline-none">
+          <input value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void invite()} placeholder="teammate@company.com" type="email" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-[#f2612d]/40 focus:outline-none" />
+          <select value={role} onChange={(e) => setRole(e.target.value as "member" | "admin")} className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/70 focus:border-[#f2612d]/40 focus:outline-none">
             <option value="member">Member</option>
             <option value="admin">Admin</option>
           </select>
-          <button onClick={() => void invite()} disabled={busy === "__invite__" || !email.trim()} className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#19aad8] to-[#3f7fe0] px-4 py-2 text-sm font-medium text-white transition disabled:opacity-40">
+          <button onClick={() => void invite()} disabled={busy === "__invite__" || !email.trim()} className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#f2612d] to-[#d4471a] px-4 py-2 text-sm font-medium text-white transition disabled:opacity-40">
             {busy === "__invite__" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             Invite
           </button>
@@ -410,12 +410,12 @@ export function MyInvitationsBanner({ token, onAccepted }: { token: string; onAc
   return (
     <div className="space-y-2">
       {invitations.map((inv) => (
-        <div key={inv.id} className="flex items-center gap-3 rounded-xl border border-[#19aad8]/25 bg-[#19aad8]/10 px-4 py-3">
-          <Mail className="h-4 w-4 shrink-0 text-[#4fd4f6]" />
+        <div key={inv.id} className="flex items-center gap-3 rounded-xl border border-[#f2612d]/25 bg-[#f2612d]/10 px-4 py-3">
+          <Mail className="h-4 w-4 shrink-0 text-[#ffb08a]" />
           <p className="min-w-0 flex-1 truncate text-sm text-white/80">
             You&apos;ve been invited to join an organization as <span className="capitalize">{inv.role}</span>.
           </p>
-          <button onClick={() => void respond(inv.id, "accept")} disabled={busy === inv.id} className="inline-flex items-center gap-1.5 rounded-md bg-[#19aad8]/20 px-3 py-1.5 text-[12px] font-medium text-[#9be7ff] disabled:opacity-40">
+          <button onClick={() => void respond(inv.id, "accept")} disabled={busy === inv.id} className="inline-flex items-center gap-1.5 rounded-md bg-[#f2612d]/20 px-3 py-1.5 text-[12px] font-medium text-[#ffb08a] disabled:opacity-40">
             {busy === inv.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
             Accept
           </button>
@@ -483,8 +483,8 @@ function TeamsTab({ api, org, isAdmin, setError }: { api: ReturnType<typeof apiF
       {isAdmin && (
         <Card>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void create()} placeholder="Team name" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-[#19aad8]/40 focus:outline-none" />
-            <button onClick={() => void create()} disabled={busy === "__create__" || !name.trim()} className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#19aad8] to-[#3f7fe0] px-4 py-2 text-sm font-medium text-white transition disabled:opacity-40">
+            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void create()} placeholder="Team name" className="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder:text-white/30 focus:border-[#f2612d]/40 focus:outline-none" />
+            <button onClick={() => void create()} disabled={busy === "__create__" || !name.trim()} className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#f2612d] to-[#d4471a] px-4 py-2 text-sm font-medium text-white transition disabled:opacity-40">
               {busy === "__create__" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderPlus className="h-4 w-4" />}
               Create
             </button>
@@ -559,7 +559,7 @@ function BillingTab({
               <div className="text-xs text-white/40">Current plan</div>
               <div className="mt-1 text-2xl font-semibold capitalize">{billing.tier}</div>
             </div>
-            <span className="rounded-full border border-[#19aad8]/30 bg-[#19aad8]/10 px-3 py-1 text-xs font-medium capitalize text-[#9be7ff]">{billing.subscription_status || "active"}</span>
+            <span className="rounded-full border border-[#f2612d]/30 bg-[#f2612d]/10 px-3 py-1 text-xs font-medium capitalize text-[#ffb08a]">{billing.subscription_status || "active"}</span>
           </div>
           {billing.subscription_renews_at && <p className="mt-3 text-xs text-white/40">Renews {fmtDate(new Date(billing.subscription_renews_at).getTime() / 1000)}</p>}
           <p className="mt-4 text-xs leading-relaxed text-white/40">
@@ -584,7 +584,7 @@ function BillingTab({
         <p className="text-sm text-white/45">Every current and future member becomes a billed seat at this tier automatically.</p>
         <div className="inline-flex rounded-lg border border-white/10 p-0.5 text-xs">
           {(["monthly", "annual"] as const).map((opt) => (
-            <button key={opt} onClick={() => setBillingInterval(opt)} className={`rounded-md px-3 py-1 capitalize transition ${billingInterval === opt ? "bg-[#19aad8]/15 text-white" : "text-white/40 hover:text-white/70"}`}>{opt}</button>
+            <button key={opt} onClick={() => setBillingInterval(opt)} className={`rounded-md px-3 py-1 capitalize transition ${billingInterval === opt ? "bg-[#f2612d]/15 text-white" : "text-white/40 hover:text-white/70"}`}>{opt}</button>
           ))}
         </div>
       </div>

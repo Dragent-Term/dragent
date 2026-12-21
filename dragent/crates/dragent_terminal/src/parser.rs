@@ -25,6 +25,21 @@ pub trait VtActor {
     /// - `intermediates`— intermediate bytes before the final byte
     /// - `action`       — the final byte (`m`, `H`, `h`, `l`, …)
     fn csi(&mut self, params: &[u16], private: Option<u8>, intermediates: &[u8], action: u8);
+    /// A completed CSI sequence with its parameter separators preserved:
+    /// `colon_before[i]` is true when parameter `i` was preceded by `:`
+    /// (a subparameter separator, e.g. SGR `4:3`) rather than `;`.
+    /// The default forwards to [`csi`](VtActor::csi) with the flattened
+    /// parameters, so existing actors keep working unchanged.
+    fn csi_with_colons(
+        &mut self,
+        params: &[u16],
+        _colon_before: &[bool],
+        private: Option<u8>,
+        intermediates: &[u8],
+        action: u8,
+    ) {
+        self.csi(params, private, intermediates, action);
+    }
     /// A completed non-CSI escape sequence (`ESC <intermediate> <final>`).
     fn esc(&mut self, intermediates: &[u8], byte: u8);
     /// A completed OSC string (payload between `ESC ]` and BEL / ST).
@@ -77,6 +92,13 @@ pub struct Parser {
     state: State,
     string_kind: StringKind,
     params: Vec<u16>,
+    /// Parallel to `params`: true when the separator before that parameter
+    /// was `:` (subparameter) rather than `;`.
+    #[serde(default)]
+    param_colons: Vec<bool>,
+    /// Separator seen most recently, awaiting the next parameter.
+    #[serde(default)]
+    pending_colon: bool,
     param_started: bool,
     private: Option<u8>,
     intermediates: Vec<u8>,
@@ -117,12 +139,16 @@ impl Parser {
                 }
                 for (i, param) in self.params.iter().enumerate() {
                     if i > 0 {
-                        out.push(b';');
+                        out.push(if self.param_colons.get(i).copied().unwrap_or(false) {
+                            b':'
+                        } else {
+                            b';'
+                        });
                     }
                     out.extend_from_slice(param.to_string().as_bytes());
                 }
                 if !self.param_started && !self.params.is_empty() {
-                    out.push(b';');
+                    out.push(if self.pending_colon { b':' } else { b';' });
                 }
                 out.extend_from_slice(&self.intermediates);
             }
@@ -146,6 +172,7 @@ impl Parser {
     /// Validate a checkpoint received during a daemon handoff before use.
     pub fn valid_checkpoint(&self) -> bool {
         self.params.len() <= MAX_PARAMS
+            && self.param_colons.len() <= MAX_PARAMS + 1
             && self.intermediates.len() <= MAX_INTERMEDIATES
             && self.string_buf.len() <= MAX_STRING_LEN
             && self.utf8_buf.len() <= 4
@@ -158,6 +185,8 @@ impl Parser {
             state: State::Ground,
             string_kind: StringKind::Ignore,
             params: Vec::new(),
+            param_colons: Vec::new(),
+            pending_colon: false,
             param_started: false,
             private: None,
             intermediates: Vec::new(),
@@ -241,6 +270,8 @@ impl Parser {
             b'[' => {
                 self.state = State::Csi;
                 self.params.clear();
+                self.param_colons.clear();
+                self.pending_colon = false;
                 self.param_started = false;
                 self.private = None;
                 self.intermediates.clear();
@@ -301,6 +332,7 @@ impl Parser {
                         return;
                     }
                     self.params.push(0);
+                    self.param_colons.push(self.pending_colon);
                     self.param_started = true;
                 }
                 if let Some(last) = self.params.last_mut() {
@@ -310,7 +342,9 @@ impl Parser {
             b';' | b':' => {
                 if !self.param_started {
                     self.params.push(0);
+                    self.param_colons.push(self.pending_colon);
                 }
+                self.pending_colon = byte == b':';
                 self.param_started = false;
                 if self.params.len() >= MAX_PARAMS {
                     self.state = State::CsiIgnore;
@@ -333,8 +367,10 @@ impl Parser {
             0x40..=0x7e => {
                 self.state = State::Ground;
                 let params = std::mem::take(&mut self.params);
+                let colons = std::mem::take(&mut self.param_colons);
+                self.pending_colon = false;
                 let intermediates = std::mem::take(&mut self.intermediates);
-                actor.csi(&params, self.private, &intermediates, byte);
+                actor.csi_with_colons(&params, &colons, self.private, &intermediates, byte);
             }
             0x1b => self.enter_escape(),
             0x00..=0x1a | 0x1c..=0x1f => actor.control(byte),
@@ -413,6 +449,7 @@ mod tests {
         printed: String,
         controls: Vec<u8>,
         csis: Vec<(Vec<u16>, Option<u8>, Vec<u8>, u8)>,
+        csi_colons: Vec<Vec<bool>>,
         escs: Vec<(Vec<u8>, u8)>,
         oscs: Vec<Vec<u8>>,
         apcs: Vec<Vec<u8>>,
@@ -480,6 +517,17 @@ mod tests {
         }
         fn csi(&mut self, p: &[u16], priv_: Option<u8>, inter: &[u8], act: u8) {
             self.csis.push((p.to_vec(), priv_, inter.to_vec(), act));
+        }
+        fn csi_with_colons(
+            &mut self,
+            p: &[u16],
+            colons: &[bool],
+            priv_: Option<u8>,
+            inter: &[u8],
+            act: u8,
+        ) {
+            self.csi_colons.push(colons.to_vec());
+            self.csi(p, priv_, inter, act);
         }
         fn esc(&mut self, inter: &[u8], b: u8) {
             self.escs.push((inter.to_vec(), b));
@@ -567,6 +615,23 @@ mod tests {
         p.feed(b"a\r\nb\x08", &mut r);
         assert_eq!(r.printed, "ab");
         assert_eq!(r.controls, vec![0x0d, 0x0a, 0x08]);
+    }
+
+    #[test]
+    fn colon_subparameters_are_recorded_distinct_from_semicolons() {
+        let mut p = Parser::new();
+        let mut r = Recorder::default();
+        p.feed(b"\x1b[4:3m\x1b[4;3m\x1b[38:2::10:20:30m\x1b[;4:m", &mut r);
+        assert_eq!(r.csis[0].0, vec![4, 3]);
+        assert_eq!(r.csi_colons[0], vec![false, true]);
+        assert_eq!(r.csis[1].0, vec![4, 3]);
+        assert_eq!(r.csi_colons[1], vec![false, false]);
+        assert_eq!(r.csis[2].0, vec![38, 2, 0, 10, 20, 30]);
+        assert_eq!(r.csi_colons[2], vec![false, true, true, true, true, true]);
+        // Leading empty parameter; a trailing separator with no digits yet
+        // does not materialize a parameter.
+        assert_eq!(r.csis[3].0, vec![0, 4]);
+        assert_eq!(r.csi_colons[3], vec![false, false]);
     }
 
     #[test]

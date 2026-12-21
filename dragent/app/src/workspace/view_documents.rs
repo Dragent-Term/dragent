@@ -284,7 +284,7 @@ impl WorkspaceView {
             }
             self.document_preview_path = allow_preview_reuse.then(|| relative_path.clone());
         }
-        self.show_document_center();
+        self.show_document_center(ctx);
         self.document_tab_id = Some(self.active_tab_id);
         if self.document_terminal_visible {
             self.set_document_terminal_backdrops(true, ctx);
@@ -380,20 +380,24 @@ impl WorkspaceView {
         let work_active = self.work_item_tab_active;
         // These paths identify editor surfaces, not files on disk. Restore
         // them through the same asynchronous loaders as an explicit tab click.
-        let virtual_action = if let Some((rel_path, staged)) = Self::parse_git_file_diff_tab_path(&path) {
-            Some(WorkspaceAction::OpenGitDiff { rel_path, staged })
-        } else if let Some(attempt_id) = Self::parse_workspace_attempt_diff_tab_path(&path) {
-            Some(WorkspaceAction::OpenWorkspaceAttemptChanges { attempt_id })
-        } else if path == std::path::Path::new(".git-diff/Uncommitted Changes") {
-            Some(WorkspaceAction::OpenGitWorktreeDiff)
-        } else if path == std::path::Path::new(".search/Search Results") {
-            Some(WorkspaceAction::OpenProjectSearchResults)
-        } else if let Ok(sha) = path.strip_prefix(".git-history") {
-            let sha = sha.to_string_lossy().trim_matches('/').to_string();
-            Some(WorkspaceAction::OpenGitCommitDiff { short_sha: sha.clone(), sha })
-        } else {
-            None
-        };
+        let virtual_action =
+            if let Some((rel_path, staged)) = Self::parse_git_file_diff_tab_path(&path) {
+                Some(WorkspaceAction::OpenGitDiff { rel_path, staged })
+            } else if let Some(attempt_id) = Self::parse_workspace_attempt_diff_tab_path(&path) {
+                Some(WorkspaceAction::OpenWorkspaceAttemptChanges { attempt_id })
+            } else if path == std::path::Path::new(".git-diff/Uncommitted Changes") {
+                Some(WorkspaceAction::OpenGitWorktreeDiff)
+            } else if path == std::path::Path::new(".search/Search Results") {
+                Some(WorkspaceAction::OpenProjectSearchResults)
+            } else if let Ok(sha) = path.strip_prefix(".git-history") {
+                let sha = sha.to_string_lossy().trim_matches('/').to_string();
+                Some(WorkspaceAction::OpenGitCommitDiff {
+                    short_sha: sha.clone(),
+                    sha,
+                })
+            } else {
+                None
+            };
         if let Some(action) = virtual_action {
             self.document_restore_pending = false;
             self.document_owner_root = Some(root.clone());
@@ -405,9 +409,14 @@ impl WorkspaceView {
                 // and rerun the current query rather than reading a fake path
                 // or leaving the editor waiting for an absent snapshot.
                 ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
-                    model.set_global_search_results(root, path,
-                        std::sync::Arc::new(super::search_panel::SearchResults::empty(String::new())),
-                        model_ctx);
+                    model.set_global_search_results(
+                        root,
+                        path,
+                        std::sync::Arc::new(super::search_panel::SearchResults::empty(
+                            String::new(),
+                        )),
+                        model_ctx,
+                    );
                 });
                 ctx.update_view(&self.project_sidebar_view, |sidebar, sidebar_ctx| {
                     sidebar.prepare_global_search_editor();
@@ -675,6 +684,8 @@ impl WorkspaceView {
                 });
                 if succeeded {
                     view.notify_language_document_saved(ctx);
+                    // Changes update now, not when the watcher next fires.
+                    view.refresh_git_after_save(recovery_root.join(&relative_path), ctx);
                 }
                 ctx.update_model(&sidebar_model, |model, model_ctx| {
                     model.refresh_git_status(model_ctx);

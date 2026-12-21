@@ -29,8 +29,8 @@ use crate::settings::{SettingsEvent, SettingsView};
 use crate::setup::UiSettings;
 use crate::terminal::{TerminalEvent, TerminalView};
 use crate::theme::{
-    Theme, DEFAULT_LEFT_PANEL_WIDTH, DEFAULT_RIGHT_PANEL_WIDTH, HEADER_BAR_HEIGHT, MIN_PANEL_WIDTH,
-    UI_FONT_SIZE, WORKSPACE_PADDING,
+    Theme, DEFAULT_LEFT_PANEL_WIDTH, HEADER_BAR_HEIGHT, MIN_PANEL_WIDTH, UI_FONT_SIZE,
+    WORKSPACE_PADDING,
 };
 use dragent_session_protocol::workspace::{
     CorrelationId, WorkspaceCommandEnvelope, WorkspaceCommandId, WorkspaceCommandPayload,
@@ -124,7 +124,7 @@ use uuid::Uuid;
 
 use super::render_picker::{render_add_project_menu, render_new_tab_picker};
 use super::view::WorkspaceView;
-use super::view::{AddProjectMenu, ACTIVE_PANE_ACCENT_ALPHA, MIN_RIGHT_PANEL_WIDTH};
+use super::view::{AddProjectMenu, MIN_RIGHT_PANEL_WIDTH};
 
 impl Drop for WorkspaceView {
     fn drop(&mut self) {
@@ -202,10 +202,17 @@ impl View for WorkspaceView {
             }
         }
         // Workspace accents style content and its tabs, never global chrome.
-        let theme = if self.settings_open || self.automations_open || self.teams_open
-            || self.tasks_open || self.pull_requests_open || self.project_start_visible {
+        let theme = if self.settings_open
+            || self.automations_open
+            || self.teams_open
+            || self.tasks_open
+            || self.pull_requests_open
+            || self.project_start_visible
+        {
             self.theme
-        } else { self.workspace_theme() };
+        } else {
+            self.workspace_theme()
+        };
         let ui = self.ui_font;
 
         let tabs = &self.tabs;
@@ -233,7 +240,7 @@ impl View for WorkspaceView {
         }
 
         // The Automations page is a full-page surface like Settings.
-        let settings_active = self.settings_open || self.automations_open || self.teams_open || self.tasks_open || self.pull_requests_open;
+        let settings_active = self.full_window_screen();
         let new_tab_menu_open = self.new_tab_picker_open;
 
         // True empty state: the start surface with no tabs and no selected
@@ -241,7 +248,10 @@ impl View for WorkspaceView {
         // right panel hide here; only the left sidebar stays open. A
         // selected project keeps the window controls available. Workspace
         // tabs are masked separately whenever the creation surface is shown.
-        let has_live_project = self.open_project_roots.iter().any(|root| root.is_dir());
+        let has_live_project = self
+            .open_project_roots
+            .iter()
+            .any(|root| super::canonical_memo::is_dir(root));
         let start_empty = self.project_start_visible
             && !settings_active
             && self.tabs.is_empty()
@@ -253,31 +263,24 @@ impl View for WorkspaceView {
         #[cfg(not(target_family = "wasm"))]
         let automations_page = if self.pull_requests_open && !self.settings_open {
             if let Some(window) = app.windows().platform_window(self.window_id) {
-                let sidebar = if self.left_panel_visible { self.left_panel_state.lock().ok().map(|s|s.size()).unwrap_or(0.0) } else {0.0};
-                self.pull_requests_view.read(app, |p,_| p.width.set(window.size().x()-sidebar));
+                // Full-window screen: everything right of the rail.
+                let width = window.size().x() - super::app_rail::RAIL_WIDTH;
+                self.pull_requests_view.read(app, |p, _| p.width.set(width));
             }
             Some(ChildView::new(&self.pull_requests_view).finish())
         } else if self.teams_open && !self.settings_open {
             // The page lays out by its width (the info column folds under
             // the header when it's narrow).
             if let Some(window) = app.windows().platform_window(self.window_id) {
-                let sidebar = self
-                    .left_panel_visible
-                    .then(|| self.left_panel_state.lock().ok().map(|state| state.size()))
-                    .flatten()
-                    .unwrap_or(0.0);
-                let width = window.size().x() - sidebar;
+                let width = window.size().x() - super::app_rail::RAIL_WIDTH;
                 self.teams_view.read(app, |page, _| page.width.set(width));
             }
             Some(ChildView::new(&self.teams_view).finish())
+        } else if self.kanban_open && !self.settings_open {
+            Some(self.render_kanban_screen(app))
         } else if self.tasks_open && !self.settings_open {
             if let Some(window) = app.windows().platform_window(self.window_id) {
-                let sidebar = self
-                    .left_panel_visible
-                    .then(|| self.left_panel_state.lock().ok().map(|state| state.size()))
-                    .flatten()
-                    .unwrap_or(0.0);
-                let width = window.size().x() - sidebar;
+                let width = window.size().x() - super::app_rail::RAIL_WIDTH;
                 self.tasks_view.read(app, |page, _| page.width.set(width));
             }
             Some(ChildView::new(&self.tasks_view).finish())
@@ -287,13 +290,94 @@ impl View for WorkspaceView {
         };
         #[cfg(target_family = "wasm")]
         let automations_page: Option<Box<dyn Element>> = None;
+        // The docked editor shows beside the Environment column; it takes
+        // the main panes' place when expanded, or when no pane is open.
+        // The editor and the explorer (or Changes) are one surface: going
+        // back to the Environment summary, or closing the column, hides the
+        // editor at once. Its documents stay open for when the column comes
+        // back.
+        // The sidebar's Browser tab shows a page in place of the explorer
+        // and editor.
+        let browser_page =
+            self.environment_page == super::environment_panel::EnvironmentPage::Browser;
+        let explorer_shown = !settings_active
+            && self.right_panel_visible
+            && !self.project_start_visible
+            && self.environment_page != super::environment_panel::EnvironmentPage::Home
+            && !browser_page;
+        // Review is a page of its own, not a diff/file surface: it takes the
+        // explorer's and editor's room together and never shows the editor.
+        let review_page = explorer_shown
+            && self.sidebar_open_tabs.active == Some(super::project_sidebar::SidebarTab::Review);
+        let editor_open = self.document_center_open
+            && explorer_shown
+            && !self.work_item_tab_active
+            && !review_page;
+        // The editor docks beside the Environment column; a layout that
+        // still holds an editor pane (saved by an older build) must not draw
+        // it a second time among the panes.
+        let pane_layout = self
+            .split_tree
+            .as_ref()
+            .and_then(PaneLayout::without_editor);
+        let no_panes = pane_layout.is_none() && active_tab.is_none();
+        // Expanded (or with no pane to sit beside), the explorer and editor
+        // widen together over the main panes' place: the explorer keeps its
+        // width on the left and the editor takes the rest.
+        // One expand serves every sidebar page (Files, Search, Changes,
+        // Review, Browser): it widens the whole sidebar over the panes.
+        let editor_fills = explorer_shown
+            && !self.work_item_tab_active
+            && (self.editor_expanded || (editor_open && no_panes));
+        let browser_fills = browser_page
+            && self.editor_expanded
+            && !settings_active
+            && self.right_panel_visible
+            && !start_empty
+            && !self.project_start_visible;
+        let dock_fills = editor_fills || browser_fills;
+        let docked_editor_shown = editor_open;
         let terminal = if let Some(page) = automations_page {
             page
         } else if settings_active {
             ChildView::new(&self.settings_view).finish()
-        } else if let Some(layout) = &self.split_tree {
-            if layout.pane_count() > 1 || layout.contains(EDITOR_PANE_ID) {
-                self.render_split_tree(layout.root(), &theme, ui, app, header_mouse_state)
+        } else if dock_fills {
+            Empty::new().finish()
+        } else if let Some(layout) = &pane_layout {
+            if layout.pane_count() > 1 {
+                // Panes never draw narrower than their minimum: when the
+                // area can't hold them all side by side, the focused pane
+                // shows alone (the others keep running and come back once
+                // there's room). Scrolling sideways let terminal text paint
+                // over the columns beside the panes.
+                let needed = layout.min_width(super::pane_layout::MIN_PANE_WIDTH);
+                let area = app
+                    .element_position_by_id_at_last_frame(self.window_id, PANE_AREA_TAG)
+                    .map(|rect| rect.width())
+                    .filter(|width| *width > 0.0);
+                match area {
+                    Some(area) if area + 0.5 < needed => {
+                        let focused = if layout.contains(self.active_tab_id) {
+                            Some(self.active_tab_id)
+                        } else {
+                            layout
+                                .panes()
+                                .into_iter()
+                                .find(|id| *id != super::pane_layout::EDITOR_PANE_ID)
+                        };
+                        match focused {
+                            Some(id) => self.render_split_tab_pane(id, &theme, ui, app),
+                            None => self.render_split_tree(
+                                layout.root(),
+                                &theme,
+                                ui,
+                                app,
+                                header_mouse_state,
+                            ),
+                        }
+                    }
+                    _ => self.render_split_tree(layout.root(), &theme, ui, app, header_mouse_state),
+                }
             } else if let Some(tab) = active_tab {
                 if tab.pane.is_settings() {
                     self.render_tab_pane(&tab.pane, app)
@@ -312,150 +396,33 @@ impl View for WorkspaceView {
         } else {
             Empty::new().finish()
         };
-        let start_width = app
-            .windows()
-            .platform_window(self.window_id)
-            .map(|window| {
-                let sidebars = self
-                    .left_panel_visible
-                    .then(|| self.left_panel_state.lock().ok().map(|state| state.size()))
-                    .flatten()
-                    .unwrap_or(0.0)
-                    + (self.right_panel_visible && !self.project_start_visible)
-                        .then(|| self.right_panel_state.lock().ok().map(|state| state.size()))
-                        .flatten()
-                        .unwrap_or(0.0);
-                (window.size().x() - sidebars - 48.0).max(320.0)
-            })
-            .unwrap_or(680.0);
-        let selected_project = self.selected_project_root();
-        let start_machines = super::project_start::start_machines(app);
-        let terminal = if self.project_start_visible && !settings_active {
-            if let Some(root) = selected_project.as_ref().filter(|root| root.is_dir()) {
-                if self.project_start_mode.is_some() {
-                    // Clone/SSH forms keep the classic start surface so their
-                    // inputs stay visible while a project is selected.
-                    super::project_start::render(super::project_start::ProjectStartProps {
-                        workspace_view_id: self.workspace_view_id,
-                        theme: &theme,
-                        ui_font: ui,
-                        editor: &self.project_start_editor,
-                        mode: self.project_start_mode,
-                        has_input: !self.project_start_text.trim().is_empty(),
-                        busy: self.project_start_busy,
-                        error: None,
-                        active_project: Some(root),
-                        recent_projects: &self.project_start_recent_projects,
-                        recent_ssh_hosts: &self.project_start_recent_ssh_hosts,
-                        ssh_config_hosts: &self.project_start_ssh_config_hosts,
-                        machines: &start_machines,
-                        available_width: start_width,
-                        mouse_states: &self.new_tab_picker_mouse_states,
-                    })
-                } else {
-                    let project_root = super::project_naming::worktree_main_checkout(root)
-                        .unwrap_or_else(|| root.clone());
-                    let project_name = project_root
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("Project")
-                        .to_string();
-                    let worktree_name = if self.prompt_selected_worktree.is_some()
-                        || !self.prompt_worktree_available()
-                    {
-                        "Local".to_string()
-                    } else {
-                        "Worktree".to_string()
-                    };
-                    super::project_prompt::render(super::project_prompt::ProjectPromptProps {
-                        workspace_view_id: self.workspace_view_id,
-                        theme: &theme,
-                        ui_font: ui,
-                        mono_font: self.mono_font,
-                        editor: &self.prompt_editor,
-                        project_root: root,
-                        project_name,
-                        agent: self.prompt_agent,
-                        team_on: self.prompt_team,
-                        lead_model: Some(crate::teams::models::display_label(self.prompt_agent, self.prompt_lead_model.as_deref(), app)),
-                        team_agents: self.prompt_team_agents.clone(),
-                        prompt_empty: self.prompt_text.trim().is_empty()
-                            && self.prompt_attachments.is_empty()
-                            && self.prompt_links.is_empty(),
-                        busy: self.project_start_busy,
-                        attachment_names: self
-                            .prompt_attachments
-                            .iter()
-                            .map(|file| file.name().to_string())
-                            .collect(),
-                        attachment_images: self
-                            .prompt_attachments
-                            .iter()
-                            .map(|file| file.image_path().map(std::path::Path::to_path_buf))
-                            .collect(),
-                        linked_items: self.prompt_links.clone(),
-                        task: self
-                            .prompt_task
-                            .as_ref()
-                            .map(|task| (task.key.clone(), task.title.clone())),
-                        attachment_scroll: &self.prompt_attachment_scroll,
-                        voice_ui: self.prompt_voice_ui,
-                        voice_spin: self.prompt_voice_spin,
-                        notice: self.prompt_notice.as_deref(),
-                        current_branch: self.prompt_branch.clone(),
-                        worktree_name,
-                        device_label: crate::remote_fs::machine_name(root)
-                            .unwrap_or_else(super::project_prompt::device_label),
-                        machine: crate::remote_fs::resolve(root).map(|remote| {
-                            use warpui::SingletonEntity;
-                            let store = crate::settings::machines_store::MachinesStore::handle(app);
-                            let store = store.as_ref(app);
-                            super::project_prompt::PromptMachine {
-                                name: store
-                                    .machine(&remote.machine_id)
-                                    .map(|m| m.name())
-                                    .unwrap_or_else(|| "This machine".into()),
-                                status: store.status(&remote.machine_id),
-                                error: store.connection(&remote.machine_id).and_then(|c| c.error.clone()),
-                                runtime_down: store.connection(&remote.machine_id).is_some_and(|c| {
-                                    use crate::settings::machines_store::{RuntimeState, SshState};
-                                    c.ssh == SshState::Connected
-                                        && matches!(c.runtime, RuntimeState::Stopped | RuntimeState::Failed)
-                                }),
-                                id: remote.machine_id,
-                            }
-                        }),
-                        error: None,
-                        available_width: start_width,
-                        mouse_states: &self.new_tab_picker_mouse_states,
-                    })
-                }
-            } else {
-                super::project_start::render(super::project_start::ProjectStartProps {
-                    workspace_view_id: self.workspace_view_id,
-                    theme: &theme,
-                    ui_font: ui,
-                    editor: &self.project_start_editor,
-                    mode: self.project_start_mode,
-                    has_input: !self.project_start_text.trim().is_empty(),
-                    busy: self.project_start_busy,
-                    error: None,
-                    active_project: None,
-                    recent_projects: &self.project_start_recent_projects,
-                    recent_ssh_hosts: &self.project_start_recent_ssh_hosts,
-                    ssh_config_hosts: &self.project_start_ssh_config_hosts,
-                    machines: &start_machines,
-                    available_width: start_width,
-                    mouse_states: &self.new_tab_picker_mouse_states,
-                })
-            }
-        } else {
-            terminal
-        };
+        // The panes' area, measured so a split can tell whether two panes
+        // of the minimum width fit.
+        let terminal = SavePosition::new(terminal, PANE_AREA_TAG).finish();
+        let terminal =
+            self.render_start_screen_if_visible(app, terminal, &theme, ui, settings_active);
 
         let mut terminal_column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Max);
+
+        // A remote workspace's machine: its state, or an out-of-date
+        // runtime, with the actions that fix it, above the content.
+        if !settings_active && !self.project_start_visible {
+            if let Some(root) = active_tab.and_then(|tab| tab.project_root.as_deref()) {
+                if let Some(banner) = super::remote_banner::render(
+                    app,
+                    &theme,
+                    ui,
+                    self.workspace_view_id,
+                    root,
+                    &self.remote_update_dismissed,
+                    &self.new_tab_picker_mouse_states,
+                ) {
+                    terminal_column = terminal_column.with_child(banner);
+                }
+            }
+        }
 
         // Viewer status bar: shown only on the joined mirror tab.
         if !settings_active && active_tab.is_some_and(|t| Some(t.id) == self.mirror_tab_id) {
@@ -500,133 +467,19 @@ impl View for WorkspaceView {
         // folder with no tabs yet (just opened, terminal not started) also
         // keeps the rail — the welcome cards are only for the no-session
         // state (no project at all).
-        let folder_selected = self
-            .open_project_roots
-            .last()
-            .is_some_and(|root| root.is_dir());
-        let editor_only_bottom_bar = self.tabs.is_empty()
-            && (self.document_center_open || self.editor_pane_in_layout() || folder_selected);
-        let status_bar_shown = !settings_active
-            && !self.project_start_visible
-            && (active_tab.is_some_and(|t| Some(t.id) != self.mirror_tab_id)
-                || editor_only_bottom_bar);
-        // The Usage button lives in the bottom status bar; on screens
-        // without that bar it stays in the header so it's never missing.
-        self.usage_in_status_bar.set(status_bar_shown);
-        if status_bar_shown {
-            let sm = SessionManager::handle(app);
-            // Feed the sidebar's source-control panel from the active
-            // session's git model (single source of truth: the bottom-bar
-            // chips, this snapshot, and the panel all read the same state).
-            let (terminal_view_id, git_model, git_cwd) = self
-                .tabs
-                .iter()
-                .find(|tab| tab.id == self.active_tab_id)
-                .and_then(|tab| self.git_terminal_for(tab))
-                .and_then(|(owner_id, handle)| {
-                    let owner = self.tabs.iter().find(|tab| tab.id == owner_id)?;
-                    Some((handle, owner.project_root.clone()?))
-                })
-                .map(|(handle, project_root)| {
-                    let status_model = handle.read(app, |view, _| view.git_repo_status());
-                    let root = super::project_sidebar::find_git_root(&project_root)
-                        .unwrap_or(project_root);
-                    (Some(handle.id()), Some(status_model), Some(root))
-                })
-                .unwrap_or_else(|| {
-                    // Folder-only state (no terminal): fall back to the
-                    // workspace-owned status model so the bottom rail and
-                    // Source Control stay populated for the selected folder.
-                    match (self.folder_git_model.clone(), self.folder_git_root.clone()) {
-                        (Some(model), Some(root)) => (None, Some(model), Some(root)),
-                        _ => (None, None, None),
-                    }
-                });
-            // No live git model anywhere: keep the folder path so the bottom
-            // rail and Source Control still point at the user's actual folder
-            // instead of going blank/root.
-            let git_cwd =
-                git_cwd.or_else(|| self.selected_project_root().filter(|root| root.is_dir()));
-            {
-                let armed = self.git_panel_state.borrow().armed_discard.clone();
-                *self.git_panel_state.borrow_mut() = super::project_sidebar::GitPanelState {
-                    git_model,
-                    terminal_view_id,
-                    cwd: git_cwd,
-                    armed_discard: armed,
-                };
-            }
-            let git = self
-                .git_panel_state
-                .borrow()
-                .git_model
-                .as_ref()
-                .and_then(|model| {
-                    model.read(app, |m, _| {
-                        m.status.clone().map(|status| (status, m.operation))
-                    })
-                });
-            let git_tab_active = self.right_panel_visible
-                && self
-                    .project_sidebar_view
-                    .read(app, |view, _| view.sidebar_tab())
-                    == super::project_sidebar::SidebarTab::SourceControl;
-            let ports_snapshot = sm.read(app, |m, _| super::ports_bar::PortsSnapshot {
-                forwards: m
-                    .port_forwards()
-                    .iter()
-                    .map(|forward| super::ports_bar::PortRow {
-                        id: forward.id.clone(),
-                        port: forward.port,
-                        url: forward.url.clone(),
-                    })
-                    .collect(),
-                listening: Vec::new(),
-                external: Vec::new(),
-                external_open: false,
-                busy: m.forward_busy(),
-                error: m.forward_error().map(str::to_string),
-                notice: self.ports_notice.clone(),
-                git: git.map(|(status, operation)| super::ports_bar::GitSnapshot {
-                    branch: status.branch.clone(),
-                    changed_files: status.total_changes(),
-                    staged: status.staged,
-                    modified: status.modified,
-                    untracked: status.untracked,
-                    ahead: status.ahead,
-                    behind: status.behind,
-                    added: status.added,
-                    deleted: status.deleted,
-                    operation,
-                }),
-                language_services: self.language_service_status.clone(),
-            });
-            let right = self.status_bar_items(app);
-            let mut ports_snapshot = ports_snapshot;
-            let (listening, external) = self.listening_rows(app, &ports_snapshot.forwards.iter().map(|f| f.port).collect::<Vec<_>>());
-            ports_snapshot.listening = listening;
-            ports_snapshot.external = external;
-            terminal_column = terminal_column.with_child(super::ports_bar::render_ports_bar(
-                self.usage_chip(header_mouse_state),
-                right,
-                &ports_snapshot,
-                self.ports_open,
-                self.language_services_open,
-                git_tab_active,
-                &theme,
-                ui,
-                self.mono_font,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            ));
-        }
+        // The bottom tray (status items) is always visible, on every
+        // screen: it sits under the rail/sidebar curve at the window's
+        // bottom (see the tray wrap below), never gated on a workspace
+        // being open. The git snapshot feeding stays best-effort.
+        self.usage_in_status_bar.set(true);
+        let status_tray = self.render_status_tray(app, &theme, ui, active_layout);
 
         // Keep the settings overlay full-height without placing a max-sized
         // element inside the settings scroll content. This column is already
         // laid out against the bounded workspace viewport.
         let terminal_column: Box<dyn Element> = if settings_active {
             Container::new(terminal_column.finish())
-                .with_background_color(theme.background)
+                .with_background_color(theme.content_background())
                 .finish()
         } else {
             terminal_column.finish()
@@ -636,9 +489,35 @@ impl View for WorkspaceView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Max);
 
-        // Project navigation remains available while Settings owns the main
-        // screen. Its workspace memberships are unchanged.
-        if self.left_panel_visible {
+        // The app rail: far left, full height under its header cell, and
+        // there whether or not the panel beside it is shown.
+        let rail_width = super::app_rail::RAIL_WIDTH;
+        panels_row = panels_row.with_child(
+            ConstrainedBox::new(
+                Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_child(header::render_rail_segment(&self.theme))
+                    .with_child(Shrinkable::new(1.0, self.render_app_rail(app)).finish())
+                    .finish(),
+            )
+            .with_width(rail_width)
+            .finish(),
+        );
+        // The header controls start after the traffic lights, which now sit
+        // over the rail's header cell.
+        let nav_state = header::NavState {
+            can_back: self.nav_can_back(),
+            can_forward: self.nav_can_forward(),
+        };
+        let header_inset =
+            (chrome_inset::header_left_padding(app, self.window_id) - rail_width).max(8.0);
+
+        // The panel belongs to Home (the workspace): a full-window screen
+        // (Tasks, Code reviews, Automations, Agent Coordination, Settings)
+        // hides it without touching the person's own show/hide choice.
+        let left_slide = self.left_panel_slide;
+        if (self.left_panel_visible || left_slide.is_some()) && !settings_active {
             let left_panel_view_id = self.left_panel_view.id();
             // Full-height column: the navbar segment sits above the panel
             // so the sidebar demarcation passes through the navbar, and the
@@ -650,10 +529,11 @@ impl View for WorkspaceView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                 .with_main_axis_size(MainAxisSize::Max)
                 .with_child(header::render_left_segment(
+                    ui,
                     &self.theme,
-                    chrome_inset::header_left_padding(app, self.window_id),
+                    header_inset,
                     self.workspace_view_id,
-                    self.left_panel_visible,
+                    nav_state,
                     header_mouse_state,
                 ))
                 .with_child(
@@ -674,30 +554,13 @@ impl View for WorkspaceView {
                     (MIN_PANEL_WIDTH, max.max(MIN_PANEL_WIDTH))
                 }))
                 .finish();
+            let left_panel = match left_slide {
+                Some(slide) => super::slide_panel::SlidePanel::new(left_panel, slide).finish(),
+                None => left_panel,
+            };
             panels_row = panels_row.with_child(left_panel);
         }
 
-        let review_tab_active = self.project_sidebar_view.read(app, |view, _| {
-            view.sidebar_tab == super::project_sidebar::SidebarTab::Review
-        });
-        // Badge on the navbar Review face: unresolved review threads only,
-        // hidden at zero. Read from the same polled state as the tab.
-        let open_review_count = self.project_sidebar_view.read(app, |view, _| {
-            view.review_pr
-                .comments
-                .iter()
-                .filter(|comment| comment.kind == "review" && !comment.is_resolved)
-                .count()
-        });
-        // Live Resizable width (same pattern as the left panel rows): the
-        // strip sizes to this exactly, so it never depends on parent
-        // tightening that the framework does not guarantee.
-        let right_panel_width = self
-            .right_panel_state
-            .lock()
-            .ok()
-            .map(|state| state.size())
-            .unwrap_or(DEFAULT_RIGHT_PANEL_WIDTH);
         // Maximize/restore glyph choice for the Windows caption buttons.
         let window_maximized = app
             .windows()
@@ -713,29 +576,25 @@ impl View for WorkspaceView {
             && self.right_panel_visible
             && !start_empty
             && !self.project_start_visible;
-        let mut center_column = Flex::column()
-            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-            .with_main_axis_size(MainAxisSize::Max);
-        // The empty start screen keeps the header row's height but hides
-        // every control except the Windows caption cluster (minimal mode);
-        // the sidebar header above the left panel stays fully visible.
-        // The launcher is outside a workspace. Preserve its sessions in
-        // memory while hiding their tabs and add-tab action.
+        // The header spans everything right of the sidebar (main panes,
+        // agent rail, Environment column, docked editor), so its tabs get
+        // the whole width and its right-hand controls stay put however the
+        // columns below change.
         let header_workspace_tabs = if !self.workspace_tab_header_visible() {
             None
         } else {
             Some(self.render_workspace_tab_strip(app, &theme))
         };
-        center_column = center_column.with_child(header::render_center_segment(
+        let header_row = header::render_center_segment(
             ui,
             &self.theme,
             self.workspace_view_id,
-            self.left_panel_visible,
-            chrome_inset::header_left_padding(app, self.window_id),
+            self.left_panel_visible && !settings_active,
+            nav_state,
+            header_inset,
+            !settings_active,
             header_mouse_state,
-            settings_active,
             self.account_logged_in_cache,
-            self.account_identity(app),
             self.open_attention_entries().len(),
             self.unread_automation_results(app),
             self.attention_bell_open,
@@ -744,415 +603,408 @@ impl View for WorkspaceView {
             start_empty,
             header_workspace_tabs,
             self.header_pills(app, &self.theme, settings_active || start_empty),
-            (!status_bar_shown).then(|| self.usage_chip(header_mouse_state)).flatten(),
-        ));
-        let center_column =
-            center_column.with_child(Shrinkable::new(1.0, terminal_column).finish());
-        panels_row = panels_row.with_child(Shrinkable::new(1.0, center_column.finish()).finish());
+            None,
+            self.project_start_visible
+                .then_some(self.prompt_environment_open),
+            right_panel_shown
+                && self.environment_page != super::environment_panel::EnvironmentPage::Home,
+            self.environment_page == super::environment_panel::EnvironmentPage::Home,
+            self.environment_float_visible(),
+        );
 
-        // Agent quick-access rail: icons-only (or expanded) agent launcher
-        // directly beside the right sidebar. Workspace chrome only — never
-        // on the start screen, the project-prompt/creation surface (tabs may
-        // exist behind it while no worktree is open), or without open panes.
-        if !settings_active
+        // The right sidebar (Environment, Files or Changes, and the editor
+        // beside them) runs up into the top bar with a header of its own:
+        // the top bar is cut in two at its edge.
+        let empty_editor_shown = right_panel_shown
+            && explorer_shown
+            && !editor_open
             && !start_empty
-            && !self.project_start_visible
-            && !self.tabs.is_empty()
-        {
-            panels_row = panels_row.with_child(self.render_agent_rail(app, &theme));
-        }
-
-        // Full-height column mirroring the left: navbar segment above the
-        // panel continues the demarcation line through the bar. The whole
-        // strip (Review button included) collapses with the panel.
-        let right_panel_content: Box<dyn Element> = ChildView::new(&self.project_sidebar_view).finish();
-        if right_panel_shown {
-            let right_column = Flex::column()
-                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
-                .with_main_axis_size(MainAxisSize::Max)
-                .with_child(header::render_right_segment(
-                    ui,
-                    &theme,
-                    self.workspace_view_id,
-                    header_mouse_state,
-                    window_maximized,
-                    review_tab_active,
-                    &self.review_ship,
-                    open_review_count,
-                    right_panel_width,
-                ))
-                .with_child(Shrinkable::new(1.0, right_panel_content).finish())
-                .finish();
-            let right_panel = Resizable::new(self.right_panel_state.clone(), right_column)
-                .with_dragbar_side(DragBarSide::Left)
-                .on_resize(|ctx, _| ctx.notify())
-                .with_bounds_callback(Box::new(|window_size| {
-                    let max = window_size.x() * 0.5;
-                    (MIN_RIGHT_PANEL_WIDTH, max.max(MIN_RIGHT_PANEL_WIDTH))
-                }))
-                .finish();
-            panels_row = panels_row.with_child(right_panel);
-        }
-
-        // Agentic work layouts share the same work-item and surface
-        // identities. Selecting a presentation changes only placement; live
-        // Develop views and processes remain registered and untouched.
-        let work_viewport = app
+            && !self.work_item_tab_active
+            // The card grid (no tab open) and Review have nothing to show
+            // beside them: no empty "select a file" pane.
+            && !self.sidebar_open_tabs.is_empty()
+            && self.sidebar_open_tabs.active != Some(super::project_sidebar::SidebarTab::Review);
+        let dock_has_editor = docked_editor_shown || empty_editor_shown;
+        // Review and the card grid stand alone like the browser page: they
+        // take the explorer's and editor's room together, so switching to
+        // them keeps the sidebar's width (and never grows it past the
+        // explorer + editor width), and dragging its edge sizes the editor
+        // side, leaving the explorer's width for when a file opens.
+        let solo_page = right_panel_shown
+            && explorer_shown
+            && !dock_has_editor
+            && !start_empty
+            && !self.work_item_tab_active;
+        let wide_page = browser_page || solo_page;
+        // The card grid (no tab open) can be narrowed on its own, down to
+        // about the cards' width; it never grows past the tabbed width.
+        let cards_page = solo_page && self.sidebar_open_tabs.is_empty();
+        // The sidebar's column widths, inside the bounds their dividers keep.
+        let dock_window_width = app
             .windows()
             .platform_window(self.window_id)
-            .map(|window| window.size());
-        let work_viewport_width = work_viewport
-            .map(|size| size.x() - (WORKSPACE_PADDING * 2.0))
-            .unwrap_or(1240.0)
-            .max(1.0);
-        let work_viewport_height = work_viewport
-            .map(|size| size.y() - HEADER_BAR_HEIGHT - (WORKSPACE_PADDING * 2.0))
-            .unwrap_or(760.0)
-            .max(1.0);
-        let active_work_status = self
-            .workspace_state
-            .active_work()
-            .map(|work| work.status)
-            .unwrap_or(WorkStatus::Draft);
-        let active_work_title = self
-            .workspace_state
-            .active_work()
-            .map(|work| work.title.clone());
-        let legacy_account = crate::settings::AccountStore::handle(app);
-        let (legacy_display_name, legacy_avatar_url) =
-            app.read_model(&legacy_account, |store, _| {
-                store
-                    .data
-                    .as_ref()
-                    .map(|d| (d.user.display_name.clone(), d.user.avatar_url.clone()))
-                    .unwrap_or_default()
-            });
-        let mut shape_messages = self
-            .workspace_state
-            .events()
-            .iter()
-            .filter_map(|event| match &event.kind {
-                WorkspaceEventKind::UserMessagePosted { body } => {
-                    Some(super::shape_workspace::ConversationMessage {
-                        actor: "You".to_string(),
-                        time: chrono::DateTime::from_timestamp_millis(event.timestamp_unix_ms)
-                            .map(|time| time.format("%-I:%M %p").to_string())
-                            .unwrap_or_default(),
-                        body: body.clone(),
-                        principal: false,
-                        display_name: legacy_display_name.clone(),
-                        avatar_url: legacy_avatar_url.clone(),
-                    })
-                }
-                WorkspaceEventKind::PrincipalMessagePosted { body } => {
-                    Some(super::shape_workspace::ConversationMessage {
-                        actor: "Principal Agent".to_string(),
-                        time: chrono::DateTime::from_timestamp_millis(event.timestamp_unix_ms)
-                            .map(|time| time.format("%-I:%M %p").to_string())
-                            .unwrap_or_default(),
-                        body: body.clone(),
-                        principal: true,
-                        display_name: String::new(),
-                        avatar_url: String::new(),
-                    })
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let shape_proposal = self.workspace_state.latest_shaping_proposal().cloned();
-        let shape_work_brief = self.workspace_state.latest_work_brief().cloned();
-        let shape_records = self.workspace_state.shaping_records_projection();
-        let shape_plan = self.workspace_state.latest_structured_plan().cloned();
-        let shape_artifacts = self.workspace_state.artifacts();
-        let (shape_model_routes, shape_model_picker_locked) = shape_model_route_catalog(app);
-        let shape_proposed_roles =
-            self.shaping_proposed_role_views(&shape_artifacts, shape_records.as_ref());
-        let coordination_readiness = self.workspace_state.coordination_readiness();
-        let coordination_ready = coordination_readiness.is_approvable()
-            && matches!(
-                active_work_status,
-                WorkStatus::Planning | WorkStatus::ReadyToExecute
-            );
-        let coordination_summary = if active_work_title.is_none() {
-            "Create work to begin coordination review".to_string()
-        } else if coordination_readiness.role_count == 0 {
-            "Waiting for a proposed team".to_string()
-        } else if !coordination_readiness.plan_present {
-            "Waiting for a structured dependency plan".to_string()
-        } else if coordination_readiness.issues.iter().any(|issue| {
-            matches!(
-                issue,
-                dragent_workspace_model::CoordinationReadinessIssue::OpenDecisionsRemain(_)
-            )
-        }) {
-            "Waiting for an important shaping decision".to_string()
-        } else if coordination_readiness.is_ready() {
-            format!(
-                "Team ready · {}/{} role contracts approved · no agents running",
-                coordination_readiness.approved_role_count, coordination_readiness.role_count
-            )
-        } else if coordination_readiness.is_approvable() {
-            format!(
-                "Plan ready for approval · {}/{} role contracts approved",
-                coordination_readiness.approved_role_count, coordination_readiness.role_count
+            .map(|window| window.size().x())
+            .unwrap_or(1400.0);
+        let sized = |state: &warpui::elements::ResizableStateHandle, min: f32, max_share: f32| {
+            let size = state.lock().ok().map(|state| state.size()).unwrap_or(min);
+            size.clamp(min, (dock_window_width * max_share).max(min))
+        };
+        let dock_tree_width = sized(&self.right_panel_state, MIN_RIGHT_PANEL_WIDTH, 0.5);
+        let dock_editor_width = if dock_has_editor || wide_page {
+            sized(
+                &self.docked_editor_state,
+                super::environment_panel::MIN_DOCKED_EDITOR_WIDTH,
+                0.6,
             )
         } else {
-            format!(
-                "Team review · {}/{} role contracts approved",
-                coordination_readiness.approved_role_count, coordination_readiness.role_count
-            )
+            0.0
         };
-        let local_workspace_actor_id =
-            ActorRef::local_user(self.workspace_state.project().id, None).id;
-        let mut shape_activity = self
-            .workspace_state
-            .events()
-            .iter()
-            .rev()
-            .filter_map(|event| {
-                use super::shape_workspace::{ActivityItem, ActivityTone};
-                let time = chrono::DateTime::from_timestamp_millis(event.timestamp_unix_ms)
-                    .map(|time| time.format("%-I:%M %p").to_string())
-                    .unwrap_or_default();
-                let (actor, summary, kind, tone) = match &event.kind {
-                    WorkspaceEventKind::WorkCreated { title } => (
-                        "You",
-                        format!("created {title}"),
-                        "Work",
-                        ActivityTone::User,
-                    ),
-                    WorkspaceEventKind::WorkStatusChanged { status } => (
-                        "Workspace",
-                        format!("moved work to {status:?}"),
-                        "Lifecycle",
-                        ActivityTone::Work,
-                    ),
-                    WorkspaceEventKind::UserMessagePosted { .. } => (
-                        "You",
-                        "added shaping context".into(),
-                        "Message",
-                        ActivityTone::User,
-                    ),
-                    WorkspaceEventKind::PrincipalMessagePosted { .. } => (
-                        "Principal Agent",
-                        "responded to the shaping thread".into(),
-                        "Message",
-                        ActivityTone::Principal,
-                    ),
-                    WorkspaceEventKind::ShapingProposalUpdated { .. } => (
-                        "Principal Agent",
-                        "updated the proposed plan".into(),
-                        "Plan",
-                        ActivityTone::Principal,
-                    ),
-                    WorkspaceEventKind::ShapingRecordsUpdated { records } => (
-                        "Principal Agent",
-                        format!(
-                            "structured {} requirements, {} decisions, and {} criteria",
-                            records.requirements.len(),
-                            records.decisions.len(),
-                            records.acceptance_criteria.len(),
-                        ),
-                        "Work brief",
-                        ActivityTone::Principal,
-                    ),
-                    WorkspaceEventKind::RoleDefinitionUpdated { role_definition } => (
-                        "Principal Agent",
-                        format!("proposed the {} role", role_definition.name),
-                        "Role draft",
-                        ActivityTone::Team,
-                    ),
-                    WorkspaceEventKind::ProposedTeamUpdated { proposed_team } => (
-                        "Principal Agent",
-                        format!("assembled {} draft roles", proposed_team.roles.len()),
-                        "Team draft",
-                        ActivityTone::Team,
-                    ),
-                    WorkspaceEventKind::WorkContractUpdated { work_contract } => (
-                        if work_contract.updated_by == local_workspace_actor_id {
-                            "You"
-                        } else {
-                            "Principal Agent"
+        // The sidebar column's full width (plus its two 1pt dividers): the
+        // floating Environment card anchors just left of it.
+        let environment_float_right_inset = if cards_page {
+            super::sidebar_cards_width::width(
+                &self.sidebar_cards_state,
+                dock_tree_width + dock_editor_width,
+            ) + 2.0
+        } else {
+            dock_tree_width + dock_editor_width + 2.0
+        };
+        let mut work_row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_main_axis_size(MainAxisSize::Max);
+        // With no pane open the right column would otherwise start at the
+        // window's left edge. Keep a main area reserved on its left.
+        let reserve_main = no_panes && editor_open;
+        if reserve_main {
+            work_row = work_row.with_child(Expanded::new(1.0, Empty::new().finish()).finish());
+        }
+
+        let environment_home =
+            self.environment_page == super::environment_panel::EnvironmentPage::Home;
+        if right_panel_shown {
+            let right_panel_content: Box<dyn Element> = if environment_home {
+                self.render_environment_home(app, &theme)
+            } else if browser_page {
+                match self.active_dock_browser() {
+                    Some((_, browser)) => ChildView::new(&browser).finish(),
+                    None => Empty::new().finish(),
+                }
+            } else {
+                let sidebar = ChildView::new(&self.project_sidebar_view).finish();
+                // A multi-repo workspace's Changes pick their repository
+                // from a bar above the column.
+                let repo_bar = (self.environment_page
+                    == super::environment_panel::EnvironmentPage::Changes
+                    && !self.sidebar_open_tabs.is_empty())
+                .then(|| self.render_changes_repo_bar(&theme))
+                .flatten();
+                match repo_bar {
+                    Some(bar) => Flex::column()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                        .with_child(bar)
+                        .with_child(Expanded::new(1.0, sidebar).finish())
+                        .finish(),
+                    None => sidebar,
+                }
+            };
+            // The panes keep their right edge before every right column: a
+            // plain line before the Environment overlay, a drag divider before
+            // Files and Changes (see below).
+            let right_column = Container::new(right_panel_content)
+                .with_background_color(theme.content_background())
+                .finish();
+            let right_panel = if environment_home {
+                // The summary keeps the creation overlay's measure, its
+                // edge line included.
+                ConstrainedBox::new(right_column)
+                    .with_width(super::environment_panel::ENVIRONMENT_WIDTH - 1.0)
+                    .finish()
+            } else if browser_fills || (solo_page && dock_fills) {
+                // Expanded, the page takes all the room there is.
+                Expanded::new(1.0, right_column).finish()
+            } else if cards_page {
+                let full = dock_tree_width + dock_editor_width;
+                ConstrainedBox::new(right_column)
+                    .with_width(
+                        (super::sidebar_cards_width::width(&self.sidebar_cards_state, full) - 1.0)
+                            .max(0.0),
+                    )
+                    .finish()
+            } else if wide_page {
+                // The page takes the explorer's and editor's room together.
+                ConstrainedBox::new(right_column)
+                    .with_width((dock_tree_width + dock_editor_width - 1.0).max(0.0))
+                    .finish()
+            } else {
+                ConstrainedBox::new(right_column)
+                    .with_width((dock_tree_width - 1.0).max(0.0))
+                    .finish()
+            };
+            if environment_home {
+                work_row = work_row.with_child(dock_divider_line(&theme));
+            }
+            if !environment_home {
+                // The sidebar's outer edge widens the editor side (the
+                // explorer keeps its width); with no editor it sizes the
+                // explorer. Expanded, there is nothing to its left to take.
+                let outer = if dock_fills {
+                    dock_divider_line(&theme)
+                } else {
+                    let tree_state = self.right_panel_state.clone();
+                    let editor_state = self.docked_editor_state.clone();
+                    // The page widens like the editor side does.
+                    let has_editor = dock_has_editor || wide_page;
+                    let window_width = dock_window_width;
+                    let cards_state = cards_page.then(|| self.sidebar_cards_state.clone());
+                    let full_width = dock_tree_width + dock_editor_width;
+                    warpui::elements::DragResizeElement::with_axis(
+                        self.dock_outer_drag.clone(),
+                        dock_divider_line(&theme),
+                        warpui::elements::DragResizeAxis::Horizontal,
+                        move |delta, ctx, _app| {
+                            if let Some(cards) = &cards_state {
+                                super::sidebar_cards_width::drag(cards, full_width, delta);
+                                ctx.notify();
+                                return;
+                            }
+                            let (state, min, share) = if has_editor {
+                                (
+                                    &editor_state,
+                                    super::environment_panel::MIN_DOCKED_EDITOR_WIDTH,
+                                    0.6,
+                                )
+                            } else {
+                                (&tree_state, MIN_RIGHT_PANEL_WIDTH, 0.5)
+                            };
+                            if let Ok(mut state) = state.lock() {
+                                let max = (window_width * share).max(min);
+                                let size = state.size().clamp(min, max);
+                                state.set_size((size - delta).clamp(min, max));
+                            }
+                            ctx.notify();
                         },
-                        format!(
-                            "updated a role contract to {:?} (v{})",
-                            work_contract.status, work_contract.version
-                        ),
-                        "Role contract",
-                        ActivityTone::Team,
-                    ),
-                    WorkspaceEventKind::WorkBriefUpdated { .. }
-                    | WorkspaceEventKind::RequirementUpdated { .. }
-                    | WorkspaceEventKind::DecisionUpdated { .. }
-                    | WorkspaceEventKind::AcceptanceCriterionUpdated { .. } => (
-                        "You",
-                        "updated a shaping record".into(),
-                        "Edit",
-                        ActivityTone::User,
-                    ),
-                    _ => return None,
+                        None,
+                    )
+                    .with_hit_slop(3.0)
+                    .finish()
                 };
-                Some(ActivityItem {
-                    time,
-                    actor: actor.into(),
-                    summary,
-                    kind: kind.into(),
-                    tone,
-                })
-            })
-            .take(6)
-            .collect::<Vec<_>>();
-        shape_activity.reverse();
-        let workspace_checkpoints = self.workspace_execution_runtime.checkpoint_summaries();
-        let review_evidence = self
-            .workspace_state
-            .evidence()
-            .into_iter()
-            .cloned()
-            .collect::<Vec<_>>();
-        let review_attention = self
-            .workspace_state
-            .attention_items()
-            .into_iter()
-            .cloned()
-            .collect::<Vec<_>>();
-        let completion_report = shape_plan.as_ref().and_then(|plan| {
-            shape_records.as_ref().map(|records| {
-                dragent_workspace_model::build_completion_report(
-                    plan,
-                    &records.acceptance_criteria,
-                    &review_evidence,
-                    &review_attention,
+                work_row = work_row.with_child(outer);
+            }
+            work_row = work_row.with_child(
+                warpui::elements::SavePosition::new(right_panel, "workspace_right_panel").finish(),
+            );
+        }
+        // An open file docks to the right of the Environment column, with
+        // its own width; expanded, the column and editor take the main
+        // panes' place together (explorer left, editor right).
+        // With nothing open, the explorer still comes with its editor side:
+        // an empty pane that says how to fill it.
+        if dock_has_editor {
+            let pane = if docked_editor_shown {
+                self.render_editor_pane(&theme, ui, app, header_mouse_state)
+            } else {
+                super::environment_panel::render_empty_docked_editor(
+                    &theme,
+                    ui,
+                    self.environment_page,
                 )
-            })
-        });
-        let (legacy_shape_models, legacy_shape_selected_label, legacy_shape_model_locked) =
-            shape_composer_model_options(app);
-        let body = match active_layout {
-            BuiltInLayout::Shape => Shrinkable::new(
-                1.0,
-                // Enter-to-send wraps INSIDE the Shrinkable: EventHandler does
-                // not forward FlexParentData, so wrapping outside would hide
-                // the flex factor and collapse layout (unbounded measure).
-                self.wrap_composer_enter_to_send(super::shape_workspace::render(
-                    &theme,
-                    ui,
-                    work_viewport_width,
-                    work_viewport_height,
-                    self.shape_canvas_horizontal_scroll.clone(),
-                    self.shape_canvas_vertical_scroll.clone(),
-                    self.workspace_view_id,
-                    header_mouse_state("approve_plan_and_coordinate"),
-                    header_mouse_state("submit_shape_message"),
-                    header_mouse_state("describe_shape_role"),
-                    self.shape_composer_editor.clone(),
-                    !self.shape_composer_text.trim().is_empty() && !self.shape_principal_pending,
-                    &shape_messages,
-                    shape_proposal.as_ref(),
-                    shape_work_brief.as_ref(),
-                    shape_records.as_ref(),
-                    &shape_artifacts,
-                    shape_plan.as_ref(),
-                    &shape_proposed_roles,
-                    &shape_model_routes,
-                    self.shape_model_picker_contract,
-                    shape_model_picker_locked,
-                    &shape_activity,
-                    self.shape_selected_role,
-                    self.shape_role_action_pending,
-                    None,
-                    self.shape_record_edit_target.as_ref(),
-                    self.shape_record_editor.clone(),
-                    !self.shape_record_edit_text.trim().is_empty(),
-                    self.shape_record_edit_pending,
-                    None,
-                    coordination_ready,
-                    self.shape_coordination_pending,
-                    &coordination_summary,
-                    None,
-                    self.shape_principal_pending,
-                    &[],
-                    active_work_title.as_deref(),
-                    active_work_status,
-                    &self.shape_composer_attachments,
-                    self.shape_composer_notice.as_deref(),
-                    self.shape_voice_ui,
-                    self.shape_voice_spin,
-                    self.shape_model_menu_open,
-                    &legacy_shape_models,
-                    &legacy_shape_selected_label,
-                    legacy_shape_model_locked,
-                    header_mouse_state("shape_model_trigger"),
-                    header_mouse_state,
-                    self.shape_approved,
-                    shape_proposal.is_some(),
-                    header_mouse_state("approve_shape_message"),
-                    self.shape_requirements_complete,
-                    self.shape_remove_armed.as_ref(),
-                )),
+            };
+            // The line between explorer and editor sizes the explorer; the
+            // editor gives up (or takes back) what the explorer takes, so
+            // the sidebar keeps its width.
+            let tree_state = self.right_panel_state.clone();
+            let editor_state = self.docked_editor_state.clone();
+            let window_width = dock_window_width;
+            let fills = editor_fills;
+            let divider = warpui::elements::DragResizeElement::with_axis(
+                self.dock_inner_drag.clone(),
+                dock_divider_line(&theme),
+                warpui::elements::DragResizeAxis::Horizontal,
+                move |delta, ctx, _app| {
+                    let tree_max = (window_width * 0.5).max(MIN_RIGHT_PANEL_WIDTH);
+                    let editor_min = super::environment_panel::MIN_DOCKED_EDITOR_WIDTH;
+                    let editor_max = (window_width * 0.6).max(editor_min);
+                    let (Ok(mut tree), Ok(mut editor)) = (tree_state.lock(), editor_state.lock())
+                    else {
+                        return;
+                    };
+                    let t = tree.size().clamp(MIN_RIGHT_PANEL_WIDTH, tree_max);
+                    let e = editor.size().clamp(editor_min, editor_max);
+                    let (lo, hi) = if fills {
+                        (MIN_RIGHT_PANEL_WIDTH - t, tree_max - t)
+                    } else {
+                        (
+                            (MIN_RIGHT_PANEL_WIDTH - t).max(e - editor_max),
+                            (tree_max - t).min(e - editor_min),
+                        )
+                    };
+                    let d = if lo <= hi { delta.clamp(lo, hi) } else { 0.0 };
+                    tree.set_size(t + d);
+                    if !fills {
+                        editor.set_size(e - d);
+                    }
+                    drop((tree, editor));
+                    ctx.notify();
+                },
+                None,
             )
-            .finish(),
-            BuiltInLayout::Coordinate => Shrinkable::new(
-                1.0,
-                super::execution_workspace::render(
-                    &theme,
-                    ui,
-                    work_viewport_width,
-                    work_viewport_height,
-                    self.coordinate_canvas_horizontal_scroll.clone(),
-                    self.coordinate_canvas_vertical_scroll.clone(),
-                    active_work_title.as_deref(),
-                    active_work_status,
-                    self.workspace_execution_runtime.active_count(),
-                    shape_plan.as_ref(),
-                    &shape_proposed_roles,
-                    &self
-                        .workspace_state
-                        .execution_attempts()
-                        .into_iter()
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                    &self
-                        .workspace_state
-                        .agent_messages()
-                        .into_iter()
-                        .map(|(message, routing)| (message.clone(), routing.clone()))
-                        .collect::<Vec<_>>(),
-                    &review_evidence,
-                    &self
-                        .workspace_state
-                        .attention_items()
-                        .into_iter()
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                    &workspace_checkpoints,
-                    self.workspace_checkpoint_notice.as_deref(),
-                    None,
-                    self.workspace_view_id,
-                    self.coordinate_activity_scroll.clone(),
-                    self.coordinate_activity_dock_state.clone(),
-                ),
-            )
-            .finish(),
-            BuiltInLayout::Review => Shrinkable::new(
-                1.0,
-                super::review_workspace::render(
-                    &theme,
-                    ui,
-                    work_viewport_width,
-                    work_viewport_height,
-                    self.review_canvas_horizontal_scroll.clone(),
-                    self.review_canvas_vertical_scroll.clone(),
-                    active_work_title.as_deref(),
-                    active_work_status,
-                    completion_report.as_ref(),
-                    &review_evidence,
-                    self.workspace_view_id,
-                ),
-            )
-            .finish(),
-            _ => Shrinkable::new(1.0, panels_row.finish()).finish(),
+            .with_hit_slop(3.0)
+            .finish();
+            let editor = Container::new(pane)
+                .with_background_color(theme.content_background())
+                .finish();
+            work_row = work_row.with_child(divider).with_child(if reserve_main {
+                ConstrainedBox::new(editor)
+                    .with_width(dock_editor_width)
+                    .finish()
+            } else {
+                Expanded::new(1.0, editor).finish()
+            });
+        }
+
+        // The Environment overlay keeps the full-width top bar; only the
+        // sidebar (Files, Changes) cuts it in two.
+        let main_area: Box<dyn Element> = if right_panel_shown && !environment_home {
+            let dock_width = if environment_home {
+                super::environment_panel::ENVIRONMENT_WIDTH
+            } else if cards_page && !dock_fills {
+                super::sidebar_cards_width::width(
+                    &self.sidebar_cards_state,
+                    dock_tree_width + dock_editor_width,
+                )
+            } else {
+                dock_tree_width + dock_editor_width
+            };
+            // Files | Search (or Changes | Review) move up into the top bar,
+            // straight over the column they switch.
+            let leading = (!environment_home).then(|| {
+                let tree_width = dock_tree_width;
+                // The open tabs in strip order, and the active one: the
+                // workspace view owns the list (see `sidebar_open_tabs`).
+                let open_tabs = super::project_sidebar::ordered_open_tabs(
+                    &self.sidebar_open_tabs,
+                    &crate::settings::AppSettings::global().sidebar_tab_order,
+                );
+                let active_sidebar_tab = self.sidebar_open_tabs.active;
+                let tabs = self.project_sidebar_view.read(app, |view, app| {
+                    let tabs = super::project_sidebar::render_sidebar_tab_row(
+                        &open_tabs,
+                        active_sidebar_tab,
+                        view.changed_file_count(app),
+                        self.workspace_view_id,
+                        ui,
+                        &theme,
+                        &view.sidebar_tab_mouse_states,
+                        &view.sidebar_tab_drag_states,
+                        HEADER_BAR_HEIGHT,
+                    );
+                    let clear = warpui::color::ColorU::new(0, 0, 0, 0);
+                    let tabs = warpui::elements::ClippedScrollable::horizontal(
+                        self.sidebar_tab_strip_scroll.clone(),
+                        tabs,
+                        warpui::elements::ScrollbarWidth::None,
+                        clear.into(),
+                        clear.into(),
+                        clear.into(),
+                    )
+                    .with_overlayed_scrollbar()
+                    .finish();
+                    let add_mouse = view
+                        .sidebar_tab_mouse_states
+                        .borrow_mut()
+                        .entry("sidebar_tab_add".to_string())
+                        .or_default()
+                        .clone();
+                    let add = super::project_sidebar::render_sidebar_add_tab_button(
+                        &theme,
+                        self.workspace_view_id,
+                        add_mouse,
+                    );
+                    // The `+` sits outside the chips' scroll state, right
+                    // after them while there is room and pinned just before
+                    // the expand button when they overflow — the header
+                    // workspace tabs' add button, in the sidebar strip.
+                    Flex::row()
+                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                        .with_spacing(6.0)
+                        .with_child(Shrinkable::new(1.0, tabs).finish())
+                        .with_child(
+                            SavePosition::new(
+                                add,
+                                super::project_sidebar::SIDEBAR_ADD_TAB_POSITION,
+                            )
+                            .finish(),
+                        )
+                        .finish()
+                });
+                (tabs, tree_width)
+            });
+            let dock_header = header::render_dock_segment(
+                ui,
+                &self.theme,
+                self.workspace_view_id,
+                header_mouse_state,
+                leading,
+                Some(self.editor_expanded),
+                window_maximized,
+                if dock_fills && !(self.left_panel_visible && !settings_active) {
+                    header_inset
+                } else {
+                    0.0
+                },
+            );
+            let dock = Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_child(dock_header)
+                .with_child(Shrinkable::new(1.0, work_row.finish()).finish())
+                .finish();
+            let mut row = Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_main_axis_size(MainAxisSize::Max);
+            if dock_fills {
+                // Expanded: the sidebar takes the whole width, header too.
+                row = row.with_child(Expanded::new(1.0, dock).finish());
+            } else {
+                let left = Flex::column()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_child(header_row)
+                    .with_child(Shrinkable::new(1.0, terminal_column).finish())
+                    .finish();
+                row = row
+                    .with_child(Shrinkable::new(1.0, left).finish())
+                    .with_child(ConstrainedBox::new(dock).with_width(dock_width).finish());
+            }
+            row.finish()
+        } else {
+            // Full-width top bar; below it the panes and, when shown, the
+            // Environment overlay column beside them.
+            let mut row = Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_main_axis_size(MainAxisSize::Max);
+            if !dock_fills {
+                row = row.with_child(Shrinkable::new(1.0, terminal_column).finish());
+            }
+            if dock_fills {
+                row = row.with_child(Expanded::new(1.0, work_row.finish()).finish());
+            } else if right_panel_shown {
+                row = row.with_child(
+                    ConstrainedBox::new(work_row.finish())
+                        .with_width(super::environment_panel::ENVIRONMENT_WIDTH)
+                        .finish(),
+                );
+            }
+            Flex::column()
+                .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_child(header_row)
+                .with_child(Shrinkable::new(1.0, row.finish()).finish())
+                .finish()
         };
+        panels_row = panels_row.with_child(Shrinkable::new(1.0, main_area).finish());
+
+        let body = self.render_agentic_or_dev_body(app, &theme, ui, active_layout, panels_row);
 
         let is_develop = matches!(active_layout, BuiltInLayout::Develop);
         let mut workspace_column = Flex::column()
@@ -1160,15 +1012,15 @@ impl View for WorkspaceView {
             .with_main_axis_size(MainAxisSize::Max);
         if !is_develop {
             // Agentic full-screen layouts have no side columns: a single
-            // strip carries the navbar segments (toggle, center controls,
-            // and — on Windows or with the panel up — the right strip).
+            // strip carries the navbar segments (toggle and center controls).
             let mut strip = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Stretch);
             if self.left_panel_visible {
                 strip = strip.with_child(header::render_left_segment(
+                    ui,
                     &self.theme,
                     chrome_inset::header_left_padding(app, self.window_id),
                     self.workspace_view_id,
-                    self.left_panel_visible,
+                    nav_state,
                     header_mouse_state,
                 ));
             }
@@ -1180,11 +1032,11 @@ impl View for WorkspaceView {
                         &self.theme,
                         self.workspace_view_id,
                         self.left_panel_visible,
+                        nav_state,
                         chrome_inset::header_left_padding(app, self.window_id),
+                        !settings_active,
                         header_mouse_state,
-                        settings_active,
                         self.account_logged_in_cache,
-                        self.account_identity(app),
                         self.open_attention_entries().len(),
                         self.unread_automation_results(app),
                         self.attention_bell_open,
@@ -1199,28 +1051,16 @@ impl View for WorkspaceView {
                             Some(self.render_workspace_tab_strip(app, &theme))
                         },
                         self.header_pills(app, &self.theme, settings_active || start_empty),
-                        (!status_bar_shown).then(|| self.usage_chip(header_mouse_state)).flatten(),
+                        None,
+                        self.project_start_visible
+                            .then_some(self.prompt_environment_open),
+                        false,
+                        self.environment_page == super::environment_panel::EnvironmentPage::Home,
+                        self.environment_float_visible(),
                     ),
                 )
                 .finish(),
             );
-            #[cfg(windows)]
-            let show_right_strip = true;
-            #[cfg(not(windows))]
-            let show_right_strip = right_panel_shown;
-            if show_right_strip && !start_empty {
-                strip = strip.with_child(header::render_right_segment(
-                    ui,
-                    &theme,
-                    self.workspace_view_id,
-                    header_mouse_state,
-                    window_maximized,
-                    review_tab_active,
-                    &self.review_ship,
-                    open_review_count,
-                    right_panel_width,
-                ));
-            }
             workspace_column = workspace_column.with_child(strip.finish());
         }
         workspace_column = workspace_column.with_child(body);
@@ -1228,17 +1068,46 @@ impl View for WorkspaceView {
         // `theme.background` is translucent for background-image themes, so this
         // fill reveals the image (painted behind, below). Opaque chrome that uses
         // blended surface colors (sidebars, popovers, menus) covers it.
-        let workspace_fill = Container::new(workspace_column.finish())
-            .with_uniform_padding(if settings_active {
-                0.0
-            } else {
-                WORKSPACE_PADDING
-            })
-            .with_background_color(self.theme.background)
+        // The 1pt ring of workspace padding takes the shell (rail) tone, so
+        // the rail, header and bottom tray meet with no dark seam; the body
+        // colour stays inside, in the gaps between panes.
+        // In whole-window glass the shell is clear: keep the single body
+        // coat on the outer box only, so the inside isn't coated twice.
+        let shell = self.theme.app_rail_background();
+        let (shell_ring, inner_fill) = if shell.a == 0 {
+            (
+                self.theme.window_background(),
+                warpui::color::ColorU::transparent_black(),
+            )
+        } else {
+            (shell, self.theme.window_background())
+        };
+        let workspace_fill = Container::new(
+            Container::new(workspace_column.finish())
+                .with_background_color(inner_fill)
+                .finish(),
+        )
+        .with_uniform_padding(if settings_active {
+            0.0
+        } else {
+            WORKSPACE_PADDING
+        })
+        .with_background_color(shell_ring)
+        .finish();
+
+        // The always-visible bottom tray, under everything: the panels
+        // above keep their straight right borders down to its top edge,
+        // and the tray's curved corner continues the rail's edge.
+        let root_column: Box<dyn Element> = Flex::column()
+            .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+            .with_main_axis_size(MainAxisSize::Max)
+            .with_child(Shrinkable::new(1.0, workspace_fill).finish())
+            .with_child(status_tray)
             .finish();
 
         // Theme background image (Warp themes): opaque base + image behind the
-        // (translucent) workspace fill, so it shows through the terminal.
+        // whole window body AND the bottom tray, so the tray sits on the same
+        // backdrop as everything else (never on the bare desktop).
         let root_inner: Box<dyn Element> = match crate::theme::Theme::bg_image_for(theme.id) {
             Some(bg) => {
                 let opaque_base = Container::new(Empty::new().finish())
@@ -1271,279 +1140,26 @@ impl View for WorkspaceView {
                     Stack::new()
                         .with_child(opaque_base)
                         .with_child(image)
-                        .with_child(workspace_fill),
+                        .with_child(root_column),
                 )
             }
-            None => workspace_fill,
+            None => root_column,
         };
 
-        // Management sheets are overlays, not children of the terminal/editor
-        // column. Keeping them out of that flex layout preserves the editor's
-        // viewport, scroll position, and caret geometry while a sheet is open.
-        let root_inner = if self.ports_open || self.language_services_open {
-            let manager = SessionManager::handle(app);
-            let snapshot = manager.read(app, |manager, _| super::ports_bar::PortsSnapshot {
-                forwards: manager
-                    .port_forwards()
-                    .iter()
-                    .map(|forward| super::ports_bar::PortRow {
-                        id: forward.id.clone(),
-                        port: forward.port,
-                        url: forward.url.clone(),
-                    })
-                    .collect(),
-                listening: Vec::new(),
-                external: Vec::new(),
-                external_open: self.ports_external_open,
-                busy: manager.forward_busy(),
-                error: manager.forward_error().map(str::to_string),
-                notice: self.ports_notice.clone(),
-                git: None,
-                language_services: self.language_service_status.clone(),
-            });
-            let mut snapshot = snapshot;
-            let (listening, external) = self.listening_rows(app, &snapshot.forwards.iter().map(|f| f.port).collect::<Vec<_>>());
-            snapshot.listening = listening;
-            snapshot.external = external;
-            let bar_width = app
-                .element_position_by_id_at_last_frame(self.window_id, super::ports_bar::STATUS_BAR_TAG)
-                .map(|rect| rect.width());
-            match super::ports_bar::render_workspace_sheet(
-                &snapshot,
-                self.ports_open,
-                self.language_services_open,
-                super::ports_bar::SheetLayout {
-                    width: bar_width,
-                    height: self.ports_sheet_height,
-                    scroll: &self.ports_scroll,
-                    drag: &self.ports_drag,
-                },
-                &theme,
-                ui,
-                self.mono_font,
-                &self.ports_editor,
-                self.workspace_view_id,
-                &self.new_tab_picker_mouse_states,
-            ) {
-                Some((sheet, offset)) => Box::new(
-                    Stack::new()
-                        .with_child(root_inner)
-                        // Overlay layer: workspace ChildViews (terminal,
-                        // editor, sidebars) paint above normal Stack
-                        // children, so every window-level popup, menu, and
-                        // modal must use the overlay APIs or it hides
-                        // behind the editor.
-                        .with_positioned_overlay_child(sheet, offset),
-                ) as Box<dyn Element>,
-                None => root_inner,
-            }
-        } else {
-            root_inner
-        };
+        let root_inner = self.render_ports_sheet_overlay(app, &theme, ui, root_inner);
 
-        // Layer popups above the workspace.
-        let root = self.render_menu_overlays(app, &self.theme, ui, header_mouse_state, root_inner);
-        let (root, pending_document_ready) = self.render_sheet_overlays(app, &self.theme, ui, root);
-        // Dev-only perf overlay: a small corner card above everything. Zero
-        // cost when off (`render_overlay` returns None without building).
-        #[cfg(not(target_family = "wasm"))]
-        let root: Box<dyn Element> = match crate::perf_overlay::render_overlay(&self.theme, ui) {
-            Some(card) => {
-                use warpui::geometry::vector::vec2f;
-                let offset = OffsetPositioning::offset_from_parent(
-                    vec2f(-12.0, 12.0),
-                    ParentOffsetBounds::WindowByPosition,
-                    ParentAnchor::TopRight,
-                    ChildAnchor::TopRight,
-                );
-                Box::new(Stack::new().with_child(root).with_positioned_overlay_child(card, offset))
-            }
-            None => root,
-        };
-        let settings_active = self.settings_open || self.automations_open || self.teams_open || self.tasks_open || self.pull_requests_open;
-        let close_document_confirmation_open = pending_document_ready.is_some();
-        let close_workspace_confirmation_open = self.pending_close_workspace_tab.is_some();
-        let document_center_open = self.document_center_open;
-        let buffer_search_open = self
-            .project_sidebar_view
-            .read(app, |view, _| view.buffer_search_open());
-        let language_results_open = self
-            .project_sidebar_view
-            .read(app, |view, _| view.language_results_open());
-        let buffer_replace_focused = self
-            .project_sidebar_view
-            .read(app, |view, app| view.buffer_replace_focused(app));
-        let (markdown_document_open, markdown_preview_open) =
-            self.project_sidebar_view.read(app, |view, app| {
-                (
-                    view.markdown_document_open(app),
-                    view.markdown_preview_open(),
-                )
-            });
-
-        let workspace_view_id = self.workspace_view_id;
-        EventHandler::new(root)
-            .on_left_mouse_down(move |event_ctx, _app, _pos| {
-                event_ctx.dispatch_typed_action_for(workspace_view_id, WorkspaceAction::BlurAll);
-                DispatchEventResult::PropagateToParent
-            })
-            .on_keydown(move |event_ctx, _app, keystroke| {
-                // Bench hook (dev only, one atomic load when off): every
-                // workspace keydown is the key side of key→frame latency.
-                #[cfg(not(target_family = "wasm"))]
-                crate::bench::note_key_received();
-                if close_workspace_confirmation_open {
-                    if keystroke.key == "escape" {
-                        event_ctx.dispatch_typed_action_for(
-                            workspace_view_id,
-                            WorkspaceAction::CancelCloseWorkspaceTab,
-                        );
-                    }
-                    return DispatchEventResult::StopPropagation;
-                }
-                if new_tab_menu_open && keystroke.key == "escape" {
-                    event_ctx.dispatch_typed_action_for(
-                        workspace_view_id,
-                        WorkspaceAction::CloseNewTabPicker,
-                    );
-                    return DispatchEventResult::StopPropagation;
-                }
-                // Workspace shortcuts must not act on the hidden terminal or
-                // editor. Back, Escape and close-window-tab return to it.
-                if settings_active {
-                    if keystroke.key == "escape"
-                        || ((keystroke.cmd || keystroke.ctrl) && keystroke.key == "w")
-                    {
-                        event_ctx.dispatch_typed_action_for(
-                            workspace_view_id,
-                            WorkspaceAction::CloseSettings,
-                        );
-                        return DispatchEventResult::StopPropagation;
-                    }
-                    return DispatchEventResult::PropagateToParent;
-                }
-                if language_results_open && keystroke.key == "escape" {
-                    event_ctx.dispatch_typed_action_for(
-                        workspace_view_id,
-                        WorkspaceAction::DismissLanguageResults,
-                    );
-                    return DispatchEventResult::StopPropagation;
-                }
-                if buffer_search_open && keystroke.key == "escape" {
-                    event_ctx.dispatch_typed_action_for(
-                        workspace_view_id,
-                        WorkspaceAction::CloseBufferSearch,
-                    );
-                    return DispatchEventResult::StopPropagation;
-                }
-                if buffer_search_open && keystroke.key == "enter" {
-                    event_ctx.dispatch_typed_action_for(
-                        workspace_view_id,
-                        if buffer_replace_focused && !keystroke.shift {
-                            WorkspaceAction::BufferSearchReplaceCurrent
-                        } else if keystroke.shift {
-                            WorkspaceAction::BufferSearchPrevious
-                        } else {
-                            WorkspaceAction::BufferSearchNext
-                        },
-                    );
-                    return DispatchEventResult::StopPropagation;
-                }
-                if close_document_confirmation_open && keystroke.key == "escape" {
-                    event_ctx.dispatch_typed_action_for(
-                        workspace_view_id,
-                        WorkspaceAction::CancelCloseOpenDocument,
-                    );
-                    return DispatchEventResult::StopPropagation;
-                }
-                let modifier = keystroke.cmd || keystroke.ctrl;
-                if modifier {
-                    match keystroke.key.as_str() {
-                        "f" if document_center_open && !markdown_preview_open && !keystroke.alt => {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::OpenBufferSearch {
-                                    seed_selection: true,
-                                },
-                            );
-                            DispatchEventResult::StopPropagation
-                        }
-                        "v" if document_center_open
-                            && markdown_document_open
-                            && keystroke.shift
-                            && !keystroke.alt =>
-                        {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::ToggleMarkdownPreview,
-                            );
-                            DispatchEventResult::StopPropagation
-                        }
-                        "s" if !keystroke.shift && !keystroke.alt => {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::SaveOpenDocument,
-                            );
-                            DispatchEventResult::StopPropagation
-                        }
-                        "t" if !keystroke.shift && !keystroke.alt => {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::NewTab,
-                            );
-                            DispatchEventResult::StopPropagation
-                        }
-                        "w" if !keystroke.shift && !keystroke.alt => {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::CloseActive,
-                            );
-                            DispatchEventResult::StopPropagation
-                        }
-                        "d" => {
-                            if keystroke.shift {
-                                event_ctx.dispatch_typed_action_for(
-                                    workspace_view_id,
-                                    WorkspaceAction::SplitActiveTabHorizontal,
-                                );
-                            } else {
-                                event_ctx.dispatch_typed_action_for(
-                                    workspace_view_id,
-                                    WorkspaceAction::SplitActiveTabVertical,
-                                );
-                            }
-                            DispatchEventResult::StopPropagation
-                        }
-                        "{" | "[" if keystroke.shift => {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::SwitchTabPrev,
-                            );
-                            DispatchEventResult::StopPropagation
-                        }
-                        "}" | "]" if keystroke.shift => {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::SwitchTabNext,
-                            );
-                            DispatchEventResult::StopPropagation
-                        }
-                        "," if !keystroke.shift && !keystroke.alt => {
-                            event_ctx.dispatch_typed_action_for(
-                                workspace_view_id,
-                                WorkspaceAction::OpenSettings,
-                            );
-                            DispatchEventResult::StopPropagation
-                        }
-                        _ => DispatchEventResult::PropagateToParent,
-                    }
-                } else {
-                    DispatchEventResult::PropagateToParent
-                }
-            })
-            .finish()
+        self.wrap_workspace_events(
+            app,
+            ui,
+            root_inner,
+            new_tab_menu_open,
+            environment_float_right_inset,
+        )
     }
 }
+
+/// Position tag of the main panes' area.
+pub(crate) const PANE_AREA_TAG: &str = "workspace_pane_area";
 
 impl WorkspaceView {
     /// Automation results nobody has opened yet, for the bell's badge.
@@ -1583,4 +1199,15 @@ impl WorkspaceView {
             None
         }
     }
+}
+
+/// A one-point sidebar edge in the border colour; dividers wrap it to drag.
+fn dock_divider_line(theme: &Theme) -> Box<dyn Element> {
+    ConstrainedBox::new(
+        Container::new(Empty::new().finish())
+            .with_background_color(theme.border())
+            .finish(),
+    )
+    .with_width(1.0)
+    .finish()
 }

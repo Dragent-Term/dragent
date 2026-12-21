@@ -18,6 +18,9 @@ use crate::r#async::Timer;
 #[path = "transfer_view_tests.rs"]
 mod transfer_view_tests;
 
+#[path = "try_update_view_tests.rs"]
+mod try_update_view_tests;
+
 #[path = "ref_count_tests.rs"]
 mod ref_count_tests;
 

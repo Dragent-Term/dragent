@@ -99,18 +99,10 @@ impl AppCallbackDispatcher {
         }
     }
 
-    // This is not called on Linux or wasm, as there isn't any generic way to
-    // click on/interact with a notification.
-    // TODO(CORE-2322): implement desktop notifications on Windows
-    #[cfg_attr(
-        any(
-            target_os = "linux",
-            target_os = "freebsd",
-            target_os = "windows",
-            target_family = "wasm"
-        ),
-        allow(dead_code)
-    )]
+    // Called when the person clicks a notification: macOS delivers the
+    // response directly; the winit backends forward their activation
+    // events here. Not called on wasm (no click delivery there).
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
     pub fn notification_clicked(&mut self, response: notification::NotificationResponse) {
         if let Some(callback) = &mut self.callbacks.on_notification_clicked {
             self.ui_app.update(|ctx| callback(response, ctx));

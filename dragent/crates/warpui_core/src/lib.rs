@@ -15,6 +15,7 @@ pub mod elements;
 pub mod event;
 pub mod fonts;
 pub mod formatted_text;
+pub mod frame_stats;
 pub mod image_cache;
 pub mod integration;
 pub mod keymap;

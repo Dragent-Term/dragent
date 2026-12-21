@@ -9,9 +9,7 @@ use crate::theme::Theme;
 
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
-use super::super::shortcut_settings::{
-    self, AwakeMode, PermissionState,
-};
+use super::super::shortcut_settings::{self, AwakeMode, PermissionState};
 use super::super::widgets::{
     card_rows, group_label, page_header, secondary_button, segmented_control, setting_row,
     status_badge, toggle_row, SegmentOption,
@@ -38,15 +36,23 @@ fn permission_row(
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_main_axis_size(MainAxisSize::Min)
                         .with_child(
-                            Text::new(label.to_string(), ui_font, text_size(13.5))
-                                .with_color(theme.main_text())
-                                .finish(),
+                            Text::new(
+                                label.to_string(),
+                                ui_font,
+                                crate::theme::type_scale::large(),
+                            )
+                            .with_color(theme.main_text())
+                            .finish(),
                         )
                         .with_child(
                             Container::new(
-                                Text::new(description.to_string(), ui_font, text_size(12.0))
-                                    .with_color(theme.sub_text())
-                                    .finish(),
+                                Text::new(
+                                    description.to_string(),
+                                    ui_font,
+                                    crate::theme::type_scale::body(),
+                                )
+                                .with_color(theme.sub_text())
+                                .finish(),
                             )
                             .with_padding_top(3.0)
                             .finish(),
@@ -58,8 +64,8 @@ fn permission_row(
             .with_child(status_badge(theme, ui_font, state.label(), state.granted()))
             .finish(),
     )
-    .with_padding_left(16.0)
-    .with_padding_right(16.0)
+    .with_padding_left(crate::settings::widgets::ROW_INSET_X)
+    .with_padding_right(crate::settings::widgets::ROW_INSET_X)
     .with_padding_top(13.0)
     .with_padding_bottom(13.0)
     .finish()
@@ -165,7 +171,7 @@ pub fn render_developer_permissions(view: &SettingsView, theme: &Theme) -> Box<d
     if let Some(note) = &view.dev_perm_note {
         page = page.with_child(
             Container::new(
-                Text::new(note.clone(), ui_font, text_size(12.5))
+                Text::new(note.clone(), ui_font, crate::theme::type_scale::body())
                     .with_color(theme.accent)
                     .finish(),
             )

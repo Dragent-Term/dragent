@@ -310,6 +310,10 @@ pub enum TerminalAction {
     CopyText {
         text: String,
     },
+    /// Highlighting copied `text`: copy it and confirm with a toast.
+    CopyHighlighted {
+        text: String,
+    },
     /// A copy button or menu item: copy `text`, then show the confirmation on
     /// the button named `key` for a moment. Nothing is confirmed if `text` is
     /// empty, because nothing reached the clipboard.
@@ -582,6 +586,8 @@ pub enum TerminalAction {
     CreateBranchFromName {
         name: String,
     },
+    /// Switch the input from the agent back to the terminal (shell) input.
+    ShowTerminalInput,
     /// Open/close the folder popover on the cwd chip.
     ToggleFolderMenu,
     /// Close the folder popover.
@@ -642,10 +648,15 @@ pub enum TerminalAction {
     ScrollBlockToBottom {
         block_id: usize,
     },
-    /// Right-click anywhere on the block output area — opens/repositions that
-    /// block's options menu exactly at the click point. `local_x`/`local_y` are
-    /// relative to the block-output viewport's top-left (same frame
+    /// Right-click anywhere on the block output area — applies the
+    /// right-click behaviour setting at the click point. `local_x`/`local_y`
+    /// are relative to the block-output viewport's top-left (same frame
     /// `wrap_block_menu_overlay` uses).
+    RightClickBlock {
+        local_x: f32,
+        local_y: f32,
+    },
+    /// Opens/repositions a block's options menu exactly at the click point.
     OpenBlockMenuAtClick {
         local_x: f32,
         local_y: f32,

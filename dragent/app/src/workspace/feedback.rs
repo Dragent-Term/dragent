@@ -129,7 +129,9 @@ impl WorkspaceView {
                 let (tx, rx) = async_channel::bounded::<Vec<std::path::PathBuf>>(1);
                 ctx.spawn_stream_local(
                     rx,
-                    |view, paths: Vec<std::path::PathBuf>, ctx| view.receive_feedback_images(paths, ctx),
+                    |view, paths: Vec<std::path::PathBuf>, ctx| {
+                        view.receive_feedback_images(paths, ctx)
+                    },
                     |_, _| {},
                 );
                 #[cfg(not(target_family = "wasm"))]
@@ -163,7 +165,7 @@ impl WorkspaceView {
             InputEditor::new(
                 "Tell us what's working well and what we should fix…",
                 ui_font,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -179,7 +181,7 @@ impl WorkspaceView {
             InputEditor::new(
                 "Email for follow-up (optional)",
                 ui_font,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -215,7 +217,11 @@ impl WorkspaceView {
         });
     }
 
-    fn receive_feedback_images(&mut self, paths: Vec<std::path::PathBuf>, ctx: &mut ViewContext<Self>) {
+    fn receive_feedback_images(
+        &mut self,
+        paths: Vec<std::path::PathBuf>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         let Some(draft) = self.feedback.as_mut() else {
             return;
         };
@@ -260,9 +266,7 @@ impl WorkspaceView {
             return;
         }
         if !crate::auth::AuthManager::as_ref(ctx).is_logged_in() {
-            draft.error = Some(
-                "Sign in to send feedback here, or report it on GitHub.".into(),
-            );
+            draft.error = Some("Sign in to send feedback here, or report it on GitHub.".into());
             return;
         }
 
@@ -343,23 +347,30 @@ impl WorkspaceView {
             };
             let _ = tx.send(result.map(|_| ()).map_err(|e| e.user_message()));
         });
-        ctx.spawn(Timer::after(Duration::from_millis(50)), move |view, _, ctx| {
-            view.poll_feedback(rx, ctx)
-        });
+        ctx.spawn(
+            Timer::after(Duration::from_millis(50)),
+            move |view, _, ctx| view.poll_feedback(rx, ctx),
+        );
     }
 
-    fn poll_feedback(&mut self, rx: mpsc::Receiver<Result<(), String>>, ctx: &mut ViewContext<Self>) {
+    fn poll_feedback(
+        &mut self,
+        rx: mpsc::Receiver<Result<(), String>>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         match rx.try_recv() {
             Err(mpsc::TryRecvError::Empty) => {
-                ctx.spawn(Timer::after(Duration::from_millis(50)), move |view, _, ctx| {
-                    view.poll_feedback(rx, ctx)
-                });
+                ctx.spawn(
+                    Timer::after(Duration::from_millis(50)),
+                    move |view, _, ctx| view.poll_feedback(rx, ctx),
+                );
             }
             Err(mpsc::TryRecvError::Disconnected) | Ok(Err(_)) => {
                 if let Some(draft) = self.feedback.as_mut() {
                     draft.submitting = false;
-                    draft.error =
-                        Some("Your feedback didn't go through. Check your connection and retry.".into());
+                    draft.error = Some(
+                        "Your feedback didn't go through. Check your connection and retry.".into(),
+                    );
                 }
                 ctx.notify();
             }
@@ -390,7 +401,11 @@ pub(crate) fn render_feedback_modal(
     states: &States,
 ) -> Box<dyn Element> {
     let mouse = |key: &str| -> MouseStateHandle {
-        states.borrow_mut().entry(format!("feedback-{key}")).or_default().clone()
+        states
+            .borrow_mut()
+            .entry(format!("feedback-{key}"))
+            .or_default()
+            .clone()
     };
     if draft.sent {
         let panel = Container::new(
@@ -400,14 +415,22 @@ pub(crate) fn render_feedback_modal(
                 .with_spacing(10.0)
                 .with_child(render_icon(AppIcon::Check, theme.ui_green(), 22.0))
                 .with_child(
-                    Text::new("Thank you!".to_string(), ui, crate::theme::text_size(16.0))
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        "Thank you!".to_string(),
+                        ui,
+                        crate::theme::type_scale::title(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 )
                 .with_child(
-                    Text::new("Your feedback is on its way to the team.".to_string(), ui, crate::theme::text_size(12.5))
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        "Your feedback is on its way to the team.".to_string(),
+                        ui,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .finish(),
         )
@@ -417,7 +440,11 @@ pub(crate) fn render_feedback_modal(
         .with_uniform_padding(28.0)
         .finish();
         let panel = ConstrainedBox::new(panel).with_width(PANEL_WIDTH).finish();
-        return super::auth_modals::modal_scrim_wide(panel, WorkspaceAction::CloseFeedback, view_id);
+        return super::auth_modals::modal_scrim_wide(
+            panel,
+            WorkspaceAction::CloseFeedback,
+            view_id,
+        );
     }
     let field = |child: Box<dyn Element>, invalid: bool| {
         Container::new(child)
@@ -440,9 +467,13 @@ pub(crate) fn render_feedback_modal(
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(12.0)
         .with_child(
-            Text::new("Share feedback".to_string(), ui, crate::theme::text_size(17.0))
-                .with_color(theme.main_text())
-                .finish(),
+            Text::new(
+                "Share feedback".to_string(),
+                ui,
+                crate::theme::type_scale::title(),
+            )
+            .with_color(theme.main_text())
+            .finish(),
         )
         .with_child(field(
             // The editor keeps its own height, pinned to the top of a taller
@@ -473,7 +504,7 @@ pub(crate) fn render_feedback_modal(
         ));
     if let Some(error) = &draft.contact_error {
         body = body.with_child(
-            Text::new(error.clone(), ui, crate::theme::text_size(11.5))
+            Text::new(error.clone(), ui, crate::theme::type_scale::small())
                 .with_color(theme.ui_red())
                 .finish(),
         );
@@ -504,11 +535,20 @@ pub(crate) fn render_feedback_modal(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
-            .with_child(ConstrainedBox::new(bx).with_width(15.0).with_height(15.0).finish())
             .with_child(
-                Text::new("Attach recent app logs".to_string(), ui, crate::theme::text_size(12.5))
-                    .with_color(theme_owned.main_text())
+                ConstrainedBox::new(bx)
+                    .with_width(15.0)
+                    .with_height(15.0)
                     .finish(),
+            )
+            .with_child(
+                Text::new(
+                    "Attach recent app logs".to_string(),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme_owned.main_text())
+                .finish(),
             )
             .finish()
     })
@@ -527,7 +567,7 @@ pub(crate) fn render_feedback_modal(
                     Text::new(
                         "Attaches recent app logs with sensitive details stripped out.".to_string(),
                         ui,
-                        crate::theme::text_size(11.0),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(theme.disabled_text())
                     .finish(),
@@ -544,13 +584,17 @@ pub(crate) fn render_feedback_modal(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(4.0)
             .with_child(
-                Text::new("Report it on GitHub instead".to_string(), ui, crate::theme::text_size(11.5))
-                    .with_color(if state.is_hovered() {
-                        theme_owned.main_text()
-                    } else {
-                        theme_owned.sub_text()
-                    })
-                    .finish(),
+                Text::new(
+                    "Report it on GitHub instead".to_string(),
+                    ui,
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(if state.is_hovered() {
+                    theme_owned.main_text()
+                } else {
+                    theme_owned.sub_text()
+                })
+                .finish(),
             )
             .with_child(render_icon(
                 AppIcon::Asset("icons/external-link.svg"),
@@ -589,7 +633,7 @@ pub(crate) fn render_feedback_modal(
                             ))
                             .with_child(
                                 ConstrainedBox::new(
-                                    Text::new(name.clone(), ui, crate::theme::text_size(11.5))
+                                    Text::new(name.clone(), ui, crate::theme::type_scale::small())
                                         .with_color(theme_owned.main_text())
                                         .soft_wrap(false)
                                         .with_clip(ClipConfig::ellipsis())
@@ -633,7 +677,7 @@ pub(crate) fn render_feedback_modal(
 
     if let Some(error) = &draft.error {
         body = body.with_child(
-            Text::new(error.clone(), ui, crate::theme::text_size(12.0))
+            Text::new(error.clone(), ui, crate::theme::type_scale::body())
                 .with_color(theme.ui_red())
                 .finish(),
         );
@@ -654,7 +698,11 @@ pub(crate) fn render_feedback_modal(
         ui,
         mouse("send"),
         None,
-        if draft.submitting { "Submitting…" } else { "Submit" },
+        if draft.submitting {
+            "Submitting…"
+        } else {
+            "Submit"
+        },
         true,
         (!draft.submitting).then_some(WorkspaceAction::SubmitFeedback),
         view_id,
@@ -701,12 +749,7 @@ fn footer_button(
         let (bg, fg, border) = if primary {
             (
                 if hovered {
-                    ColorU::new(
-                        theme_owned.accent.r.saturating_add(15),
-                        theme_owned.accent.g.saturating_add(15),
-                        theme_owned.accent.b.saturating_add(15),
-                        theme_owned.accent.a,
-                    )
+                    theme_owned.accent_hover()
                 } else {
                     theme_owned.accent
                 },
@@ -734,7 +777,11 @@ fn footer_button(
         if let Some(icon) = icon {
             row = row.with_child(render_icon(icon, fg, 13.0));
         }
-        row = row.with_child(Text::new(label.to_string(), ui, crate::theme::text_size(12.5)).with_color(fg).finish());
+        row = row.with_child(
+            Text::new(label.to_string(), ui, crate::theme::type_scale::body())
+                .with_color(fg)
+                .finish(),
+        );
         Container::new(row.finish())
             .with_background_color(bg)
             .with_border(Border::all(1.0).with_border_color(border))

@@ -6,15 +6,14 @@
 
 pub mod agent;
 pub mod api;
+pub mod app_icon;
 pub mod auth;
 pub mod automation;
 #[cfg(not(target_family = "wasm"))]
 pub mod automations;
+pub mod autoupdate;
 #[cfg(not(target_family = "wasm"))]
 pub mod bench;
-#[cfg(not(target_family = "wasm"))]
-pub mod perf_overlay;
-pub mod autoupdate;
 pub mod bg;
 pub mod channel_ext;
 pub mod chat;
@@ -36,6 +35,8 @@ pub mod machine_ui;
 pub mod notifications;
 pub mod organisation_context;
 #[cfg(not(target_family = "wasm"))]
+pub mod perf_overlay;
+#[cfg(not(target_family = "wasm"))]
 pub mod pull_requests;
 #[cfg(not(target_family = "wasm"))]
 pub mod tasks;
@@ -49,7 +50,9 @@ pub use dragent_viewer::icons;
 pub mod browser;
 pub mod process_ext;
 pub mod realtime;
+pub mod remote_agent_sync;
 pub mod remote_fs;
+pub mod remote_probe;
 pub mod root_view;
 pub mod settings;
 pub mod setup;

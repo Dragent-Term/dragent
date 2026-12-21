@@ -13,6 +13,8 @@ use super::WorkspaceAction;
 
 /// How often the badge looks for messages left for the person.
 const BADGE_POLL: Duration = Duration::from_secs(5);
+/// How soon to ask again while the host has not answered yet.
+const FIRST_LIST_RETRY: Duration = Duration::from_millis(500);
 
 impl WorkspaceView {
     pub(crate) fn open_teams(&mut self, team: Option<String>, ctx: &mut ViewContext<Self>) {
@@ -36,7 +38,9 @@ impl WorkspaceView {
         self.open_teams(None, ctx);
         let theme = self.theme;
         let page = self.teams_view.clone();
-        ctx.update_view(&page, |page, page_ctx| page.show_board(theme, team, page_ctx));
+        ctx.update_view(&page, |page, page_ctx| {
+            page.show_board(theme, team, page_ctx)
+        });
         ctx.notify();
     }
 
@@ -71,19 +75,38 @@ impl WorkspaceView {
         if let Some(remote) = workspace.as_deref().and_then(crate::remote_fs::resolve) {
             let pane = pane.to_string();
             let machine = remote.machine_id;
-            let project = self.teams_view.read(ctx, |page,_|page.team.as_ref().map(|team|PathBuf::from(&team.project_root)));
-            ctx.spawn(async move {
-                tokio::task::spawn_blocking(move || {
-                    let client = crate::remote_fs::client(&machine)?;
-                    let rows = client.coordination("host_sessions", serde_json::json!({"panes":[pane]}), serde_json::to_value(crate::cli::team::Caller::person()).unwrap())?;
-                    let record: dragent_host::agent_sessions::AgentSession = serde_json::from_value(rows[0]["record"].clone()).map_err(|e|e.to_string())?;
-                    let terminal = client.terminal(&record.workspace_id,&record.terminal_id)?;
-                    Ok::<_,String>((machine,terminal,project))
-                }).await.map_err(|e|e.to_string())?
-            }, |view,result,ctx| match result {
-                Ok((machine,terminal,project)) => { view.close_teams(ctx); view.attach_remote_session_at_project(&machine,terminal,project,ctx); }
-                Err(error) => view.show_error_notice("Couldn't open remote agent", error, ctx),
+            let project = self.teams_view.read(ctx, |page, _| {
+                page.team
+                    .as_ref()
+                    .map(|team| PathBuf::from(&team.project_root))
             });
+            ctx.spawn(
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        let client = crate::remote_fs::client(&machine)?;
+                        let rows = client.coordination(
+                            "host_sessions",
+                            serde_json::json!({"panes":[pane]}),
+                            serde_json::to_value(crate::cli::team::Caller::person()).unwrap(),
+                        )?;
+                        let record: dragent_host::agent_sessions::AgentSession =
+                            serde_json::from_value(rows[0]["record"].clone())
+                                .map_err(|e| e.to_string())?;
+                        let terminal =
+                            client.terminal(&record.workspace_id, &record.terminal_id)?;
+                        Ok::<_, String>((machine, terminal, project))
+                    })
+                    .await
+                    .map_err(|e| e.to_string())?
+                },
+                |view, result, ctx| match result {
+                    Ok((machine, terminal, project)) => {
+                        view.close_teams(ctx);
+                        view.attach_remote_session_at_project(&machine, terminal, project, ctx);
+                    }
+                    Err(error) => view.show_error_notice("Couldn't open remote agent", error, ctx),
+                },
+            );
             return;
         }
         if let Some(workspace_id) = workspace
@@ -142,9 +165,14 @@ impl WorkspaceView {
                 &dragent_host::agent_accounts::Selection::Inherit,
                 ctx,
             ),
-            None => {
-                self.open_agent_surface(cwd.clone(), "Lead".into(), Some(agent), first, cli_model, ctx)
-            }
+            None => self.open_agent_surface(
+                cwd.clone(),
+                "Lead".into(),
+                Some(agent),
+                first,
+                cli_model,
+                ctx,
+            ),
         };
         match started {
             Ok(pane) => {
@@ -155,10 +183,16 @@ impl WorkspaceView {
                     let prompt = prompt.to_string();
                     let pane = pane.clone();
                     ctx.spawn(
-                        async move { crate::cli::team::set_lead(&team, &lead_pane, &key, model.as_deref()) },
+                        async move {
+                            crate::cli::team::set_lead(&team, &lead_pane, &key, model.as_deref())
+                        },
                         move |view, registered, ctx| {
                             if let Err(error) = registered {
-                                view.show_error_notice("Couldn't start coordination lead", error, ctx);
+                                view.show_error_notice(
+                                    "Couldn't start coordination lead",
+                                    error,
+                                    ctx,
+                                );
                                 return;
                             }
                             if let Some((terminal, _)) = view.terminal_with_pane(&pane, ctx) {
@@ -170,7 +204,9 @@ impl WorkspaceView {
                     );
                 } else {
                     std::thread::spawn(move || {
-                        if let Err(error) = crate::cli::team::set_lead(&team, &lead_pane, &key, model.as_deref()) {
+                        if let Err(error) =
+                            crate::cli::team::set_lead(&team, &lead_pane, &key, model.as_deref())
+                        {
                             log::warn!(
                                 "[team] couldn't make {lead_pane} the lead of {team}: {error}"
                             );
@@ -194,31 +230,7 @@ impl WorkspaceView {
         force: bool,
         ctx: &mut ViewContext<Self>,
     ) {
-        let mut outside = Vec::new();
-        for path in remove {
-            if self.workspace_for(&path).is_some() {
-                let _ = self.delete_workspace_for_cli(&path, ctx);
-            } else {
-                outside.push(path);
-            }
-        }
-        if !outside.is_empty() {
-            std::thread::spawn(move || {
-                for path in outside {
-                    let mut command = crate::git_cmd::GitCommand::new();
-                    command.arg("-C").arg(&project).args(["worktree", "remove"]);
-                    if force {
-                        command.arg("--force");
-                    }
-                    let removed = command.arg("--").arg(&path).output();
-                    if !removed.is_ok_and(|output| output.status.success()) {
-                        log::warn!("[team] couldn't remove the worktree {}", path.display());
-                    }
-                }
-            });
-        }
-        self.sync_left_panel(ctx);
-        ctx.notify();
+        self.remove_team_worktrees(project, remove, force, ctx);
     }
 
     /// A deleted coordination's work: close its workers' tabs wherever they
@@ -233,7 +245,10 @@ impl WorkspaceView {
         workers: &[String],
         ctx: &mut ViewContext<Self>,
     ) {
-        for pane in workers.iter().filter_map(|pane| uuid::Uuid::parse_str(pane).ok()) {
+        for pane in workers
+            .iter()
+            .filter_map(|pane| uuid::Uuid::parse_str(pane).ok())
+        {
             let _ = self.close_agent_tab(pane, ctx);
         }
         self.clean_up_team(project, remove, true, ctx);
@@ -334,10 +349,19 @@ impl WorkspaceView {
     pub(crate) fn poll_teams_badge(&mut self, ctx: &mut ViewContext<Self>) {
         ctx.spawn(async { crate::teams::overview() }, |view, overview, ctx| {
             view.serve_dragent_leads(&overview.dragent_leads, ctx);
-            // The sidebar groups each coordination's workspaces.
-            if view.coordination_groups != overview.groups {
+            // The sidebar groups each coordination's workspaces. Only a real
+            // answer replaces the grouping: while the host is starting (or
+            // restarting) the saved one stays, so workspaces never drop out
+            // of their coordination and back.
+            let listed = overview.listed;
+            if listed && view.coordination_groups != overview.groups {
                 view.coordination_groups = overview.groups;
+                let saved = view.coordination_groups.clone();
+                crate::bg::detach(move || crate::teams::sidebar::save_cached(&saved));
                 view.sync_left_panel(ctx);
+            }
+            if listed {
+                view.teams_listed_once = true;
             }
             for (team, due) in overview.due {
                 crate::cli::team::start_due_in_background(team, due);
@@ -367,7 +391,14 @@ impl WorkspaceView {
                 view.teams_needing_you = total;
                 view.sync_left_panel(ctx);
             }
-            ctx.spawn(Timer::after(BADGE_POLL), |view, _, ctx| {
+            // Until the host has answered once (it starts beside the
+            // window), ask again quickly instead of waiting a full beat.
+            let next = if view.teams_listed_once {
+                BADGE_POLL
+            } else {
+                FIRST_LIST_RETRY
+            };
+            ctx.spawn(Timer::after(next), |view, _, ctx| {
                 view.poll_teams_badge(ctx)
             });
         });

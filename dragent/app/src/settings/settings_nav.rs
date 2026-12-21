@@ -44,9 +44,13 @@ impl SettingsView {
             }
             SettingsAction::SelectSection(section) => {
                 self.section = *section;
+                ctx.emit(SettingsEvent::SectionChanged);
                 #[cfg(not(target_family = "wasm"))]
                 if *section == SettingsSection::ComputerUse {
                     self.refresh_computer_permissions(ctx);
+                }
+                if *section == SettingsSection::AgentGeneral {
+                    self.refresh_local_accounts(ctx);
                 }
                 if *section == SettingsSection::AgentAccounts {
                     self.handle_agent_account(&super::agent_accounts::AccountAction::Refresh, ctx);
@@ -55,10 +59,30 @@ impl SettingsView {
                     self.refresh_usage(ctx);
                 }
                 if *section == SettingsSection::Projects {
-                    ctx.emit(SettingsEvent::Project(super::ProjectSettingsAction::Refresh));
+                    ctx.emit(SettingsEvent::Project(
+                        super::ProjectSettingsAction::Refresh,
+                    ));
                 }
-                if *section == SettingsSection::Machines { self.refresh_machines(ctx); }
-                if *section == SettingsSection::Integrations { self.refresh_integrations(ctx); }
+                // Keyboard lists every project action as a bindable
+                // `script.<id>.run` command: its project list must be
+                // populated even when the Projects page was never opened.
+                if *section == SettingsSection::KeyboardShortcuts {
+                    ctx.emit(SettingsEvent::Project(
+                        super::ProjectSettingsAction::Refresh,
+                    ));
+                }
+                if *section == SettingsSection::QuickCommands {
+                    ctx.emit(SettingsEvent::Project(
+                        super::ProjectSettingsAction::Refresh,
+                    ));
+                    self.ensure_quick_editors(ctx);
+                }
+                if *section == SettingsSection::Machines {
+                    self.refresh_machines(ctx);
+                }
+                if *section == SettingsSection::Integrations {
+                    self.refresh_integrations(ctx);
+                }
                 if *section == SettingsSection::Mobile {
                     self.refresh_mobile_devices(ctx);
                     if self.mobile.pairing.is_some() {
@@ -85,8 +109,7 @@ impl SettingsView {
                     self.ensure_ignore_editor(ctx);
                     self.arm_index_poll(ctx);
                 }
-                if *section == SettingsSection::TerminalInput
-                    || *section == SettingsSection::Editor
+                if *section == SettingsSection::TerminalInput || *section == SettingsSection::Editor
                 {
                     self.ensure_font_discovery(ctx);
                 }

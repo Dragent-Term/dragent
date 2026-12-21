@@ -67,45 +67,20 @@ pub struct OsKeychain;
 #[cfg(not(target_family = "wasm"))]
 impl SecretStore for OsKeychain {
     fn get(&self, account: &str) -> Result<Option<Zeroizing<String>>, SecretStoreError> {
-        let entry = keyring::Entry::new(dragent_paths::keychain_service(), account)
-            .map_err(|e| SecretStoreError::Unavailable(keyring_error_class(&e)))?;
-        match entry.get_password() {
-            Ok(v) => Ok(Some(Zeroizing::new(v))),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(SecretStoreError::Unavailable(keyring_error_class(&e))),
-        }
+        dragent_host::secrets::get(dragent_paths::keychain_service(), account)
+            .map(|value| value.map(Zeroizing::new))
+            .map_err(|e| SecretStoreError::Unavailable(e.to_string()))
     }
 
     fn set(&self, account: &str, value: &str) -> Result<(), SecretStoreError> {
-        keyring::Entry::new(dragent_paths::keychain_service(), account)
-            .and_then(|e| e.set_password(value))
-            .map_err(|e| SecretStoreError::Unavailable(keyring_error_class(&e)))
+        dragent_host::secrets::set(dragent_paths::keychain_service(), account, value)
+            .map_err(|e| SecretStoreError::Unavailable(e.to_string()))
     }
 
     fn delete(&self, account: &str) -> Result<(), SecretStoreError> {
-        let entry = keyring::Entry::new(dragent_paths::keychain_service(), account)
-            .map_err(|e| SecretStoreError::Unavailable(keyring_error_class(&e)))?;
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(SecretStoreError::Unavailable(keyring_error_class(&e))),
-        }
+        dragent_host::secrets::delete(dragent_paths::keychain_service(), account)
+            .map_err(|e| SecretStoreError::Unavailable(e.to_string()))
     }
-}
-
-/// A short error class with no item contents (errors can echo attributes).
-#[cfg(not(target_family = "wasm"))]
-fn keyring_error_class(e: &keyring::Error) -> String {
-    match e {
-        keyring::Error::PlatformFailure(_) => "platform failure",
-        keyring::Error::NoStorageAccess(_) => "no storage access",
-        keyring::Error::NoEntry => "no entry",
-        keyring::Error::BadEncoding(_) => "bad encoding",
-        keyring::Error::TooLong(..) => "too long",
-        keyring::Error::Invalid(..) => "invalid",
-        keyring::Error::Ambiguous(_) => "ambiguous",
-        _ => "other",
-    }
-    .to_string()
 }
 
 /// An in-memory secret store for tests and harnesses. It can be switched to

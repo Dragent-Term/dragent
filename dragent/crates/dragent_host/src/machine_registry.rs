@@ -219,6 +219,8 @@ mod tests {
             config_file: None,
             forward_agent: false,
             authentication: Default::default(),
+            proxy_command: None,
+            identity_agent: None,
         }
     }
     #[test]

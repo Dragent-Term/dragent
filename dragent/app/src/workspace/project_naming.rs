@@ -170,8 +170,19 @@ pub(crate) fn worktree_dir(root: &Path, branch: &str) -> PathBuf {
 }
 
 /// Resolve a linked worktree's main checkout from its `.git` pointer file.
+/// Remote folders answer from the cached background probe and never wait
+/// on SSH.
 pub(crate) fn worktree_main_checkout(root: &Path) -> Option<PathBuf> {
-    let git_dir = linked_worktree_git_dir(root)?;
+    main_checkout_from(linked_worktree_git_dir(root)?)
+}
+
+/// [`worktree_main_checkout`] that waits for remote answers. Background
+/// callers only.
+pub(crate) fn worktree_main_checkout_blocking(root: &Path) -> Option<PathBuf> {
+    main_checkout_from(linked_worktree_git_dir_inner(root, true)?)
+}
+
+fn main_checkout_from(git_dir: PathBuf) -> Option<PathBuf> {
     let common_git_dir = git_dir.parent()?.parent()?;
     (common_git_dir.file_name()? == ".git")
         .then(|| common_git_dir.parent().map(Path::to_path_buf))
@@ -186,10 +197,7 @@ pub(crate) fn worktree_main_checkout(root: &Path) -> Option<PathBuf> {
 /// file), so the app never does it on its main thread: it asks
 /// [`known_sidebar_project_root`], and a background pass resolves what's
 /// new. This blocking form is for the command line and tests.
-pub(crate) fn sidebar_project_root(
-    root: &PathBuf,
-    _open_roots: &[PathBuf],
-) -> PathBuf {
+pub(crate) fn sidebar_project_root(root: &PathBuf, _open_roots: &[PathBuf]) -> PathBuf {
     if let Some(found) = lock(known()).get(root.as_path()) {
         return found.clone();
     }
@@ -207,8 +215,15 @@ pub(crate) fn resolve_sidebar_project_root(root: &Path) -> PathBuf {
     if canonical.starts_with(&sessions) && canonical != sessions {
         return sessions;
     }
-    let main = worktree_main_checkout(&canonical).unwrap_or(canonical);
-    main.canonicalize().unwrap_or(main)
+    if let Some(main) = worktree_main_checkout(&canonical) {
+        return main.canonicalize().unwrap_or(main);
+    }
+    // A plain multi-repo task folder is not a git checkout: its
+    // project heading is the anchor it was materialized from.
+    if let Some(anchor) = super::task_folder::anchor_for_task_folder(&canonical) {
+        return anchor.canonicalize().unwrap_or(anchor);
+    }
+    canonical
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -292,6 +307,84 @@ pub(crate) fn remember_project_roots(found: Vec<(PathBuf, PathBuf)>) -> bool {
     moved
 }
 
+/// Last known (name, branch) per remote project root, kept on disk like the
+/// headings above: reopening a remote project seeds its card from the
+/// previous session's answer instead of flashing the folder name while the
+/// background probes run.
+fn remote_identities() -> &'static Mutex<HashMap<PathBuf, (String, Option<String>)>> {
+    static IDENTITIES: OnceLock<Mutex<HashMap<PathBuf, (String, Option<String>)>>> =
+        OnceLock::new();
+    IDENTITIES.get_or_init(|| Mutex::new(load_remote_identities()))
+}
+
+fn remote_identities_file() -> PathBuf {
+    dragent_paths::organisation_dir().join("remote-project-identities.json")
+}
+
+fn load_remote_identities() -> HashMap<PathBuf, (String, Option<String>)> {
+    // Tests never read this computer's saved identities.
+    if cfg!(test) {
+        return HashMap::new();
+    }
+    std::fs::read_to_string(remote_identities_file())
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<(PathBuf, String, Option<String>)>>(&text).ok())
+        .map(|rows| {
+            rows.into_iter()
+                .map(|(root, name, branch)| (root, (name, branch)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_remote_identities(identities: &HashMap<PathBuf, (String, Option<String>)>) {
+    if cfg!(test) {
+        return;
+    }
+    let rows: Vec<(&PathBuf, &String, &Option<String>)> = identities
+        .iter()
+        .map(|(root, (name, branch))| (root, name, branch))
+        .collect();
+    let Ok(text) = serde_json::to_string(&rows) else {
+        return;
+    };
+    let path = remote_identities_file();
+    let temp = path.with_extension("json.tmp");
+    if std::fs::write(&temp, text).is_ok() {
+        let _ = std::fs::rename(&temp, &path);
+    }
+}
+
+/// Remember a remote project's worked-out name and branch for next time.
+pub(crate) fn remember_remote_identity(git_root: &Path, name: &str, branch: Option<&str>) {
+    if name.is_empty() {
+        return;
+    }
+    let mut identities = lock(remote_identities());
+    let value = (name.to_string(), branch.map(str::to_string));
+    if identities.get(git_root) == Some(&value) {
+        return;
+    }
+    identities.insert(git_root.to_path_buf(), value);
+    // Bound the file: drop arbitrary older entries past the cap.
+    if identities.len() > 512 {
+        let excess: Vec<PathBuf> = identities
+            .keys()
+            .take(identities.len() - 256)
+            .cloned()
+            .collect();
+        for key in excess {
+            identities.remove(&key);
+        }
+    }
+    save_remote_identities(&identities);
+}
+
+/// The last known (name, branch) for a remote project root, if any.
+pub(crate) fn remote_identity_seed(git_root: &Path) -> Option<(String, Option<String>)> {
+    lock(remote_identities()).get(git_root).cloned()
+}
+
 /// Where project-less automation sessions work (one folder per session).
 pub(crate) fn automation_sessions_root() -> PathBuf {
     dragent_paths::organisation_dir().join("automation-sessions")
@@ -302,8 +395,19 @@ pub(crate) fn automation_sessions_root() -> PathBuf {
 /// sidebar names every project on every refresh.
 pub(crate) fn sidebar_project_label(root: &Path) -> String {
     let sessions = automation_sessions_root();
-    if root == sessions || canonical_sessions_root(&sessions).is_some_and(|canonical| root == canonical) {
+    if root == sessions
+        || canonical_sessions_root(&sessions).is_some_and(|canonical| root == canonical)
+    {
         return "Sessions".to_string();
+    }
+    // A name set for this project (Edit project, or Project settings) wins;
+    // an empty one falls back to the folder name.
+    if let Some(name) = crate::settings::RepoSettingsStore::get(root)
+        .and_then(|settings| settings.display_name)
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+    {
+        return name;
     }
     worktree_project_name(root)
 }
@@ -339,8 +443,21 @@ pub(crate) fn same_folder(left: &Path, right: &Path) -> bool {
     plain(left) == plain(right)
 }
 
-fn linked_worktree_git_dir(root: &Path) -> Option<PathBuf> {
-    let pointer = crate::remote_fs::read_to_string_cached(&root.join(".git"))?;
+/// Remote `.git` pointers answer from the cached background probe unless
+/// `blocking` (background callers that may wait for the machine's answer).
+fn linked_worktree_git_dir_inner(root: &Path, blocking: bool) -> Option<PathBuf> {
+    let pointer = if crate::remote_fs::is_remote(root) {
+        if blocking {
+            crate::remote_fs::read_to_string(&root.join(".git"))?
+        } else {
+            match crate::remote_probe::text_peek(&root.join(".git")) {
+                Some(Some(text)) => text,
+                _ => return None,
+            }
+        }
+    } else {
+        crate::remote_fs::read_to_string_cached(&root.join(".git"))?
+    };
     let git_dir = Path::new(pointer.trim().strip_prefix("gitdir: ")?);
     Some(if git_dir.is_absolute() {
         // A remote worktree points at a machine path.
@@ -353,11 +470,40 @@ fn linked_worktree_git_dir(root: &Path) -> Option<PathBuf> {
     })
 }
 
-pub(crate) fn linked_worktree_branch(root: &Path) -> Option<String> {
-    let head = crate::remote_fs::read_to_string_cached(&linked_worktree_git_dir(root)?.join("HEAD"))?;
+fn linked_worktree_git_dir(root: &Path) -> Option<PathBuf> {
+    linked_worktree_git_dir_inner(root, false)
+}
+
+fn linked_worktree_branch_inner(root: &Path, blocking: bool) -> Option<String> {
+    let git_dir = linked_worktree_git_dir_inner(root, blocking)?;
+    let head_path = git_dir.join("HEAD");
+    let head = if crate::remote_fs::is_remote(root) {
+        if blocking {
+            crate::remote_fs::read_to_string(&head_path)?
+        } else {
+            match crate::remote_probe::text_peek(&head_path) {
+                Some(Some(text)) => text,
+                _ => return None,
+            }
+        }
+    } else {
+        crate::remote_fs::read_to_string_cached(&head_path)?
+    };
     head.trim()
         .strip_prefix("ref: refs/heads/")
         .map(str::to_string)
+}
+
+/// The branch a linked worktree is on. Remote folders answer from the
+/// cached background probes and never wait on SSH.
+pub(crate) fn linked_worktree_branch(root: &Path) -> Option<String> {
+    linked_worktree_branch_inner(root, false)
+}
+
+/// [`linked_worktree_branch`] that waits for remote answers. Background
+/// callers only.
+pub(crate) fn linked_worktree_branch_blocking(root: &Path) -> Option<String> {
+    linked_worktree_branch_inner(root, true)
 }
 
 pub(crate) fn workspace_title_from_prompt(prompt: &str) -> Option<String> {
@@ -387,7 +533,9 @@ pub(crate) fn workspace_branch_from_prompt(prompt: &str, suffix: &str) -> String
         }
     }
     // Stop between words: a name shouldn't end halfway through one.
-    if prompt.chars().filter(char::is_ascii_alphanumeric).count() > slug.chars().filter(char::is_ascii_alphanumeric).count() {
+    if prompt.chars().filter(char::is_ascii_alphanumeric).count()
+        > slug.chars().filter(char::is_ascii_alphanumeric).count()
+    {
         if let Some(end) = slug.rfind('-') {
             slug.truncate(end);
         }
@@ -467,11 +615,14 @@ pub(crate) fn local_branch_name(root: &Path) -> Option<String> {
     // among them), and git runs through the host service, which can be
     // slow to answer or still starting. HEAD's file answers without either.
     // Not for a remote machine's project: its folder here is only a stand-in,
-    // and its repository is elsewhere.
-    if crate::remote_fs::resolve(root).is_none() {
-        if let Some(known) = head_branch_from_files(root) {
-            return known;
-        }
+    // and its repository is elsewhere — there the answer is a git round
+    // trip over SSH, cached like `dir_context` so render paths never wait
+    // on it (cold asks start a background probe and answer `None`).
+    if crate::remote_fs::resolve(root).is_some() {
+        return remote_branch_name(root);
+    }
+    if let Some(known) = head_branch_from_files(root) {
+        return known;
     }
     let output = crate::git_cmd::GitCommand::new()
         .args(["symbolic-ref", "--short", "-q", "HEAD"])
@@ -485,6 +636,66 @@ pub(crate) fn local_branch_name(root: &Path) -> Option<String> {
     }
     let branch = String::from_utf8(output.stdout).ok()?.trim().to_string();
     (!branch.is_empty()).then_some(branch)
+}
+
+/// A remote project's branch, remembered for `REMOTE_BRANCH_TTL` so render
+/// paths asking every frame never wait on SSH. Cold asks probe in the
+/// background and answer `None`; stale asks return the remembered branch
+/// while a refresh runs.
+fn remote_branch_name(root: &Path) -> Option<String> {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    const REMOTE_BRANCH_TTL: Duration = Duration::from_secs(30);
+    // (answer, when it was read, a refresh is running)
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Option<String>, Instant, bool)>>> =
+        OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+
+    fn probe(root: &Path) -> Option<String> {
+        let output = crate::git_cmd::GitCommand::new()
+            .args(["symbolic-ref", "--short", "-q", "HEAD"])
+            .current_dir(root)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .no_window()
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let branch = String::from_utf8(output.stdout).ok()?.trim().to_string();
+        (!branch.is_empty()).then_some(branch)
+    }
+
+    let key = root.to_path_buf();
+    {
+        let mut entries = cache.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((answer, read_at, refreshing)) = entries.get_mut(&key) {
+            if read_at.elapsed() >= REMOTE_BRANCH_TTL && !*refreshing {
+                *refreshing = true;
+                let key = key.clone();
+                std::thread::spawn(move || {
+                    let answer = probe(&key);
+                    cache
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .insert(key, (answer, Instant::now(), false));
+                });
+            }
+            return answer.clone();
+        }
+        entries.insert(key.clone(), (None, Instant::now(), true));
+    }
+    std::thread::spawn(move || {
+        let answer = probe(&key);
+        cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key, (answer, Instant::now(), false));
+    });
+    None
 }
 
 /// The branch checked out at `root` read from the repository's own files, as
@@ -608,7 +819,17 @@ mod tests {
         assert!(!worktree_available(root));
         git(&["init", "-q"]);
         assert!(!worktree_available(root));
-        git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"]);
+        git(&[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ]);
         assert!(worktree_available(root));
         // Branches packed into one file still count.
         git(&["pack-refs", "--all"]);
@@ -659,7 +880,10 @@ mod tests {
             Some("feature/new-home")
         );
         let canonical_main = main.canonicalize().unwrap();
-        assert_eq!(sidebar_project_root(&linked, &[main.clone()]), canonical_main);
+        assert_eq!(
+            sidebar_project_root(&linked, &[main.clone()]),
+            canonical_main
+        );
         assert_eq!(
             sidebar_project_root(&linked, &[main, linked.clone()]),
             canonical_main
@@ -717,9 +941,32 @@ mod tests {
         assert!(take_pending_project_roots().contains(&folder));
         // The pass names it; a change asks for a re-sync, the same answer doesn't.
         let named = temp.path().join("main-checkout");
-        assert!(remember_project_roots(vec![(folder.clone(), named.clone())]));
+        assert!(remember_project_roots(vec![(
+            folder.clone(),
+            named.clone()
+        )]));
         assert_eq!(known_sidebar_project_root(&folder), named);
-        assert!(!remember_project_roots(vec![(folder.clone(), named.clone())]));
+        assert!(!remember_project_roots(vec![(
+            folder.clone(),
+            named.clone()
+        )]));
         assert!(!take_pending_project_roots().contains(&folder));
+    }
+
+    #[test]
+    fn remote_identity_seeds_round_trip() {
+        let root = Path::new("/remote-seed-test/repo");
+        assert_eq!(remote_identity_seed(root), None);
+        remember_remote_identity(root, "seeded-name", Some("main"));
+        assert_eq!(
+            remote_identity_seed(root),
+            Some(("seeded-name".into(), Some("main".into())))
+        );
+        // An empty name never overwrites a known answer.
+        remember_remote_identity(root, "", None);
+        assert_eq!(
+            remote_identity_seed(root),
+            Some(("seeded-name".into(), Some("main".into())))
+        );
     }
 }

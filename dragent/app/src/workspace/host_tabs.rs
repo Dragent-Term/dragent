@@ -28,6 +28,10 @@ use crate::terminal::manager::pty_writer::HostPtyBinding;
 use crate::terminal::view::terminal_view::HostRecoveryAction;
 use crate::terminal::TerminalView;
 use dragent_workspace_model::WorkItemId;
+mod host_attach;
+mod host_streams;
+use host_attach::*;
+use host_streams::*;
 
 /// One host-backed pane. The mirror retains its durable identity even while
 /// the transport is unavailable; `session_id` describes the bound transport.
@@ -42,6 +46,10 @@ pub(crate) struct HostOwnedTab {
     pub slot: Arc<HostPtyBinding>,
     pub root: PathBuf,
     pub cwd: PathBuf,
+    /// Extra variables for the shell's environment, passed when its PTY
+    /// session is created (project actions pass `DRAGENT_*` here instead
+    /// of typing `export` lines into the shell).
+    pub env: Option<std::collections::BTreeMap<String, String>>,
     /// Consecutive failed attempts to (re)bind this tab; drives the backoff.
     pub bind_attempts: u32,
     /// Command to submit once a restarted session binds (restart only).
@@ -58,6 +66,9 @@ pub(crate) struct HostOwnedTab {
     /// When a lost session was last replaced automatically. Another loss
     /// within [`AUTO_RESTART_GAP`] is shown to the user instead of looping.
     pub auto_restarted_at: Option<web_time::Instant>,
+    /// When this tab was created (the click that opened it). Only feeds
+    /// the click→first-output debug timing in the stream worker.
+    pub created_at: Instant,
 }
 
 /// Restore attempts that wait for an updated terminal service (about 7 s
@@ -175,6 +186,37 @@ impl WorkspaceView {
             true,
             None,
             None,
+            None,
+        )
+    }
+
+    /// Like [`Self::create_host_tab`], with extra variables in the new
+    /// shell's environment (passed to the daemon when the PTY session is
+    /// created; empty means none).
+    pub(crate) fn create_host_tab_with_env(
+        &mut self,
+        ctx: &mut ViewContext<Self>,
+        custom_label: Option<String>,
+        shell: Option<String>,
+        cwd: PathBuf,
+        project_root: Option<PathBuf>,
+        focus: bool,
+        env: std::collections::BTreeMap<String, String>,
+    ) -> PaneTab {
+        self.build_host_tab(
+            ctx,
+            custom_label,
+            shell,
+            cwd,
+            project_root,
+            focus,
+            DEFAULT_SESSION_TITLE.to_string(),
+            None,
+            TabSessionKind::Shell,
+            true,
+            None,
+            None,
+            (!env.is_empty()).then_some(env),
         )
     }
 
@@ -198,6 +240,7 @@ impl WorkspaceView {
             true,
             None,
             None,
+            None,
         )
     }
 
@@ -216,6 +259,7 @@ impl WorkspaceView {
         in_navigation: bool,
         client: Option<dragent_host::HostClient>,
         existing: Option<dragent_host::protocol::TerminalSession>,
+        env: Option<std::collections::BTreeMap<String, String>>,
     ) -> PaneTab {
         let tab_id = self.next_tab_id;
         self.next_tab_id += 1;
@@ -313,12 +357,14 @@ impl WorkspaceView {
                 slot: slot.clone(),
                 root: anchor.clone(),
                 cwd: cwd.clone(),
+                env,
                 bind_attempts: 0,
                 pending_launch_command: None,
                 stream: None,
                 started_over: false,
                 crash_restarts: Vec::new(),
                 auto_restarted_at: None,
+                created_at: Instant::now(),
             },
         );
 
@@ -368,6 +414,7 @@ impl WorkspaceView {
             false,
             None,
             None,
+            None,
         )
         .pane
     }
@@ -401,6 +448,7 @@ impl WorkspaceView {
             agent: owned.pane.read(app, |view, _| {
                 view.tab_session_kind == TabSessionKind::Agent
             }),
+            env: owned.env.clone(),
         })
     }
 
@@ -427,7 +475,14 @@ impl WorkspaceView {
             .host_owned_tabs
             .get(&tab_id)
             .and_then(|tab| tab.pane.read(ctx, |view, _| view.launch_shell.clone()));
+        let env = self
+            .host_owned_tabs
+            .get(&tab_id)
+            .and_then(|tab| tab.env.clone());
         let stand_in = crate::remote_fs::resolve(&anchor);
+        // The click that opened this tab; the create-return and
+        // first-output timings are measured from here.
+        let clicked_at = Instant::now();
         ctx.spawn(
             crate::bg::run_result(move || {
                 let mut anchor_str = anchor_str;
@@ -449,16 +504,16 @@ impl WorkspaceView {
                     (None, None, Some(host)) => dragent_host::HostClient::connect_remote(serde_json::from_str(&host).map_err(|e| e.to_string())?)?,
                     (None, None, None) => dragent_host::HostClient::ensure_host()?,
                 };
-                let workspace_id = if client.remote_connection().is_some() { client.create_workspace(&anchor_str)? } else { client.create_local_workspace(&anchor_str)? };
-                let home = client.ensure_terminal_home(&workspace_id, &anchor_str, &cwd_str)?;
-                let session = client.create_terminal_with_shell(
-                    &workspace_id,
-                    &home.id,
-                    None,
-                    Some(&cwd_str),
+                // One round trip when the host supports it ( older
+                // runtimes fall back inside the client to the classic
+                // workspace → home → terminal sequence).
+                let (workspace_id, home, session) = client.create_tab_terminal(
+                    &anchor_str,
+                    &cwd_str,
+                    shell.as_deref(),
+                    env,
                     80,
                     24,
-                    shell.as_deref(),
                 )?;
                 Ok::<_, String>((workspace_id, home.id, session.id, client))
             }),
@@ -474,10 +529,21 @@ impl WorkspaceView {
                             });
                             return;
                         }
-                        // No bind here: the stream binds once the checkpoint is
-                        // applied, so input typed or submitted meanwhile reaches
-                        // the shell after that checkpoint, never before it.
+                        // Bind now that the session id is known: buffered
+                        // input flushes immediately (the daemon holds it
+                        // until the first prompt, so ordering is safe)
+                        // while output streams in parallel. The stream
+                        // re-binds on its checkpoint frame, as before.
                         slot.set_client(client.clone());
+                        slot.bind(&workspace_id, &session_id);
+                        if let Some(owned) = view.host_owned_tabs.get(&tab_id) {
+                            let pane = owned.pane.read(ctx, |pane, _| pane.pane_uuid);
+                            crate::terminal::launch_timing::mark(pane, "terminal_created");
+                        }
+                        log::debug!(
+                            "[host-tab] timing tab={tab_id} click_to_create_ms={}",
+                            clicked_at.elapsed().as_millis()
+                        );
                         if let Some(owned) = view.host_owned_tabs.get_mut(&tab_id) {
                             owned.client = Some(client);
                             owned.workspace_id = workspace_id;
@@ -509,8 +575,10 @@ impl WorkspaceView {
                             if let Some(pane) =
                                 view.host_owned_tabs.get(&tab_id).map(|owned| owned.pane.clone())
                             {
+                                let machine_id = crate::remote_fs::resolve(&anchor)
+                                    .map(|remote| remote.machine_id);
                                 ctx.update_view(&pane, |tv, tctx| {
-                                    show_host_retry(tv, delay, &error, tctx)
+                                    show_host_retry(tv, delay, &error, machine_id.as_deref(), tctx)
                                 });
                             }
                             ctx.spawn(Timer::after(delay), move |view, _, ctx| {
@@ -540,9 +608,12 @@ impl WorkspaceView {
     /// Stop mirroring a host session without ending it (a remote project
     /// was removed from this device, or its machine disconnected).
     pub(crate) fn detach_host_tab(&mut self, tab_id: usize) {
+        // The tabs an agent in this terminal opened close with it.
+        self.agent_browsers.owner_gone(tab_id);
         let Some(owned) = self.host_owned_tabs.remove(&tab_id) else {
             return;
         };
+        crate::remote_agent_sync::unwatch_tab(tab_id);
         if let Some(cancel) = owned.stream.as_ref() {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -726,6 +797,7 @@ impl WorkspaceView {
         let Some(owned) = self.host_owned_tabs.remove(&tab_id) else {
             return;
         };
+        crate::remote_agent_sync::unwatch_tab(tab_id);
         if let Some(cancel) = owned.stream.as_ref() {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -772,11 +844,19 @@ impl WorkspaceView {
             {
                 continue;
             }
-            ctx.update_view(&reattach.pane, |view, ctx| {
+            let machine_id = crate::remote_fs::resolve(
+                reattach.project_root.as_deref().unwrap_or(&reattach.cwd),
+            )
+            .map(|remote| remote.machine_id.clone());
+            let pane = reattach.pane.clone();
+            ctx.update_view(&pane, |view, ctx| {
                 view.set_host_notice(
                     Some("Reconnecting to the original terminal session…".into()),
                     ctx,
-                )
+                );
+                if let Some(machine_id) = &machine_id {
+                    show_machine_wait(view, machine_id, ctx);
+                }
             });
             // Carry the failure count across retries of this same restore.
             let attempt = self
@@ -796,6 +876,13 @@ impl WorkspaceView {
                 .host_owned_tabs
                 .get(&tab_id)
                 .and_then(|tab| tab.auto_restarted_at);
+            // The tab's creation env survives a recreate: prefer the
+            // live tab's, else the persisted binding's (app restart).
+            let env = self
+                .host_owned_tabs
+                .get(&tab_id)
+                .and_then(|tab| tab.env.clone())
+                .or_else(|| reattach.binding.env.clone());
             self.host_owned_tabs.insert(
                 tab_id,
                 HostOwnedTab {
@@ -810,15 +897,19 @@ impl WorkspaceView {
                     root: reattach
                         .project_root
                         .clone()
-                        .filter(|root| root.is_dir())
+                        // A remote stand-in may have no local folder; its
+                        // machine decides, so remote roots stay.
+                        .filter(|root| crate::remote_fs::is_remote(root) || root.is_dir())
                         .unwrap_or_else(|| reattach.cwd.clone()),
                     cwd: reattach.cwd.clone(),
+                    env: env.clone(),
                     bind_attempts: attempt,
                     pending_launch_command: None,
                     stream: None,
                     started_over,
                     crash_restarts,
                     auto_restarted_at,
+                    created_at: Instant::now(),
                 },
             );
             let slot = reattach.slot.clone();
@@ -833,7 +924,7 @@ impl WorkspaceView {
             let root_str = reattach
                 .project_root
                 .clone()
-                .filter(|root| root.is_dir())
+                .filter(|root| crate::remote_fs::is_remote(root) || root.is_dir())
                 .unwrap_or_else(|| reattach.cwd.clone())
                 .to_string_lossy()
                 .into_owned();
@@ -908,6 +999,7 @@ impl WorkspaceView {
                             // Plain terminal panes always reopen a shell then.
                             allow_new_shell: builtin_agent || !expect_agent,
                             helper: dragent_host::agent_sessions::helper_executable().ok().as_deref(),
+                            env,
                         },
                     )? };
                     // Only once restored: a failed attempt keeps the entry, so
@@ -998,11 +1090,15 @@ impl WorkspaceView {
                                 "[host-tab] restore re-attach retry tab={tab_id} attempt={attempt} in {delay:?}: {error}"
                             );
                             if view.host_owned_tabs.contains_key(&tab_id) {
+                                let machine_id = crate::remote_fs::resolve(
+                                    reattach.project_root.as_deref().unwrap_or(&reattach.cwd),
+                                )
+                                .map(|remote| remote.machine_id);
                                 if let Some(owned) = view.host_owned_tabs.get_mut(&tab_id) {
                                     owned.bind_attempts = attempt.saturating_add(1);
                                     let pane = owned.pane.clone();
                                     ctx.update_view(&pane, |tv, tctx| {
-                                        show_host_retry(tv, delay, &error, tctx)
+                                        show_host_retry(tv, delay, &error, machine_id.as_deref(), tctx)
                                     });
                                 }
                                 ctx.spawn(
@@ -1034,6 +1130,20 @@ impl WorkspaceView {
             };
             let cancel = Arc::new(AtomicBool::new(false));
             owned.stream = Some(cancel.clone());
+            // A remote pane's agent hooks write on its machine; mirror that
+            // state here so status, prompts and notifications read locally.
+            if let Some(client) = &owned.client {
+                if client.remote_connection().is_some() {
+                    if let Some(remote) = crate::remote_fs::resolve(&owned.root) {
+                        crate::remote_agent_sync::watch(
+                            owned.pane.read(ctx, |view, _| view.pane_uuid),
+                            *tab_id,
+                            client.clone(),
+                            &remote.machine_id,
+                        );
+                    }
+                }
+            }
             // Whether a crash may be restarted is decided when it happens.
             let detect_crashes = owned.pane.read(ctx, |view, _| {
                 view.agent_id.is_some() || view.tab_session_kind == TabSessionKind::Agent
@@ -1045,6 +1155,7 @@ impl WorkspaceView {
                 owned.workspace_id.clone(),
                 session_id,
                 owned.mirror.next_offset,
+                owned.created_at,
                 owned.slot.clone(),
                 owned.client.clone(),
                 owned
@@ -1179,682 +1290,5 @@ impl WorkspaceView {
             resume,
             fresh,
         }
-    }
-
-    /// Replace an unavailable session in the same pane with a new one in the
-    /// same directory: resume the recorded conversation, or with `fresh`
-    /// start a new one.
-    pub(crate) fn restart_host_session(
-        &mut self,
-        pane_uuid: uuid::Uuid,
-        fresh: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let Some(tab_id) = self.host_owned_tabs.iter().find_map(|(id, owned)| {
-            (owned.pane.read(ctx, |view, _| view.pane_uuid) == pane_uuid
-                && owned.session_id.is_none()
-                && owned.mirror.ended)
-                .then_some(*id)
-        }) else {
-            return;
-        };
-        let Some(pane) = self
-            .host_owned_tabs
-            .get(&tab_id)
-            .map(|owned| owned.pane.clone())
-        else {
-            return;
-        };
-        let plan = self.host_recovery_plan(&pane, ctx);
-        let (notice, command) = match plan.resume {
-            Some(resume) if !fresh => (format!("Resuming {}…", plan.name), Some(resume)),
-            _ if plan.agent.is_some() => {
-                (format!("Starting a new {} session…", plan.name), plan.fresh)
-            }
-            _ => ("Starting a new session…".to_string(), plan.fresh),
-        };
-        if let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) {
-            owned.started_over = false;
-        }
-        self.relaunch_in_pane(tab_id, command, notice, ctx);
-    }
-
-    /// The pane's agent could not be resumed, but its conversation never got
-    /// a prompt: start the agent again rather than report a failure. Once per
-    /// pane per app run, so a new session that also fails is shown instead.
-    fn start_over_if_unused(&mut self, tab_id: usize, ctx: &mut ViewContext<Self>) -> bool {
-        let Some(pane) = self
-            .host_owned_tabs
-            .get(&tab_id)
-            .filter(|owned| !owned.started_over && owned.session_id.is_none())
-            .map(|owned| owned.pane.clone())
-        else {
-            return false;
-        };
-        #[cfg(not(target_family = "wasm"))]
-        let command = pane.read(ctx, |view, _| {
-            dragent_host::agent_sessions::load(view.pane_uuid)
-                .filter(|record| record.nothing_to_resume())
-                .and_then(|record| {
-                    dragent_host::agent_sessions::start_over_command(
-                        &record,
-                        view.launch_shell.as_deref().unwrap_or("sh"),
-                    )
-                })
-        });
-        #[cfg(target_family = "wasm")]
-        let command: Option<String> = None;
-        let Some(command) = command else {
-            return false;
-        };
-        let name = self.host_recovery_plan(&pane, ctx).name;
-        if let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) {
-            owned.started_over = true;
-        }
-        log::info!("[host-tab] previous conversation was never used; starting over tab={tab_id}");
-        self.relaunch_in_pane(
-            tab_id,
-            Some(command),
-            format!(
-                "Starting a new {name} session: the previous one had no conversation to resume."
-            ),
-            ctx,
-        );
-        true
-    }
-
-    /// A pane whose session is gone never waits for the user: resume its
-    /// recorded agent conversation, else start its agent again, else open a
-    /// shell in its folder. `shell_only` after a failed resume, which would
-    /// only fail again. A plain terminal's last command is never re-run. At
-    /// most once per [`AUTO_RESTART_GAP`]: a session that keeps ending keeps
-    /// its notice and recovery actions instead of looping.
-    fn auto_restart_lost_session(
-        &mut self,
-        tab_id: usize,
-        shell_only: bool,
-        ctx: &mut ViewContext<Self>,
-    ) -> bool {
-        let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
-            return false;
-        };
-        if owned.session_id.is_some()
-            || owned
-                .auto_restarted_at
-                .is_some_and(|at| at.elapsed() < AUTO_RESTART_GAP)
-        {
-            return false;
-        }
-        if stopped_on_purpose() {
-            log::info!("[host-tab] session ended after a Stop: not restarting it tab={tab_id}");
-            return false;
-        }
-        owned.auto_restarted_at = Some(web_time::Instant::now());
-        let pane = owned.pane.clone();
-        #[cfg(not(target_family = "wasm"))]
-        let resume_failed = pane.read(ctx, |view, _| {
-            dragent_host::agent_sessions::load(view.pane_uuid).is_some_and(|r| r.resume_failed())
-        });
-        #[cfg(target_family = "wasm")]
-        let resume_failed = false;
-        let shell_only = shell_only || resume_failed;
-        let plan = self.host_recovery_plan(&pane, ctx);
-        let (notice, command) = match (plan.resume, plan.fresh) {
-            (Some(resume), _) if !shell_only => (format!("Resuming {}…", plan.name), Some(resume)),
-            _ if shell_only => (
-                format!(
-                    "Couldn't resume {}: started a new shell in its folder.",
-                    plan.name
-                ),
-                None,
-            ),
-            (_, Some(fresh)) if plan.agent.is_some() => (
-                format!("Starting a new {} session…", plan.name),
-                Some(fresh),
-            ),
-            _ => (
-                "The previous terminal session ended: started a new shell.".to_string(),
-                None,
-            ),
-        };
-        log::info!(
-            "[host-tab] session lost; replacing it automatically tab={tab_id} command={}",
-            command.is_some()
-        );
-        self.relaunch_in_pane(tab_id, command, notice, ctx);
-        true
-    }
-
-    /// Bind a new session in the pane's directory and submit `command` there.
-    fn relaunch_in_pane(
-        &mut self,
-        tab_id: usize,
-        command: Option<String>,
-        notice: String,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let Some(pane) = self
-            .host_owned_tabs
-            .get(&tab_id)
-            .map(|owned| owned.pane.clone())
-        else {
-            return;
-        };
-        ctx.update_view(&pane, |tv, tctx| {
-            tv.set_host_unavailable(notice, Vec::new(), tctx)
-        });
-        self.replace_pane_session(tab_id, command, ctx);
-    }
-
-    pub(super) fn replace_pane_session(
-        &mut self,
-        tab_id: usize,
-        command: Option<String>,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
-            return;
-        };
-        owned.pending_launch_command = command;
-        // A pane that lost its session drops input (`unbind`). The command
-        // is submitted as soon as the new session exists, which is before it
-        // binds, so without this it was dropped too: the pane showed it
-        // running while the shell sat at an empty prompt.
-        owned.slot.await_bind();
-        owned.mirror = HostMirror::new(String::new());
-        owned.bind_attempts = 0;
-        let (slot, root, cwd) = (owned.slot.clone(), owned.root.clone(), owned.cwd.clone());
-        self.bind_new_host_tab(ctx, tab_id, slot, root, cwd, 0);
-        self.save_session(ctx);
-    }
-
-    /// Reuse startup recovery in-place for panes whose transport was lost.
-    /// Keep pane UUID, directory, saved conversation, layout, and focus.
-    fn recover_host_tab(
-        &mut self,
-        tab_id: usize,
-        restart_after_update: bool,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
-            return;
-        };
-        let pane = owned.pane.clone();
-        let Some(session_id) = owned.session_id.take() else {
-            return;
-        };
-        if let Some(cancel) = owned.stream.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
-        owned.slot.unbind();
-        let reattach = HostReattach {
-            pane: pane.clone(),
-            slot: owned.slot.clone(),
-            binding: dragent_persistence::SerializedHostTerminalBinding {
-                remote_host: owned.remote_host.clone(),
-                pane_uuid: pane.read(ctx, |view, _| view.pane_uuid),
-                workspace_id: owned.workspace_id.clone(),
-                home_id: owned.home_id.clone(),
-                session_id,
-                agent: pane.read(ctx, |view, _| {
-                    view.tab_session_kind == TabSessionKind::Agent
-                }),
-            },
-            cwd: owned.cwd.clone(),
-            project_root: Some(owned.root.clone()),
-            expect_agent: pane.read(ctx, |view, _| {
-                view.agent_id.is_some() || view.tab_session_kind == TabSessionKind::Agent
-            }),
-            restart_after_update,
-        };
-        log::info!(
-            "[host-tab] recovering terminal session tab={tab_id} update={restart_after_update}"
-        );
-        self.attach_restored_host_tabs(ctx, vec![(tab_id, reattach)]);
-    }
-
-    /// Missing sessions normally stay unavailable; update shutdowns use the
-    /// same exact-conversation recovery path as application startup.
-    fn handle_host_tab_msg(
-        &mut self,
-        tab_id: usize,
-        session_id: &str,
-        msg: HostStreamMsg,
-        ctx: &mut ViewContext<Self>,
-    ) {
-        let stale = self
-            .host_owned_tabs
-            .get(&tab_id)
-            .is_none_or(|owned| owned.session_id.as_deref() != Some(session_id));
-        if stale {
-            return;
-        }
-        match msg {
-            HostStreamMsg::Parsed {
-                next_offset,
-                exit_code,
-            } => {
-                let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
-                    return;
-                };
-                owned.mirror.next_offset = next_offset;
-                owned.mirror.failures = 0;
-                let pane = owned.pane.clone();
-                ctx.update_view(&pane, |tv, tctx| tv.set_host_notice(None, tctx));
-                if let Some(code) = exit_code {
-                    owned.mirror.exited = Some(code);
-                    owned.stream = None;
-                    let pane = owned.pane.clone();
-                    ctx.update_view(&pane, |tv, tctx| tv.mark_remote_exited(code, tctx));
-                }
-            }
-            HostStreamMsg::Rebound(client) => {
-                if let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) {
-                    owned.client = Some(client);
-                }
-            }
-            HostStreamMsg::RestartedForUpdate => self.recover_host_tab(tab_id, true, ctx),
-            // Confirmed by the host; the worker has stopped.
-            HostStreamMsg::Gone => self.recover_host_tab(tab_id, false, ctx),
-            HostStreamMsg::AgentResumeFailed => {
-                let plain_terminal = self.host_owned_tabs.get(&tab_id).is_some_and(|owned| {
-                    owned.pane.read(ctx, |view, _| view.agent_id.is_none()
-                        && view.tab_session_kind != TabSessionKind::Agent)
-                });
-                if plain_terminal {
-                    // A rejected command must not leave an ordinary terminal
-                    // unusable. Recovery opens a shell for its inactive record.
-                    self.recover_host_tab(tab_id, false, ctx);
-                    ctx.notify();
-                    return;
-                }
-                self.mark_host_unavailable(
-                    tab_id,
-                    "Unable to resume previous session. Check the error above, then retry or start a new session.",
-                    ctx,
-                );
-                if !self.start_over_if_unused(tab_id, ctx) {
-                    // Resuming again would fail the same way: a usable shell
-                    // in the pane's folder instead.
-                    self.auto_restart_lost_session(tab_id, true, ctx);
-                }
-            }
-            HostStreamMsg::AgentCrashed => {
-                let Some(owned) = self.host_owned_tabs.get_mut(&tab_id) else {
-                    return;
-                };
-                if owned.may_restart_crashed_agent() {
-                    owned.crash_restarts.push(Instant::now());
-                    log::info!("[host-tab] agent crashed; resuming its conversation tab={tab_id}");
-                    self.recover_host_tab(tab_id, false, ctx);
-                } else {
-                    let pane = owned.pane.clone();
-                    let name = self.host_recovery_plan(&pane, ctx).name;
-                    log::warn!("[host-tab] agent keeps crashing; left stopped tab={tab_id}");
-                    self.mark_host_unavailable(
-                        tab_id,
-                        &format!("{name} crashed again, so it wasn't restarted automatically."),
-                        ctx,
-                    );
-                }
-            }
-            HostStreamMsg::RestoreFailed => self.mark_host_unavailable(
-                tab_id,
-                "Session could not be reattached safely because its terminal state is unavailable. No replacement was started.",
-                ctx,
-            ),
-            // The worker keeps retrying on its own.
-            HostStreamMsg::Unavailable => {
-                if let Some(owned) = self.host_owned_tabs.get(&tab_id) {
-                    let pane = owned.pane.clone();
-                    ctx.update_view(&pane, |tv, tctx| tv.set_host_notice(Some("Reconnecting to the original terminal session…".into()), tctx));
-                }
-            }
-        }
-        ctx.notify();
-    }
-}
-
-/// One tab's output stream: apply decoded operations off the UI thread, and
-/// reconnect from the last offset (with backoff) when the stream drops.
-/// Stops after the exit message, when the host confirms the session is gone,
-/// when cancelled, or when the view is gone. With `detect_crashes`, it
-/// also stops when the pane's agent crashed, closing its terminal for the
-/// pane to resume the conversation.
-fn spawn_host_tab_stream(
-    tab_id: usize,
-    pane_uuid: uuid::Uuid,
-    detect_crashes: bool,
-    workspace_id: String,
-    session_id: String,
-    mut offset: u64,
-    slot: Arc<HostPtyBinding>,
-    authority: Option<dragent_host::HostClient>,
-    feed: impl Fn(&dragent_host::TerminalChunk) -> bool + Send + 'static,
-    cancel: Arc<AtomicBool>,
-    tx: HostStreamSender,
-) {
-    crate::bg::detach(move || {
-        let mut mirror = HostMirror::new(session_id.clone());
-        mirror.next_offset = offset;
-        let mut attempt = 0u32;
-        // Set once the stream dropped: a local host may have restarted under
-        // a new endpoint, which the client the tab was bound with doesn't know.
-        let mut dropped = false;
-        let mut authority = authority;
-        let send = |msg: HostStreamMsg| tx.send_blocking((tab_id, session_id.clone(), msg)).is_ok();
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                return;
-            }
-            let found = match authority.as_ref() {
-                Some(bound) if !dropped => Ok(bound.clone()),
-                Some(bound) => bound.reconnected().inspect(|fresh| {
-                    if fresh.endpoint().token != bound.endpoint().token {
-                        // Input and the tab's other requests follow it too.
-                        slot.set_client(fresh.clone());
-                        let _ = send(HostStreamMsg::Rebound(fresh.clone()));
-                    }
-                }),
-                None => dragent_host::HostClient::ensure_host(),
-            };
-            if let (Ok(fresh), Some(_)) = (&found, authority.as_ref()) {
-                authority = Some(fresh.clone());
-            }
-            let client = match found {
-                Ok(client) => client,
-                Err(error) => {
-                    log::info!(
-                        "[host-tab] host unreachable tab={tab_id} attempt={attempt}: {error}"
-                    );
-                    if !send(HostStreamMsg::Unavailable) {
-                        return;
-                    }
-                    std::thread::sleep(stream_retry_delay(attempt));
-                    attempt = attempt.saturating_add(1);
-                    continue;
-                }
-            };
-            let mut exited = false;
-            let mut view_gone = false;
-            let mut restore_failed = false;
-            let mut resume_failed = false;
-            let mut crashed = false;
-            let result =
-                client.stream_terminal_operations(&workspace_id, &session_id, offset, |chunk| {
-                    if cancel.load(Ordering::Relaxed) {
-                        return false;
-                    }
-                    attempt = 0;
-                    if chunk.resume.is_some() {
-                        if !feed(&chunk) { restore_failed = true; return false; }
-                        mirror.next_offset = chunk.base;
-                        slot.bind(&workspace_id, &session_id);
-                    }
-                    let unseen = mirror.apply_chunk(chunk.base, chunk.total, &chunk.data);
-                    if unseen.gap {
-                        log::error!("[host-tab] gap without checkpoint tab={tab_id} session={session_id}");
-                        return false;
-                    }
-                    if !unseen.bytes.is_empty() {
-                        // Operation frames are atomic. Never apply a whole decoded
-                        // batch to only the unseen suffix of its source bytes.
-                        let Some(_operations) = chunk.operations.as_deref() else {
-                            return false;
-                        };
-                        if unseen.bytes.len() != chunk.data.len() {
-                            log::error!("[host-tab] unaligned operation replay tab={tab_id}");
-                            return false;
-                        }
-                        if !feed(&chunk) {
-                            return false;
-                        }
-                    }
-                    // Read the durable exit result only at attach or a shell
-                    // completion boundary, never on every output/scroll frame.
-                    let completed = chunk.operations.as_ref().is_some_and(|checkpoint| {
-                        checkpoint.iter().any(|op| {
-                            matches!(op, dragent_terminal::operations::Operation::Osc(bytes)
-                                if bytes.starts_with(b"7979;precmd;") || bytes.starts_with(b"133;D"))
-                        })
-                    });
-                    let boundary = chunk.resume.is_some() || completed;
-                    let record = (boundary || (detect_crashes && chunk.exit_code.is_some()))
-                        .then(|| dragent_host::agent_sessions::load(pane_uuid))
-                        .flatten()
-                        .filter(|r| r.terminal_id == session_id && r.workspace_id == workspace_id);
-                    if boundary && record.as_ref().is_some_and(|r| r.resume_failed()) {
-                        resume_failed = true;
-                        let _ = client.close_terminal(&workspace_id, &session_id);
-                        let _ = send(HostStreamMsg::AgentResumeFailed);
-                        return false;
-                    }
-                    // An agent put to sleep was stopped on purpose.
-                    // A terminal that won't close would be adopted again by the
-                    // recovery, crashed agent and all: leave the pane as it is.
-                    if detect_crashes
-                        && record.as_ref().is_some_and(|r| r.crashed())
-                        && !dragent_host::agent_sessions::is_asleep(pane_uuid)
-                    {
-                        match client.close_terminal(&workspace_id, &session_id) {
-                            Ok(_) => {
-                                crashed = true;
-                                let _ = send(HostStreamMsg::AgentCrashed);
-                                return false;
-                            }
-                            Err(error) => log::warn!(
-                                "[host-tab] crashed agent's terminal didn't close tab={tab_id}: {error}"
-                            ),
-                        }
-                    }
-                    offset = mirror.next_offset;
-                    exited = chunk.exit_code.is_some();
-                    if exited && dragent_host::pty_supervisor::session_interrupted_by_update(&session_id) {
-                        let _ = send(HostStreamMsg::RestartedForUpdate);
-                        return false;
-                    }
-                    if !send(HostStreamMsg::Parsed {
-                        next_offset: offset,
-                        exit_code: chunk.exit_code,
-                    }) {
-                        view_gone = true;
-                        return false;
-                    }
-                    true
-                });
-            if restore_failed
-                || result
-                    .as_ref()
-                    .err()
-                    .is_some_and(|error| error.contains("terminal state unavailable"))
-            {
-                let _ = send(HostStreamMsg::RestoreFailed);
-                return;
-            }
-            if resume_failed || crashed || exited || view_gone || cancel.load(Ordering::Relaxed) {
-                return;
-            }
-            if !dropped {
-                log::info!(
-                    "[host-tab] stream ended tab={tab_id} session={session_id}: {}",
-                    result.as_ref().err().map_or("closed", String::as_str)
-                );
-            }
-            // The stream ended without an exit: is the session gone for good,
-            // or was the host just unreachable?
-            let gone = result.is_err()
-                && client.list_terminals(&workspace_id).is_ok_and(|sessions| {
-                    !sessions.iter().any(|s| {
-                        s.id == session_id
-                            && matches!(s.state, dragent_host::TerminalState::Running)
-                    })
-                });
-            if gone {
-                log::info!("[host-tab] session gone tab={tab_id} session={session_id}");
-                let message =
-                    if dragent_host::pty_supervisor::session_interrupted_by_update(&session_id) {
-                        HostStreamMsg::RestartedForUpdate
-                    } else {
-                        HostStreamMsg::Gone
-                    };
-                let _ = send(message);
-                return;
-            }
-            if !send(HostStreamMsg::Unavailable) {
-                return;
-            }
-            dropped = true;
-            std::thread::sleep(stream_retry_delay(attempt));
-            attempt = attempt.saturating_add(1);
-        }
-    });
-}
-
-/// Reconnect backoff for a dropped stream: 250 ms doubling to 5 s.
-fn stream_retry_delay(attempt: u32) -> Duration {
-    Duration::from_millis((250u64 << attempt.min(5)).min(5_000))
-}
-
-/// Backoff between attempts to bind a tab to the host: 1 s, 2 s, 4 s, 8 s,
-/// then every 15 s. The tab stays host-backed the whole time.
-fn host_retry_delay(attempt: u32) -> Duration {
-    Duration::from_secs((1u64 << attempt.min(4)).min(15))
-}
-
-/// While a remote tab's machine isn't connected, look again every two
-/// seconds: it's a local lookup, so the tab attaches as soon as the machine
-/// connects (it never connects the machine itself).
-fn host_retry_delay_for(attempt: u32, error: &str) -> Duration {
-    if error == crate::remote_fs::NOT_CONNECTED {
-        Duration::from_secs(2)
-    } else {
-        host_retry_delay(attempt)
-    }
-}
-
-/// Retrying can't bring a deleted folder back, and a tab that keeps retrying
-/// never takes input. It stops and offers its recovery actions instead.
-fn is_missing_folder(error: &str) -> bool {
-    error.starts_with("project root unavailable")
-}
-
-fn missing_folder_notice(folder: &std::path::Path) -> String {
-    format!(
-        "This terminal's folder can't be found: {}. Restore it and start a new session, or close this tab.",
-        folder.display()
-    )
-}
-
-/// The tab's notice while it retries: waiting for its machine is not a
-/// failure, so it isn't shown as one.
-fn show_host_retry(
-    tv: &mut crate::terminal::TerminalView,
-    delay: Duration,
-    error: &str,
-    ctx: &mut warpui::ViewContext<crate::terminal::TerminalView>,
-) {
-    if error == crate::remote_fs::NOT_CONNECTED {
-        tv.set_host_notice(
-            Some(
-                "Waiting for this machine to connect… If it doesn't, check it in Settings → Machines."
-                    .into(),
-            ),
-            ctx,
-        );
-    } else {
-        tv.set_host_error_notice(host_retry_notice(delay, error), ctx);
-    }
-}
-
-fn host_retry_notice(delay: Duration, error: &str) -> String {
-    format!(
-        "Terminal connection failed: {}. Retrying in {}s…",
-        error.trim_end_matches('.'),
-        delay.as_secs().max(1)
-    )
-}
-
-#[cfg(test)]
-mod retry_tests {
-    use super::*;
-
-    #[test]
-    fn stream_retry_backs_off_and_caps() {
-        let ms: Vec<u128> = (0..8).map(|n| stream_retry_delay(n).as_millis()).collect();
-        assert_eq!(ms, vec![250, 500, 1000, 2000, 4000, 5000, 5000, 5000]);
-    }
-
-    #[test]
-    fn host_retry_backs_off_and_caps() {
-        let secs: Vec<u64> = (0..7).map(|n| host_retry_delay(n).as_secs()).collect();
-        assert_eq!(secs, vec![1, 2, 4, 8, 15, 15, 15]);
-        // Waiting for a remote tab's machine polls a local lookup, briefly.
-        let waiting: Vec<u64> = (0..7)
-            .map(|n| host_retry_delay_for(n, crate::remote_fs::NOT_CONNECTED).as_secs())
-            .collect();
-        assert_eq!(waiting, vec![2; 7]);
-        assert_eq!(host_retry_delay_for(3, "refused").as_secs(), 8);
-        assert_eq!(
-            host_retry_notice(Duration::from_secs(4), "It went away."),
-            "Terminal connection failed: It went away. Retrying in 4s…"
-        );
-    }
-
-    #[test]
-    fn only_a_missing_folder_stops_retrying() {
-        assert!(is_missing_folder(
-            "project root unavailable: The system cannot find the path specified. (os error 3)"
-        ));
-        assert!(!is_missing_folder("refused"));
-        assert!(!is_missing_folder(crate::remote_fs::NOT_CONNECTED));
-    }
-}
-
-/// Whether the pane's agent can resume its conversation exactly.
-/// How often agents waiting to restart for a new theme are checked.
-const AGENT_THEME_RESTART_POLL: Duration = Duration::from_secs(1);
-/// Nothing sent to the terminal for this long: the user isn't typing in it.
-const AGENT_THEME_RESTART_QUIET: Duration = Duration::from_secs(5);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AgentResume {
-    Supported,
-    Unsupported,
-}
-
-/// Replacement options for a pane whose host session is unavailable.
-pub(super) struct HostRecoveryPlan {
-    /// Agent (or command) name for labels.
-    pub(super) name: String,
-    /// `None` for plain terminals and the built-in Dragent agent.
-    pub(super) agent: Option<AgentResume>,
-    /// Command resuming the recorded conversation.
-    pub(super) resume: Option<String>,
-    /// Command starting a new session in the pane.
-    pub(super) fresh: Option<String>,
-}
-
-impl HostRecoveryPlan {
-    fn actions(&self) -> Vec<HostRecoveryAction> {
-        let mut actions = Vec::new();
-        if self.resume.is_some() {
-            actions.push(HostRecoveryAction {
-                label: "Retry Resume".into(),
-                fresh: false,
-            });
-        }
-        let label = match (&self.agent, &self.fresh) {
-            (Some(_), _) => "Start New Session".to_string(),
-            (None, Some(command)) => format!(
-                "Restart {}",
-                command
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or(command.as_str())
-            ),
-            (None, None) => "Start a new session".to_string(),
-        };
-        actions.push(HostRecoveryAction { label, fresh: true });
-        actions
     }
 }

@@ -84,6 +84,7 @@ pub(crate) fn build_task_request(
     query: &str,
     prior_messages: &[crate::agent::controller::SessionMessage],
     agent_mode: &str,
+    mcp_loaded_tools: &[String],
     allowed_tools: Option<&[String]>,
 ) -> Result<(serde_json::Value, Vec<(String, String)>), StreamError> {
     // Build the messages array: prior history + current user query.
@@ -113,8 +114,34 @@ pub(crate) fn build_task_request(
         serde_json::json!({ "name": name, "description": desc, "parameters": params })
     };
     let tool_defs = crate::agent::mcp::all_tool_defs();
-    let prompt_defs = crate::agent::mcp::all_prompt_defs();
-    let resource_defs = crate::agent::mcp::all_resource_defs();
+    // Above the threshold, MCP tools ride on demand: the model searches for
+    // what it needs instead of receiving every server's inventory. Dragent's
+    // own tools (the local filesystem suite, integrations, host tools) are
+    // always sent unchanged.
+    let on_demand = crate::agent::mcp::on_demand_active(tool_defs.len());
+    let prompt_defs = if on_demand {
+        Vec::new()
+    } else {
+        crate::agent::mcp::all_prompt_defs()
+    };
+    let resource_defs = if on_demand {
+        Vec::new()
+    } else {
+        crate::agent::mcp::all_resource_defs()
+    };
+    // A scoped host may keep the search tool out of its allowlist; then the
+    // prompt must not tell the model to search.
+    let search_visible = allowed_tools
+        .map(|allowed| allowed.iter().any(|name| name == "mcp_tool_search"))
+        .unwrap_or(true);
+    let system = if on_demand && search_visible {
+        match crate::agent::mcp::on_demand_prompt_line(&tool_defs) {
+            Some(line) => format!("{system}\n\n{line}"),
+            None => system.to_string(),
+        }
+    } else {
+        system.to_string()
+    };
     // Local filesystem suite (Filesystem-MCP parity) is advertised through the
     // same channel so the model can call it — executed locally, no server process.
     #[allow(unused_mut)]
@@ -133,13 +160,17 @@ pub(crate) fn build_task_request(
         tool_defs.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>(),
         fs_defs.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>(),
     );
-    let mut extra_tools: Vec<serde_json::Value> = tool_defs
-        .into_iter()
-        .chain(prompt_defs)
-        .chain(resource_defs)
-        .chain(fs_defs)
-        .map(to_tool_json)
-        .collect();
+    let mut extra_tools: Vec<serde_json::Value> = compose_extra_defs(
+        on_demand,
+        tool_defs,
+        prompt_defs,
+        resource_defs,
+        fs_defs,
+        mcp_loaded_tools,
+    )
+    .into_iter()
+    .map(to_tool_json)
+    .collect();
     restrict_extra_tools(&mut extra_tools, allowed_tools);
 
     let mut body = serde_json::json!({
@@ -178,6 +209,38 @@ pub(crate) fn build_task_request(
         .collect();
 
     Ok((body, owned_headers))
+}
+
+/// Pick the tool definitions one request advertises. On demand, the MCP
+/// servers contribute only a search tool, a call proxy, and whatever the
+/// conversation already loaded; Dragent's own definitions pass through. Off,
+/// every definition is sent exactly as before.
+fn compose_extra_defs(
+    on_demand: bool,
+    tool_defs: Vec<(String, String, String)>,
+    prompt_defs: Vec<(String, String, String)>,
+    resource_defs: Vec<(String, String, String)>,
+    fs_defs: Vec<(String, String, String)>,
+    mcp_loaded_tools: &[String],
+) -> Vec<(String, String, String)> {
+    if on_demand {
+        let mut defs = fs_defs;
+        defs.push(crate::agent::mcp::mcp_tool_search_def());
+        defs.push(crate::agent::mcp::mcp_tool_call_def());
+        defs.extend(
+            tool_defs
+                .into_iter()
+                .filter(|(name, _, _)| mcp_loaded_tools.iter().any(|loaded| loaded == name)),
+        );
+        defs
+    } else {
+        tool_defs
+            .into_iter()
+            .chain(prompt_defs)
+            .chain(resource_defs)
+            .chain(fs_defs)
+            .collect()
+    }
 }
 
 pub(crate) fn map_task_start_error(e: crate::api::ApiError) -> StreamError {
@@ -224,4 +287,62 @@ pub(crate) fn map_desktop_step_start_error(error: crate::api::ApiError) -> Strea
         );
     }
     map_task_start_error(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compose_extra_defs;
+
+    fn def(name: &str) -> (String, String, String) {
+        (
+            name.to_string(),
+            format!("{name} description"),
+            "{}".to_string(),
+        )
+    }
+
+    fn names(defs: Vec<(String, String, String)>) -> Vec<String> {
+        defs.into_iter().map(|(name, _, _)| name).collect()
+    }
+
+    #[test]
+    fn setting_off_sends_every_definition_like_before() {
+        let got = names(compose_extra_defs(
+            false,
+            vec![def("mcp__a__one"), def("mcp__b__two")],
+            vec![def("prompt__a__p")],
+            vec![def("resource__a__r")],
+            vec![def("read_file")],
+            &[],
+        ));
+        assert_eq!(
+            got,
+            vec![
+                "mcp__a__one",
+                "mcp__b__two",
+                "prompt__a__p",
+                "resource__a__r",
+                "read_file"
+            ]
+        );
+    }
+
+    #[test]
+    fn on_demand_sends_core_tools_search_proxy_and_loaded_tools_only() {
+        let got = names(compose_extra_defs(
+            true,
+            vec![def("mcp__a__one"), def("mcp__b__two")],
+            vec![def("prompt__a__p")],
+            vec![def("resource__a__r")],
+            vec![def("read_file")],
+            &["mcp__b__two".to_string()],
+        ));
+        assert!(got.contains(&"read_file".to_string()));
+        assert!(got.contains(&"mcp_tool_search".to_string()));
+        assert!(got.contains(&"mcp_tool_call".to_string()));
+        assert!(got.contains(&"mcp__b__two".to_string()));
+        assert!(!got.contains(&"mcp__a__one".to_string()));
+        assert!(!got.contains(&"prompt__a__p".to_string()));
+        assert!(!got.contains(&"resource__a__r".to_string()));
+    }
 }

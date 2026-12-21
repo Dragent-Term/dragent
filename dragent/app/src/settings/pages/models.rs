@@ -104,7 +104,9 @@ pub fn render_agent_models(
             .finish();
         let desc = view
             .keychain_errors
-            .get(&crate::settings::credentials::account_for_custom(&cm.model_id))
+            .get(&crate::settings::credentials::account_for_custom(
+                &cm.model_id,
+            ))
             .cloned()
             .unwrap_or_else(|| format!("Custom OpenAI-compatible model: {}", cm.model_id));
         card_elements.push(setting_row(theme, ui_font, &cm.name, Some(&desc), actions));
@@ -331,16 +333,24 @@ fn select_button(
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        label_owned.clone(),
+                        ui_font,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 )
                 .finish(),
             )
             .with_child(
-                Text::new(chevron_owned.clone(), ui_font, crate::theme::text_size(10.0))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    chevron_owned.clone(),
+                    ui_font,
+                    crate::theme::type_scale::caption(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .finish();
         ConstrainedBox::new(
@@ -518,9 +528,13 @@ fn picker_item(
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(label_owned.clone(), ui_font, crate::theme::text_size(13.0))
-                            .with_color(color)
-                            .finish(),
+                        Text::new(
+                            label_owned.clone(),
+                            ui_font,
+                            crate::theme::type_scale::body(),
+                        )
+                        .with_color(color)
+                        .finish(),
                     )
                     .finish(),
                 )

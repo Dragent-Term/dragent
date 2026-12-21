@@ -207,7 +207,7 @@ export default function WasmViewer() {
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a0b0e] text-sm text-gray-400 font-inter">
+      <div className="min-h-screen flex items-center justify-center bg-[#111111] text-sm text-gray-400 font-inter">
         {error}
       </div>
     );
@@ -276,7 +276,7 @@ export default function WasmViewer() {
           .dg-breathe, .dg-sweep, .dg-drift, .dg-rise { animation: none !important; }
         }
       `}</style>
-      <div id="wasm-container" className="fixed inset-0 bg-[#0a0b0e]" />
+      <div id="wasm-container" className="fixed inset-0 bg-[#111111]" />
 
       {/* Branded loading state. Stays mounted (pointer-events off) through the
           fade so the canvas is never revealed mid-paint. */}
@@ -284,7 +284,7 @@ export default function WasmViewer() {
         aria-hidden={ready}
         role="status"
         className={`pointer-events-none fixed inset-0 z-40 flex items-center justify-center
-                    bg-[#0a0b0e] transition-opacity duration-700 ease-out
+                    bg-[#111111] transition-opacity duration-700 ease-out
                     ${ready ? "opacity-0" : "opacity-100"}`}
       >
         {/* Ambient wash — two very low-opacity blooms, slowly drifting. */}
@@ -292,7 +292,7 @@ export default function WasmViewer() {
           className="dg-drift absolute h-[46rem] w-[46rem] rounded-full blur-3xl"
           style={{
             background:
-              "radial-gradient(circle, rgba(25,170,216,.16) 0%, rgba(25,170,216,0) 65%)",
+              "radial-gradient(circle, rgba(242,97,45,.16) 0%, rgba(242,97,45,0) 65%)",
             animation: "dg-drift 14s ease-in-out infinite",
           }}
         />
@@ -311,7 +311,7 @@ export default function WasmViewer() {
             <span
               className="dg-breathe absolute inset-0 rounded-[26px] blur-xl"
               style={{
-                background: "rgba(25,170,216,.55)",
+                background: "rgba(242,97,45,.55)",
                 animation: "dg-breathe 2.6s ease-in-out infinite",
               }}
             />
@@ -339,7 +339,7 @@ export default function WasmViewer() {
               className="dg-sweep h-full w-1/3 rounded-full"
               style={{
                 background:
-                  "linear-gradient(90deg, transparent, #19aad8, transparent)",
+                  "linear-gradient(90deg, transparent, #f2612d, transparent)",
                 animation: "dg-sweep 1.5s ease-in-out infinite",
               }}
             />
@@ -351,8 +351,8 @@ export default function WasmViewer() {
         </div>
       </div>
       {needsLogin && (
-        <div className="fixed inset-0 z-50 flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#0a0b0e] p-3 sm:p-6">
-          <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/10 bg-[#0f1013] p-5 text-center sm:p-6">
+        <div className="fixed inset-0 z-50 flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#111111] p-3 sm:p-6">
+          <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-white/10 bg-[#1d1d1d] p-5 text-center sm:p-6">
             <h2 className="font-[family-name:var(--font-outfit)] text-lg font-semibold text-white">
               Sign in to join this session
             </h2>

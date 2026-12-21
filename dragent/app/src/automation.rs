@@ -31,6 +31,8 @@
 //!   {"cmd":"workspace_open_link","url":"..."} -> as if a link was clicked in the active pane
 //!   {"cmd":"workspace_browser_action","action":"back|forward|reload|devtools|split|close|menu"}
 //!   {"cmd":"workspace_new_tab_menu"}    -> toggle the header `+` menu
+//!   {"cmd":"workspace_action","action":"home|back|forward|search|close_search|settings"}
+//!                                      -> as if its shortcut was pressed (timed like a key)
 //!   {"cmd":"workspace_open_project","path":"..."} -> open a folder with a terminal
 //!   {"cmd":"workspace_open_agent","agent":"codex"} -> open an agent in a new tab
 //!   {"cmd":"workspace_select_theme","theme":"..."} -> as if picked in Settings
@@ -207,6 +209,7 @@ fn handle_without_terminal(line: &str) -> serde_json::Value {
     match req.get("cmd").and_then(|c| c.as_str()) {
         Some("ping") => json!({"ok": true}),
         Some("quit") => json!({"ok": true, "quit": true}),
+        Some("perf_stats") => performance::snapshot_without_terminal(),
         other => json!({"ok": false, "error": format!("{other:?} needs a terminal session")}),
     }
 }
@@ -251,10 +254,8 @@ fn handle(
                 .blocks()
                 .iter()
                 .map(|b| {
-                    let text: String = b
-                        .lines
-                        .iter()
-                        .map(|l| l.plain_text())
+                    let text: String = (0..b.finished.line_count())
+                        .map(|i| b.finished.line_text(i))
                         .collect::<Vec<_>>()
                         .join("\n");
                     json!({
@@ -303,7 +304,7 @@ fn handle(
                     json!({
                         "id": b.id,
                         "command": b.command,
-                        "lines": b.lines.len(),
+                        "lines": b.finished.line_count(),
                         "emulator": emu,
                     })
                 })
@@ -361,6 +362,9 @@ pub enum WorkspaceAutomationCommand {
     OpenLink(String),
     BrowserAction(String),
     ToggleNewTabMenu,
+    /// A named window action, as its shortcut or button would do it:
+    /// `home`, `back`, `forward`, `search`, `close_search`, `settings`.
+    Action(String),
     OpenProject(std::path::PathBuf),
     OpenAgent(String),
     StartPrompt {
@@ -437,6 +441,7 @@ fn handle_workspace_cmd(req: &serde_json::Value) -> Option<serde_json::Value> {
             | "workspace_open_link"
             | "workspace_browser_action"
             | "workspace_new_tab_menu"
+            | "workspace_action"
             | "workspace_browsers"
             | "workspace_diff_comment"
             | "workspace_browser_tool"
@@ -594,6 +599,12 @@ fn handle_workspace_cmd(req: &serde_json::Value) -> Option<serde_json::Value> {
         }
         "workspace_new_tab_menu" => {
             send_workspace(bridge, WorkspaceAutomationCommand::ToggleNewTabMenu)
+        }
+        "workspace_action" => {
+            let Some(action) = req.get("action").and_then(|value| value.as_str()) else {
+                return Some(json!({"ok": false, "error": "workspace_action requires action"}));
+            };
+            send_workspace(bridge, WorkspaceAutomationCommand::Action(action.into()))
         }
         "workspace_browsers" => {
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();

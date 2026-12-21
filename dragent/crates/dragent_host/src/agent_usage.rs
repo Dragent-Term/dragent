@@ -1,6 +1,6 @@
 //! How much of each agent account's plan limits is used, and when they reset.
 //!
-//! Nothing here signs in or calls a provider: each agent already reports its
+//! This file never signs in or calls a provider: each agent already reports its
 //! limits locally, and Dragent only reads what it reports.
 //!
 //! - Claude Code hands its status-line command a JSON document whose
@@ -14,6 +14,10 @@
 //!
 //! Readings are kept per account under Dragent's home and are never
 //! uploaded.
+//!
+//! On top of those, [`crate::agent_usage_live`] asks each provider for the
+//! account's limits directly, so they show before any reply; the newest
+//! reading wins.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -45,7 +49,7 @@ pub struct Window {
 /// One account's latest reading.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Usage {
-    /// "claude" or "codex".
+    /// The agent's CLI name: "claude", "codex", "opencode", "cursor-agent"…
     pub provider: String,
     /// "system", or the account profile's id.
     pub account: String,
@@ -55,6 +59,19 @@ pub struct Usage {
     pub plan: Option<String>,
     /// Unix seconds of the reading.
     pub updated_at: i64,
+    /// A short word on the reading: stale, needs sign-in, can't report.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Extra lines the provider reported ("Extra usage", "Credits").
+    #[serde(default)]
+    pub lines: Vec<UsageLine>,
+}
+
+/// One extra line under the windows, e.g. "Credits: 120 remaining".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UsageLine {
+    pub label: String,
+    pub value: String,
 }
 
 impl Usage {
@@ -80,7 +97,7 @@ fn store() -> PathBuf {
     dragent_paths::home().join("agent-usage")
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs() as i64)
@@ -89,14 +106,24 @@ fn now() -> i64 {
 
 fn safe_key(key: &str) -> String {
     key.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
 fn save(usage: &Usage) -> Result<(), String> {
     let folder = store();
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let path = folder.join(format!("{}-{}.json", usage.provider, safe_key(&usage.account)));
+    let path = folder.join(format!(
+        "{}-{}.json",
+        usage.provider,
+        safe_key(&usage.account)
+    ));
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     std::fs::write(&tmp, serde_json::to_vec(usage).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
@@ -115,9 +142,17 @@ fn saved(provider: &str, account: &str) -> Option<Usage> {
 pub fn claude_windows(input: &Value) -> Option<Vec<Window>> {
     let limits = input.get("rate_limits")?.as_object()?;
     let mut windows = Vec::new();
-    for (key, label) in [("five_hour", "5-hour"), ("seven_day", "Weekly"), ("spend_limit", "Spend")] {
-        let Some(window) = limits.get(key) else { continue };
-        let Some(used) = window.get("used_percentage").and_then(Value::as_f64) else { continue };
+    for (key, label) in [
+        ("five_hour", "5-hour"),
+        ("seven_day", "Weekly"),
+        ("spend_limit", "Spend"),
+    ] {
+        let Some(window) = limits.get(key) else {
+            continue;
+        };
+        let Some(used) = window.get("used_percentage").and_then(Value::as_f64) else {
+            continue;
+        };
         let label = match (key, window.get("period").and_then(Value::as_str)) {
             ("spend_limit", Some(period)) => format!("{} spend", capitalised(period)),
             _ => label.to_string(),
@@ -228,6 +263,8 @@ pub fn run_status_line(account: &str) -> i32 {
             windows,
             plan: None,
             updated_at: now(),
+            note: None,
+            lines: Vec::new(),
         });
     }
     if let Some(command) = own_status_line(&document) {
@@ -266,7 +303,7 @@ pub fn codex_windows(limits: &Value) -> Vec<Window> {
 }
 
 /// "5-hour", "Weekly", "Monthly", or "N-day"/"N-hour" for other lengths.
-fn window_label(minutes: i64) -> String {
+pub(crate) fn window_label(minutes: i64) -> String {
     match minutes {
         300 => "5-hour".into(),
         1440 => "Daily".into(),
@@ -332,13 +369,19 @@ fn codex_session_files(home: &Path, limit: usize) -> Vec<PathBuf> {
 /// The latest limits Codex recorded under `home`.
 pub fn codex_usage(home: &Path, account: &str) -> Option<Usage> {
     for file in codex_session_files(home, 5) {
-        let Ok(text) = std::fs::read_to_string(&file) else { continue };
-        let latest = text.lines().rev().filter(|line| line.contains("\"rate_limits\"")).find_map(|line| {
-            let value: Value = serde_json::from_str(line).ok()?;
-            let limits = find_limits(&value)?.clone();
-            let windows = codex_windows(&limits);
-            (!windows.is_empty()).then_some((limits, windows))
-        });
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let latest = text
+            .lines()
+            .rev()
+            .filter(|line| line.contains("\"rate_limits\""))
+            .find_map(|line| {
+                let value: Value = serde_json::from_str(line).ok()?;
+                let limits = find_limits(&value)?.clone();
+                let windows = codex_windows(&limits);
+                (!windows.is_empty()).then_some((limits, windows))
+            });
         if let Some((limits, windows)) = latest {
             let updated_at = file
                 .metadata()
@@ -350,8 +393,13 @@ pub fn codex_usage(home: &Path, account: &str) -> Option<Usage> {
                 provider: "codex".into(),
                 account: account.to_string(),
                 windows,
-                plan: limits.get("plan_type").and_then(Value::as_str).map(str::to_string),
+                plan: limits
+                    .get("plan_type")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
                 updated_at,
+                note: None,
+                lines: Vec::new(),
             });
         }
     }
@@ -366,7 +414,22 @@ pub(crate) fn codex_home(account: &str) -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| dirs::home_dir().map(|home| home.join(".codex")))
     } else {
-        Some(crate::agent_accounts::root().join(account))
+        Some(match account.parse() {
+            Ok(id) => crate::agent_accounts::account_dir_of(id),
+            Err(_) => crate::agent_accounts::root().join(account),
+        })
+    }
+}
+
+/// What to say for an account with no limits to show yet (and no note
+/// from the live check): when they will appear for this agent.
+pub fn pending_text(provider: &str) -> &'static str {
+    // Live limits are asked for directly (see agent_usage_live), so a
+    // signed-in account's limits show without waiting for a reply; this
+    // is only the brief state while that check is in flight.
+    match provider {
+        "cursor-agent" => "Limits appear after signing in to Cursor.",
+        _ => "Checking this agent's limits…",
     }
 }
 
@@ -383,41 +446,123 @@ pub struct AccountUsage {
     pub usage: Option<Usage>,
 }
 
-/// Every Claude Code and Codex account on this machine with its latest
-/// reading. Reads files only; call it off the UI thread.
-pub fn accounts() -> Vec<AccountUsage> {
-    use crate::agent_accounts::{Registry, Selection};
-    let registry = Registry::load().unwrap_or_default();
+/// Every agent account Dragent reads limits for: Claude Code and Codex
+/// accounts, plus the system login of each other agent this machine uses.
+/// Provider (the agent's CLI name), account ("system" or a profile id), label.
+pub(crate) fn account_list() -> Vec<(String, String, String)> {
+    let registry = crate::agent_accounts::Registry::load().unwrap_or_default();
+    account_list_in(&registry)
+}
+
+fn account_list_in(registry: &crate::agent_accounts::Registry) -> Vec<(String, String, String)> {
     let mut rows = Vec::new();
-    for provider in ["claude", "codex"] {
-        let default = registry.defaults.get(provider).cloned().unwrap_or_default();
-        let mut accounts = vec![("system".to_string(), "System login".to_string())];
-        accounts.extend(
+    for provider in ["claude", "codex", "cursor-agent"] {
+        rows.push((
+            provider.to_string(),
+            "system".to_string(),
+            "System login".to_string(),
+        ));
+        rows.extend(
             registry
                 .profiles
                 .iter()
                 .filter(|profile| profile.provider == provider)
-                .map(|profile| (profile.id.to_string(), profile.label.clone())),
+                .map(|profile| {
+                    (
+                        provider.to_string(),
+                        profile.id.to_string(),
+                        profile.label.clone(),
+                    )
+                }),
         );
-        for (account, label) in accounts {
+    }
+    // The other agents with a limit source, when this machine uses them:
+    // their own CLI's login only.
+    for provider in crate::agent_usage_providers::present() {
+        if !rows
+            .iter()
+            .any(|(known, account, _)| known == provider && account == "system")
+        {
+            rows.push((
+                provider.to_string(),
+                "system".to_string(),
+                "System login".to_string(),
+            ));
+        }
+    }
+    rows
+}
+
+/// The reading to show: the newest of the live one and the local one, with
+/// the live check's note when it is newer than the reading (or there is
+/// nothing else to show).
+fn merged(local: Option<Usage>, live: Option<crate::agent_usage_live::Live>) -> Option<Usage> {
+    let Some(live) = live else { return local };
+    let mut picked = match (local, live.last_good.clone()) {
+        (Some(local), Some(fetched)) => Some(if local.updated_at > fetched.updated_at {
+            local
+        } else {
+            fetched
+        }),
+        (one, other) => one.or(other),
+    };
+    if let Some(usage) = picked.as_mut() {
+        if usage.plan.is_none() {
+            usage.plan = live.plan.clone();
+        }
+        if live.note.is_some() && live.note_at >= usage.updated_at {
+            usage.note = live.note.clone();
+        }
+        return picked;
+    }
+    let note = live.note?;
+    Some(Usage {
+        provider: String::new(),
+        account: String::new(),
+        windows: Vec::new(),
+        plan: live.plan,
+        updated_at: live.note_at,
+        note: Some(note),
+        lines: Vec::new(),
+    })
+}
+
+/// Every agent account on this machine (see [`account_list`]) with its
+/// latest reading. Reads files and memory only; call it off the UI thread. The
+/// live readings come from [`crate::agent_usage_live::refresh_due`].
+pub fn accounts() -> Vec<AccountUsage> {
+    use crate::agent_accounts::{Registry, Selection};
+    let registry = Registry::load().unwrap_or_default();
+    account_list_in(&registry)
+        .into_iter()
+        .map(|(provider, account, label)| {
+            let default = registry
+                .defaults
+                .get(&provider)
+                .cloned()
+                .unwrap_or_default();
             let is_default = match &default {
                 Selection::Profile(id) => id.to_string() == account,
                 Selection::System | Selection::Inherit => account == "system",
             };
-            let usage = match provider {
+            let local = match provider.as_str() {
                 "codex" => codex_home(&account).and_then(|home| codex_usage(&home, &account)),
-                _ => saved(provider, &account),
+                _ => saved(&provider, &account),
             };
-            rows.push(AccountUsage {
-                provider: provider.into(),
+            let mut usage = merged(local, crate::agent_usage_live::live(&provider, &account));
+            if let Some(usage) = usage.as_mut() {
+                usage.provider = provider.clone();
+                usage.account = account.clone();
+            }
+            AccountUsage {
+                provider,
                 account,
                 label,
                 default: is_default,
                 usage,
-            });
-        }
-    }
-    rows
+            }
+        })
+        .collect()
 }
 
 /// Make `account` ("system" or a profile id) the one new `provider`
@@ -437,7 +582,8 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("dragent-usage-{name}-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("dragent-usage-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -458,7 +604,10 @@ mod tests {
         assert_eq!(windows[0].resets_at, Some(1738425600));
         // API-key sign-ins report no limits; nor does a session before its first reply.
         assert_eq!(claude_windows(&serde_json::json!({"model": {}})), None);
-        assert_eq!(claude_windows(&serde_json::json!({"rate_limits": {}})), None);
+        assert_eq!(
+            claude_windows(&serde_json::json!({"rate_limits": {}})),
+            None
+        );
     }
 
     #[test]
@@ -468,19 +617,102 @@ mod tests {
         std::fs::create_dir_all(&day).unwrap();
         let older = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":10.0,"window_minutes":300,"resets_at":100},"secondary":null,"plan_type":"plus"}}}"#;
         let newer = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":12.5,"window_minutes":300,"resets_at":200},"secondary":{"used_percent":40.0,"window_minutes":10080,"resets_at":900},"plan_type":"plus"}}}"#;
-        std::fs::write(day.join("rollout-a.jsonl"), format!("{{\"type\":\"session_meta\"}}\n{older}\n{newer}\n")).unwrap();
+        std::fs::write(
+            day.join("rollout-a.jsonl"),
+            format!("{{\"type\":\"session_meta\"}}\n{older}\n{newer}\n"),
+        )
+        .unwrap();
         let usage = codex_usage(&home, "system").unwrap();
         assert_eq!(usage.plan.as_deref(), Some("plus"));
         assert_eq!(
             usage.windows,
             [
-                Window { label: "5-hour".into(), used_percent: 12.5, resets_at: Some(200) },
-                Window { label: "Weekly".into(), used_percent: 40.0, resets_at: Some(900) },
+                Window {
+                    label: "5-hour".into(),
+                    used_percent: 12.5,
+                    resets_at: Some(200)
+                },
+                Window {
+                    label: "Weekly".into(),
+                    used_percent: 40.0,
+                    resets_at: Some(900)
+                },
             ]
         );
         assert_eq!(usage.highest(0).unwrap().label, "Weekly");
         // A window past its reset no longer counts.
         assert_eq!(usage.highest(1000), None);
+    }
+
+    #[test]
+    fn the_newest_reading_wins_and_live_notes_show() {
+        use crate::agent_usage_live::Live;
+        let reading = |at: i64, used: f64| Usage {
+            provider: "claude".into(),
+            account: "system".into(),
+            windows: vec![Window {
+                label: "5-hour".into(),
+                used_percent: used,
+                resets_at: None,
+            }],
+            plan: None,
+            updated_at: at,
+            note: None,
+            lines: Vec::new(),
+        };
+        let live = Live {
+            last_good: Some(reading(100, 10.0)),
+            plan: Some("Pro".into()),
+            ..Default::default()
+        };
+        // A newer status-line reading beats an older live one, keeping the plan.
+        let shown = merged(Some(reading(200, 30.0)), Some(live.clone())).unwrap();
+        assert_eq!(
+            (shown.windows[0].used_percent, shown.plan.as_deref()),
+            (30.0, Some("Pro"))
+        );
+        assert_eq!(
+            merged(Some(reading(50, 30.0)), Some(live.clone()))
+                .unwrap()
+                .windows[0]
+                .used_percent,
+            10.0
+        );
+        // A later failed check marks the reading stale.
+        let stale = Live {
+            note: Some("stale".into()),
+            note_at: 300,
+            ..live.clone()
+        };
+        assert_eq!(
+            merged(None, Some(stale)).unwrap().note.as_deref(),
+            Some("stale")
+        );
+        // Nothing but a note: shown on its own.
+        let only_note = Live {
+            note: Some("Sign in".into()),
+            note_at: 5,
+            ..Default::default()
+        };
+        let shown = merged(None, Some(only_note)).unwrap();
+        assert!(shown.windows.is_empty() && shown.note.as_deref() == Some("Sign in"));
+        assert_eq!(merged(None, Some(Live::default())), None);
+    }
+
+    #[test]
+    fn no_provider_waits_for_a_reply() {
+        // Limits are checked live for every signed-in account; no
+        // provider's pending text may promise a reply will help.
+        for provider in ["claude", "codex", "cursor-agent"] {
+            assert!(
+                !pending_text(provider).contains("reply"),
+                "{provider}: {}",
+                pending_text(provider)
+            );
+        }
+        for provider in crate::agent_usage_providers::PROVIDERS {
+            assert!(!pending_text(provider).contains("reply"));
+        }
     }
 
     #[test]
@@ -515,7 +747,9 @@ mod tests {
         std::fs::create_dir_all(project.join(".claude")).unwrap();
         std::fs::write(
             project.join(".claude/settings.json"),
-            format!(r#"{{"statusLine":{{"type":"command","command":"x {STATUS_LINE_ARG} system"}}}}"#),
+            format!(
+                r#"{{"statusLine":{{"type":"command","command":"x {STATUS_LINE_ARG} system"}}}}"#
+            ),
         )
         .unwrap();
         std::fs::write(
@@ -527,6 +761,11 @@ mod tests {
         assert_eq!(own_status_line(&input).as_deref(), Some("my-line"));
         std::fs::remove_file(project.join(".claude/settings.local.json")).unwrap();
         // Only Dragent's own entry in the project: fall through, never loop.
-        assert_ne!(own_status_line(&input).as_deref().map(|c| c.contains(STATUS_LINE_ARG)), Some(true));
+        assert_ne!(
+            own_status_line(&input)
+                .as_deref()
+                .map(|c| c.contains(STATUS_LINE_ARG)),
+            Some(true)
+        );
     }
 }

@@ -15,6 +15,27 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "Dragent Portal",
   description: "Authentication and Session Handoff Console",
+  icons: {
+    // Light/dark favicon pair following the browser's colour scheme;
+    // the .ico file convention (`src/app/favicon.ico`, dark) remains as
+    // the unmediated fallback. The portal itself is dark-themed, so its
+    // in-page logo keeps the dark icon.
+    icon: [
+      {
+        url: "/dragent-icon-light.png",
+        media: "(prefers-color-scheme: light)",
+        type: "image/png",
+        sizes: "1024x1024",
+      },
+      {
+        url: "/dragent-icon.png",
+        media: "(prefers-color-scheme: dark)",
+        type: "image/png",
+        sizes: "1024x1024",
+      },
+      { url: "/favicon.ico", type: "image/x-icon" },
+    ],
+  },
 };
 
 export default function RootLayout({
@@ -27,7 +48,7 @@ export default function RootLayout({
       lang="en"
       className={`${outfit.variable} ${inter.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#030303] text-[#f5f5f7] selection:bg-[#19aad8]/30">
+      <body className="min-h-full flex flex-col bg-[#111111] text-[#fcfcfc] selection:bg-[#f2612d]/30">
         {children}
       </body>
     </html>

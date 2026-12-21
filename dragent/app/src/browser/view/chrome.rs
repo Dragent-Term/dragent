@@ -10,13 +10,27 @@ use warpui::elements::{
     MainAxisSize, OffsetPositioning, ParentElement, PositionedElementAnchor,
     PositionedElementOffsetBounds, SavePosition, Shrinkable, Text,
 };
+use warpui::elements::{ClippedScrollable, ScrollbarWidth};
 use warpui::geometry::vector::vec2f;
 use warpui_core::elements::{Clipped, Hoverable};
 use warpui_core::platform::Cursor;
 use warpui_core::scene::{Border, CornerRadius, Radius};
 use warpui_core::text_layout::ClipConfig;
 
-use super::{BrowserAction, BrowserView, MenuPage, Phase};
+use super::{BrowserAction, BrowserView, DockTab, MenuPage, Phase};
+use warpui::elements::{AcceptedByDropTarget, DragAxis, Draggable, DropTarget, DropTargetData};
+
+/// Where a dragged sidebar browser tab is dropped: onto another tab.
+#[derive(Clone, Debug)]
+struct DockTabDrop {
+    id: usize,
+}
+
+impl DropTargetData for DockTabDrop {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
 use crate::icons::{render_icon, AppIcon};
 use crate::theme::{text_size, PANEL_HEADER_HEIGHT};
 
@@ -53,7 +67,9 @@ impl BrowserView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min);
         for (index, visit) in self.address_matches.iter().enumerate() {
-            let Ok(url) = BrowserUrl::parse(&visit.url) else { continue };
+            let Ok(url) = BrowserUrl::parse(&visit.url) else {
+                continue;
+            };
             list = list.with_child(self.suggestion_row(index, &visit.title, url));
         }
         let list = ConstrainedBox::new(
@@ -96,11 +112,15 @@ impl BrowserView {
             let mut row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
-                .with_child(render_icon(AppIcon::Asset("icons/history.svg"), theme.sub_text(), 12.0))
+                .with_child(render_icon(
+                    AppIcon::Asset("icons/history.svg"),
+                    theme.sub_text(),
+                    12.0,
+                ))
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(address.clone(), font, text_size(12.5))
+                        Text::new(address.clone(), font, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .soft_wrap(false)
                             .with_clip(ClipConfig::ellipsis())
@@ -112,7 +132,7 @@ impl BrowserView {
                 row = row.with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(format!("— {title}"), font, text_size(12.0))
+                        Text::new(format!("— {title}"), font, crate::theme::type_scale::body())
                             .with_color(theme.sub_text())
                             .soft_wrap(false)
                             .with_clip(ClipConfig::ellipsis())
@@ -196,9 +216,9 @@ impl BrowserView {
                     Container::new(
                         SavePosition::new(self.render_address(), &self.address_anchor()).finish(),
                     )
-                        .with_margin_left(6.0)
-                        .with_margin_right(6.0)
-                        .finish(),
+                    .with_margin_left(6.0)
+                    .with_margin_right(6.0)
+                    .finish(),
                 )
                 .finish(),
             )
@@ -214,20 +234,31 @@ impl BrowserView {
             ))
             .with_child(self.render_design_controls())
             .with_child(menu_button);
-        let controls = controls
-            .with_child(divider)
-            .with_child(self.icon_button(
-                "split",
-                if self.split_vertical {
-                    AppIcon::SplitVertical
-                } else {
-                    AppIcon::SplitHorizontal
-                },
-                true,
-                BrowserAction::SplitPane,
-            ))
-            .with_child(self.icon_button("close", AppIcon::XClose, true, BrowserAction::ClosePane))
-            .finish();
+        // In the right sidebar each page closes from its own tab, and the
+        // sidebar is never split.
+        let controls = if self.docked() {
+            controls.finish()
+        } else {
+            controls
+                .with_child(divider)
+                .with_child(self.icon_button(
+                    "split",
+                    if self.split_vertical {
+                        AppIcon::SplitVertical
+                    } else {
+                        AppIcon::SplitHorizontal
+                    },
+                    true,
+                    BrowserAction::SplitPane,
+                ))
+                .with_child(self.icon_button(
+                    "close",
+                    AppIcon::XClose,
+                    true,
+                    BrowserAction::ClosePane,
+                ))
+                .finish()
+        };
         let controls = SavePosition::new(
             controls,
             &format!("browser-controls-{}", self.session.pane_id),
@@ -245,9 +276,9 @@ impl BrowserView {
                 .with_background_color(theme.accent)
                 .finish()
         } else {
-            Container::new(Empty::new().finish())
-                .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
-                .finish()
+            // No bottom line under the address bar while idle, like the
+            // terminal panes' bars.
+            Empty::new().finish()
         };
         let bar = ConstrainedBox::new(
             Flex::column()
@@ -327,7 +358,7 @@ impl BrowserView {
         let label = label.to_string();
         let button = Hoverable::new(self.mouse(key), move |state| {
             Container::new(
-                Text::new(label.clone(), font, text_size(11.5))
+                Text::new(label.clone(), font, crate::theme::type_scale::small())
                     .with_color(if !enabled {
                         theme.disabled_text()
                     } else if active {
@@ -379,7 +410,11 @@ impl BrowserView {
         } else {
             format!("Send {count}")
         };
-        let shortcut = if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl↵" };
+        let shortcut = if cfg!(target_os = "macos") {
+            "⌘↵"
+        } else {
+            "Ctrl↵"
+        };
         let send = Hoverable::new(self.mouse("design-send"), move |state| {
             let foreground = theme.accent_text();
             Container::new(
@@ -387,14 +422,18 @@ impl BrowserView {
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(6.0)
                     .with_child(
-                        Text::new(label.clone(), font, text_size(11.5))
+                        Text::new(label.clone(), font, crate::theme::type_scale::small())
                             .with_color(foreground)
                             .finish(),
                     )
                     .with_child(
-                        Text::new(shortcut.to_string(), font, text_size(10.0))
-                            .with_color(ColorU::new(foreground.r, foreground.g, foreground.b, 180))
-                            .finish(),
+                        Text::new(
+                            shortcut.to_string(),
+                            font,
+                            crate::theme::type_scale::caption(),
+                        )
+                        .with_color(ColorU::new(foreground.r, foreground.g, foreground.b, 180))
+                        .finish(),
                     )
                     .finish(),
             )
@@ -409,7 +448,9 @@ impl BrowserView {
             .finish()
         })
         .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, BrowserAction::SendDesign))
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(view_id, BrowserAction::SendDesign)
+        })
         .finish();
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
@@ -428,23 +469,24 @@ impl BrowserView {
             return None;
         }
         let view_id = self.view_id;
-        let menu = crate::workspace::render_agent_target_menu(crate::workspace::AgentTargetMenuProps {
-            theme: &self.theme,
-            ui: self.font,
-            states: &self.mouse,
-            scroll: &self.design_scroll,
-            search_editor: &self.design_search,
-            search: &self.design_search_text,
-            targets: &self.design.targets,
-            selected: self.design.target.as_deref(),
-            active: None,
-            pick: std::rc::Rc::new(move |ctx, key| {
-                ctx.dispatch_typed_action_for(view_id, BrowserAction::SelectDesignTarget(key))
-            }),
-            clear_search: std::rc::Rc::new(move |ctx| {
-                ctx.dispatch_typed_action_for(view_id, BrowserAction::ClearDesignSearch)
-            }),
-        });
+        let menu =
+            crate::workspace::render_agent_target_menu(crate::workspace::AgentTargetMenuProps {
+                theme: &self.theme,
+                ui: self.font,
+                states: &self.mouse,
+                scroll: &self.design_scroll,
+                search_editor: &self.design_search,
+                search: &self.design_search_text,
+                targets: &self.design.targets,
+                selected: self.design.target.as_deref(),
+                active: None,
+                pick: std::rc::Rc::new(move |ctx, key| {
+                    ctx.dispatch_typed_action_for(view_id, BrowserAction::SelectDesignTarget(key))
+                }),
+                clear_search: std::rc::Rc::new(move |ctx| {
+                    ctx.dispatch_typed_action_for(view_id, BrowserAction::ClearDesignSearch)
+                }),
+            });
         let catcher = EventHandler::new(Empty::new().finish())
             .on_left_mouse_down(move |ctx, _, _| {
                 ctx.dispatch_typed_action_for(view_id, BrowserAction::CloseDesignMenu);
@@ -480,7 +522,7 @@ impl BrowserView {
             let label = format!("{:.0}%", self.zoom * 100.0);
             Hoverable::new(self.mouse("zoom-badge"), move |state| {
                 Container::new(
-                    Text::new(label.clone(), font, text_size(11.0))
+                    Text::new(label.clone(), font, crate::theme::type_scale::small())
                         .with_color(if state.is_hovered() {
                             theme.main_text()
                         } else {
@@ -508,7 +550,7 @@ impl BrowserView {
             Text::new(
                 "Search or enter an address".to_string(),
                 font,
-                text_size(12.5),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.disabled_text())
             .soft_wrap(false)
@@ -518,7 +560,7 @@ impl BrowserView {
             Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_child(
-                    Text::new(site, font, text_size(12.5))
+                    Text::new(site, font, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .soft_wrap(false)
                         .with_clip(ClipConfig::ellipsis())
@@ -527,7 +569,7 @@ impl BrowserView {
                 .with_child(
                     Shrinkable::new(
                         1.0,
-                        Text::new(rest, font, text_size(12.5))
+                        Text::new(rest, font, crate::theme::type_scale::body())
                             .with_color(theme.sub_text())
                             .soft_wrap(false)
                             .with_clip(ClipConfig::ellipsis())
@@ -554,7 +596,7 @@ impl BrowserView {
                     .with_background_color(if hovered || editing {
                         theme.surface_2()
                     } else {
-                        theme.background
+                        theme.surface_1()
                     })
                     .with_border(Border::all(1.0).with_border_color(if editing {
                         theme.accent
@@ -664,7 +706,8 @@ impl BrowserView {
         separator: &dyn Fn() -> Box<dyn Element>,
     ) -> Box<dyn Element> {
         let mac = cfg!(target_os = "macos");
-        let keys = |mac_keys: &'static str, other: &'static str| Some(if mac { mac_keys } else { other });
+        let keys =
+            |mac_keys: &'static str, other: &'static str| Some(if mac { mac_keys } else { other });
         Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_main_axis_size(MainAxisSize::Min)
@@ -798,9 +841,13 @@ impl BrowserView {
         if visits.is_empty() {
             column = column.with_child(
                 Container::new(
-                    Text::new("Pages you visit show up here.".to_string(), self.font, text_size(12.0))
-                        .with_color(self.theme.disabled_text())
-                        .finish(),
+                    Text::new(
+                        "Pages you visit show up here.".to_string(),
+                        self.font,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(self.theme.disabled_text())
+                    .finish(),
                 )
                 .with_horizontal_padding(8.0)
                 .with_vertical_padding(6.0)
@@ -832,20 +879,24 @@ impl BrowserView {
         let font = self.font;
         let view_id = self.view_id;
         let site = url.host_label();
-        let title = if title.trim().is_empty() { site.clone() } else { title.trim().to_string() };
+        let title = if title.trim().is_empty() {
+            site.clone()
+        } else {
+            title.trim().to_string()
+        };
         Hoverable::new(self.mouse(&format!("history-{index}")), move |state| {
             Container::new(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
                     .with_child(
-                        Text::new(title.clone(), font, text_size(12.5))
+                        Text::new(title.clone(), font, crate::theme::type_scale::body())
                             .with_color(theme.main_text())
                             .soft_wrap(false)
                             .with_clip(ClipConfig::ellipsis())
                             .finish(),
                     )
                     .with_child(
-                        Text::new(site.clone(), font, text_size(11.0))
+                        Text::new(site.clone(), font, crate::theme::type_scale::small())
                             .with_color(theme.disabled_text())
                             .soft_wrap(false)
                             .with_clip(ClipConfig::ellipsis())
@@ -889,7 +940,8 @@ impl BrowserView {
         #[cfg(not(target_family = "wasm"))]
         {
             if self.import_sources.is_empty() {
-                column = column.with_child(self.menu_note("No other browsers with sign-ins were found."));
+                column = column
+                    .with_child(self.menu_note("No other browsers with sign-ins were found."));
             }
             for (index, source) in self.import_sources.iter().enumerate() {
                 column = column.with_child(self.menu_row(
@@ -911,9 +963,13 @@ impl BrowserView {
     /// A short line of explanation inside the menu.
     fn menu_note(&self, text: &str) -> Box<dyn Element> {
         Container::new(
-            Text::new(text.to_string(), self.font, text_size(11.0))
-                .with_color(self.theme.disabled_text())
-                .finish(),
+            Text::new(
+                text.to_string(),
+                self.font,
+                crate::theme::type_scale::small(),
+            )
+            .with_color(self.theme.disabled_text())
+            .finish(),
         )
         .with_horizontal_padding(8.0)
         .with_vertical_padding(4.0)
@@ -930,7 +986,7 @@ impl BrowserView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(6.0)
                 .with_child(
-                    Text::new("Clear browsing data?".to_string(), font, text_size(13.0))
+                    Text::new("Clear browsing data?".to_string(), font, crate::theme::type_scale::body())
                         .with_color(theme.main_text())
                         .finish(),
                 )
@@ -938,7 +994,7 @@ impl BrowserView {
                     Text::new(
                         "Removes cookies, cached files, site data and history from this organisation's browser. You'll be signed out of sites.".to_string(),
                         font,
-                        text_size(12.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -1004,10 +1060,16 @@ impl BrowserView {
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
                         .with_spacing(8.0)
                         .with_child(render_icon(AppIcon::Search, theme.sub_text(), 12.0))
-                        .with_child(Expanded::new(1.0, ChildView::new(&self.find).finish()).finish())
+                        .with_child(
+                            Expanded::new(1.0, ChildView::new(&self.find).finish()).finish(),
+                        )
                         .with_children(found.map(|found| {
-                            Text::new(found, font, text_size(11.5))
-                                .with_color(if none { theme.ansi_red() } else { theme.sub_text() })
+                            Text::new(found, font, crate::theme::type_scale::small())
+                                .with_color(if none {
+                                    theme.ansi_red()
+                                } else {
+                                    theme.sub_text()
+                                })
                                 .soft_wrap(false)
                                 .finish()
                         }))
@@ -1015,7 +1077,7 @@ impl BrowserView {
                 )
                 .with_padding_left(10.0)
                 .with_padding_right(8.0)
-                .with_background_color(theme.background)
+                .with_background_color(theme.content_background())
                 .with_border(Border::all(1.0).with_border_color(theme.accent))
                 .with_corner_radius(CornerRadius::with_all(Radius::Pixels(7.0)))
                 .finish(),
@@ -1055,7 +1117,12 @@ impl BrowserView {
                     has_matches,
                     BrowserAction::FindNext(1),
                 ))
-                .with_child(self.icon_button("find-close", AppIcon::XClose, true, BrowserAction::CloseFind))
+                .with_child(self.icon_button(
+                    "find-close",
+                    AppIcon::XClose,
+                    true,
+                    BrowserAction::CloseFind,
+                ))
                 .finish(),
         )
         .with_padding_left(8.0)
@@ -1100,7 +1167,7 @@ impl BrowserView {
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(label.clone(), font, text_size(12.5))
+                        Text::new(label.clone(), font, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -1108,9 +1175,13 @@ impl BrowserView {
                 );
             if let Some(shortcut) = shortcut {
                 row = row.with_child(
-                    Text::new(shortcut.to_string(), font, text_size(11.5))
-                        .with_color(theme.disabled_text())
-                        .finish(),
+                    Text::new(
+                        shortcut.to_string(),
+                        font,
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.disabled_text())
+                    .finish(),
                 );
             }
             Container::new(row.finish())
@@ -1171,7 +1242,7 @@ impl BrowserView {
                     Expanded::new(
                         1.0,
                         Container::new(
-                            Text::new("Zoom".to_string(), font, text_size(12.5))
+                            Text::new("Zoom".to_string(), font, crate::theme::type_scale::body())
                                 .with_color(color)
                                 .finish(),
                         )
@@ -1189,7 +1260,7 @@ impl BrowserView {
                 .with_child(
                     ConstrainedBox::new(
                         Align::new(
-                            Text::new(percent, font, text_size(12.0))
+                            Text::new(percent, font, crate::theme::type_scale::body())
                                 .with_color(color)
                                 .finish(),
                         )
@@ -1250,5 +1321,202 @@ mod tests {
             split("https://www.example.com/docs/a?x=1#top"),
             ("example.com".into(), "/docs/a?x=1#top".into())
         );
+    }
+}
+
+impl BrowserView {
+    /// The right sidebar's browser tabs, under the address bar: small
+    /// rounded tabs with the page's icon and title, a close button on each,
+    /// and a + that opens a new one. Scrolls sideways when they don't fit.
+    pub(super) fn render_dock_strip(&self, tabs: &[DockTab]) -> Box<dyn Element> {
+        let theme = self.theme;
+        let font = self.font;
+        let mut row = Flex::row()
+            .with_cross_axis_alignment(CrossAxisAlignment::Center)
+            .with_main_axis_size(MainAxisSize::Min)
+            .with_spacing(4.0);
+        for tab in tabs {
+            let id = tab.id;
+            let active = tab.active;
+            let title = if tab.title.trim().is_empty() {
+                "New tab".to_string()
+            } else {
+                tab.title.clone()
+            };
+            let favicon = tab.favicon.clone();
+            let close_mouse = self.mouse(&format!("dock-tab-close-{id}"));
+            let chip = Hoverable::new(self.mouse(&format!("dock-tab-{id}")), move |state| {
+                let hovered = state.is_hovered();
+                let text = if active || hovered {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                };
+                let icon: Box<dyn Element> = match &favicon {
+                    Some(path) => ConstrainedBox::new(
+                        warpui::elements::Image::new(
+                            warpui::assets::asset_cache::AssetSource::LocalFile {
+                                path: path.to_string_lossy().into_owned(),
+                            },
+                            warpui::image_cache::CacheOption::BySize,
+                        )
+                        .contain()
+                        .finish(),
+                    )
+                    .with_width(12.0)
+                    .with_height(12.0)
+                    .finish(),
+                    None => render_icon(AppIcon::Globe, theme.sub_text(), 12.0),
+                };
+                let close = Hoverable::new(close_mouse.clone(), move |close_state| {
+                    Container::new(
+                        ConstrainedBox::new(
+                            Align::new(render_icon(
+                                AppIcon::XClose,
+                                if close_state.is_hovered() {
+                                    theme.main_text()
+                                } else {
+                                    theme.sub_text()
+                                },
+                                11.0,
+                            ))
+                            .finish(),
+                        )
+                        .with_width(20.0)
+                        .with_height(20.0)
+                        .finish(),
+                    )
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
+                    .with_background_color(if close_state.is_hovered() {
+                        theme.surface_2()
+                    } else {
+                        ColorU::transparent_black()
+                    })
+                    .finish()
+                })
+                .with_cursor(Cursor::PointingHand)
+                .on_click(move |ctx, _, _| ctx.dispatch_typed_action(BrowserAction::DockClose(id)))
+                .finish();
+                let content = Flex::row()
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_spacing(6.0)
+                    .with_child(icon)
+                    .with_child(
+                        Expanded::new(
+                            1.0,
+                            Clipped::new(
+                                Text::new(title.clone(), font, crate::theme::type_scale::body())
+                                    .with_color(text)
+                                    .soft_wrap(false)
+                                    .with_clip(ClipConfig::ellipsis())
+                                    .finish(),
+                            )
+                            .finish(),
+                        )
+                        .finish(),
+                    )
+                    .with_child(close)
+                    .finish();
+                let chip = Container::new(
+                    ConstrainedBox::new(
+                        Container::new(content)
+                            .with_padding_left(8.0)
+                            .with_padding_right(2.0)
+                            .finish(),
+                    )
+                    .with_height(28.0)
+                    .finish(),
+                )
+                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)));
+                let chip = if active {
+                    chip.with_background_color(theme.surface_1())
+                        .with_border(Border::all(1.0).with_border_color(theme.border()))
+                } else if hovered {
+                    chip.with_background_color(theme.surface_1())
+                        .with_border(Border::all(1.0).with_border_color(theme.border()))
+                } else {
+                    chip.with_border(
+                        Border::all(1.0).with_border_color(ColorU::transparent_black()),
+                    )
+                };
+                // As wide as the title needs, up to a tab's width.
+                ConstrainedBox::new(chip.finish())
+                    .with_min_width(96.0)
+                    .with_max_width(192.0)
+                    .finish()
+            })
+            .with_cursor(Cursor::PointingHand)
+            .on_click(move |ctx, _, _| ctx.dispatch_typed_action(BrowserAction::DockSelect(id)))
+            .finish();
+            // Dragged along the strip and dropped on another tab, it moves
+            // there — the same drag the header's tabs use.
+            let drag_state = self
+                .dock_drag_states
+                .borrow_mut()
+                .entry(id)
+                .or_default()
+                .clone();
+            let draggable = Draggable::new(drag_state, chip)
+                .with_drag_axis(DragAxis::HorizontalOnly)
+                .with_keep_original_visible(true)
+                .with_drop_target_at_pointer()
+                .with_accepted_by_drop_target_fn(move |data, _| {
+                    match data.as_any().downcast_ref::<DockTabDrop>() {
+                        Some(target) if target.id != id => AcceptedByDropTarget::Yes,
+                        _ => AcceptedByDropTarget::No,
+                    }
+                })
+                .on_drop(move |ctx, _, _, data| {
+                    if let Some(target) =
+                        data.and_then(|data| data.as_any().downcast_ref::<DockTabDrop>())
+                    {
+                        if target.id != id {
+                            ctx.dispatch_typed_action(BrowserAction::DockMove {
+                                source: id,
+                                target: target.id,
+                            });
+                        }
+                    }
+                })
+                .finish();
+            row = row.with_child(DropTarget::new(draggable, DockTabDrop { id }).finish());
+        }
+        let strip = ClippedScrollable::horizontal(
+            self.dock_strip_scroll.clone(),
+            row.finish(),
+            ScrollbarWidth::None,
+            ColorU::transparent_black().into(),
+            ColorU::transparent_black().into(),
+            ColorU::transparent_black().into(),
+        )
+        .with_overlayed_scrollbar()
+        .finish();
+        let new_tab = self.icon_button("dock-new-tab", AppIcon::Plus, true, BrowserAction::DockNew);
+        Container::new(
+            Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                .with_main_axis_size(MainAxisSize::Max)
+                .with_spacing(6.0)
+                .with_child(
+                    Shrinkable::new(
+                        1.0,
+                        Flex::row()
+                            .with_main_axis_size(MainAxisSize::Max)
+                            .with_child(Shrinkable::new(1.0, strip).finish())
+                            .finish(),
+                    )
+                    .finish(),
+                )
+                .with_child(new_tab)
+                .finish(),
+        )
+        .with_padding_left(8.0)
+        .with_padding_right(8.0)
+        .with_padding_top(4.0)
+        .with_padding_bottom(4.0)
+        .with_background_color(theme.content_background())
+        .with_border(Border::bottom(1.0).with_border_color(theme.border()))
+        .finish()
     }
 }

@@ -5,6 +5,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::ModelHandle;
 
+/// A map keyed by [`EntityId`]. Entity ids are small process-local integers,
+/// never attacker-controlled, so the fast non-cryptographic hasher is safe
+/// and much cheaper than the default on these per-frame hot maps.
+/// Ported from upstream WarpUI (MIT, see crates/LICENSE-WARPUI).
+pub type EntityIdMap<V> = rustc_hash::FxHashMap<EntityId, V>;
+/// A set of [`EntityId`]s; see [`EntityIdMap`].
+pub type EntityIdSet = rustc_hash::FxHashSet<EntityId>;
+
 /// A unique identifier for a View or a Model.
 ///
 /// View and Model identifiers are not separately namespaced because we want to

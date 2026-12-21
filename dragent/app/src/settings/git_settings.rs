@@ -325,6 +325,37 @@ pub struct RepoSettings {
     pub host_setup_method: Option<String>,
     #[serde(default)]
     pub windows_runtime: Option<String>,
+    /// The name the sidebar shows for this project; empty (or absent) uses
+    /// the folder name. Per-project only — never inherited from the global
+    /// template beyond its own empty default.
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// The project's colour (`#rrggbb`), tinting its letter avatar in the
+    /// sidebar and settings when no repository icon is found.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// The agent new work in this project starts with (a prompt-agent
+    /// command key); empty uses the default agent from Settings → Agent.
+    #[serde(default)]
+    pub default_agent: Option<String>,
+    /// What Start dev runs when the repository has no dev launch profile.
+    #[serde(default)]
+    pub dev_command: Option<String>,
+    /// A user-chosen project icon: a path inside the repository (PNG,
+    /// JPG or SVG). Wins over the auto-detected icon and GitHub avatar;
+    /// empty/none means automatic.
+    #[serde(default)]
+    pub icon_path: Option<String>,
+    /// The folder this project was added from (its anchor). Set once a
+    /// member list has been saved for the project; absent means the
+    /// member list is implicit (the project root itself). Per-project
+    /// only — never taken from the global template.
+    #[serde(default)]
+    pub anchor_root: Option<String>,
+    /// Repositories and folders belonging to this project. Empty with
+    /// no `anchor_root` is the implicit single-member project.
+    #[serde(default)]
+    pub members: Vec<crate::settings::project_members::ProjectMember>,
 }
 
 fn default_issue_source() -> String {
@@ -347,6 +378,38 @@ impl RepoSettings {
             && self.order == 0
             && self.host_setup_method.is_none()
             && self.windows_runtime.is_none()
+            && self
+                .display_name
+                .as_deref()
+                .is_none_or(|name| name.trim().is_empty())
+            && self.color.is_none()
+            && self.default_agent.is_none()
+            && self
+                .dev_command
+                .as_deref()
+                .is_none_or(|command| command.trim().is_empty())
+            && self
+                .icon_path
+                .as_deref()
+                .is_none_or(|path| path.trim().is_empty())
+            && self
+                .anchor_root
+                .as_deref()
+                .is_none_or(|path| path.trim().is_empty())
+            && self.members.is_empty()
+    }
+
+    /// The project's members: the stored list when one was saved,
+    /// otherwise the implicit single member (`root` itself).
+    pub fn effective_members(
+        &self,
+        root: &Path,
+    ) -> Vec<crate::settings::project_members::ProjectMember> {
+        crate::settings::project_members::effective_members(
+            root,
+            self.anchor_root.as_deref(),
+            &self.members,
+        )
     }
 
     /// Merge global defaults with the per-project override for `root`.
@@ -390,6 +453,14 @@ impl RepoSettings {
             },
             host_setup_method: over.host_setup_method.or(defaults.host_setup_method),
             windows_runtime: over.windows_runtime.or(defaults.windows_runtime),
+            display_name: over.display_name.or(defaults.display_name),
+            color: over.color.or(defaults.color),
+            default_agent: over.default_agent.or(defaults.default_agent),
+            dev_command: over.dev_command.or(defaults.dev_command),
+            icon_path: over.icon_path.or(defaults.icon_path),
+            // Members belong to one project; never inherited.
+            anchor_root: over.anchor_root,
+            members: over.members,
         }
     }
 }
@@ -520,6 +591,17 @@ pub struct GeneralSettings {
     pub setup_guide_completed: bool,
     #[serde(default)]
     pub setup_guide_dismissed_items: Vec<String>,
+    /// Sidebar: split each project's workspaces into status lanes
+    /// (Needs you, Working, Done, Settled), worked out from agent and PR
+    /// state.
+    #[serde(default)]
+    pub sidebar_status_lanes: bool,
+    /// With status lanes: a Done lane for workspaces whose PR merged.
+    #[serde(default = "default_true")]
+    pub sidebar_done_lane: bool,
+    /// With status lanes: the Settled lane starts folded.
+    #[serde(default = "default_true")]
+    pub sidebar_fold_settled: bool,
 }
 
 impl Default for GeneralSettings {
@@ -534,6 +616,9 @@ impl Default for GeneralSettings {
             restore_sessions_on_startup: true,
             setup_guide_completed: false,
             setup_guide_dismissed_items: Vec::new(),
+            sidebar_status_lanes: false,
+            sidebar_done_lane: true,
+            sidebar_fold_settled: true,
         }
     }
 }
@@ -637,10 +722,12 @@ mod tests {
     #[test]
     fn links_open_in_dragent_until_the_user_turns_it_off() {
         // Saved while off was the default: the old key doesn't count.
-        let old: GeneralSettings =
-            serde_json::from_str(r#"{"open_links_in_app": false}"#).unwrap();
+        let old: GeneralSettings = serde_json::from_str(r#"{"open_links_in_app": false}"#).unwrap();
         assert!(old.open_links_in_app);
-        let off = GeneralSettings { open_links_in_app: false, ..Default::default() };
+        let off = GeneralSettings {
+            open_links_in_app: false,
+            ..Default::default()
+        };
         let saved: GeneralSettings =
             serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
         assert!(!saved.open_links_in_app);

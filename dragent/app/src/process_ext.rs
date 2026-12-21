@@ -34,7 +34,18 @@ impl NoWindow for std::process::Command {
 pub(crate) fn gh_command() -> std::process::Command {
     #[cfg(not(target_family = "wasm"))]
     {
-        dragent_host::host_tools::command("gh")
+        let mut command = dragent_host::host_tools::command("gh");
+        // A token saved in Settings stands in for the CLI's own sign-in.
+        if let Some((host, token)) = dragent_host::github::stored_token() {
+            if host.eq_ignore_ascii_case("github.com") {
+                command.env("GH_TOKEN", token);
+            } else {
+                command
+                    .env("GH_HOST", &host)
+                    .env("GH_ENTERPRISE_TOKEN", token);
+            }
+        }
+        command
     }
     #[cfg(target_family = "wasm")]
     {

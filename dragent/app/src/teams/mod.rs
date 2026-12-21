@@ -5,11 +5,12 @@
 //! person (`cli::team`).
 
 mod board;
-mod page;
-mod summary;
-pub(crate) mod sidebar;
 pub(crate) mod live_models;
 pub(crate) mod models;
+mod page;
+pub(crate) mod sidebar;
+mod summary;
+mod view;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -77,17 +78,26 @@ pub enum TeamsAction {
     Say(String),
     /// The person clicked one of the answers a question to them offers:
     /// it goes to the lead as their answer.
-    Choose { message: u64, choice: String },
+    Choose {
+        message: u64,
+        choice: String,
+    },
     /// Answer an agent's permission prompt from the page: allow (Enter)
     /// or deny (Esc). `task` is the worker's; none is the lead's.
-    Approve { task: Option<String>, allow: bool },
+    Approve {
+        task: Option<String>,
+        allow: bool,
+    },
     /// How many workers of one agent may run at once.
     SetParallel(u32),
     /// Whether tasks start on their own once what they wait for is done.
     SetAutoStart(bool),
     SetLeadAnswers(bool),
     ChooseTaskModel(String),
-    SetTaskModel { task: String, model: Option<String> },
+    SetTaskModel {
+        task: String,
+        model: Option<String>,
+    },
     CloseModelPicker,
     ClearModelSearch,
     BrowseModelTab(models::ModelTab),
@@ -291,543 +301,35 @@ impl Entity for TeamsView {
     type Event = TeamsEvent;
 }
 
-impl TeamsView {
-    pub fn new(
-        ctx: &mut ViewContext<Self>,
-        ui_font: FamilyId,
-        mono_font: FamilyId,
-        theme: Theme,
-    ) -> Self {
-        let message_editor = ctx.add_typed_action_view(move |inner| {
-            // As the new workspace's prompt: the same face, size and height.
-            InputEditor::new(
-                "Message the lead…",
-                mono_font,
-                crate::theme::text_size(crate::theme::INPUT_FONT_SIZE),
-                theme.main_text(),
-                theme.disabled_text(),
-                theme.accent,
-                theme,
-                // Grows with the text, up to three lines, then scrolls.
-                InputMode::MultiLine {
-                    key: "team_message".into(),
-                    max_height: (crate::console::input_layout::line_height_with_spacing(
-                        crate::theme::text_size(crate::theme::INPUT_FONT_SIZE),
-                    ) * 3.0)
-                        .ceil() as u32,
-                },
-                inner.focus_handle(),
-            )
-        });
-        ctx.subscribe_to_view(&message_editor, |view, editor, _event, ctx| {
-            let text = ctx.update_view(&editor, |editor, _| editor.get_text().to_string());
-            if text != view.message {
-                view.message = text;
-                ctx.notify();
-            }
-        });
-        let model_editor = ctx.add_typed_action_view(move |inner| InputEditor::new(
-            "Search models", ui_font, crate::theme::text_size(13.0),
-            theme.main_text(), theme.disabled_text(), theme.accent, theme,
-            InputMode::Plain { key: "team_model".into() }, inner.focus_handle()));
-        ctx.subscribe_to_view(&model_editor, |view, editor, _, ctx| {
-            view.model_query = ctx.update_view(&editor, |editor, _| editor.get_text().to_string());
-            ctx.notify();
-        });
-        let task_title_editor = ctx.add_typed_action_view(move |inner| InputEditor::new(
-            "Title, e.g. Add a dark mode toggle", ui_font, crate::theme::text_size(13.0),
-            theme.main_text(), theme.disabled_text(), theme.accent, theme,
-            InputMode::Plain { key: "team_task_title".into() }, inner.focus_handle()));
-        let task_prompt_editor = ctx.add_typed_action_view(move |inner| InputEditor::new(
-            "What should be done, and how you'll know it's done", ui_font, crate::theme::text_size(13.0),
-            theme.main_text(), theme.disabled_text(), theme.accent, theme,
-            InputMode::MultiLine { key: "team_task_prompt".into(), max_height: 160 }, inner.focus_handle()));
-        Self {
-            adding_task: false,
-            adding_busy: false,
-            task_title_editor,
-            task_prompt_editor,
-            new_task_agent: None,
-            new_task_after: Vec::new(),
-            board_scroll: ClippedScrollStateHandle::new(),
-            column_scrolls: std::array::from_fn(|_| ClippedScrollStateHandle::new()),
-            model_task: None,
-            model_tab: models::ModelTab::Agent(crate::workspace::PromptAgent::Dragent),
-            model_editor,
-            model_query: String::new(),
-            model_scroll: ClippedScrollStateHandle::new(),
-            view_id: ctx.view_id(),
-            ui_font,
-            mono_font,
-            theme,
-            visible: false,
-            teams: Vec::new(),
-            selected: None,
-            team: None,
-            workers: HashMap::new(),
-            asleep_workers: Default::default(),
-            lead: LeadState::default(),
-            replies: AgentReplies::default(),
-            expanded: Default::default(),
-            cleanup: None,
-            confirm_cleanup: false,
-            confirm_delete: None,
-            loading: true,
-            error: None,
-            confirm_stop: false,
-            message_editor,
-            message: String::new(),
-            sending: false,
-            voice_session: None,
-            voice_ui: crate::voice::VoiceUiState::Idle,
-            voice_gen: 0,
-            voice_spin: 0,
-            starting_lead: None,
-            dismissed_waiting: None,
-            lead_spin: 0,
-            voice_fold: Default::default(),
-            voice_pending: None,
-            voice_notice: None,
-            generation: 0,
-            refresh_scheduled: false,
-            filter: ListFilter::All,
-            list_collapsed: false,
-            tab: DetailTab::Overview,
-            width: std::cell::Cell::new(1100.0),
-            mouse: RefCell::new(HashMap::new()),
-            list_scroll: ClippedScrollStateHandle::new(),
-            detail_scroll: ClippedScrollStateHandle::new(),
-            card_scroll: ClippedScrollStateHandle::new(),
-            rail_scroll: ClippedScrollStateHandle::new(),
-        }
-    }
-
-    pub(crate) fn mouse(&self, key: &str) -> MouseStateHandle {
-        self.mouse
-            .borrow_mut()
-            .entry(key.to_string())
-            .or_default()
-            .clone()
-    }
-
-    /// The page came on screen (`team`: open on that one).
-    pub fn show(&mut self, theme: Theme, team: Option<String>, ctx: &mut ViewContext<Self>) {
-        self.set_theme(theme, ctx);
-        self.visible = true;
-        if team.is_some() {
-            if self.selected != team { self.sending = false; }
-            self.selected = team;
-            self.confirm_stop = false;
-        }
-        self.refresh(ctx);
-    }
-
-    /// The page and its message box follow the app's theme.
-    pub fn set_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
-        self.theme = theme;
-        ctx.update_view(&self.model_editor, |editor, ctx| editor.set_theme(theme, ctx));
-        let editor = self.message_editor.clone();
-        ctx.update_view(&editor, |editor, editor_ctx| {
-            editor.set_theme(theme, editor_ctx)
-        });
-    }
-
-    /// Open on this coordination's Board: a team just started there, and
-    /// its lead's planning shows first.
-    pub fn show_board(&mut self, theme: Theme, team: String, ctx: &mut ViewContext<Self>) {
-        self.tab = DetailTab::Board;
-        self.show(theme, Some(team), ctx);
-    }
-
-    pub fn hide(&mut self) {
-        if let Some(session) = self.voice_session.take() {
-            session.stop();
-        }
-        self.clear_voice();
-        self.visible = false;
-        self.confirm_stop = false;
-    }
-
-    /// Look at the store again, off the main thread.
-    fn refresh(&mut self, ctx: &mut ViewContext<Self>) {
-        self.generation = self.generation.wrapping_add(1);
-        let generation = self.generation;
-        let selected = self.selected.clone();
-        ctx.spawn(async move { tokio::task::spawn_blocking(move || load(selected)).await.map_err(|e| e.to_string())? }, move |view, loaded, ctx| {
-            if view.generation != generation {
-                return;
-            }
-            view.loading = false;
-            match loaded {
-                Ok(loaded) => {
-                    view.error = None;
-                    view.selected = loaded.team.as_ref().map(|team| team.id.clone());
-                    view.teams = loaded.teams;
-                    view.team = loaded.team;
-                    view.workers = loaded.workers;
-                    view.asleep_workers = loaded.asleep_workers;
-                    view.lead = loaded.lead;
-                    view.cleanup = loaded.cleanup;
-                    view.replies = loaded.replies;
-                }
-                Err(error) => view.error = Some(error),
-            }
-            ctx.notify();
-            view.schedule_refresh(ctx);
-        });
-    }
-
-    fn schedule_refresh(&mut self, ctx: &mut ViewContext<Self>) {
-        if !self.visible || self.refresh_scheduled {
-            return;
-        }
-        self.refresh_scheduled = true;
-        ctx.spawn(Timer::after(REFRESH), |view, _, ctx| {
-            view.refresh_scheduled = false;
-            if view.visible {
-                view.refresh(ctx);
-            }
-        });
-    }
-
-    /// Run team operation `tool` as the person, then look again.
-    fn act(&mut self, tool: &'static str, args: serde_json::Value, ctx: &mut ViewContext<Self>) {
-        let selected = self.selected.clone();
-        let sent_message = self.message.clone();
-        ctx.spawn(
-            async move { tokio::task::spawn_blocking(move || crate::team_source::call(tool, &args, &crate::cli::team::Caller::person())).await.map_err(|e|e.to_string())? },
-            move |view, result, ctx| {
-                if view.selected != selected { return; }
-                view.sending = false;
-                match result {
-                    Ok(_) if tool == "msg_send" && view.message == sent_message => {
-                        view.message.clear();
-                        let editor = view.message_editor.clone();
-                        ctx.update_view(&editor, |editor, ectx| editor.set_text("", ectx));
-                    }
-                    Ok(_) => {}
-                    Err(error) => view.error = Some(error),
-                }
-                view.refresh(ctx);
-            },
-        );
-    }
-
-    // ── Dictation, as the new workspace's prompt does it ──
-
-    fn clear_voice(&mut self) {
-        self.voice_ui = crate::voice::VoiceUiState::Idle;
-        self.voice_gen = self.voice_gen.wrapping_add(1);
-        self.voice_session = None;
-        self.voice_fold = Default::default();
-        self.voice_pending = None;
-    }
-
-    fn apply_voice(&mut self, text: &str, is_final: bool, ctx: &mut ViewContext<Self>) {
-        let current = self.message_editor.read(ctx, |editor, _| editor.get_text().to_string());
-        let updated = if is_final {
-            Some(self.voice_fold.apply(&current, text, false))
-        } else {
-            self.voice_fold.apply_partial(&current, text, false)
-        };
-        let Some(updated) = updated else {
-            self.voice_notice = Some(format!("Dictating: {text}"));
-            return;
-        };
-        self.message = updated.clone();
-        let editor = self.message_editor.clone();
-        ctx.update_view(&editor, |editor, editor_ctx| editor.set_text(&updated, editor_ctx));
-    }
-
-    fn on_voice(&mut self, event: crate::voice::VoiceEvent, generation: u64, ctx: &mut ViewContext<Self>) {
-        if generation != self.voice_gen {
-            return;
-        }
-        match event {
-            crate::voice::VoiceEvent::Live => self.voice_ui = crate::voice::VoiceUiState::Recording,
-            crate::voice::VoiceEvent::Partial(text) => self.apply_voice(&text, false, ctx),
-            crate::voice::VoiceEvent::Final(text) => match self.voice_fold.final_disposition(text) {
-                crate::voice::FinalDisposition::Insert(text) => {
-                    self.apply_voice(&text, true, ctx);
-                    self.clear_voice();
-                }
-                crate::voice::FinalDisposition::AwaitingConfirm(text) => {
-                    self.voice_session = None;
-                    self.voice_gen = self.voice_gen.wrapping_add(1);
-                    self.voice_ui = crate::voice::VoiceUiState::Idle;
-                    self.voice_notice = Some(crate::voice::review_notice(&text));
-                    self.voice_pending = Some(text);
-                }
-            },
-            crate::voice::VoiceEvent::Error(message) => {
-                self.voice_notice = Some(message);
-                self.clear_voice();
-            }
-        }
-        ctx.notify();
-    }
-
-    /// Turn the new lead's loader until the lead runs, or give the button
-    /// back after a while (a start that failed says so in its own notice).
-    fn tick_lead_spinner(&mut self, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(Timer::after(std::time::Duration::from_millis(80)), move |view, _, ctx| {
-            let Some(started) = view.starting_lead else { return };
-            let running = view.lead.state.is_some() || view.lead.asleep.is_some();
-            if running || started.elapsed() > std::time::Duration::from_secs(30) {
-                view.starting_lead = None;
-            } else {
-                view.lead_spin = (view.lead_spin + 1) % crate::icons::SPINNER_FRAMES;
-                view.tick_lead_spinner(ctx);
-            }
-            ctx.notify();
-        });
-    }
-
-    fn tick_voice_spinner(&mut self, generation: u64, ctx: &mut ViewContext<Self>) {
-        ctx.spawn(Timer::after(std::time::Duration::from_millis(80)), move |view, _, ctx| {
-            if view.voice_gen != generation || view.voice_ui != crate::voice::VoiceUiState::Connecting {
-                return;
-            }
-            view.voice_spin = (view.voice_spin + 1) % crate::icons::SPINNER_FRAMES;
-            view.tick_voice_spinner(generation, ctx);
-            ctx.notify();
-        });
-    }
-
-    fn toggle_voice(&mut self, ctx: &mut ViewContext<Self>) {
-        use crate::voice::VoiceUiState;
-        // A held dictation is confirmed by the next press: put it in now.
-        if self.voice_session.is_none() && self.voice_ui == VoiceUiState::Idle {
-            if let Some(pending) = self.voice_pending.take() {
-                self.apply_voice(&pending, true, ctx);
-                self.voice_fold = Default::default();
-                self.voice_notice = None;
-                ctx.notify();
-                return;
-            }
-        }
-        if let Some(session) = self.voice_session.take() {
-            session.stop();
-            if self.voice_ui == VoiceUiState::Connecting {
-                self.clear_voice();
-            } else {
-                let generation = self.voice_gen;
-                ctx.spawn(Timer::after(std::time::Duration::from_secs(6)), move |view, _, ctx| {
-                    if view.voice_gen == generation && view.voice_ui != VoiceUiState::Idle {
-                        view.clear_voice();
-                        ctx.notify();
-                    }
-                });
-            }
-            ctx.notify();
-            return;
-        }
-        if self.voice_ui != VoiceUiState::Idle {
-            return;
-        }
-        let (tx, rx) = async_channel::unbounded();
-        match crate::voice::start(tx) {
-            Ok(session) => {
-                self.voice_gen = self.voice_gen.wrapping_add(1);
-                let generation = self.voice_gen;
-                self.voice_session = Some(session);
-                self.voice_ui = VoiceUiState::Connecting;
-                self.voice_spin = 0;
-                self.voice_notice = None;
-                let existing = self.message_editor.read(ctx, |editor, _| editor.get_text().to_string());
-                self.voice_fold = crate::voice::fold::VoiceFold::start_with_confirmation(
-                    existing,
-                    crate::settings::AppSettings::global().voice.confirm_before_insert,
-                );
-                self.voice_pending = None;
-                self.tick_voice_spinner(generation, ctx);
-                ctx.spawn_stream_local(rx, move |view, event, ctx| view.on_voice(event, generation, ctx), |_, _| {});
-                ctx.spawn(Timer::after(std::time::Duration::from_secs(20)), move |view, _, ctx| {
-                    if view.voice_gen == generation && view.voice_ui == VoiceUiState::Connecting {
-                        if let Some(session) = view.voice_session.take() {
-                            session.stop();
-                        }
-                        view.voice_notice = Some("The dictation engine did not connect.".into());
-                        view.clear_voice();
-                        ctx.notify();
-                    }
-                });
-            }
-            Err(message) => self.voice_notice = Some(message),
-        }
-        ctx.notify();
-    }
-
-    /// A one-click answer (a choice, a permission prompt) as the person.
-    /// Unlike typing a message, it leaves the message box's draft alone.
-    fn answer(&mut self, tool: &'static str, args: serde_json::Value, ctx: &mut ViewContext<Self>) {
-        let selected = self.selected.clone();
-        ctx.spawn(
-            async move {
-                tokio::task::spawn_blocking(move || {
-                    crate::team_source::call(tool, &args, &crate::cli::team::Caller::person())
-                })
-                .await
-                .map_err(|e| e.to_string())?
-            },
-            move |view, result, ctx| {
-                if view.selected != selected {
-                    return;
-                }
-                if let Err(error) = result {
-                    view.error = Some(error);
-                }
-                view.refresh(ctx);
-            },
-        );
-    }
-
-    /// Press Enter (allow) or Esc (deny) at the lead's permission prompt,
-    /// in its terminal, as the phone's answer does.
-    fn answer_lead(&mut self, team: String, allow: bool, ctx: &mut ViewContext<Self>) {
-        let Some(pane) = self
-            .team
-            .as_ref()
-            .and_then(|team| team.lead.as_ref())
-            .and_then(|lead| lead.pane.clone())
-        else {
-            return;
-        };
-        let selected = self.selected.clone();
-        ctx.spawn(
-            async move {
-                tokio::task::spawn_blocking(move || -> Result<(), String> {
-                    let session = pane
-                        .parse()
-                        .ok()
-                        .and_then(dragent_host::agent_sessions::load)
-                        .filter(|record| record.active)
-                        .ok_or("The lead isn't running any more.")?;
-                    let client = crate::team_source::client(&team)?;
-                    client.send_terminal_input(
-                        &session.workspace_id,
-                        &session.terminal_id,
-                        if allow { b"\r" } else { b"\x1b" },
-                    )
-                })
-                .await
-                .map_err(|e| e.to_string())?
-            },
-            move |view, result, ctx| {
-                if view.selected != selected {
-                    return;
-                }
-                if let Err(error) = result {
-                    view.error = Some(error);
-                }
-                view.refresh(ctx);
-            },
-        );
-    }
-
-    /// Ask for a sleeping agent to be woken. The app's sleep sweep answers
-    /// the request within a few seconds, the same way the team's courier does.
-    fn wake(&mut self, pane: String, ctx: &mut ViewContext<Self>) {
-        let Ok(uuid) = uuid::Uuid::parse_str(&pane) else {
-            return;
-        };
-        ctx.spawn(
-            async move {
-                tokio::task::spawn_blocking(move || {
-                    if !dragent_host::agent_sessions::is_asleep(uuid) {
-                        return Err("That agent isn't asleep any more.".to_string());
-                    }
-                    dragent_host::agent_sessions::request_wake(uuid, "Woken from the Teams page")
-                        .map_err(|e| e.to_string())
-                })
-                .await
-                .map_err(|e| e.to_string())?
-            },
-            |view, result, ctx| {
-                if let Err(error) = result {
-                    view.error = Some(error);
-                }
-                view.refresh(ctx);
-            },
-        );
-    }
-
-    /// Add the person's task to the plan, then tell the lead about it.
-    fn add_task(&mut self, team: String, ctx: &mut ViewContext<Self>) {
-        let title = self.task_title_editor.read(ctx, |e, _| e.get_text().trim().to_string());
-        let prompt = self.task_prompt_editor.read(ctx, |e, _| e.get_text().trim().to_string());
-        if title.is_empty() || prompt.is_empty() {
-            self.error = Some("Give the task a title and say what should be done.".into());
-            ctx.notify();
-            return;
-        }
-        self.adding_busy = true;
-        self.error = None;
-        let mut args = json!({"team": team, "title": title, "prompt": prompt, "after": self.new_task_after});
-        if let Some(agent) = &self.new_task_agent {
-            args["agent"] = json!(agent);
-        }
-        let selected = self.selected.clone();
-        ctx.spawn(
-            async move {
-                tokio::task::spawn_blocking(move || {
-                    let person = crate::cli::team::Caller::person();
-                    let added = crate::team_source::call("task_add", &args, &person)?;
-                    let id = added.get("id").or_else(|| added.pointer("/task/id")).and_then(|v| v.as_str()).unwrap_or("the new task").to_string();
-                    // The lead plans and integrates: it needs to know.
-                    let note = format!(
-                        "I added {id} “{title}” to the plan from the board. It starts once what it waits for is done; check and integrate it like the others. What it asks: {prompt}"
-                    );
-                    let _ = crate::team_source::call("msg_send", &json!({"team": team, "to": "lead", "text": note, "kind": "note"}), &person);
-                    Ok::<_, String>(())
-                })
-                .await
-                .map_err(|e| e.to_string())?
-            },
-            move |view, result, ctx| {
-                view.adding_busy = false;
-                if view.selected != selected {
-                    return;
-                }
-                match result {
-                    Ok(()) => view.adding_task = false,
-                    Err(error) => view.error = Some(error),
-                }
-                view.refresh(ctx);
-            },
-        );
-    }
-
-    /// The message to the person a reply answers: the latest one.
-    pub(crate) fn answering(&self) -> Option<&dragent_host::team::Message> {
-        self.team
-            .as_ref()?
-            .messages
-            .iter()
-            .rev()
-            .find(|message| message.to == Party::User)
-    }
-}
-
 /// Every team, the chosen one (else the most recently active) in full, and
 /// what its workers' agents are doing. The person's messages count as read
 /// once they're on screen.
 fn load(selected: Option<String>) -> Result<Loaded, String> {
     let teams = crate::team_source::list()?;
-    if let Some(id) = selected.as_deref().filter(|id| crate::team_source::split(id).0.is_some()) {
+    if let Some(id) = selected
+        .as_deref()
+        .filter(|id| crate::team_source::split(id).0.is_some())
+    {
         // A disconnected host must never select or act on a local team.
         crate::team_source::client(id)?;
-        if !teams.iter().any(|team|team.id == id) {
-            return Err("Couldn't refresh the selected SSH team. Reconnect its machine to continue.".into());
+        if !teams.iter().any(|team| team.id == id) {
+            return Err(
+                "Couldn't refresh the selected SSH team. Reconnect its machine to continue.".into(),
+            );
         }
     }
     let chosen = selected
         .filter(|id| teams.iter().any(|team| &team.id == id))
         .or_else(|| teams.first().map(|team| team.id.clone()));
     let client = crate::team_source::client(chosen.as_deref().unwrap_or_default())?;
-    let machine = chosen.as_deref().and_then(|id| crate::team_source::split(id).0).map(str::to_owned);
+    let machine = chosen
+        .as_deref()
+        .and_then(|id| crate::team_source::split(id).0)
+        .map(str::to_owned);
     let team = match chosen {
-        Some(id) => match client.team(TeamRequest::Get { team: crate::team_source::split(&id).1.to_string() })? {
+        Some(id) => match client.team(TeamRequest::Get {
+            team: crate::team_source::split(&id).1.to_string(),
+        })? {
             TeamResponse::Team(team) => {
                 if team.unread(&Party::User) > 0 {
                     let _ = client.team(TeamRequest::Inbox {
@@ -837,7 +339,10 @@ fn load(selected: Option<String>) -> Result<Loaded, String> {
                         peek: false,
                     });
                 }
-                Some(match &machine { Some(machine) => crate::team_source::display_team(*team, machine), None => *team })
+                Some(match &machine {
+                    Some(machine) => crate::team_source::display_team(*team, machine),
+                    None => *team,
+                })
             }
             _ => None,
         },
@@ -846,16 +351,34 @@ fn load(selected: Option<String>) -> Result<Loaded, String> {
     let (workers, lead) = if let (Some(machine), Some(team)) = (&machine, &team) {
         remote_states(&client, team, machine)?
     } else {
-        let workers = team.as_ref().map(|team| team.tasks.iter()
-            .filter(|task| matches!(task.status, TaskStatus::Running | TaskStatus::Blocked))
-            .filter_map(|task| Some((task.id.clone(), worker_state(task.worker.as_ref()?.pane.as_deref()?))))
-            .collect()).unwrap_or_default();
-        let lead = team.as_ref().map(|team| lead_state(&client, team)).unwrap_or_default();
+        let workers = team
+            .as_ref()
+            .map(|team| {
+                team.tasks
+                    .iter()
+                    .filter(|task| matches!(task.status, TaskStatus::Running | TaskStatus::Blocked))
+                    .filter_map(|task| {
+                        Some((
+                            task.id.clone(),
+                            worker_state(task.worker.as_ref()?.pane.as_deref()?),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let lead = team
+            .as_ref()
+            .map(|team| lead_state(&client, team))
+            .unwrap_or_default();
         (workers, lead)
     };
     let cleanup = team.as_ref().and_then(cleanup);
     // Session files only describe agents on this computer.
-    let replies = team.as_ref().filter(|_| machine.is_none()).map(agent_replies).unwrap_or_default();
+    let replies = team
+        .as_ref()
+        .filter(|_| machine.is_none())
+        .map(agent_replies)
+        .unwrap_or_default();
     // Asleep workers are read from their session files, so only on this computer too.
     let asleep_workers = team
         .as_ref()
@@ -907,28 +430,77 @@ fn agent_replies(team: &Team) -> AgentReplies {
 }
 
 /// Read session state from its owner; local session files never describe SSH agents.
-fn remote_states(client: &HostClient, team: &Team, machine: &str) -> Result<(HashMap<String, WorkerState>, LeadState), String> {
-    let panes: Vec<_> = team.lead.iter().filter_map(|lead| lead.pane.clone())
-        .chain(team.tasks.iter().filter_map(|task| task.worker.as_ref()?.pane.clone())).collect();
-    let snapshots = client.coordination("host_sessions", json!({"panes":panes}), serde_json::to_value(crate::cli::team::Caller::person()).unwrap())?;
+fn remote_states(
+    client: &HostClient,
+    team: &Team,
+    machine: &str,
+) -> Result<(HashMap<String, WorkerState>, LeadState), String> {
+    let panes: Vec<_> = team
+        .lead
+        .iter()
+        .filter_map(|lead| lead.pane.clone())
+        .chain(
+            team.tasks
+                .iter()
+                .filter_map(|task| task.worker.as_ref()?.pane.clone()),
+        )
+        .collect();
+    let snapshots = client.coordination(
+        "host_sessions",
+        json!({"panes":panes}),
+        serde_json::to_value(crate::cli::team::Caller::person()).unwrap(),
+    )?;
     let mut states = HashMap::new();
     let mut cwd = None;
     for row in snapshots.as_array().into_iter().flatten() {
-        let Some(pane) = row["pane"].as_str() else { continue };
-        let record: dragent_host::agent_sessions::AgentSession = serde_json::from_value(row["record"].clone()).map_err(|e|e.to_string())?;
-        if team.lead.as_ref().and_then(|lead|lead.pane.as_deref()) == Some(pane) {
-            cwd = Some(crate::remote_fs::alias(machine, &record.cwd.to_string_lossy()));
-        }
-        if !record.active || !client.terminal(&record.workspace_id,&record.terminal_id).is_ok_and(|t|t.state == dragent_host::protocol::TerminalState::Running) { continue; }
-        let state=match row["activity"]["event"].as_str() {
-            Some("Start")=>WorkerState::Working, Some("PermissionRequest")=>WorkerState::NeedsApproval,
-            Some(_)=>WorkerState::Idle,None=>WorkerState::Unknown,
+        let Some(pane) = row["pane"].as_str() else {
+            continue;
         };
-        states.insert(pane.to_string(),state);
+        let record: dragent_host::agent_sessions::AgentSession =
+            serde_json::from_value(row["record"].clone()).map_err(|e| e.to_string())?;
+        if team.lead.as_ref().and_then(|lead| lead.pane.as_deref()) == Some(pane) {
+            cwd = Some(crate::remote_fs::alias(
+                machine,
+                &record.cwd.to_string_lossy(),
+            ));
+        }
+        if !record.active
+            || !client
+                .terminal(&record.workspace_id, &record.terminal_id)
+                .is_ok_and(|t| t.state == dragent_host::protocol::TerminalState::Running)
+        {
+            continue;
+        }
+        let state = match row["activity"]["event"].as_str() {
+            Some("Start") => WorkerState::Working,
+            Some("PermissionRequest") => WorkerState::NeedsApproval,
+            Some(_) => WorkerState::Idle,
+            None => WorkerState::Unknown,
+        };
+        states.insert(pane.to_string(), state);
     }
-    let lead=LeadState {state:team.lead.as_ref().and_then(|lead|states.get(lead.pane.as_deref()?).copied()),cwd,asleep:None};
-    let workers=team.tasks.iter().filter_map(|task|Some((task.id.clone(),states.get(task.worker.as_ref()?.pane.as_deref()?).copied().unwrap_or(WorkerState::Unknown)))).collect();
-    Ok((workers,lead))
+    let lead = LeadState {
+        state: team
+            .lead
+            .as_ref()
+            .and_then(|lead| states.get(lead.pane.as_deref()?).copied()),
+        cwd,
+        asleep: None,
+    };
+    let workers = team
+        .tasks
+        .iter()
+        .filter_map(|task| {
+            Some((
+                task.id.clone(),
+                states
+                    .get(task.worker.as_ref()?.pane.as_deref()?)
+                    .copied()
+                    .unwrap_or(WorkerState::Unknown),
+            ))
+        })
+        .collect();
+    Ok((workers, lead))
 }
 
 /// Whether the lead's agent still runs (its session active, its terminal
@@ -969,8 +541,7 @@ fn lead_state(client: &HostClient, team: &Team) -> LeadState {
     });
     // A sleeping lead's terminal is closed on purpose: not gone, asleep.
     let asleep = pane.clone().filter(|pane| {
-        !running
-            && uuid::Uuid::parse_str(pane).is_ok_and(dragent_host::agent_sessions::is_asleep)
+        !running && uuid::Uuid::parse_str(pane).is_ok_and(dragent_host::agent_sessions::is_asleep)
     });
     LeadState {
         state: running.then(|| worker_state(pane.as_deref().unwrap_or_default())),
@@ -1057,7 +628,11 @@ pub(crate) fn delete_plan(team: &Team) -> DeletePlan {
         }
     }
     plan.remove.retain(|(_, path)| {
-        if crate::remote_fs::is_remote(path) { crate::remote_fs::is_dir(path) } else { path.is_dir() }
+        if crate::remote_fs::is_remote(path) {
+            crate::remote_fs::is_dir(path)
+        } else {
+            path.is_dir()
+        }
     });
     plan.dirty = plan
         .remove
@@ -1101,7 +676,13 @@ pub(crate) fn cleanup(team: &Team) -> Option<Cleanup> {
     }
     let mut plan = Cleanup::default();
     for (path, ids) in checkouts {
-        if path == project || !(if crate::remote_fs::is_remote(&path) { crate::remote_fs::is_dir(&path) } else { path.is_dir() }) {
+        if path == project
+            || !(if crate::remote_fs::is_remote(&path) {
+                crate::remote_fs::is_dir(&path)
+            } else {
+                path.is_dir()
+            })
+        {
             continue;
         }
         let last = ids.last().copied().unwrap_or_default().to_string();
@@ -1183,6 +764,7 @@ pub fn overview() -> Overview {
                 })
                 .unwrap_or_default();
             Overview {
+                listed: true,
                 groups: sidebar::groups(&teams),
                 due,
                 dragent_leads: teams
@@ -1203,6 +785,9 @@ pub fn overview() -> Overview {
 /// One look at every team, for a window.
 #[derive(Debug, Default)]
 pub struct Overview {
+    /// The host answered. When it didn't (not started yet, restarting),
+    /// the rest is empty and must not replace what the window shows.
+    pub listed: bool,
     /// Teams whose messages for the person wait unread: (id, title, how
     /// many).
     pub waiting: Vec<(String, String, usize)>,
@@ -1312,26 +897,40 @@ impl TypedActionView for TeamsView {
             TeamsAction::BrowseModelTab(tab) => {
                 self.model_tab = *tab;
                 self.model_query.clear();
-                ctx.update_view(&self.model_editor, |editor, ctx| { editor.set_text("", ctx); ctx.focus_self(); });
+                ctx.update_view(&self.model_editor, |editor, ctx| {
+                    editor.set_text("", ctx);
+                    ctx.focus_self();
+                });
             }
             TeamsAction::ToggleModelFavorite(favorite) => {
                 models::toggle_favorite(favorite.clone());
                 ctx.update_view(&self.model_editor, |_, ctx| ctx.focus_self());
             }
             TeamsAction::ChooseTaskModel(task) => {
-                if let Some(agent) = self.team.as_ref().and_then(|team| team.task(task))
-                    .and_then(|task| task.agent.as_deref()).and_then(crate::automations::executor::prompt_agent) {
+                if let Some(agent) = self
+                    .team
+                    .as_ref()
+                    .and_then(|team| team.task(task))
+                    .and_then(|task| task.agent.as_deref())
+                    .and_then(crate::automations::executor::prompt_agent)
+                {
                     self.model_tab = models::ModelTab::Agent(agent);
                 }
                 self.model_task = Some(task.clone());
                 self.model_query.clear();
                 self.model_scroll = ClippedScrollStateHandle::new();
-                ctx.update_view(&self.model_editor, |editor, ctx| { editor.set_text("", ctx); ctx.focus_self(); });
+                ctx.update_view(&self.model_editor, |editor, ctx| {
+                    editor.set_text("", ctx);
+                    ctx.focus_self();
+                });
             }
             TeamsAction::CloseModelPicker => self.model_task = None,
             TeamsAction::ClearModelSearch => {
                 self.model_query.clear();
-                ctx.update_view(&self.model_editor, |editor, ctx| { editor.set_text("", ctx); ctx.focus_self(); });
+                ctx.update_view(&self.model_editor, |editor, ctx| {
+                    editor.set_text("", ctx);
+                    ctx.focus_self();
+                });
             }
             TeamsAction::SetTaskModel { task, model } => {
                 if let Some(team) = team {
@@ -1370,7 +969,11 @@ impl TypedActionView for TeamsView {
                 {
                     ctx.emit(TeamsEvent::OpenPane {
                         pane,
-                        workspace: self.lead.cwd.clone().or_else(|| self.team.as_ref().map(|team|PathBuf::from(&team.project_root))),
+                        workspace: self.lead.cwd.clone().or_else(|| {
+                            self.team
+                                .as_ref()
+                                .map(|team| PathBuf::from(&team.project_root))
+                        }),
                     });
                 }
             }
@@ -1401,7 +1004,10 @@ impl TypedActionView for TeamsView {
                 self.adding_task = true;
                 self.new_task_agent = None;
                 self.new_task_after.clear();
-                for editor in [self.task_title_editor.clone(), self.task_prompt_editor.clone()] {
+                for editor in [
+                    self.task_title_editor.clone(),
+                    self.task_prompt_editor.clone(),
+                ] {
                     ctx.update_view(&editor, |editor, ectx| editor.set_text("", ectx));
                 }
                 ctx.focus(&self.task_title_editor);
@@ -1437,7 +1043,11 @@ impl TypedActionView for TeamsView {
             TeamsAction::ToggleVoice => self.toggle_voice(ctx),
             TeamsAction::Say(text) => {
                 if let Some(team) = team {
-                    self.answer("msg_send", json!({"team": team, "to": "lead", "text": text, "kind": "answer"}), ctx);
+                    self.answer(
+                        "msg_send",
+                        json!({"team": team, "to": "lead", "text": text, "kind": "answer"}),
+                        ctx,
+                    );
                 }
             }
             TeamsAction::Choose { message, choice } => {
@@ -1453,7 +1063,11 @@ impl TypedActionView for TeamsView {
                 let key = if *allow { "enter" } else { "esc" };
                 match (team, task) {
                     (Some(team), Some(task)) => {
-                        self.answer("task_keys", json!({"team": team, "task": task, "keys": [key]}), ctx);
+                        self.answer(
+                            "task_keys",
+                            json!({"team": team, "task": task, "keys": [key]}),
+                            ctx,
+                        );
                     }
                     (Some(team), None) => self.answer_lead(team, *allow, ctx),
                     _ => {}
@@ -1510,9 +1124,12 @@ impl TypedActionView for TeamsView {
                     self.starting_lead = Some(std::time::Instant::now());
                     self.lead_spin = 0;
                     self.tick_lead_spinner(ctx);
-                    ctx.spawn(Timer::after(std::time::Duration::from_millis(40)), move |_, _, ctx| {
-                        ctx.emit(event);
-                    });
+                    ctx.spawn(
+                        Timer::after(std::time::Duration::from_millis(40)),
+                        move |_, _, ctx| {
+                            ctx.emit(event);
+                        },
+                    );
                 }
             }
             TeamsAction::AskCleanUp => self.confirm_cleanup = true,
@@ -1527,7 +1144,23 @@ impl TypedActionView for TeamsView {
                 }
             }
             TeamsAction::AskDelete => {
-                self.confirm_delete = self.team.as_ref().map(delete_plan);
+                // Reads folders (remote ones too) and git: off the UI thread.
+                if let Some(full) = self.team.clone() {
+                    let id = full.id.clone();
+                    ctx.spawn(
+                        async move {
+                            tokio::task::spawn_blocking(move || delete_plan(&full))
+                                .await
+                                .ok()
+                        },
+                        move |view, plan, ctx| {
+                            if view.team.as_ref().is_some_and(|team| team.id == id) {
+                                view.confirm_delete = plan;
+                                ctx.notify();
+                            }
+                        },
+                    );
+                }
             }
             TeamsAction::CancelDelete => {}
             TeamsAction::ConfirmDelete => {
@@ -1663,14 +1296,20 @@ mod tests {
 
     #[test]
     fn deleting_takes_every_worker_checkout_and_session_but_keeps_project_and_lead() {
-        let root = std::env::temp_dir().join(format!("dragent-team-delete-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "dragent-team-delete-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         let project = root.join("project");
         std::fs::create_dir_all(&project).unwrap();
         git(&project, &["init", "-q", "-b", "main"]);
         git(&project, &["commit", "-q", "--allow-empty", "-m", "init"]);
         let tree = |name: &str| {
             let path = root.join(name);
-            git(&project, &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()]);
+            git(
+                &project,
+                &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()],
+            );
             path
         };
         let (api, docs) = (tree("api"), tree("docs"));
@@ -1696,9 +1335,17 @@ mod tests {
         .unwrap();
         let plan = delete_plan(&team);
         let ids: Vec<_> = plan.remove.iter().map(|(id, _)| id.as_str()).collect();
-        assert_eq!(ids, ["t2", "t3"], "each checkout once, by its last task; the project and missing folders never");
+        assert_eq!(
+            ids,
+            ["t2", "t3"],
+            "each checkout once, by its last task; the project and missing folders never"
+        );
         assert_eq!(plan.dirty, ["t3"], "uncommitted work is named, not spared");
-        assert_eq!(plan.workers, ["w1", "w2", "w3", "w4"], "the lead's session stays");
+        assert_eq!(
+            plan.workers,
+            ["w1", "w2", "w3", "w4"],
+            "the lead's session stays"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

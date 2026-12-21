@@ -247,6 +247,10 @@ pub struct AgentModelFavorite {
 pub struct AppSettings {
     #[serde(default)]
     pub agent_backend: AgentBackend,
+    /// The right sidebar's tabs in the order the person dragged them into.
+    /// Empty (or partial) falls back to the usual order for what's missing.
+    #[serde(default)]
+    pub sidebar_tab_order: Vec<crate::workspace::project_sidebar::SidebarTab>,
     /// Primary model used for agent queries. Auto delegates model selection to
     /// the server-side default configuration; explicit model IDs remain visible
     /// and selectable separately.
@@ -293,6 +297,11 @@ pub struct AppSettings {
     /// Desktop notifications and their sound (Settings → Notifications).
     #[serde(default)]
     pub notifications: crate::notifications::NotificationSettings,
+    /// Read local agent records for token-usage history (Settings →
+    /// Usage). Off until the person turns it on: nothing is scanned
+    /// before then. Plan limits are a separate, always-available read.
+    #[serde(default)]
+    pub usage_tracking_enabled: bool,
     /// Keyboard shortcuts: overrides, terminal policy, Ctrl+Tab order.
     #[serde(default)]
     pub shortcuts: super::shortcut_settings::ShortcutSettings,
@@ -318,6 +327,11 @@ pub struct AppSettings {
     /// MCP servers — not stored in app_settings.json; loaded from ~/.dragent/mcp.json.
     #[serde(skip)]
     pub mcp_servers: Vec<McpServerEntry>,
+    /// Send MCP tools on demand (a search tool) once the connected servers
+    /// expose more than a threshold of them, instead of every turn's full
+    /// inventory. On by default; below the threshold nothing changes.
+    #[serde(default = "default_true")]
+    pub load_mcp_tools_on_demand: bool,
     /// Generic plugin system overlay: master switch, per-plugin
     /// disables, first-run consents, dev manifest paths.
     #[serde(default)]
@@ -333,6 +347,13 @@ pub struct AppSettings {
     /// local runtime / WSL, workspace-routing toggles).
     #[serde(default)]
     pub hosts: super::task_settings::HostSettings,
+    /// The rail's usage card shows its token Details section open.
+    #[serde(default)]
+    pub usage_card_details: bool,
+    /// Quick commands (Settings → Quick commands): named terminal snippets,
+    /// global or scoped to a project root.
+    #[serde(default)]
+    pub quick_commands: Vec<crate::settings::quick_commands::TerminalQuickCommand>,
 }
 
 fn default_model() -> String {
@@ -347,6 +368,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             agent_backend: AgentBackend::Mock,
+            sidebar_tab_order: Vec::new(),
             selected_model: default_model(),
             selected_effort: AgentEffort::default(),
             provider_keys: ProviderKeys::default(),
@@ -361,6 +383,7 @@ impl Default for AppSettings {
             device_id: None,
             skip_logout_confirm: false,
             notifications: Default::default(),
+            usage_tracking_enabled: false,
             shortcuts: Default::default(),
             dev_permissions: Default::default(),
             computer_use: Default::default(),
@@ -369,10 +392,13 @@ impl Default for AppSettings {
             repo: Default::default(),
             general: Default::default(),
             mcp_servers: Vec::new(),
+            load_mcp_tools_on_demand: true,
             plugin: Default::default(),
             sharing: Default::default(),
             tasks: Default::default(),
             hosts: Default::default(),
+            usage_card_details: false,
+            quick_commands: Vec::new(),
         }
     }
 }
@@ -661,6 +687,13 @@ impl AppSettings {
         fresh.save();
     }
 
+    /// Remember whether the rail's usage card shows Details open.
+    pub fn set_usage_card_details(open: bool) {
+        let mut fresh = Self::load();
+        fresh.usage_card_details = open;
+        fresh.save();
+    }
+
     /// MCP servers configured before plugin consents existed were added by
     /// the user, so they count as approved and keep working. `raw` is the
     /// settings file as read: once it holds a `plugin` section, consents are
@@ -850,6 +883,7 @@ mod tests {
         keys.set("openai", "sk-test".to_string());
         let settings = AppSettings {
             agent_backend: AgentBackend::Cloud,
+            sidebar_tab_order: Vec::new(),
             selected_model: "gpt-4o".to_string(),
             selected_effort: super::AgentEffort::default(),
             provider_keys: keys,
@@ -872,6 +906,7 @@ mod tests {
             device_id: None,
             skip_logout_confirm: false,
             notifications: Default::default(),
+            usage_tracking_enabled: false,
             shortcuts: Default::default(),
             dev_permissions: Default::default(),
             computer_use: Default::default(),
@@ -882,10 +917,16 @@ mod tests {
             // mcp_servers is #[serde(skip)] — not persisted in app_settings.json;
             // stored separately in ~/.dragent/mcp.json.
             mcp_servers: vec![],
+            load_mcp_tools_on_demand: true,
             plugin: Default::default(),
             sharing: Default::default(),
             tasks: Default::default(),
             hosts: Default::default(),
+            usage_card_details: false,
+            quick_commands: vec![crate::settings::quick_commands::TerminalQuickCommand::new(
+                "Git status",
+                "git status",
+            )],
         };
         let json = serde_json::to_string(&settings).unwrap();
         let restored: AppSettings = serde_json::from_str(&json).unwrap();
@@ -946,6 +987,7 @@ mod tests {
             token_url: None,
             oauth_scope: None,
             sync_agents: Vec::new(),
+            disabled_tools: Vec::new(),
         };
         let servers = [entry("Expo"), entry("Github")];
         let none = || Vec::new();
@@ -967,9 +1009,10 @@ mod tests {
         let mut settings = AppSettings::default();
         settings.plugin.system_enabled = true;
         settings.plugin.set_plugin_enabled("github", false);
-        settings
-            .plugin
-            .set_consent("linear", crate::settings::plugin_settings::PLUGIN_CONSENT_VERSION);
+        settings.plugin.set_consent(
+            "linear",
+            crate::settings::plugin_settings::PLUGIN_CONSENT_VERSION,
+        );
         settings.plugin.add_dev_path("/tmp/dev-plugins");
         settings.sharing.artifact_sharing_enabled = true;
         let json = serde_json::to_string(&settings).unwrap();
@@ -1082,6 +1125,7 @@ mod tests {
             token_url: None,
             oauth_scope: None,
             sync_agents: Vec::new(),
+            disabled_tools: Vec::new(),
         };
         assert_eq!(entry.display_command(), "npx -y some-pkg");
     }
@@ -1328,5 +1372,28 @@ mod tests {
             modern.endpoint_style,
             dragent_agent::direct::CustomEndpointStyle::Responses
         );
+    }
+
+    #[test]
+    fn quick_commands_round_trip_and_legacy_default() {
+        use crate::settings::quick_commands::{
+            QuickCommandAction, QuickCommandScope, TerminalQuickCommand,
+        };
+        let mut s = AppSettings::default();
+        let mut scoped = TerminalQuickCommand::new("Tests", "cargo test");
+        scoped.scope = QuickCommandScope::Project {
+            root: std::path::PathBuf::from("/work/demo"),
+        };
+        scoped.action = QuickCommandAction::AgentPrompt;
+        s.quick_commands = vec![
+            TerminalQuickCommand::new("Git status", "git status"),
+            scoped,
+        ];
+        let json = serde_json::to_string(&s).unwrap();
+        let restored: AppSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.quick_commands, s.quick_commands);
+        // Old settings without the field load with an empty list.
+        let legacy: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(legacy.quick_commands.is_empty());
     }
 }

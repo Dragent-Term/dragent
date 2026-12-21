@@ -59,8 +59,12 @@ pub fn render_path_picker_overlay<A: Action + Clone + 'static>(
                             .finish(),
                     )
                     .with_child(Box::new(
-                        Text::new(display_text.clone(), mono, crate::theme::text_size(11.0))
-                            .with_color(theme.sub_text()),
+                        Text::new(
+                            display_text.clone(),
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.sub_text()),
                     ))
                     .finish(),
             )
@@ -131,11 +135,20 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
         Flex::row()
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_child(Box::new(
-                Text::new("\u{1F50D} ".to_string(), mono, mono_font_size())
-                    .with_color(theme.sub_text()),
+                Text::new(
+                    "\u{1F50D} ".to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text()),
             ))
             .with_child(Box::new(
-                Text::new(title_label, mono, mono_font_size()).with_color(theme.main_text()),
+                Text::new(
+                    title_label,
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.main_text()),
             ))
             .finish(),
     )
@@ -154,8 +167,12 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
 
     if results.is_empty() {
         let empty_row = Container::new(Box::new(
-            Text::new("No matches".to_string(), mono, mono_font_size())
-                .with_color(theme.disabled_text()),
+            Text::new(
+                "No matches".to_string(),
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.disabled_text()),
         ))
         .with_padding_left(12.0)
         .with_padding_right(12.0)
@@ -205,8 +222,12 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
                 ))
                 .with_child(Box::new(Expanded::new(1.0, Box::new(text_el))))
                 .with_child(Box::new(
-                    Text::new(count_label, mono, crate::theme::text_size(11.0))
-                        .with_color(theme.disabled_text()),
+                    Text::new(
+                        count_label,
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(theme.disabled_text()),
                 ))
                 .finish();
 
@@ -234,8 +255,8 @@ pub fn render_history_search_overlay<A: Action + Clone + 'static>(
     let footer = Container::new(Box::new(
         Text::new(
             "\u{2191}\u{2193} navigate \u{00B7} Enter accept \u{00B7} Esc cancel".to_string(),
-            mono,
-            crate::theme::text_size(11.0),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::small(),
         )
         .with_color(theme.disabled_text()),
     ))
@@ -281,7 +302,12 @@ pub fn render_workflow_search_overlay<A: Action + Clone + 'static>(
     };
     list = list.with_child(
         Container::new(Box::new(
-            Text::new(title, mono, mono_font_size()).with_color(theme.main_text()),
+            Text::new(
+                title,
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::body(),
+            )
+            .with_color(theme.main_text()),
         ))
         .with_padding_left(12.0)
         .with_padding_right(12.0)
@@ -298,8 +324,12 @@ pub fn render_workflow_search_overlay<A: Action + Clone + 'static>(
     if results.is_empty() {
         list = list.with_child(
             Container::new(Box::new(
-                Text::new("No workflows found".to_string(), mono, mono_font_size())
-                    .with_color(theme.disabled_text()),
+                Text::new(
+                    "No workflows found".to_string(),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.disabled_text()),
             ))
             .with_padding_left(12.0)
             .with_padding_right(12.0)
@@ -325,7 +355,7 @@ pub fn render_workflow_search_overlay<A: Action + Clone + 'static>(
                 col = col.with_child(Box::new(
                     Text::new(
                         format!("{}{}", if is_selected { "› " } else { "  " }, name),
-                        mono,
+                        crate::fonts::ui_role(mono),
                         mono_font_size(),
                     )
                     .with_color(if is_selected {
@@ -338,10 +368,14 @@ pub fn render_workflow_search_overlay<A: Action + Clone + 'static>(
                 ));
                 if !desc.is_empty() {
                     col = col.with_child(Box::new(
-                        Text::new(desc, mono, crate::theme::text_size(11.0))
-                            .with_color(theme.sub_text())
-                            .soft_wrap(false)
-                            .with_clip(ClipConfig::ellipsis()),
+                        Text::new(
+                            desc,
+                            crate::fonts::ui_role(mono),
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(theme.sub_text())
+                        .soft_wrap(false)
+                        .with_clip(ClipConfig::ellipsis()),
                     ));
                 }
                 Container::new(col.finish())

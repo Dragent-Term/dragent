@@ -20,30 +20,36 @@ use crate::workspace::PromptAgent;
 use super::super::action::SettingsAction;
 use super::super::settings_view::SettingsView;
 use super::super::widgets::{
-    card_rows, danger_button, group_label, page_header, primary_button, secondary_button,
-    row_control, row_field, segmented_control, select_control, setting_row, slider_control,
-    status_badge, toggle_row, SegmentOption, SelectItem,
+    card_rows, danger_button, group_label, page_header, primary_button, row_control, row_field,
+    secondary_button, segmented_control, select_control, setting_row, slider_control, status_badge,
+    toggle_row, SegmentOption, SelectItem,
 };
 
 pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     use crate::settings::git_settings::setup_guide_steps;
-    use crate::setup::UiSettings;
     let ui = view.ui_font;
     let id = view.view_id;
     let general = &view.app_settings.general;
-    let ui_settings = UiSettings::load();
+    // From the view, not a disk read: this runs every frame.
+    let onboarding_completed = view.onboarding_completed;
 
     // ── Workspace ───────────────────────────────────────────────────────────
-    let workspace_dir_control: Box<dyn warpui::elements::Element> = match &view.workspace_dir_editor {
+    let workspace_dir_control: Box<dyn warpui::elements::Element> = match &view.workspace_dir_editor
+    {
         Some(editor) => row_field(theme, editor),
         None => secondary_button(
-            theme, ui, id, view.hover("general_workspace_dir_edit"),
-            "Set…", SettingsAction::TogglePicker("general_workspace_dir".to_string()),
+            theme,
+            ui,
+            id,
+            view.hover("general_workspace_dir_edit"),
+            "Set…",
+            SettingsAction::TogglePicker("general_workspace_dir".to_string()),
         ),
     };
-    let workspace_card = card_rows(
-        theme,
-        vec![
+    let workspace_card =
+        card_rows(
+            theme,
+            vec![
             setting_row(
                 theme, ui, "Workspace directory",
                 Some("Base folder for new worktrees. Empty = default (~/.dragent/worktrees)."),
@@ -72,28 +78,69 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 ),
             ),
         ],
-    );
+        );
+
+    // ── Sidebar ─────────────────────────────────────────────────────────────
+    let mut sidebar_rows = vec![toggle_row(
+        theme, ui, id, view.hover("general_status_lanes"),
+        "Group workspaces by status",
+        Some("Inside each project: Needs you (waiting for permission, finished and unread, or failed), Working, then Settled. Folders and coordinations keep their own place."),
+        general.sidebar_status_lanes,
+        SettingsAction::ToggleSidebarStatusLanes,
+    )];
+    if general.sidebar_status_lanes {
+        sidebar_rows.push(toggle_row(
+            theme,
+            ui,
+            id,
+            view.hover("general_done_lane"),
+            "Done lane",
+            Some("Workspaces whose pull request merged get their own lane."),
+            general.sidebar_done_lane,
+            SettingsAction::ToggleSidebarDoneLane,
+        ));
+        sidebar_rows.push(toggle_row(
+            theme,
+            ui,
+            id,
+            view.hover("general_fold_settled"),
+            "Fold Settled",
+            Some("Settled workspaces start folded under a count; click the lane to open it."),
+            general.sidebar_fold_settled,
+            SettingsAction::ToggleSidebarFoldSettled,
+        ));
+    }
+    let sidebar_card = card_rows(theme, sidebar_rows);
 
     // ── Confirmations ───────────────────────────────────────────────────────
     let confirm_card = card_rows(
         theme,
         vec![
             toggle_row(
-                theme, ui, id, view.hover("general_confirm_close"),
+                theme,
+                ui,
+                id,
+                view.hover("general_confirm_close"),
                 "Confirm closing terminals with processes",
                 Some("Ask before closing a terminal tab that still runs a process."),
                 general.confirm_close_terminal_with_process,
                 SettingsAction::ToggleConfirmCloseTerminal,
             ),
             toggle_row(
-                theme, ui, id, view.hover("general_confirm_idle"),
+                theme,
+                ui,
+                id,
+                view.hover("general_confirm_idle"),
                 "Confirm closing idle tabs",
                 Some("Ask before closing a tab with no running process."),
                 view.app_settings.agent.confirm_close_idle_tab,
                 SettingsAction::ToggleConfirmCloseIdle,
             ),
             toggle_row(
-                theme, ui, id, view.hover("general_confirm_delete"),
+                theme,
+                ui,
+                id,
+                view.hover("general_confirm_delete"),
                 "Confirm deleting worktrees",
                 Some("Ask before deleting a worktree checkout from disk."),
                 general.confirm_delete_worktree,
@@ -120,6 +167,15 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
                 general.restore_sessions_on_startup,
                 SettingsAction::ToggleRestoreSessions,
             ),
+            setting_row(
+                theme, ui,
+                "Guided tour",
+                Some("Show the first-run tour over the workspace again."),
+                secondary_button(
+                    theme, ui, id, view.hover("general_replay_tour"),
+                    "Replay tour", SettingsAction::ReplayTour,
+                ),
+            ),
         ],
     );
 
@@ -129,32 +185,61 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     for (step_id, title, desc) in &steps {
         let done = general.setup_guide_completed
             || general.setup_item_dismissed(step_id)
-            || (*step_id == "account" && ui_settings.onboarding_completed);
+            || (*step_id == "account" && onboarding_completed);
         let toggle = if done {
             secondary_button(
-                theme, ui, id, view.hover(&format!("guide_undismiss_{step_id}")),
-                "Reopen", SettingsAction::UndismissSetupGuideItem(step_id.to_string()),
+                theme,
+                ui,
+                id,
+                view.hover(&format!("guide_undismiss_{step_id}")),
+                "Reopen",
+                SettingsAction::UndismissSetupGuideItem(step_id.to_string()),
             )
         } else {
             secondary_button(
-                theme, ui, id, view.hover(&format!("guide_dismiss_{step_id}")),
-                "Dismiss", SettingsAction::DismissSetupGuideItem(step_id.to_string()),
+                theme,
+                ui,
+                id,
+                view.hover(&format!("guide_dismiss_{step_id}")),
+                "Dismiss",
+                SettingsAction::DismissSetupGuideItem(step_id.to_string()),
             )
         };
         guide_rows.push(setting_row(
-            theme, ui,
+            theme,
+            ui,
             &format!("{} {}", if done { "✓" } else { "○" }, title),
             Some(desc),
             toggle,
         ));
     }
     guide_rows.push(setting_row(
-        theme, ui, "Setup guide",
-        Some(if general.setup_guide_completed { "All steps done." } else { "Mark every step done, or reset to start over." }),
-        if general.setup_guide_completed {
-            secondary_button(theme, ui, id, view.hover("guide_reset"), "Reset", SettingsAction::ResetSetupGuide)
+        theme,
+        ui,
+        "Setup guide",
+        Some(if general.setup_guide_completed {
+            "All steps done."
         } else {
-            primary_button(theme, ui, id, view.hover("guide_complete"), "Mark complete", SettingsAction::CompleteSetupGuide)
+            "Mark every step done, or reset to start over."
+        }),
+        if general.setup_guide_completed {
+            secondary_button(
+                theme,
+                ui,
+                id,
+                view.hover("guide_reset"),
+                "Reset",
+                SettingsAction::ResetSetupGuide,
+            )
+        } else {
+            primary_button(
+                theme,
+                ui,
+                id,
+                view.hover("guide_complete"),
+                "Mark complete",
+                SettingsAction::CompleteSetupGuide,
+            )
         },
     ));
     let guide_card = card_rows(theme, guide_rows);
@@ -163,15 +248,34 @@ pub fn render_general(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(20.0)
-        .with_child(page_header(theme, ui, "General", "Startup behavior, session restore, confirmations, and link handling."))
+        .with_child(page_header(
+            theme,
+            ui,
+            "General",
+            "Startup behavior, session restore, confirmations, and link handling.",
+        ))
         .with_child(group_label(theme, ui, "Workspace"))
         .with_child(workspace_card)
+        .with_child(group_label(theme, ui, "Sidebar"))
+        .with_child(sidebar_card)
         .with_child(group_label(theme, ui, "Confirmations"))
         .with_child(confirm_card)
         .with_child(group_label(theme, ui, "Startup & links"))
         .with_child(startup_card)
         .with_child(group_label(theme, ui, "Session sharing"))
-        .with_child(card_rows(theme, vec![toggle_row(theme,ui,id,view.hover("general-session-sharing"),"Allow session sharing",Some("Show sharing controls and allow sessions to be shared."),view.app_settings.sharing.artifact_sharing_enabled,SettingsAction::ToggleArtifactSharing)]))
+        .with_child(card_rows(
+            theme,
+            vec![toggle_row(
+                theme,
+                ui,
+                id,
+                view.hover("general-session-sharing"),
+                "Allow session sharing",
+                Some("Show sharing controls and allow sessions to be shared."),
+                view.app_settings.sharing.artifact_sharing_enabled,
+                SettingsAction::ToggleArtifactSharing,
+            )],
+        ))
         .with_child(group_label(theme, ui, "Setup guide"))
         .with_child(guide_card)
         .finish()
@@ -347,46 +451,6 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
         ],
     );
 
-    // ── Editor font (None = follow terminal code font) ─────────────────────
-    let current_editor_font = prefs.font_family.as_deref().unwrap_or("Follow terminal");
-    let mut editor_font_items = vec![SelectItem {
-        label: "Follow terminal (default)".to_string(),
-        selected: prefs.font_family.is_none(),
-        enabled: true,
-        hover: view.hover("editor_font_default"),
-        action: SettingsAction::SelectEditorFontFamily(None),
-    }];
-    for family in &view.available_mono_fonts {
-        editor_font_items.push(SelectItem {
-            label: family.clone(),
-            selected: prefs.font_family.as_deref() == Some(family.as_str()),
-            enabled: true,
-            hover: view.hover(&format!("editor_font_{family}")),
-            action: SettingsAction::SelectEditorFontFamily(Some(family.clone())),
-        });
-    }
-    let editor_font_select = select_control(
-        theme,
-        ui_font,
-        id,
-        view.hover("editor_font_btn"),
-        current_editor_font,
-        200.0,
-        view.picker_open("editor_font"),
-        SettingsAction::TogglePicker("editor_font".to_string()),
-        editor_font_items,
-    );
-    let font_card = card_rows(
-        theme,
-        vec![setting_row(
-            theme,
-            ui_font,
-            "Editor font",
-            Some("Source editor family. Default follows the terminal code font."),
-            editor_font_select,
-        )],
-    );
-
     // ── Markdown & tabs ─────────────────────────────────────────────────────
     let markdown_card = card_rows(
         theme,
@@ -432,16 +496,14 @@ pub fn render_editor(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
             theme,
             ui_font,
             "Editor",
-            "Editing behavior, typography, indentation, and display.",
+            "Editing behavior, indentation, and display. Fonts are in Appearance → Typography.",
         ))
         .with_child(group_label(theme, ui_font, "Editing"))
         .with_child(editing_card)
         .with_child(group_label(theme, ui_font, "Autosave"))
         .with_child(autosave_card)
-        .with_child(group_label(theme, ui_font, "Typography"))
+        .with_child(group_label(theme, ui_font, "Indentation"))
         .with_child(typography_card)
-        .with_child(group_label(theme, ui_font, "Font"))
-        .with_child(font_card)
         .with_child(group_label(theme, ui_font, "Display"))
         .with_child(display_card)
         .with_child(group_label(theme, ui_font, "Markdown & tabs"))
@@ -527,7 +589,7 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                                             Text::new(
                                                 agent.label().to_string(),
                                                 ui,
-                                                crate::theme::text_size(13.0),
+                                                crate::theme::type_scale::body(),
                                             )
                                             .with_color(if selected {
                                                 theme.accent
@@ -540,7 +602,7 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                                             Text::new(
                                                 agent.cli().unwrap_or("Built-in agent").to_string(),
                                                 ui,
-                                                crate::theme::text_size(11.0),
+                                                crate::theme::type_scale::small(),
                                             )
                                             .with_color(theme.sub_text())
                                             .finish(),
@@ -715,7 +777,7 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
                     .with_main_axis_size(MainAxisSize::Max)
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-                    .with_spacing(16.0)
+                    .with_spacing(crate::settings::widgets::ROW_CONTROL_GAP)
                     .with_child(
                         Shrinkable::new(
                             1.0,
@@ -790,10 +852,16 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .with_child(
             Expanded::new(
                 1.0,
+                // The form sits centred in the space beside the agent list,
+                // at most 640 wide and narrower when the window is.
                 Container::new(
-                    ConstrainedBox::new(form.finish())
-                        .with_max_width(640.0)
-                        .finish(),
+                    warpui::elements::Align::new(
+                        ConstrainedBox::new(form.finish())
+                            .with_width(agent_form_width(view.content_pane_width))
+                            .finish(),
+                    )
+                    .top_center()
+                    .finish(),
                 )
                 .with_padding_left(32.0)
                 .with_padding_right(32.0)
@@ -806,6 +874,16 @@ pub fn render_agent_commands(view: &SettingsView, theme: &Theme) -> Box<dyn Elem
         .finish()
 }
 
+/// Width of the agent configuration form: 640 when there is room beside
+/// the 228pt agent list and the 32pt side paddings, narrower otherwise.
+fn agent_form_width(pane_width: f32) -> f32 {
+    const MAX: f32 = 640.0;
+    if pane_width <= 0.0 {
+        return MAX;
+    }
+    (pane_width - 228.0 - 64.0).clamp(280.0, MAX)
+}
+
 pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Element> {
     use crate::settings::{BranchPrefix, DiffView, JiraCasing, ScGroupOrder, ScViewMode};
     let ui = view.ui_font;
@@ -813,143 +891,440 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
     let git = &view.app_settings.git;
 
     // ── Branches ────────────────────────────────────────────────────────────
-    let prefix_control: Box<dyn warpui::elements::Element> = if git.branch_prefix == BranchPrefix::Custom {
-        match &view.git_prefix_custom_editor {
-            Some(editor) => row_field(theme, editor),
-            None => secondary_button(theme, ui, id, view.hover("git_prefix_edit"), "Set…",
-                SettingsAction::TogglePicker("git_prefix_custom".to_string())),
-        }
-    } else {
-        Text::new(git.prefix_string(), ui, crate::theme::text_size(12.5))
-            .with_color(theme.sub_text()).finish()
-    };
-    let branch_card = card_rows(theme, vec![
-        toggle_row(theme, ui, id, view.hover("git_auto_rename"),
-            "Auto-rename branch from work",
-            Some("Derive the worktree branch name from the task title."),
-            git.auto_rename_branch, SettingsAction::ToggleAutoRenameBranch),
-        setting_row(theme, ui, "Branch prefix",
-            Some("Prefix for generated branches: your git username, a custom word, or none."),
-            segmented_control(theme, ui, id, vec![
-                SegmentOption { label: "Git username".into(), selected: git.branch_prefix == BranchPrefix::GitUsername, hover: view.hover("git_prefix_user"), action: SettingsAction::SelectBranchPrefix(BranchPrefix::GitUsername) },
-                SegmentOption { label: "Custom".into(), selected: git.branch_prefix == BranchPrefix::Custom, hover: view.hover("git_prefix_custom"), action: SettingsAction::SelectBranchPrefix(BranchPrefix::Custom) },
-                SegmentOption { label: "None".into(), selected: git.branch_prefix == BranchPrefix::None, hover: view.hover("git_prefix_none"), action: SettingsAction::SelectBranchPrefix(BranchPrefix::None) },
-            ])),
-        setting_row(theme, ui, "Custom prefix",
-            Some("Used when Branch prefix is Custom (e.g. team → team/my-branch)."),
-            prefix_control),
-        setting_row(theme, ui, "Jira issue key casing",
-            Some("How issue keys render in branch names and titles."),
-            segmented_control(theme, ui, id, vec![
-                SegmentOption { label: "UPPER".into(), selected: git.jira_casing == JiraCasing::Upper, hover: view.hover("git_jira_upper"), action: SettingsAction::SelectJiraCasing(JiraCasing::Upper) },
-                SegmentOption { label: "lower".into(), selected: git.jira_casing == JiraCasing::Lower, hover: view.hover("git_jira_lower"), action: SettingsAction::SelectJiraCasing(JiraCasing::Lower) },
-                SegmentOption { label: "As-is".into(), selected: git.jira_casing == JiraCasing::Preserve, hover: view.hover("git_jira_keep"), action: SettingsAction::SelectJiraCasing(JiraCasing::Preserve) },
-            ])),
-    ]);
+    let prefix_control: Box<dyn warpui::elements::Element> =
+        if git.branch_prefix == BranchPrefix::Custom {
+            match &view.git_prefix_custom_editor {
+                Some(editor) => row_field(theme, editor),
+                None => secondary_button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("git_prefix_edit"),
+                    "Set…",
+                    SettingsAction::TogglePicker("git_prefix_custom".to_string()),
+                ),
+            }
+        } else {
+            Text::new(git.prefix_string(), ui, crate::theme::type_scale::body())
+                .with_color(theme.sub_text())
+                .finish()
+        };
+    let branch_card = card_rows(
+        theme,
+        vec![
+            toggle_row(
+                theme,
+                ui,
+                id,
+                view.hover("git_auto_rename"),
+                "Auto-rename branch from work",
+                Some("Derive the worktree branch name from the task title."),
+                git.auto_rename_branch,
+                SettingsAction::ToggleAutoRenameBranch,
+            ),
+            setting_row(
+                theme,
+                ui,
+                "Branch prefix",
+                Some("Prefix for generated branches: your git username, a custom word, or none."),
+                segmented_control(
+                    theme,
+                    ui,
+                    id,
+                    vec![
+                        SegmentOption {
+                            label: "Git username".into(),
+                            selected: git.branch_prefix == BranchPrefix::GitUsername,
+                            hover: view.hover("git_prefix_user"),
+                            action: SettingsAction::SelectBranchPrefix(BranchPrefix::GitUsername),
+                        },
+                        SegmentOption {
+                            label: "Custom".into(),
+                            selected: git.branch_prefix == BranchPrefix::Custom,
+                            hover: view.hover("git_prefix_custom"),
+                            action: SettingsAction::SelectBranchPrefix(BranchPrefix::Custom),
+                        },
+                        SegmentOption {
+                            label: "None".into(),
+                            selected: git.branch_prefix == BranchPrefix::None,
+                            hover: view.hover("git_prefix_none"),
+                            action: SettingsAction::SelectBranchPrefix(BranchPrefix::None),
+                        },
+                    ],
+                ),
+            ),
+            setting_row(
+                theme,
+                ui,
+                "Custom prefix",
+                Some("Used when Branch prefix is Custom (e.g. team → team/my-branch)."),
+                prefix_control,
+            ),
+            setting_row(
+                theme,
+                ui,
+                "Jira issue key casing",
+                Some("How issue keys render in branch names and titles."),
+                segmented_control(
+                    theme,
+                    ui,
+                    id,
+                    vec![
+                        SegmentOption {
+                            label: "UPPER".into(),
+                            selected: git.jira_casing == JiraCasing::Upper,
+                            hover: view.hover("git_jira_upper"),
+                            action: SettingsAction::SelectJiraCasing(JiraCasing::Upper),
+                        },
+                        SegmentOption {
+                            label: "lower".into(),
+                            selected: git.jira_casing == JiraCasing::Lower,
+                            hover: view.hover("git_jira_lower"),
+                            action: SettingsAction::SelectJiraCasing(JiraCasing::Lower),
+                        },
+                        SegmentOption {
+                            label: "As-is".into(),
+                            selected: git.jira_casing == JiraCasing::Preserve,
+                            hover: view.hover("git_jira_keep"),
+                            action: SettingsAction::SelectJiraCasing(JiraCasing::Preserve),
+                        },
+                    ],
+                ),
+            ),
+        ],
+    );
 
     // ── Diffs ───────────────────────────────────────────────────────────────
-    let diff_card = card_rows(theme, vec![
-        setting_row(theme, ui, "Diff layout",
-            Some("Default diff rendering: unified inline or side-by-side."),
-            segmented_control(theme, ui, id, vec![
-                SegmentOption { label: "Inline".into(), selected: git.diff_view == DiffView::Inline, hover: view.hover("git_diff_inline"), action: SettingsAction::SelectDiffView(DiffView::Inline) },
-                SegmentOption { label: "Side-by-side".into(), selected: git.diff_view == DiffView::SideBySide, hover: view.hover("git_diff_side"), action: SettingsAction::SelectDiffView(DiffView::SideBySide) },
-            ])),
-        toggle_row(theme, ui, id, view.hover("git_diff_wrap"), "Word wrap diffs",
-            Some("Soft-wrap long diff lines instead of horizontal scrolling."),
-            git.diff_word_wrap, SettingsAction::ToggleDiffWordWrap),
-        toggle_row(theme, ui, id, view.hover("git_diff_ws"), "Show whitespace in diffs",
-            Some("Render spaces/tabs visibly inside diff hunks."),
-            git.diff_show_whitespace, SettingsAction::ToggleDiffShowWhitespace),
-        toggle_row(theme, ui, id, view.hover("git_diff_collapse"), "Collapse unchanged regions",
-            Some("Fold large unchanged gaps between hunks."),
-            git.diff_collapse_unchanged, SettingsAction::ToggleDiffCollapseUnchanged),
-    ]);
+    let diff_card = card_rows(
+        theme,
+        vec![
+            setting_row(
+                theme,
+                ui,
+                "Diff layout",
+                Some("Default diff rendering: unified inline or side-by-side."),
+                segmented_control(
+                    theme,
+                    ui,
+                    id,
+                    vec![
+                        SegmentOption {
+                            label: "Inline".into(),
+                            selected: git.diff_view == DiffView::Inline,
+                            hover: view.hover("git_diff_inline"),
+                            action: SettingsAction::SelectDiffView(DiffView::Inline),
+                        },
+                        SegmentOption {
+                            label: "Side-by-side".into(),
+                            selected: git.diff_view == DiffView::SideBySide,
+                            hover: view.hover("git_diff_side"),
+                            action: SettingsAction::SelectDiffView(DiffView::SideBySide),
+                        },
+                    ],
+                ),
+            ),
+            toggle_row(
+                theme,
+                ui,
+                id,
+                view.hover("git_diff_wrap"),
+                "Word wrap diffs",
+                Some("Soft-wrap long diff lines instead of horizontal scrolling."),
+                git.diff_word_wrap,
+                SettingsAction::ToggleDiffWordWrap,
+            ),
+            toggle_row(
+                theme,
+                ui,
+                id,
+                view.hover("git_diff_ws"),
+                "Show whitespace in diffs",
+                Some("Render spaces/tabs visibly inside diff hunks."),
+                git.diff_show_whitespace,
+                SettingsAction::ToggleDiffShowWhitespace,
+            ),
+            toggle_row(
+                theme,
+                ui,
+                id,
+                view.hover("git_diff_collapse"),
+                "Collapse unchanged regions",
+                Some("Fold large unchanged gaps between hunks."),
+                git.diff_collapse_unchanged,
+                SettingsAction::ToggleDiffCollapseUnchanged,
+            ),
+        ],
+    );
 
     // ── Source-control view ─────────────────────────────────────────────────
-    let group_items = [ScGroupOrder::Status, ScGroupOrder::Path, ScGroupOrder::FileType].into_iter().map(|order| {
+    let group_items = [
+        ScGroupOrder::Status,
+        ScGroupOrder::Path,
+        ScGroupOrder::FileType,
+    ]
+    .into_iter()
+    .map(|order| {
         let label = order.label().to_string();
         let hover_key = format!("git_group_{label}");
         let selected = git.sc_group_order == order;
         crate::settings::widgets::SelectItem {
-            label, selected, enabled: true,
+            label,
+            selected,
+            enabled: true,
             hover: view.hover(&hover_key),
             action: SettingsAction::SelectScGroupOrder(order),
         }
-    }).collect::<Vec<_>>();
-    let sc_card = card_rows(theme, vec![
-        setting_row(theme, ui, "Source-control layout",
-            Some("How changed files list in the Source Control panel."),
-            segmented_control(theme, ui, id, vec![
-                SegmentOption { label: "List".into(), selected: git.sc_view_mode == ScViewMode::List, hover: view.hover("git_sc_list"), action: SettingsAction::SelectScViewMode(ScViewMode::List) },
-                SegmentOption { label: "Tree".into(), selected: git.sc_view_mode == ScViewMode::Tree, hover: view.hover("git_sc_tree"), action: SettingsAction::SelectScViewMode(ScViewMode::Tree) },
-            ])),
-        setting_row(theme, ui, "Group changes by",
-            Some("Ordering of groups in the Source Control panel."),
-            select_control(theme, ui, id, view.hover("git_group_btn"), git.sc_group_order.label(),
-                170.0, view.picker_open("git_group"), SettingsAction::TogglePicker("git_group".to_string()), group_items)),
-        toggle_row(theme, ui, id, view.hover("git_compare_upstream"), "Compare against upstream",
-            Some("Show ahead/behind against the upstream branch in Source Control."),
-            git.sc_compare_upstream, SettingsAction::ToggleScCompareUpstream),
-    ]);
+    })
+    .collect::<Vec<_>>();
+    let sc_card = card_rows(
+        theme,
+        vec![
+            setting_row(
+                theme,
+                ui,
+                "Source-control layout",
+                Some("How changed files list in the Source Control panel."),
+                segmented_control(
+                    theme,
+                    ui,
+                    id,
+                    vec![
+                        SegmentOption {
+                            label: "List".into(),
+                            selected: git.sc_view_mode == ScViewMode::List,
+                            hover: view.hover("git_sc_list"),
+                            action: SettingsAction::SelectScViewMode(ScViewMode::List),
+                        },
+                        SegmentOption {
+                            label: "Tree".into(),
+                            selected: git.sc_view_mode == ScViewMode::Tree,
+                            hover: view.hover("git_sc_tree"),
+                            action: SettingsAction::SelectScViewMode(ScViewMode::Tree),
+                        },
+                    ],
+                ),
+            ),
+            setting_row(
+                theme,
+                ui,
+                "Group changes by",
+                Some("Ordering of groups in the Source Control panel."),
+                select_control(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("git_group_btn"),
+                    git.sc_group_order.label(),
+                    170.0,
+                    view.picker_open("git_group"),
+                    SettingsAction::TogglePicker("git_group".to_string()),
+                    group_items,
+                ),
+            ),
+            toggle_row(
+                theme,
+                ui,
+                id,
+                view.hover("git_compare_upstream"),
+                "Compare against upstream",
+                Some("Show ahead/behind against the upstream branch in Source Control."),
+                git.sc_compare_upstream,
+                SettingsAction::ToggleScCompareUpstream,
+            ),
+        ],
+    );
 
     // ── Git behavior ────────────────────────────────────────────────────────
-    let commit_agent_control: Box<dyn warpui::elements::Element> = match &view.commit_ai_agent_editor {
-        Some(editor) => crate::shared_input::shared_input(
-            theme, editor, crate::shared_input::SharedInputOpts::default()),
-        None => Text::new("auto".to_string(), ui, crate::theme::text_size(12.5)).with_color(theme.sub_text()).finish(),
-    };
-    let mut pr_rows: Vec<Box<dyn warpui::elements::Element>> = git.pr_bot_overrides.iter().enumerate().map(|(i, bot)| {
-        setting_row(theme, ui, bot, Some("PR author treated as a bot (skips review requests)."),
-            danger_button(theme, ui, id, view.hover(&format!("git_pr_remove_{i}")), "Remove",
-                SettingsAction::RemovePrBotOverride(i)))
-    }).collect();
+    let commit_agent_control: Box<dyn warpui::elements::Element> =
+        match &view.commit_ai_agent_editor {
+            Some(editor) => crate::shared_input::shared_input(
+                theme,
+                editor,
+                crate::shared_input::SharedInputOpts::default(),
+            ),
+            None => Text::new("auto".to_string(), ui, crate::theme::type_scale::body())
+                .with_color(theme.sub_text())
+                .finish(),
+        };
+    let mut pr_rows: Vec<Box<dyn warpui::elements::Element>> = git
+        .pr_bot_overrides
+        .iter()
+        .enumerate()
+        .map(|(i, bot)| {
+            setting_row(
+                theme,
+                ui,
+                bot,
+                Some("PR author treated as a bot (skips review requests)."),
+                danger_button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover(&format!("git_pr_remove_{i}")),
+                    "Remove",
+                    SettingsAction::RemovePrBotOverride(i),
+                ),
+            )
+        })
+        .collect();
     let pr_add: Box<dyn warpui::elements::Element> = match &view.pr_bot_draft_editor {
-        Some(editor) => row_control(Flex::row().with_spacing(8.0)
-            .with_child(Shrinkable::new(1.0, crate::shared_input::shared_input(theme, editor,
-                crate::shared_input::SharedInputOpts::default())).finish())
-            .with_child(secondary_button(theme, ui, id, view.hover("git_pr_add"), "Add",
-                SettingsAction::AddPrBotOverride)).finish()),
-        None => secondary_button(theme, ui, id, view.hover("git_pr_add"), "Add bot",
-            SettingsAction::AddPrBotOverride),
+        Some(editor) => row_control(
+            Flex::row()
+                .with_spacing(8.0)
+                .with_child(
+                    Shrinkable::new(
+                        1.0,
+                        crate::shared_input::shared_input(
+                            theme,
+                            editor,
+                            crate::shared_input::SharedInputOpts::default(),
+                        ),
+                    )
+                    .finish(),
+                )
+                .with_child(secondary_button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("git_pr_add"),
+                    "Add",
+                    SettingsAction::AddPrBotOverride,
+                ))
+                .finish(),
+        ),
+        None => secondary_button(
+            theme,
+            ui,
+            id,
+            view.hover("git_pr_add"),
+            "Add bot",
+            SettingsAction::AddPrBotOverride,
+        ),
     };
-    let mut open_rows: Vec<Box<dyn warpui::elements::Element>> = git.open_in_apps.iter().enumerate().map(|(i, app)| {
-        setting_row(theme, ui, app, Some("External app in the Open-in menu."),
-            danger_button(theme, ui, id, view.hover(&format!("git_open_remove_{i}")), "Remove",
-                SettingsAction::RemoveOpenInApp(i)))
-    }).collect();
+    let mut open_rows: Vec<Box<dyn warpui::elements::Element>> = git
+        .open_in_apps
+        .iter()
+        .enumerate()
+        .map(|(i, app)| {
+            setting_row(
+                theme,
+                ui,
+                app,
+                Some("External app in the Open-in menu."),
+                danger_button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover(&format!("git_open_remove_{i}")),
+                    "Remove",
+                    SettingsAction::RemoveOpenInApp(i),
+                ),
+            )
+        })
+        .collect();
     let open_add: Box<dyn warpui::elements::Element> = match &view.open_in_draft_editor {
-        Some(editor) => row_control(Flex::row().with_spacing(8.0)
-            .with_child(Shrinkable::new(1.0, crate::shared_input::shared_input(theme, editor,
-                crate::shared_input::SharedInputOpts::default())).finish())
-            .with_child(secondary_button(theme, ui, id, view.hover("git_open_add"), "Add",
-                SettingsAction::AddOpenInApp)).finish()),
-        None => secondary_button(theme, ui, id, view.hover("git_open_add"), "Add app",
-            SettingsAction::AddOpenInApp),
+        Some(editor) => row_control(
+            Flex::row()
+                .with_spacing(8.0)
+                .with_child(
+                    Shrinkable::new(
+                        1.0,
+                        crate::shared_input::shared_input(
+                            theme,
+                            editor,
+                            crate::shared_input::SharedInputOpts::default(),
+                        ),
+                    )
+                    .finish(),
+                )
+                .with_child(secondary_button(
+                    theme,
+                    ui,
+                    id,
+                    view.hover("git_open_add"),
+                    "Add",
+                    SettingsAction::AddOpenInApp,
+                ))
+                .finish(),
+        ),
+        None => secondary_button(
+            theme,
+            ui,
+            id,
+            view.hover("git_open_add"),
+            "Add app",
+            SettingsAction::AddOpenInApp,
+        ),
     };
     let mut behavior_rows = vec![
-        toggle_row(theme, ui, id, view.hover("git_follow_symlinks"), "Follow symlinked directories",
+        toggle_row(
+            theme,
+            ui,
+            id,
+            view.hover("git_follow_symlinks"),
+            "Follow symlinked directories",
             Some("Follow symlinks when scanning the repo (like dragent_index walk)."),
-            git.follow_symlinks, SettingsAction::ToggleFollowSymlinks),
-        toggle_row(theme, ui, id, view.hover("git_show_ignored"), "Show git-ignored files",
-            Some("List ignored files in Source Control (dimmed). Backed by git ls-files --ignored."),
-            git.show_ignored, SettingsAction::ToggleShowIgnored),
-        toggle_row(theme, ui, id, view.hover("git_commit_ai"), "Commit-message AI",
+            git.follow_symlinks,
+            SettingsAction::ToggleFollowSymlinks,
+        ),
+        toggle_row(
+            theme,
+            ui,
+            id,
+            view.hover("git_show_ignored"),
+            "Show git-ignored files",
+            Some(
+                "List ignored files in Source Control (dimmed). Backed by git ls-files --ignored.",
+            ),
+            git.show_ignored,
+            SettingsAction::ToggleShowIgnored,
+        ),
+        toggle_row(
+            theme,
+            ui,
+            id,
+            view.hover("git_commit_ai"),
+            "Commit-message AI",
             Some("Enable the Generate button for AI commit messages in Source Control."),
-            git.commit_ai_enabled, SettingsAction::ToggleCommitAi),
-        setting_row(theme, ui, "Commit message model",
+            git.commit_ai_enabled,
+            SettingsAction::ToggleCommitAi,
+        ),
+        setting_row(
+            theme,
+            ui,
+            "Commit message model",
             Some("Model that writes commit messages. Empty = the model you picked for the agent."),
-            row_control(Flex::row().with_spacing(8.0)
-                .with_child(Shrinkable::new(1.0, commit_agent_control).finish())
-                .with_child(secondary_button(theme, ui, id, view.hover("git_commit_ai_clear"), "Auto",
-                    SettingsAction::ClearCommitAiAgent)).finish())),
+            row_control(
+                Flex::row()
+                    .with_spacing(8.0)
+                    .with_child(Shrinkable::new(1.0, commit_agent_control).finish())
+                    .with_child(secondary_button(
+                        theme,
+                        ui,
+                        id,
+                        view.hover("git_commit_ai_clear"),
+                        "Auto",
+                        SettingsAction::ClearCommitAiAgent,
+                    ))
+                    .finish(),
+            ),
+        ),
     ];
-    behavior_rows.push(setting_row(theme, ui, "PR bot authors",
-        Some("Authors treated as bots, e.g. renovate[bot], dependabot[bot]."), pr_add));
+    behavior_rows.push(setting_row(
+        theme,
+        ui,
+        "PR bot authors",
+        Some("Authors treated as bots, e.g. renovate[bot], dependabot[bot]."),
+        pr_add,
+    ));
     behavior_rows.extend(pr_rows);
-    behavior_rows.push(setting_row(theme, ui, "Open-in applications",
+    behavior_rows.push(setting_row(
+        theme,
+        ui,
+        "Open-in applications",
         Some("External editors in the Open-in menu. First app is the default."),
-        open_add));
+        open_add,
+    ));
     behavior_rows.extend(open_rows);
     let behavior_card = card_rows(theme, behavior_rows);
 
@@ -957,7 +1332,12 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_main_axis_size(MainAxisSize::Min)
         .with_spacing(20.0)
-        .with_child(page_header(theme, ui, "Version Control", "Git defaults: branch prefixes, commit templates, and worktree locations."))
+        .with_child(page_header(
+            theme,
+            ui,
+            "Version Control",
+            "Git defaults: branch prefixes, commit templates, and worktree locations.",
+        ))
         .with_child(group_label(theme, ui, "Branches"))
         .with_child(branch_card)
         .with_child(group_label(theme, ui, "Diffs"))
@@ -968,4 +1348,3 @@ pub fn render_version_control(view: &SettingsView, theme: &Theme) -> Box<dyn Ele
         .with_child(behavior_card)
         .finish()
 }
-

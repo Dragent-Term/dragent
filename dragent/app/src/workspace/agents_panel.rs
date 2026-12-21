@@ -70,7 +70,7 @@ impl WorkspaceView {
                         warpui::color::ColorU::new(0, 0, 0, 0)
                     };
                     Container::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(12.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -96,7 +96,7 @@ impl WorkspaceView {
                 Text::new(
                     "Loading agent runs…".to_string(),
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -106,7 +106,7 @@ impl WorkspaceView {
                 Text::new(
                     "No agent runs on the host.".to_string(),
                     ui,
-                    crate::theme::text_size(13.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text())
                 .finish(),
@@ -144,13 +144,13 @@ impl WorkspaceView {
                     Text::new(
                         format!("{} · {}", row.label, row.state),
                         ui,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
                 )
                 .with_child(
-                    Text::new(subtitle, ui, crate::theme::text_size(11.0))
+                    Text::new(subtitle, ui, crate::theme::type_scale::small())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -198,9 +198,13 @@ impl WorkspaceView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new("Agent runs".to_string(), ui, crate::theme::text_size(15.0))
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        "Agent runs".to_string(),
+                        ui,
+                        crate::theme::type_scale::heading(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 )
                 .with_child(list.finish())
                 .with_child(Container::new(footer).with_padding_top(4.0).finish())
@@ -235,7 +239,10 @@ mod tests {
     fn run_state_text_covers_alive_and_exit_shapes() {
         use dragent_host::AgentRunState::*;
         assert_eq!(run_state_text(&Running, None), "Running");
-        assert_eq!(run_state_text(&Running, Some(512 << 20)), "Running · 512 MB");
+        assert_eq!(
+            run_state_text(&Running, Some(512 << 20)),
+            "Running · 512 MB"
+        );
         assert_eq!(run_state_text(&Paused, Some(5 << 30)), "Paused · 5.0 GB");
         assert_eq!(run_state_text(&Waiting, None), "Waiting for memory");
         assert_eq!(run_state_text(&Exited { code: 0 }, Some(1)), "Done");

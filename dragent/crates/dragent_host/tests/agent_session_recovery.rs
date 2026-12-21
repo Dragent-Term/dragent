@@ -105,7 +105,9 @@ fn exact_agent_identity_survives_disconnect_and_recovers_after_process_loss() {
     for (pane, old_terminal, record) in &sessions {
         h.crash(old_terminal);
         assert!(agent_sessions::load(*pane).unwrap().active);
-        let outcome = h.restore_outcome(&reconnected, *pane, old_terminal).unwrap();
+        let outcome = h
+            .restore_outcome(&reconnected, *pane, old_terminal)
+            .unwrap();
         assert!(outcome.resumed, "{}", record.provider);
         let new_terminal = outcome.terminal_id;
         assert!(!new_terminal.is_empty() && new_terminal != *old_terminal);
@@ -199,12 +201,19 @@ fn exact_agent_identity_survives_disconnect_and_recovers_after_process_loss() {
             shell: TERMINAL_SHELL,
             allow_new_shell: true,
             helper: Some(&helper()),
+            env: None,
         },
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(ordinary.terminal_id, failed);
     assert!(!ordinary.resumed);
     assert!(h.restore(&reconnected, pane, &failed).unwrap().1.is_empty());
-    assert!(!h.client.list_terminals(&h.workspace).unwrap().iter().any(|s| s.id == failed));
+    assert!(!h
+        .client
+        .list_terminals(&h.workspace)
+        .unwrap()
+        .iter()
+        .any(|s| s.id == failed));
 
     // An unreachable host is not proof of PTY loss; no recovery is attempted.
     h.client.shutdown().unwrap();
@@ -213,4 +222,3 @@ fn exact_agent_identity_survives_disconnect_and_recovers_after_process_loss() {
         .restore(&reconnected, sessions[0].0, &sessions[0].1)
         .is_err());
 }
-

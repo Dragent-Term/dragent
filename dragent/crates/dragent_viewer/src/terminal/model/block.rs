@@ -6,7 +6,8 @@ use std::sync::Arc;
 use web_time::Instant;
 use web_time::{SystemTime, UNIX_EPOCH};
 
-use super::block_context::{block_context_from_lines, BlockContext};
+use super::block_context::{block_context_from_plain, BlockContext};
+use super::finished_rows::FinishedRows;
 use crate::console::escape_parse::ColoredLine;
 
 /// Scrollback cap for a block's emulator, from settings (always bounded;
@@ -49,7 +50,8 @@ impl BlockStatus {
 ///
 /// While `status == Running` the block holds a live terminal emulator whose
 /// grid is rendered directly.  On completion the grid is snapshotted into
-/// `lines` and the emulator is released to free memory.
+/// the compressed semantic `finished` store and the emulator is released
+/// to free memory.
 pub struct Block {
     pub id: usize,
     pub command: String,
@@ -64,8 +66,10 @@ pub struct Block {
     pub expanded: bool,
     pub bookmarked: bool,
 
-    /// Snapshotted output lines — populated on completion.
-    pub lines: Arc<Vec<ColoredLine>>,
+    /// Compressed semantic output — populated on completion. Colours stay
+    /// semantic (named/indexed/RGB) and resolve at paint time, so theme
+    /// switches recolour finished blocks; OSC 8 hyperlinks survive.
+    pub finished: Arc<FinishedRows>,
 
     /// Live emulator — `Some` while running, `None` after completion.
     pub emulator: Option<Box<dragent_terminal::Emulator>>,
@@ -110,7 +114,19 @@ impl Block {
         if self.remote_filesystem {
             return None;
         }
-        crate::console::dir_listing::try_parse_listing(&self.command, &self.lines, &self.cwd, theme)
+        let lines = self.finished.all_colored(theme);
+        crate::console::dir_listing::try_parse_listing(&self.command, &lines, &self.cwd, theme)
+    }
+
+    /// Number of finished output rows (0 while running).
+    pub fn line_count(&self) -> usize {
+        self.finished.line_count()
+    }
+
+    /// Materialise every finished row against `theme` (listing parsing,
+    /// persistence and wire snapshot paths; paint uses per-line slices).
+    pub fn finished_colored(&self, theme: &crate::theme::Theme) -> Vec<ColoredLine> {
+        self.finished.all_colored(theme)
     }
 
     pub fn new(id: usize, command: String, cwd: PathBuf, rows: usize, cols: usize) -> Self {
@@ -145,7 +161,7 @@ impl Block {
             duration_ms: None,
             expanded: true,
             bookmarked: false,
-            lines: Arc::new(Vec::new()),
+            finished: Arc::new(FinishedRows::new()),
             emulator: Some(Box::new(dragent_terminal::Emulator::with_scrollback(
                 rows,
                 cols,
@@ -170,7 +186,7 @@ impl Block {
             );
         }
         self.live_line_count = 0;
-        self.lines = Arc::new(Vec::new());
+        self.finished = Arc::new(FinishedRows::new());
     }
 
     /// Shell `preexec` hook confirmed the command started executing.
@@ -218,15 +234,15 @@ impl Block {
         super::input_mode::AiTool::from_command(&self.command).is_some()
     }
 
-    /// Snapshot the live emulator grid into `lines` and free the emulator.
-    pub fn snapshot_and_release(&mut self, theme: &crate::theme::Theme) {
+    /// Snapshot the live emulator grid into the compressed finished store
+    /// and free the emulator. The snapshot is semantic: colours, flags,
+    /// underline style/colour and OSC 8 hyperlinks are preserved verbatim
+    /// and resolved against the current theme at paint time.
+    pub fn snapshot_and_release(&mut self, _theme: &crate::theme::Theme) {
         // Snapshot output from the live emulator then free it.
         if let Some(emu) = self.emulator.take() {
-            let mut lines = if self.uses_exact_colors() {
-                crate::console::escape_parse::snapshot_emulator_lines_exact(&emu, theme)
-            } else {
-                crate::console::escape_parse::snapshot_emulator_lines(&emu, theme)
-            };
+            let semantic_fallback = !self.uses_exact_colors();
+            let mut lines = crate::console::escape_parse::snapshot_emulator_semantic(&emu);
             // Unix: line 0 is the PTY echo of the submitted command; drop it
             // since the header already shows it.
             #[cfg(not(windows))]
@@ -247,11 +263,14 @@ impl Block {
             }
             // Keep a generous tail so long Codex/build responses remain usable,
             // while bounding one runaway command's retained memory.
+            // Whole lines, not rows at the width the command ran at: the
+            // renderer wraps them at the current width, both ways.
+            let mut lines = crate::console::escape_parse::join_soft_wrapped(lines);
             let max = super::COMPLETED_BLOCK_MAX_LINES;
             if lines.len() > max {
                 lines.drain(0..lines.len() - max);
             }
-            self.lines = Arc::new(lines);
+            self.finished = Arc::new(FinishedRows::from_semantic_lines(&lines, semantic_fallback));
         }
         self.live_line_count = 0;
     }
@@ -287,18 +306,19 @@ impl Block {
         self.completion = Some(Arc::new(context));
     }
 
-    /// Recompute `completion` from already-snapshotted `lines` (e.g. after SQLite restore).
+    /// Recompute `completion` from the finished store (e.g. after restore).
     pub fn recompute_completion(&mut self) {
         if !self.status.is_completed() {
             return;
         }
-        let ctx = block_context_from_lines(
+        let ctx = block_context_from_plain(
             self.id,
             self.command.clone(),
             self.cwd.clone(),
             self.status.exit_code(),
             self.duration_ms,
-            &self.lines,
+            self.finished.line_count(),
+            self.finished.plain_text(),
         );
         self.completion = Some(Arc::new(ctx));
     }
@@ -321,7 +341,7 @@ impl std::fmt::Debug for Block {
             .field("id", &self.id)
             .field("command", &self.command)
             .field("status", &self.status)
-            .field("lines", &self.lines.len())
+            .field("lines", &self.finished.line_count())
             .field("live_line_count", &self.live_line_count)
             .finish()
     }
@@ -334,12 +354,16 @@ mod tests {
     #[test]
     fn remote_listing_never_reads_a_local_directory() {
         let theme = crate::theme::Theme::dark();
-        let mut block = super::Block::new(
-            0, "ls".into(), std::env::temp_dir(), 24, 80,
+        let mut block = super::Block::new(0, "ls".into(), std::env::temp_dir(), 24, 80);
+        assert!(
+            block.listing(&theme).is_some(),
+            "local directory is readable"
         );
-        assert!(block.listing(&theme).is_some(), "local directory is readable");
         block.remote_filesystem = true;
-        assert!(block.listing(&theme).is_none(), "render the remote output instead");
+        assert!(
+            block.listing(&theme).is_none(),
+            "render the remote output instead"
+        );
         // A host-supplied empty listing is authoritative, too.
         block.dir_entries = Some(Vec::new());
         assert!(block.listing(&theme).unwrap().entries.is_empty());
@@ -379,5 +403,22 @@ mod tests {
         block.resize(8, 20);
         let emu = block.emulator.as_ref().expect("running block has emulator");
         assert_eq!(block.live_line_count, live_primary_line_count(emu));
+    }
+
+    #[test]
+    fn output_finished_at_a_narrow_width_is_stored_as_whole_lines() {
+        let mut block = super::Block::new(0, "say".into(), std::path::PathBuf::from("/tmp"), 6, 10);
+        let emu = block.emulator.as_mut().expect("running block has emulator");
+        // The echo line (dropped on Unix), then one 23-char line that wraps
+        // at 10 columns, with a space right at the first wrap point.
+        emu.feed(b"say\r\nalpha bet gamma delta z\r\nnext");
+        block.snapshot_and_release(&crate::theme::Theme::default());
+        let text = block.finished.plain_text();
+        assert!(
+            text.contains("alpha bet gamma delta z"),
+            "wrapped rows rejoined with their spaces: {text:?}"
+        );
+        #[cfg(not(windows))]
+        assert_eq!(block.finished.line_count(), 2, "one whole line plus `next`");
     }
 }

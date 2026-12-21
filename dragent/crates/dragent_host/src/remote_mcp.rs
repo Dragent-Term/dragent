@@ -10,6 +10,14 @@ use std::path::{Path, PathBuf};
 fn root(home: &Path) -> PathBuf {
     home.join(".dragent/remote")
 }
+
+/// This machine's gateway, if one is live. A remote SSH host can't reach the
+/// desktop's loopback gateway, but it runs its own dragent-host and may have
+/// one of its own. The dispatcher entry is stdio, so either way it keeps its
+/// shape and carries no server secret: the remote `dragent mcp` serves them.
+fn gateway() -> Option<crate::mcp_gateway::GatewayEndpoint> {
+    crate::mcp_gateway::live_endpoint()
+}
 fn dispatcher(home: &Path) -> PathBuf {
     root(home).join("bin/dragent-mcp")
 }
@@ -47,7 +55,11 @@ pub fn launcher() -> Option<PathBuf> {
 
 /// What the dispatcher reads from its session, for an agent (Codex) that
 /// starts tools servers with only the variables it is told to pass.
-pub const DISPATCH_ENV: [&str; 3] = ["DRAGENT_REMOTE_HOST_BINARY", "DRAGENT_HOME", "DRAGENT_HOST_ENDPOINT_FILE"];
+pub const DISPATCH_ENV: [&str; 3] = [
+    "DRAGENT_REMOTE_HOST_BINARY",
+    "DRAGENT_HOME",
+    "DRAGENT_HOST_ENDPOINT_FILE",
+];
 
 pub fn register(selected: &[String]) -> Result<SyncReport, String> {
     if std::env::var_os("DRAGENT_REMOTE_HOST_BINARY").is_none() {
@@ -85,12 +97,14 @@ pub fn register_account(binding: &crate::agent_accounts::Binding) -> Result<Sync
         "config.toml"
     });
     let entry = entry_at(&home, vec![agent.key().into()]);
-    let report = crate::mcp_sync::sync_paths(
+    let report = crate::mcp_sync::sync_paths_routed(
         &[entry],
         &home,
         &directory.join("dragent-mcp-sync.json"),
         &[agent],
         &[(agent.key().to_string(), path)].into_iter().collect(),
+        gateway().as_ref(),
+        None,
     );
     if !report.problems.is_empty() {
         return Err(report.problems.join("\n"));
@@ -112,6 +126,7 @@ fn entry_at(home: &Path, agents: Vec<String>) -> McpServerEntry {
         token_url: None,
         oauth_scope: None,
         sync_agents: agents,
+        disabled_tools: Vec::new(),
     }
 }
 
@@ -134,11 +149,13 @@ fn register_at(home: &Path, selected: &[String]) -> Result<SyncReport, String> {
         .map(|agent| agent.key().to_string())
         .collect();
     let entry = entry_at(home, agents);
-    let report = crate::mcp_sync::sync_selected(
+    let report = crate::mcp_sync::sync_selected_routed(
         &[entry],
         home,
         &root(home).join("mcp-agent-sync.json"),
         &selected_agents,
+        gateway().as_ref(),
+        None,
     );
     if !report.problems.is_empty() {
         return Err(report.problems.join("\n"));
@@ -192,20 +209,37 @@ mod tests {
     use serde_json::Value;
     #[test]
     fn entries_an_earlier_build_wrote_are_taken_out_and_user_servers_stay() {
-        let home = std::env::temp_dir().join(format!("dragent-mcp-cleanup-{}", uuid::Uuid::new_v4()));
+        let home =
+            std::env::temp_dir().join(format!("dragent-mcp-cleanup-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(home.join(".codex")).unwrap();
-        std::fs::write(home.join(".claude.json"), r#"{"mcpServers":{"keep":{"command":"keep"}}}"#).unwrap();
+        std::fs::write(
+            home.join(".claude.json"),
+            r#"{"mcpServers":{"keep":{"command":"keep"}}}"#,
+        )
+        .unwrap();
         // What an earlier build wrote, with this installation's ownership record.
         let mut written = entry_at(&home, vec!["claude".into(), "codex".into()]);
         written.enabled = true;
         let record = root(&home).join("mcp-agent-sync.json");
-        crate::mcp_sync::sync_selected(&[written], &home, &record, &[SyncAgent::ClaudeCode, SyncAgent::Codex]);
-        let read = || serde_json::from_str::<Value>(&std::fs::read_to_string(home.join(".claude.json")).unwrap()).unwrap();
+        crate::mcp_sync::sync_selected(
+            &[written],
+            &home,
+            &record,
+            &[SyncAgent::ClaudeCode, SyncAgent::Codex],
+        );
+        let read = || {
+            serde_json::from_str::<Value>(
+                &std::fs::read_to_string(home.join(".claude.json")).unwrap(),
+            )
+            .unwrap()
+        };
         assert!(read()["mcpServers"].get("dragent").is_some());
         register_at(&home, &[]).unwrap();
         assert!(read()["mcpServers"].get("dragent").is_none());
         assert_eq!(read()["mcpServers"]["keep"]["command"], "keep");
-        assert!(!std::fs::read_to_string(home.join(".codex/config.toml")).unwrap_or_default().contains("mcp_servers.dragent"));
+        assert!(!std::fs::read_to_string(home.join(".codex/config.toml"))
+            .unwrap_or_default()
+            .contains("mcp_servers.dragent"));
         // A start writes nothing new.
         register_at(&home, &["claude".into()]).unwrap();
         configure_at(&home, true).unwrap();
@@ -241,25 +275,27 @@ mod tests {
                 format!("{context}|{context}/endpoint")
             );
         }
-        assert!(
-            !std::process::Command::new(dispatcher(&home))
-                .env_clear()
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+        assert!(!std::process::Command::new(dispatcher(&home))
+            .env_clear()
+            .output()
+            .unwrap()
+            .status
+            .success());
         std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
     fn a_users_own_dragent_server_is_left_alone() {
-        let home = std::env::temp_dir().join(format!("dragent-remote-mcp-own-{}", uuid::Uuid::new_v4()));
+        let home =
+            std::env::temp_dir().join(format!("dragent-remote-mcp-own-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&home).unwrap();
         let text = r#"{"mcpServers":{"dragent":{"command":"users-own-server"}}}"#;
         std::fs::write(home.join(".claude.json"), text).unwrap();
         let _ = register_at(&home, &["claude".into()]);
-        assert_eq!(std::fs::read_to_string(home.join(".claude.json")).unwrap(), text);
+        assert_eq!(
+            std::fs::read_to_string(home.join(".claude.json")).unwrap(),
+            text
+        );
         std::fs::remove_dir_all(home).unwrap();
     }
 }

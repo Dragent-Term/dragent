@@ -27,6 +27,8 @@ pub enum IntegrationAction {
     Connect(Provider),
     Disconnect(Provider),
     OpenHelp(Provider),
+    /// Open the GitHub CLI's own download page.
+    OpenGithubCli,
     /// Whether the connection being made is for the whole team.
     SetShared(bool),
     Tab(IntegrationsTab),
@@ -90,7 +92,7 @@ impl IntegrationsState {
                     let mut editor = InputEditor::new(
                         placeholder,
                         ui,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                         theme.main_text(),
                         theme.disabled_text(),
                         theme.accent,
@@ -284,7 +286,16 @@ impl SettingsView {
                     ctx.notify();
                 });
             }
-            IntegrationAction::OpenHelp(provider) => ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::OpenExternalUrl { url: provider.help().1.to_string() }),
+            IntegrationAction::OpenHelp(provider) => ctx.dispatch_typed_action_deferred(
+                crate::workspace::WorkspaceAction::OpenExternalUrl {
+                    url: provider.help().1.to_string(),
+                },
+            ),
+            IntegrationAction::OpenGithubCli => ctx.dispatch_typed_action_deferred(
+                crate::workspace::WorkspaceAction::OpenExternalUrl {
+                    url: "https://cli.github.com".to_string(),
+                },
+            ),
             IntegrationAction::SetShared(shared) => {
                 self.integrations.shared = *shared && self.integrations.admin;
             }
@@ -298,7 +309,9 @@ impl SettingsView {
                     file: agent.settings_file(&home),
                 });
             }
-            IntegrationAction::RemoveAgentTools(agent) => self.change_agent_tools(*agent, false, ctx),
+            IntegrationAction::RemoveAgentTools(agent) => {
+                self.change_agent_tools(*agent, false, ctx)
+            }
         }
         ctx.notify();
     }

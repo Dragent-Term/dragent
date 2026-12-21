@@ -157,6 +157,16 @@ pub trait ToolExecutor: Send + Sync {
     ) -> super::files::SearchCodebaseResult;
 }
 
+/// One MCP tool as the on-demand search sees it: the full prefixed name, the
+/// server it belongs to, and what the model needs to decide to call it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpToolInfo {
+    pub name: String,
+    pub server: String,
+    pub description: String,
+    pub schema_json: String,
+}
+
 /// Local tool-host environment: pane-scoped shell state, completion
 /// registry, and one-shot read grants. Implemented app-side by the
 /// local-tools module; owned by the Host in later phases.
@@ -183,6 +193,29 @@ pub trait ToolHost: ToolExecutor {
         Vec::new()
     }
     fn grant_external_read_once(&self, call_id: &str, roots: Vec<PathBuf>);
+    /// MCP annotations the server published for a tool (`mcp__server__tool`),
+    /// when this host knows the tool and it has any.
+    fn mcp_tool_annotations(
+        &self,
+        _name: &str,
+    ) -> Option<super::approval_policy::McpToolAnnotations> {
+        None
+    }
+    /// Enabled MCP tools matching `query` (optionally only `server`), best
+    /// first, capped at `max`. Disabled and hidden tools never appear.
+    fn search_mcp_tools(
+        &self,
+        _query: &str,
+        _server: Option<&str>,
+        _max: usize,
+    ) -> Vec<McpToolInfo> {
+        Vec::new()
+    }
+    /// One enabled MCP tool by its full prefixed name, or `None` when it is
+    /// unknown, disabled or hidden. The proxy call gate for on-demand tools.
+    fn mcp_tool_info(&self, _name: &str) -> Option<McpToolInfo> {
+        None
+    }
     fn execute_with_call_id(
         &self,
         call_id: &str,
@@ -262,6 +295,9 @@ pub struct StreamLaunchRequest {
     pub mode: String,
     pub allowed_tools: Option<Vec<String>>,
     pub run_id: Option<String>,
+    /// MCP tools the model loaded with `mcp_tool_search` earlier in this
+    /// conversation. They ride along with the request's tool list.
+    pub mcp_loaded_tools: Vec<String>,
     /// Structured server resume, when recovering (`(task_id, context)`).
     pub resume: Option<(String, String)>,
 }

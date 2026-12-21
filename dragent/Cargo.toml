@@ -29,6 +29,7 @@ members = [
   "crates/dragent_terminal_wasm",
   "crates/dragent_web_viewer",
   "crates/dragent_viewer",
+  "crates/dragent_aurora",
   "crates/dragent_workspace_setup",
   "crates/dragent_plugins",
   "crates/dragent_tasks",
@@ -59,6 +60,7 @@ dragent_terminal = { path = "crates/dragent_terminal" }
 dragent_shell_hooks = { path = "crates/dragent_shell_hooks" }
 dragent_assets = { path = "crates/dragent_assets" }
 dragent_viewer = { path = "crates/dragent_viewer" }
+dragent_aurora = { path = "crates/dragent_aurora" }
 dragent_persistence = { path = "crates/dragent_persistence" }
 dragent_paths = { path = "crates/dragent_paths" }
 dragent_automations = { path = "crates/dragent_automations" }
@@ -446,6 +448,8 @@ windows = { version = "0.62.2", features = [
   "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",
   "Media_SpeechRecognition",
+  "Data_Xml_Dom",
+  "UI_Notifications",
   "Foundation",
   "Foundation_Collections",
 ] }
@@ -518,6 +522,9 @@ fdeflate.opt-level = 3
 image.opt-level = 3
 png.opt-level = 3
 miniz_oxide.opt-level = 3
+# The start screens' aurora is drawn per frame on the CPU; unoptimised it
+# costs ten times the CPU of an optimised build.
+dragent_aurora.opt-level = 3
 
 # A profile that behaves like release but enables ThinLTO, which should produce
 # binaries with better runtime performance with little build-time overhead.

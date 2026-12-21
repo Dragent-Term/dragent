@@ -140,10 +140,6 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) {
         match action {
-            WorkspaceAction::ToggleReviewMenu => {
-                self.review_menu_open = !self.review_menu_open;
-                ctx.notify();
-            }
             WorkspaceAction::CloseReviewMenu => {
                 if self.review_menu_open {
                     self.review_menu_open = false;
@@ -157,51 +153,10 @@ impl WorkspaceView {
                     ctx.notify();
                     return;
                 };
-                self.review_menu_open = true;
-                self.review_action_busy = Some(ReviewGitAction::CreatePr);
-                self.review_action_notice = None;
-                self.review_action_error = None;
-                ctx.notify();
-                tick_review_menu_while_busy(ctx);
-                ctx.spawn(
-                    async move {
-                        // Headless PR creation: an existing open PR opens
-                        // instead of erroring, otherwise create
-                        // non-interactively from the pushed commits.
-                        let existing = gh_pr_url(&root);
-                        if existing.is_some() {
-                            return existing.map(|url| (url, true));
-                        }
-                        run_gh(&root, &["pr", "create", "--fill"])
-                            .map(|output| (pr_url_from_output(&output).unwrap_or_default(), false))
-                            .ok()
-                    },
-                    move |view, result, ctx| {
-                        view.review_action_busy = None;
-                        match result {
-                            Some((url, existed)) if !url.is_empty() => {
-                                view.review_action_notice = Some(if existed {
-                                    "Opened the existing pull request.".to_string()
-                                } else {
-                                    "Pull request created.".to_string()
-                                });
-                                view.refresh_review_ship_state(ctx);
-                                view.refresh_review_pr_state(ctx);
-                                view.handle_action(
-                                    &WorkspaceAction::OpenExternalUrl { url },
-                                    ctx,
-                                );
-                            }
-                            _ => {
-                                view.review_action_error = Some(
-                                    "Could not create the pull request. Check `gh auth status` and network access, then try again."
-                                        .to_string(),
-                                );
-                            }
-                        }
-                        ctx.notify();
-                    },
-                );
+                self.start_pull_request(root, ctx);
+            }
+            WorkspaceAction::CreateCreationPullRequest { root } => {
+                self.start_pull_request(root.clone(), ctx);
             }
             WorkspaceAction::RefreshReviewPr => {
                 self.refresh_review_pr_state(ctx);
@@ -342,7 +297,7 @@ impl WorkspaceView {
                 // click appears to do nothing) and restore a maximized dock.
                 self.work_item_tab_active = false;
                 self.document_terminal_maximized = false;
-                self.show_document_center();
+                self.show_document_center(ctx);
                 self.document_tab_id = Some(self.active_tab_id);
                 self.document_owner_root = Some(root.clone());
                 self.document_index_root = root.clone();
@@ -451,7 +406,7 @@ impl WorkspaceView {
                 // work item surface or the editor stays covered.
                 self.work_item_tab_active = false;
                 self.document_terminal_maximized = false;
-                self.show_document_center();
+                self.show_document_center(ctx);
                 self.document_tab_id = Some(self.active_tab_id);
                 self.document_owner_root = Some(root.clone());
                 self.document_index_root = root.clone();
@@ -554,7 +509,7 @@ impl WorkspaceView {
                     "Agent attempt {} · base {} · read-only candidate",
                     attempt.attempt_number, short_base
                 );
-                self.show_document_center();
+                self.show_document_center(ctx);
                 self.work_item_tab_active = false;
                 self.document_tab_id = Some(self.active_tab_id);
                 self.document_owner_root = Some(self.workspace_state.project().root.clone());
@@ -643,7 +598,7 @@ impl WorkspaceView {
                 // work item surface or the editor stays covered.
                 self.work_item_tab_active = false;
                 self.document_terminal_maximized = false;
-                self.show_document_center();
+                self.show_document_center(ctx);
                 self.document_tab_id = Some(self.active_tab_id);
                 self.document_owner_root = Some(root.clone());
                 self.document_index_root = root.clone();
@@ -703,13 +658,41 @@ impl WorkspaceView {
                     },
                 );
             }
+            WorkspaceAction::CommitCreationGit { push } => {
+                self.prompt_menu = None;
+                self.prompt_notice = None;
+                let message = ctx.update_view(&self.creation_commit_editor, |editor, _| {
+                    editor.get_text().trim().to_string()
+                });
+                if let Some(root) = self.active_git_repository() {
+                    self.run_creation_repo_op(
+                        root,
+                        if *push {
+                            crate::workspace::creation_repos::RepoGitOp::CommitPush
+                        } else {
+                            crate::workspace::creation_repos::RepoGitOp::Commit
+                        },
+                        ctx,
+                    );
+                    return;
+                }
+                if self.terminal_owns_repository() {
+                    self.show_ports_notice(
+                        "Finish creating the workspace first, then commit from Source Control."
+                            .to_string(),
+                        ctx,
+                    );
+                    return;
+                }
+                self.commit_folder_git(message, *push, true, ctx);
+            }
             WorkspaceAction::CommitGitStaged { message, push } => {
                 let message = message.clone();
                 let push = *push;
                 if !self.terminal_owns_repository() {
                     // No terminal holds this repository (a browser-only
                     // workspace, or folder-only state): commit from here.
-                    return self.commit_folder_git(message, push, ctx);
+                    return self.commit_folder_git(message, push, false, ctx);
                 }
                 self.run_on_git_terminal(ctx, |pane, ctx| {
                     // Hand the panel's message to the session's commit editor,
@@ -758,7 +741,10 @@ impl WorkspaceView {
                 if !crate::settings::git_consumers::commit_ai_enabled() {
                     ctx.update_view(&self.project_sidebar_view, |sidebar, sidebar_ctx| {
                         sidebar.finish_git_commit_generation(
-                            Err("Commit-message AI is disabled in Settings → Version Control.".to_string()),
+                            Err(
+                                "Commit-message AI is disabled in Settings → Version Control."
+                                    .to_string(),
+                            ),
                             sidebar_ctx,
                         );
                     });
@@ -962,6 +948,125 @@ impl WorkspaceView {
             _ => {}
         }
     }
+
+    /// Headless pull-request creation for `root`: the Review menu (or the
+    /// creation screen's Environment card) tracks busy/result state while
+    /// an existing open PR is opened instead of erroring.
+    pub(crate) fn start_pull_request(&mut self, root: PathBuf, ctx: &mut ViewContext<Self>) {
+        self.prompt_menu = None;
+        self.prompt_notice = None;
+        self.review_menu_open = true;
+        self.review_action_busy = Some(ReviewGitAction::CreatePr);
+        self.review_action_notice = None;
+        self.review_action_error = None;
+        ctx.notify();
+        tick_review_menu_while_busy(ctx);
+        // The Environment card can sit on a folder that is not itself a
+        // repository (a multi-repo or task-folder workspace). Push the
+        // repository the workspace actually holds, not that folder.
+        let repository = self
+            .creation_expanded_repository
+            .clone()
+            .map(std::path::PathBuf::from)
+            .filter(|root| crate::console::dir_context::is_git_repo(root))
+            .or_else(|| {
+                self.workspace_repos()
+                    .iter()
+                    .find(|repo| repo.is_git)
+                    .map(|repo| repo.root.clone())
+            });
+        ctx.spawn(
+            async move {
+                let root = if crate::console::dir_context::is_git_repo(&root) {
+                    root
+                } else if let Some(repository) = repository {
+                    repository
+                } else {
+                    return Err(
+                        "This folder isn't a Git repository. Open one, then create the pull request."
+                            .to_string(),
+                    );
+                };
+                // The branch must exist on the remote before a PR can be
+                // created from it: push it first (setting its upstream),
+                // then an existing open PR opens instead of erroring,
+                // otherwise create one non-interactively.
+                let branch = crate::terminal::view::terminal_helpers::current_branch(
+                    &root.to_string_lossy(),
+                );
+                if branch.is_empty() || branch == "HEAD" {
+                    return Err("Check out a branch before creating the pull request.".to_string());
+                }
+                match crate::git_cmd::GitCommand::new()
+                    .no_window()
+                    .current_dir(&root)
+                    .args(["push", "-u", "origin", &branch])
+                    .output()
+                {
+                    Ok(output) if output.status.success() => {}
+                    Ok(output) => {
+                        return Err(format!(
+                            "Could not push {branch}: {}",
+                            String::from_utf8_lossy(&output.stderr).trim()
+                        ));
+                    }
+                    Err(error) => return Err(format!("Could not push {branch}: {error}")),
+                }
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    if let Some(result) = dragent_host::github::current_pull_request(&root) {
+                        match result {
+                            Ok(Some((_, url))) if !url.is_empty() => return Ok((url, true)),
+                            Ok(_) => {}
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    if let Some(result) = dragent_host::github::create_pull_request_from_head(&root) {
+                        return result.map(|url| (url, false)).map_err(|error| {
+                            format!("Could not create the pull request: {error}")
+                        });
+                    }
+                }
+                if let Some(url) = gh_pr_url(&root) {
+                    return Ok((url, true));
+                }
+                match run_gh(&root, &["pr", "create", "--fill"]) {
+                    Ok(output) => Ok((pr_url_from_output(&output).unwrap_or_default(), false)),
+                    Err(error) => Err(format!("Could not create the pull request: {error}")),
+                }
+            },
+            move |view, result: Result<(String, bool), String>, ctx| {
+                view.review_action_busy = None;
+                match result {
+                    Ok((url, existed)) if !url.is_empty() => {
+                        let notice = if existed {
+                            "Opened the existing pull request."
+                        } else {
+                            "Pull request created."
+                        };
+                        view.review_action_notice = Some(notice.to_string());
+                        view.prompt_notice = Some(notice.to_string());
+                        view.refresh_review_ship_state(ctx);
+                        view.refresh_review_pr_state(ctx);
+                        // The Environment card's PR badge and checks come
+                        // from the repository status, refreshed separately.
+                        view.refresh_workspace_repo_statuses(true, ctx);
+                        view.handle_action(&WorkspaceAction::OpenExternalUrl { url }, ctx);
+                    }
+                    Ok(_) => {
+                        let error = "Could not create the pull request. Check `gh auth status` and network access, then try again.".to_string();
+                        view.review_action_error = Some(error.clone());
+                        view.prompt_notice = Some(error);
+                    }
+                    Err(error) => {
+                        view.review_action_error = Some(error.clone());
+                        view.prompt_notice = Some(error);
+                    }
+                }
+                ctx.notify();
+            },
+        );
+    }
 }
 
 /// Repaint the open Review menu while a headless action runs so its
@@ -984,7 +1089,7 @@ pub(crate) enum ReviewGitAction {
 }
 
 /// Run `gh` headlessly (same env discipline as the review service).
-fn run_gh(root: &std::path::Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_gh(root: &std::path::Path, args: &[&str]) -> Result<String, String> {
     let output = crate::process_ext::gh_command()
         .args(args)
         .current_dir(root)
@@ -1010,7 +1115,7 @@ fn gh_pr_url(root: &std::path::Path) -> Option<String> {
 }
 
 /// First `https://` URL in `gh pr create` output (it prints the new PR URL).
-fn pr_url_from_output(output: &str) -> Option<String> {
+pub(crate) fn pr_url_from_output(output: &str) -> Option<String> {
     output
         .split_whitespace()
         .find(|token| token.starts_with("https://"))

@@ -172,7 +172,7 @@ pub fn build_sticky_block_header(
                     Text::new(
                         header_command_line(&block_command),
                         mono,
-                        crate::theme::text_size(12.5),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.main_text())
                     .soft_wrap(false)
@@ -239,8 +239,12 @@ pub fn build_sticky_block_header(
         };
         if let Some(ms) = live_duration_ms {
             right_side = right_side.with_child(Box::new(
-                Text::new(format_duration(ms), mono, crate::theme::text_size(11.5))
-                    .with_color(theme.disabled_text()),
+                Text::new(
+                    format_duration(ms),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
+                )
+                .with_color(theme.disabled_text()),
             ));
         }
 
@@ -273,13 +277,17 @@ pub fn build_sticky_block_header(
             let badge_border = ColorU::new(stripe.r, stripe.g, stripe.b, 56);
             right_side = right_side.with_child(
                 Container::new(
-                    Text::new(badge_text.to_string(), mono, crate::theme::text_size(11.0))
-                        .with_color(stripe)
-                        .with_style(Properties {
-                            weight: Weight::Semibold,
-                            ..Default::default()
-                        })
-                        .finish(),
+                    Text::new(
+                        badge_text.to_string(),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::small(),
+                    )
+                    .with_color(stripe)
+                    .with_style(Properties {
+                        weight: Weight::Semibold,
+                        ..Default::default()
+                    })
+                    .finish(),
                 )
                 .with_padding_left(7.0)
                 .with_padding_right(7.0)
@@ -356,7 +364,9 @@ pub fn build_sticky_block_header(
             .with_padding_right(13.0)
             .with_padding_top(22.0)
             .with_padding_bottom(22.0)
-            .with_border(Border::left(BLOCK_ACCENT_WIDTH).with_border_color(stripe))
+            .with_border(
+                Border::left(BLOCK_ACCENT_WIDTH).with_border_color(ColorU::new(0, 0, 0, 0)),
+            )
             .finish();
 
         let bordered = Container::new(
@@ -364,7 +374,8 @@ pub fn build_sticky_block_header(
                 .with_border(Border::top(1.0).with_border_color(theme.outline()))
                 .finish(),
         )
-        .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
+        // No line under the pinned header: blocks carry no bottom border.
+        .with_border(Border::bottom(1.0).with_border_color(ColorU::new(0, 0, 0, 0)))
         .finish();
 
         // The header floats over scrolled output, so it must never be
@@ -397,7 +408,7 @@ pub fn build_sticky_block_header(
                 )
                 .finish();
                 let tinted = Container::new(bordered)
-                    .with_background_color(theme.background)
+                    .with_background_color(theme.content_background())
                     .finish();
                 Container::new(Box::new(Stack::new().with_child(image).with_child(tinted)))
                     .with_background_color(ColorU::new(
@@ -412,7 +423,7 @@ pub fn build_sticky_block_header(
             // background so the pinned header is continuous with the terminal
             // instead of appearing as a raised `surface_2` strip.
             None => Container::new(bordered)
-                .with_background_color(theme.background)
+                .with_background_color(theme.content_background())
                 .finish(),
         }
     })

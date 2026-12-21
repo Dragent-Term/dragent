@@ -27,15 +27,20 @@ pub fn render_intro_slide(
         .with_spacing(20.0)
         .with_child(render_logo(64.0))
         .with_child(Box::new(
-            Text::new("Welcome to Dragent.".to_string(), ui_font, crate::theme::text_size(INTRO_TITLE_SIZE))
-                .with_color(theme.foreground)
-                .with_style(Properties::default().weight(Weight::Bold)),
+            Text::new(
+                "Welcome to Dragent.".to_string(),
+                ui_font,
+                crate::theme::text_size(INTRO_TITLE_SIZE),
+            )
+            .with_color(theme.foreground)
+            .with_style(Properties::default().weight(Weight::Bold))
+            .soft_wrap(false),
         ))
         .with_child(Box::new(
             Text::new(
                 "Your projects, terminals, and agents have a place to work together.".to_string(),
                 ui_font,
-                crate::theme::text_size(14.0),
+                crate::theme::type_scale::large(),
             )
             .with_color(theme.sub_text())
             .with_alignment(TextAlignment::Center),

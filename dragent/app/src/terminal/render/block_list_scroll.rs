@@ -75,13 +75,14 @@ pub fn build_visible_block_list_column(
     first_entry_offset_px: f32,
     measured_sink: Arc<Mutex<HashMap<usize, f32>>>,
     measured_agent_sink: Arc<Mutex<HashMap<usize, f32>>>,
-    heights_tx: Sender<()>,
+    heights_tx: Sender<crate::terminal::render::block_list_element::MeasuredHeightChanges>,
     glyph_cache: Arc<Mutex<CellGlyphCache>>,
     text_cache: Arc<Mutex<crate::terminal::render::block_list_element::BlockTextCache>>,
     heal_states: &std::collections::HashMap<usize, crate::agent::self_heal::BlockHealState>,
     block_filter: Option<(usize, &BlockFilterState)>,
     clear_gap_trigger_block_id: Option<usize>,
     live_checkpoint_ids: &std::collections::HashSet<usize>,
+    reversed: bool,
 ) -> Box<dyn Element> {
     let cell_metrics = CellMetrics::for_terminal(font_cache, ctx.mono);
     Box::new(BlockListElement::new(
@@ -106,6 +107,7 @@ pub fn build_visible_block_list_column(
         block_filter,
         clear_gap_trigger_block_id,
         live_checkpoint_ids,
+        reversed,
     ))
 }
 
@@ -121,8 +123,17 @@ pub struct BlockListScrollAdapter {
     total_height_px: f32,
     partial_first_entry_px: f32,
     handle_wheel: bool,
+    /// Pin-to-top: the visual document is the chronological document
+    /// mirrored block-by-block, so the scrollbar thumb and wheel delta
+    /// flip sign while storage stays chronological. `FollowBottom` in
+    /// storage is the visual top (newest output under the input).
+    inverted: bool,
     viewport_size: Option<Vector2F>,
     origin: Option<Point>,
+    /// The event currently being dispatched is a wheel event, so the scroll it
+    /// triggers takes the scroll-speed multiplier. Scrollbar drags do not: the
+    /// thumb must keep tracking the pointer exactly.
+    wheel_pending: bool,
 }
 
 impl BlockListScrollAdapter {
@@ -132,6 +143,7 @@ impl BlockListScrollAdapter {
         total_height_px: f32,
         partial_first_entry_px: f32,
         handle_wheel: bool,
+        inverted: bool,
     ) -> Self {
         Self {
             child,
@@ -139,8 +151,10 @@ impl BlockListScrollAdapter {
             total_height_px,
             partial_first_entry_px,
             handle_wheel,
+            inverted,
             viewport_size: None,
             origin: None,
+            wheel_pending: false,
         }
     }
 }
@@ -182,6 +196,11 @@ impl Element for BlockListScrollAdapter {
         ctx: &mut EventContext,
         app: &AppContext,
     ) -> bool {
+        // The enclosing scrollable handles the wheel AFTER dispatching the
+        // event to this adapter, so remember where the scroll that follows
+        // comes from. Every event resets it, so a drag never inherits a stale
+        // wheel flag from an ignored wheel.
+        self.wheel_pending = matches!(event.raw_event(), warpui::event::Event::ScrollWheel { .. });
         self.child.dispatch_event(event, ctx, app)
     }
 
@@ -202,8 +221,15 @@ impl ScrollableElement for BlockListScrollAdapter {
             .lock()
             .unwrap()
             .scroll_top_px(self.total_height_px, viewport_h);
+        let scroll_start = if self.inverted {
+            // Visual offset from the newest-first document's top.
+            let max_scroll = (self.total_height_px - viewport_h).max(0.0);
+            (max_scroll - scroll_top).clamp(0.0, max_scroll)
+        } else {
+            scroll_top
+        };
         Some(ScrollData {
-            scroll_start: Pixels::new(scroll_top),
+            scroll_start: Pixels::new(scroll_start),
             visible_px: Pixels::new(viewport_h),
             total_size: Pixels::new(self.total_height_px),
         })
@@ -211,11 +237,28 @@ impl ScrollableElement for BlockListScrollAdapter {
 
     fn scroll(&mut self, delta: Pixels, ctx: &mut EventContext) {
         let viewport_h = self.viewport_size.map_or(1.0, |s| s.y());
-        let new_pos = self.scroll_pos.lock().unwrap().scroll_by(
-            -delta.as_f32(),
-            self.total_height_px,
-            viewport_h,
-        );
+        // The wheel obeys the scroll-speed setting; a scrollbar drag stays
+        // 1:1 with the pointer.
+        let multiplier = if self.wheel_pending {
+            crate::console::editor_settings::EditorSettings::global()
+                .terminal
+                .clamped_scroll_multiplier()
+        } else {
+            1.0
+        };
+        // Chronological storage: wheel-down increases the chronological
+        // offset normally, but decreases it in the inverted (pin-to-top)
+        // document, where down means toward older blocks.
+        let delta_px = if self.inverted {
+            delta.as_f32()
+        } else {
+            -delta.as_f32()
+        } * multiplier;
+        let new_pos =
+            self.scroll_pos
+                .lock()
+                .unwrap()
+                .scroll_by(delta_px, self.total_height_px, viewport_h);
         *self.scroll_pos.lock().unwrap() = new_pos;
         ctx.notify();
     }
@@ -238,10 +281,12 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
+                        hyperlink: None,
                         text: line.to_string(),
                         color: Some(theme.main_text()),
                         bg: None,
                         flags: 0,
+                        underline_color: None,
                     }],
                 });
             }
@@ -254,19 +299,23 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
+                    hyperlink: None,
                     text: reason.clone(),
                     color: Some(theme.disabled_text()),
                     bg: None,
                     flags: 0,
+                    underline_color: None,
                 }],
             });
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
+                    hyperlink: None,
                     text: format!("$ {command}"),
                     color: Some(theme.main_text()),
                     bg: None,
                     flags: 0,
+                    underline_color: None,
                 }],
             });
         }
@@ -279,10 +328,12 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
+                        hyperlink: None,
                         text: q.question.clone(),
                         color: Some(theme.main_text()),
                         bg: None,
                         flags: 0,
+                        underline_color: None,
                     }],
                 });
                 let picked = answers.get(i).cloned().unwrap_or_default();
@@ -290,10 +341,12 @@ pub(crate) fn agent_block_selection_lines(
                     lines.push(ColoredLine {
                         wrapped: false,
                         spans: vec![crate::console::escape_parse::TextSpan {
+                            hyperlink: None,
                             text: format!("→ {}", picked.join(", ")),
                             color: Some(theme.sub_text()),
                             bg: None,
                             flags: 0,
+                            underline_color: None,
                         }],
                     });
                 }
@@ -308,10 +361,12 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
+                    hyperlink: None,
                     text: format!("$ {command}"),
                     color: Some(theme.disabled_text()),
                     bg: None,
                     flags: 0,
+                    underline_color: None,
                 }],
             });
             let exit_str = match exit_code {
@@ -322,20 +377,24 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
+                    hyperlink: None,
                     text: exit_str,
                     color: Some(theme.main_text()),
                     bg: None,
                     flags: 0,
+                    underline_color: None,
                 }],
             });
             for line in output_preview.lines() {
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
+                        hyperlink: None,
                         text: line.to_string(),
                         color: Some(theme.disabled_text()),
                         bg: None,
                         flags: 0,
+                        underline_color: None,
                     }],
                 });
             }
@@ -344,10 +403,12 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
+                    hyperlink: None,
                     text: "# Todos".to_string(),
                     color: Some(theme.main_text()),
                     bg: None,
                     flags: 0,
+                    underline_color: None,
                 }],
             });
             for todo in todos {
@@ -361,10 +422,12 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
+                        hyperlink: None,
                         text: format!("[{marker}] {}", todo.content),
                         color: Some(theme.sub_text()),
                         bg: None,
                         flags: 0,
+                        underline_color: None,
                     }],
                 });
             }
@@ -387,10 +450,12 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
+                    hyperlink: None,
                     text,
                     color: Some(theme.sub_text()),
                     bg: None,
                     flags: 0,
+                    underline_color: None,
                 }],
             });
         }
@@ -399,10 +464,12 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
+                    hyperlink: None,
                     text: format!("🧠 {truncated}"),
                     color: Some(theme.disabled_text()),
                     bg: None,
                     flags: 0,
+                    underline_color: None,
                 }],
             });
         }
@@ -411,10 +478,12 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
+                        hyperlink: None,
                         text: line.to_string(),
                         color: Some(theme.main_text()),
                         bg: None,
                         flags: 0,
+                        underline_color: None,
                     }],
                 });
             }
@@ -423,10 +492,12 @@ pub(crate) fn agent_block_selection_lines(
             lines.push(ColoredLine {
                 wrapped: false,
                 spans: vec![crate::console::escape_parse::TextSpan {
+                    hyperlink: None,
                     text: format!("[queued] {text}"),
                     color: Some(theme.sub_text()),
                     bg: None,
                     flags: 0,
+                    underline_color: None,
                 }],
             });
         }
@@ -436,10 +507,12 @@ pub(crate) fn agent_block_selection_lines(
                 lines.push(ColoredLine {
                     wrapped: false,
                     spans: vec![crate::console::escape_parse::TextSpan {
+                        hyperlink: None,
                         text: line.to_string(),
                         color: Some(theme.ui_red()),
                         bg: None,
                         flags: 0,
+                        underline_color: None,
                     }],
                 });
             }

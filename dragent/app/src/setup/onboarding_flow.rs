@@ -16,6 +16,7 @@ use crate::auth::{handle_open_url, AuthManager, AuthManagerEvent};
 use crate::process_ext::NoWindow;
 use crate::terminal::{TerminalEvent, TerminalView};
 use crate::theme::Theme;
+use crate::workspace::{InputEditor, InputMode};
 
 use super::checklist_slide::{render_checklist, ChecklistViewState};
 use super::git_provider::GitProvider;
@@ -25,7 +26,8 @@ use super::settings::UiSettings;
 
 /// Welcome + a single "Get set up" checklist.
 pub const SLIDE_COUNT: usize = 2;
-/// Required connections: Dragent account and the user's chosen Git provider.
+/// Connections offered during setup: Dragent account and a Git provider.
+/// Both are optional; either can be done later from Settings.
 pub const TASK_COUNT: usize = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +54,7 @@ pub enum OnboardingAction {
     CancelGitAuth,
     RetryGitAuth,
     CopyGitCode,
+    ConnectWithToken,
     Finish,
 }
 
@@ -76,6 +79,9 @@ pub struct OnboardingFlow {
     git_auth_output: String,
     git_auth_code: Option<String>,
     git_auth_message: Option<String>,
+    token_editor: ViewHandle<InputEditor>,
+    token_status: Option<String>,
+    token_busy: bool,
     account_connected: bool,
 }
 
@@ -87,6 +93,24 @@ impl OnboardingFlow {
         let ui_font = ctx.update_model(&font_cache, |cache, _| crate::fonts::ui_family(cache));
 
         let view_id = ctx.view_id();
+        let token_editor = {
+            let theme = Theme::default();
+            ctx.add_typed_action_view(move |inner| {
+                InputEditor::new(
+                    "ghp_… or github_pat_…",
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                    theme.main_text(),
+                    theme.disabled_text(),
+                    theme.accent,
+                    theme,
+                    InputMode::Plain {
+                        key: "onboarding_git_token".to_string(),
+                    },
+                    inner.focus_handle(),
+                )
+            })
+        };
 
         let mut hover_states: HashMap<String, MouseStateHandle> = HashMap::new();
         for key in [
@@ -102,6 +126,7 @@ impl OnboardingFlow {
             "provider_github",
             "provider_gitlab",
             "cancel_browser",
+            "token_connect",
         ] {
             hover_states.insert(key.to_string(), MouseStateHandle::default());
         }
@@ -163,6 +188,9 @@ impl OnboardingFlow {
             git_auth_output: String::new(),
             git_auth_code: None,
             git_auth_message: None,
+            token_editor,
+            token_status: None,
+            token_busy: false,
             account_connected,
         }
     }
@@ -171,14 +199,7 @@ impl OnboardingFlow {
         self.hover_states.get(key).cloned().unwrap_or_default()
     }
 
-    fn setup_complete(&self) -> bool {
-        self.account_connected && matches!(self.git_cli_state, GitCliState::Connected)
-    }
-
     fn complete(&mut self, ctx: &mut ViewContext<Self>) {
-        if !self.setup_complete() {
-            return;
-        }
         let mut settings = UiSettings::load();
         settings.onboarding_completed = true;
         match self.git_provider {
@@ -219,6 +240,81 @@ impl OnboardingFlow {
                 }
                 flow.git_cli_state = result;
                 ctx.notify();
+            },
+        );
+    }
+
+    fn connect_with_token(&mut self, ctx: &mut ViewContext<Self>) {
+        if self.token_busy {
+            return;
+        }
+        if self.git_provider != GitProvider::Github {
+            self.token_status =
+                Some("Token sign-in is for GitHub. Use the GitLab CLI for GitLab.".to_string());
+            return;
+        }
+        let token = self
+            .token_editor
+            .read(ctx, |editor, _| editor.get_text().to_string());
+        let token = token.trim().to_string();
+        if token.is_empty() {
+            self.token_status = Some("Paste a token first.".to_string());
+            return;
+        }
+        self.token_busy = true;
+        self.token_status = None;
+        let generation = self.git_auth_generation;
+        ctx.spawn(
+            background(move || {
+                let mut command = crate::process_ext::gh_command();
+                command
+                    .args(["auth", "login", "--with-token"])
+                    .env("GH_PROMPT_DISABLED", "1")
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .no_window();
+                let mut child = command
+                    .spawn()
+                    .map_err(|error| format!("Couldn't run the GitHub CLI: {error}"))?;
+                if let Some(mut stdin) = child.stdin.take() {
+                    use std::io::Write as _;
+                    stdin
+                        .write_all(token.as_bytes())
+                        .and_then(|_| stdin.flush())
+                        .map_err(|error| {
+                            format!("Couldn't hand the token to the GitHub CLI: {error}")
+                        })?;
+                }
+                let output = child
+                    .wait_with_output()
+                    .map_err(|error| format!("The GitHub CLI didn't finish: {error}"))?;
+                if output.status.success() {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "The GitHub CLI said: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ))
+                }
+            }),
+            move |flow, result, ctx| {
+                if flow.git_auth_generation != generation {
+                    return;
+                }
+                flow.token_busy = false;
+                match result {
+                    Ok(Ok(())) => {
+                        ctx.update_view(&flow.token_editor, |editor, editor_ctx| {
+                            editor.set_text("", editor_ctx);
+                        });
+                        flow.check_git_cli(ctx);
+                    }
+                    Ok(Err(error)) | Err(error) => {
+                        flow.token_status = Some(error);
+                        ctx.notify();
+                    }
+                }
             },
         );
     }
@@ -500,6 +596,9 @@ impl View for OnboardingFlow {
                     ),
                     provider: self.git_provider,
                     git: &self.git_cli_state,
+                    token_editor: Some(&self.token_editor),
+                    token_status: self.token_status.as_deref(),
+                    token_busy: self.token_busy,
                 },
                 |key| self.hover(key),
                 self.hover("back"),
@@ -576,7 +675,9 @@ impl TypedActionView for OnboardingFlow {
                         .write(ClipboardContent::plain_text(code.clone()));
                 }
             }
-            // Account sign-in and the selected provider's authentication are required.
+            OnboardingAction::ConnectWithToken => self.connect_with_token(ctx),
+            // Neither the account nor the Git provider is required to finish;
+            // both can be connected later from Settings.
             OnboardingAction::Finish => self.complete(ctx),
         }
         ctx.notify();

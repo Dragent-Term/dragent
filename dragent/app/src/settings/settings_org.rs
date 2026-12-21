@@ -54,7 +54,7 @@ impl SettingsView {
                 InputEditor::new(
                     placeholder,
                     ui_font,
-                    crate::theme::text_size(12.5),
+                    crate::theme::type_scale::body(),
                     theme.main_text(),
                     theme.disabled_text(),
                     theme.accent,
@@ -71,7 +71,11 @@ impl SettingsView {
         });
     }
 
-    fn clear_org_field(&mut self, which: fn(&OrgEditors) -> &warpui::ViewHandle<InputEditor>, ctx: &mut ViewContext<Self>) {
+    fn clear_org_field(
+        &mut self,
+        which: fn(&OrgEditors) -> &warpui::ViewHandle<InputEditor>,
+        ctx: &mut ViewContext<Self>,
+    ) {
         if let Some(editors) = &self.org.editors {
             ctx.update_view(which(editors), |e, ectx| e.set_text("", ectx));
         }
@@ -150,9 +154,12 @@ impl SettingsView {
                 }
                 run(
                     "org_create".into(),
-                    Mutation::post("/api/v1/organizations", json!({ "name": name, "slug": slug }))
-                        .with_notice(format!("Created {name}."))
-                        .activating_created(),
+                    Mutation::post(
+                        "/api/v1/organizations",
+                        json!({ "name": name, "slug": slug }),
+                    )
+                    .with_notice(format!("Created {name}."))
+                    .activating_created(),
                     ctx,
                 );
                 self.org.new_org_name.clear();
@@ -184,7 +191,9 @@ impl SettingsView {
                 }
                 if !looks_like_email(&email) {
                     ctx.update_model(&store, |s, c| {
-                        s.error = Some(format!("\u{201c}{email}\u{201d} isn't a valid email address."));
+                        s.error = Some(format!(
+                            "\u{201c}{email}\u{201d} isn't a valid email address."
+                        ));
                         c.notify();
                     });
                     return;
@@ -192,8 +201,11 @@ impl SettingsView {
                 if let Some(path) = org_path("/invitations") {
                     run(
                         "invite".into(),
-                        Mutation::post(path, json!({ "email": email, "role": self.org.invite_role }))
-                            .with_notice(format!("Invitation sent to {email}.")),
+                        Mutation::post(
+                            path,
+                            json!({ "email": email, "role": self.org.invite_role }),
+                        )
+                        .with_notice(format!("Invitation sent to {email}.")),
                         ctx,
                     );
                     self.org.invite_email.clear();
@@ -330,7 +342,10 @@ impl SettingsView {
     fn purchase_state(&self, ctx: &ViewContext<Self>) -> (i64, Option<String>) {
         let account = AccountStore::handle(ctx);
         let credits = ctx.read_model(&account, |s, _| {
-            s.data.as_ref().map(|d| d.usage.deposit_balance_mc).unwrap_or(0)
+            s.data
+                .as_ref()
+                .map(|d| d.usage.deposit_balance_mc)
+                .unwrap_or(0)
         });
         let store = OrgStore::handle(ctx);
         let plan = ctx.read_model(&store, |s, _| {
@@ -347,7 +362,12 @@ impl SettingsView {
             return;
         }
         let now = self.purchase_state(ctx);
-        if self.org.purchase_baseline.as_ref().is_some_and(|base| *base != now) {
+        if self
+            .org
+            .purchase_baseline
+            .as_ref()
+            .is_some_and(|base| *base != now)
+        {
             self.org.purchase_watch = 0;
             self.org.purchase_baseline = None;
             let store = OrgStore::handle(ctx);

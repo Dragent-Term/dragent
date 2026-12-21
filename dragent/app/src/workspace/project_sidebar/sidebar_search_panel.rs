@@ -95,15 +95,13 @@ impl ProjectSidebarView {
             let tooltip_owned = tooltip.to_string();
             let view_id_copy = view_id;
             let button = Hoverable::new(mouse, move |state| {
-                let bg = if active {
-                    theme.accent_overlay()
-                } else if state.is_hovered() {
+                let bg = if active || state.is_hovered() {
                     theme.surface_1()
                 } else {
                     ColorU::transparent_black()
                 };
                 let button = Container::new(
-                    Text::new(label_owned.clone(), ui, crate::theme::text_size(11.0))
+                    Text::new(label_owned.clone(), ui, crate::theme::type_scale::small())
                         .with_color(if active {
                             theme.accent
                         } else {
@@ -121,11 +119,7 @@ impl ProjectSidebarView {
                 .with_padding_top(2.0)
                 .with_padding_bottom(2.0)
                 .with_background_color(bg)
-                .with_border(Border::all(1.0).with_border_color(if active {
-                    theme.accent
-                } else {
-                    theme.border()
-                }))
+                .with_border(Border::all(1.0).with_border_color(theme.border()))
                 .finish();
                 buffer_search_tooltip(button, state.is_hovered(), &tooltip_owned, theme, ui)
             })
@@ -166,8 +160,8 @@ impl ProjectSidebarView {
                         crate::shared_input::SharedInputOpts {
                             width: crate::shared_input::SharedInputWidth::Fill,
                             radius: 5.0,
-                            background: Some(theme.background),
-                            border: Some(theme.accent),
+                            background: Some(theme.content_background()),
+                            border: Some(theme.border()),
                             pad_left: crate::theme::scaled(8.0),
                             pad_right: crate::theme::scaled(6.0),
                             pad_top: crate::theme::scaled(3.0),
@@ -244,7 +238,7 @@ impl ProjectSidebarView {
                 .with_padding_right(8.0)
                 .with_padding_top(6.0)
                 .with_padding_bottom(6.0)
-                .with_border(Border::top(1.0).with_border_color(theme.accent))
+                .with_border(Border::top(1.0).with_border_color(theme.border()))
                 .finish(),
         );
 
@@ -259,9 +253,13 @@ impl ProjectSidebarView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new("include:".to_string(), ui, crate::theme::text_size(10.5))
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        "include:".to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_child(
                     Expanded::new(
@@ -287,9 +285,13 @@ impl ProjectSidebarView {
                         .finish(),
                 )
                 .with_child(
-                    Text::new("exclude:".to_string(), ui, crate::theme::text_size(10.5))
-                        .with_color(theme.sub_text())
-                        .finish(),
+                    Text::new(
+                        "exclude:".to_string(),
+                        ui,
+                        crate::theme::type_scale::caption(),
+                    )
+                    .with_color(theme.sub_text())
+                    .finish(),
                 )
                 .with_child(
                     Expanded::new(
@@ -329,8 +331,8 @@ impl ProjectSidebarView {
                         )
                         .finish(),
                 )
-                .with_background_color(theme.panel_background())
-                .with_border(Border::top(1.0).with_border_color(theme.accent))
+                .with_background_color(theme.content_background())
+                .with_border(Border::top(1.0).with_border_color(theme.border()))
                 .finish(),
             );
         }
@@ -350,7 +352,7 @@ impl ProjectSidebarView {
                                     "Searching project…".to_string()
                                 },
                                 ui,
-                                crate::theme::text_size(10.5),
+                                crate::theme::type_scale::caption(),
                             )
                             .with_color(theme.sub_text())
                             .finish(),
@@ -392,7 +394,7 @@ impl ProjectSidebarView {
         if let Some(err) = &error {
             header_col = header_col.with_child(
                 Container::new(
-                    Text::new(err.clone(), ui, crate::theme::text_size(11.0))
+                    Text::new(err.clone(), ui, crate::theme::type_scale::small())
                         .with_color(theme.ui_red())
                         .finish(),
                 )
@@ -408,7 +410,7 @@ impl ProjectSidebarView {
                         Text::new(
                             format!("No results for \"{}\"", results.query),
                             ui,
-                            crate::theme::text_size(11.5),
+                            crate::theme::type_scale::small(),
                         )
                         .with_color(theme.sub_text())
                         .finish(),
@@ -459,7 +461,7 @@ impl ProjectSidebarView {
                     .with_child(
                         Expanded::new(
                             1.0,
-                            Text::new(result_status, ui, crate::theme::text_size(10.5))
+                            Text::new(result_status, ui, crate::theme::type_scale::caption())
                                 .with_color(theme.sub_text())
                                 .with_clip(ClipConfig::ellipsis())
                                 .finish(),
@@ -472,7 +474,7 @@ impl ProjectSidebarView {
                                 Text::new(
                                     "Open in editor".to_string(),
                                     ui,
-                                    crate::theme::text_size(10.5),
+                                    crate::theme::type_scale::caption(),
                                 )
                                 .with_color(theme.accent)
                                 .with_style(Properties::default().weight(Weight::Medium))
@@ -500,7 +502,7 @@ impl ProjectSidebarView {
                         .with_padding_right(8.0)
                         .with_padding_top(3.0)
                         .with_padding_bottom(3.0)
-                        .with_border(Border::bottom(1.0).with_border_color(theme.accent))
+                        .with_border(Border::bottom(1.0).with_border_color(theme.border()))
                         .finish(),
                 );
 
@@ -606,9 +608,7 @@ impl ProjectSidebarView {
                             let open_root = search_root.clone();
                             let open_range = project_search_hit_range(hit);
                             let match_row = Hoverable::new(match_row_mouse, move |state| {
-                                let bg = if is_active {
-                                    theme.accent_overlay()
-                                } else if state.is_hovered() {
+                                let bg = if is_active || state.is_hovered() {
                                     theme.surface_1()
                                 } else {
                                     ColorU::transparent_black()
@@ -621,26 +621,34 @@ impl ProjectSidebarView {
                                         Text::new(
                                             format!("{:>4}:", line_num),
                                             ui,
-                                            crate::theme::text_size(10.0),
+                                            crate::theme::type_scale::caption(),
                                         )
                                         .with_color(theme.sub_text())
                                         .finish(),
                                     )
                                     // Before text
                                     .with_child(
-                                        Text::new(before_display, mono, crate::theme::text_size(10.5))
-                                            .with_color(theme.sub_text())
-                                            .finish(),
+                                        Text::new(
+                                            before_display,
+                                            mono,
+                                            crate::theme::type_scale::caption(),
+                                        )
+                                        .with_color(theme.sub_text())
+                                        .finish(),
                                     )
                                     // Match highlight (VS Code: span.findInFileMatch)
                                     .with_child(
                                         Container::new(
-                                            Text::new(match_text, mono, crate::theme::text_size(10.5))
-                                                .with_color(theme.main_text())
-                                                .with_style(
-                                                    Properties::default().weight(Weight::Semibold),
-                                                )
-                                                .finish(),
+                                            Text::new(
+                                                match_text,
+                                                mono,
+                                                crate::theme::type_scale::caption(),
+                                            )
+                                            .with_color(theme.main_text())
+                                            .with_style(
+                                                Properties::default().weight(Weight::Semibold),
+                                            )
+                                            .finish(),
                                         )
                                         .with_background_color(theme.accent_overlay())
                                         .finish(),
@@ -652,7 +660,7 @@ impl ProjectSidebarView {
                                             Text::new(
                                                 after_display,
                                                 mono,
-                                                crate::theme::text_size(10.5),
+                                                crate::theme::type_scale::caption(),
                                             )
                                             .with_color(theme.sub_text())
                                             .with_clip(ClipConfig::ellipsis())
@@ -722,7 +730,7 @@ impl ProjectSidebarView {
             ScrollbarWidth::Auto,
             theme.disabled_text().into(),
             theme.sub_text().into(),
-            theme.panel_background().into(),
+            theme.content_background().into(),
         )
         .finish();
         let sticky_file = results.and_then(|results| {
@@ -760,8 +768,8 @@ impl ProjectSidebarView {
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_child(
                 Container::new(header_col.finish())
-                    .with_background_color(theme.panel_background())
-                    .with_border(Border::bottom(1.0).with_border_color(theme.accent))
+                    .with_background_color(theme.content_background())
+                    .with_border(Border::bottom(1.0).with_border_color(theme.border()))
                     .finish(),
             )
             .with_child(Expanded::new(1.0, results_view).finish())

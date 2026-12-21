@@ -8,8 +8,9 @@ use std::collections::HashMap;
 
 use warpui::color::ColorU;
 use warpui::elements::{
-    ChildAnchor, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex, OffsetPositioning,
-    ParentElement, PositionedElementAnchor, PositionedElementOffsetBounds, SavePosition, Text,
+    ChildAnchor, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded, Flex,
+    OffsetPositioning, ParentElement, PositionedElementAnchor, PositionedElementOffsetBounds,
+    SavePosition, Text,
 };
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::vector::vec2f;
@@ -29,7 +30,11 @@ const BUTTON_TAG: &str = "status_awake_button";
 const POPOVER_WIDTH: f32 = 310.0;
 
 fn state(states: &States, key: &str) -> MouseStateHandle {
-    states.borrow_mut().entry(key.to_string()).or_default().clone()
+    states
+        .borrow_mut()
+        .entry(key.to_string())
+        .or_default()
+        .clone()
 }
 
 /// The sun's warm colour, and the same at `alpha` for its glow.
@@ -112,9 +117,17 @@ pub(crate) fn render_awake_button(
             .with_child(render_icon(icon, color, 13.0));
         if let Some(label) = label.clone() {
             row = row.with_child(
-                Text::new(label, mono, text_size(10.5))
-                    .with_color(if held { theme.main_text() } else { theme.sub_text() })
-                    .finish(),
+                Text::new(
+                    label,
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::caption(),
+                )
+                .with_color(if held {
+                    theme.main_text()
+                } else {
+                    theme.sub_text()
+                })
+                .finish(),
             );
         }
         let background = if held {
@@ -146,7 +159,9 @@ pub(crate) fn render_awake_button(
         }
     })
     .with_cursor(Cursor::PointingHand)
-    .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, WorkspaceAction::ToggleAwakeMenu))
+    .on_click(move |ctx, _, _| {
+        ctx.dispatch_typed_action_for(view_id, WorkspaceAction::ToggleAwakeMenu)
+    })
     .finish();
     SavePosition::new(button, BUTTON_TAG).finish()
 }
@@ -228,12 +243,24 @@ pub(crate) fn awake_menu_overlay(
 
     // Header: the sun (or moon) in a soft disc, the title and what's
     // happening now.
-    let disc_color = if held { warm(&theme, 40) } else { theme.surface_2() };
+    let disc_color = if held {
+        warm(&theme, 40)
+    } else {
+        theme.surface_2()
+    };
     let disc = ConstrainedBox::new(
         Container::new(
             warpui::elements::Align::new(render_icon(
-                if held || matches!(status, AwakeStatus::Watching) { AppIcon::AwakeSun } else { AppIcon::SleepMoon },
-                if held { theme.ui_yellow() } else { theme.sub_text() },
+                if held || matches!(status, AwakeStatus::Watching) {
+                    AppIcon::AwakeSun
+                } else {
+                    AppIcon::SleepMoon
+                },
+                if held {
+                    theme.ui_yellow()
+                } else {
+                    theme.sub_text()
+                },
                 18.0,
             ))
             .finish(),
@@ -255,12 +282,29 @@ pub(crate) fn awake_menu_overlay(
                 Flex::column()
                     .with_cross_axis_alignment(CrossAxisAlignment::Start)
                     .with_spacing(2.0)
-                    .with_child(Text::new("Stay awake".to_string(), font, text_size(13.5)).with_color(theme.main_text()).with_style(semibold).finish())
                     .with_child(
-                        Text::new(headline(status, supported), font, text_size(11.5))
-                            .with_color(if supported { theme.sub_text() } else { theme.ui_red() })
-                            .soft_wrap(true)
-                            .finish(),
+                        Text::new(
+                            "Stay awake".to_string(),
+                            font,
+                            crate::theme::type_scale::large(),
+                        )
+                        .with_color(theme.main_text())
+                        .with_style(semibold)
+                        .finish(),
+                    )
+                    .with_child(
+                        Text::new(
+                            headline(status, supported),
+                            font,
+                            crate::theme::type_scale::small(),
+                        )
+                        .with_color(if supported {
+                            theme.sub_text()
+                        } else {
+                            theme.ui_red()
+                        })
+                        .soft_wrap(true)
+                        .finish(),
                     )
                     .finish(),
             )))
@@ -272,44 +316,75 @@ pub(crate) fn awake_menu_overlay(
     .with_padding_bottom(10.0)
     .finish();
 
-    let mut list = Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_spacing(2.0);
+    let mut list = Flex::column()
+        .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
+        .with_spacing(2.0);
     for option in OPTIONS {
         let selected = in_use(current, status, option.choice);
         let choice = option.choice;
         let key = format!("status_awake_option_{:?}", option.choice);
         let row = Hoverable::new(state(states, &key), move |hover| {
             let icon_color = if selected {
-                if matches!(option.choice, AwakeChoice::Sleep) { theme.main_text() } else { theme.ui_yellow() }
+                if matches!(option.choice, AwakeChoice::Sleep) {
+                    theme.main_text()
+                } else {
+                    theme.ui_yellow()
+                }
             } else {
                 theme.sub_text()
             };
             let mut title = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(6.0)
-                .with_child(Text::new(option.title.to_string(), font, text_size(12.5)).with_color(theme.main_text()).with_style(medium).finish());
+                .with_child(
+                    Text::new(
+                        option.title.to_string(),
+                        font,
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.main_text())
+                    .with_style(medium)
+                    .finish(),
+                );
             if let Some(tag) = option.tag {
                 title = title.with_child(
-                    Container::new(Text::new(tag.to_string(), font, text_size(9.5)).with_color(theme.ui_yellow()).finish())
-                        .with_background_color(warm(&theme, 30))
-                        .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
-                        .with_padding_left(5.0)
-                        .with_padding_right(5.0)
-                        .with_padding_top(1.0)
-                        .with_padding_bottom(1.0)
-                        .finish(),
+                    Container::new(
+                        Text::new(tag.to_string(), font, crate::theme::type_scale::tiny())
+                            .with_color(theme.ui_yellow())
+                            .finish(),
+                    )
+                    .with_background_color(warm(&theme, 30))
+                    .with_corner_radius(CornerRadius::with_all(Radius::Pixels(4.0)))
+                    .with_padding_left(5.0)
+                    .with_padding_right(5.0)
+                    .with_padding_top(1.0)
+                    .with_padding_bottom(1.0)
+                    .finish(),
                 );
             }
             let mut line = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(10.0)
-                .with_child(ConstrainedBox::new(render_icon(option.icon, icon_color, 14.0)).with_width(16.0).finish())
+                .with_child(
+                    ConstrainedBox::new(render_icon(option.icon, icon_color, 14.0))
+                        .with_width(16.0)
+                        .finish(),
+                )
                 .with_child(Box::new(Expanded::new(
                     1.0,
                     Flex::column()
                         .with_cross_axis_alignment(CrossAxisAlignment::Start)
                         .with_spacing(1.0)
                         .with_child(title.finish())
-                        .with_child(Text::new(option.about.to_string(), font, text_size(11.0)).with_color(theme.sub_text()).finish())
+                        .with_child(
+                            Text::new(
+                                option.about.to_string(),
+                                font,
+                                crate::theme::type_scale::small(),
+                            )
+                            .with_color(theme.sub_text())
+                            .finish(),
+                        )
                         .finish(),
                 )));
             if selected {
@@ -329,16 +404,19 @@ pub(crate) fn awake_menu_overlay(
             cell.finish()
         })
         .with_cursor(Cursor::PointingHand)
-        .on_click(move |ctx, _, _| ctx.dispatch_typed_action_for(view_id, WorkspaceAction::ChooseAwake(choice)))
+        .on_click(move |ctx, _, _| {
+            ctx.dispatch_typed_action_for(view_id, WorkspaceAction::ChooseAwake(choice))
+        })
         .finish();
         list = list.with_child(row);
     }
 
     let footer = Container::new(
         Text::new(
-            "The screen can still dim and sleep. Quitting Dragent lets the computer sleep again.".to_string(),
+            "The screen can still dim and sleep. Quitting Dragent lets the computer sleep again."
+                .to_string(),
             font,
-            text_size(10.5),
+            crate::theme::type_scale::caption(),
         )
         .with_color(theme.disabled_text())
         .soft_wrap(true)
@@ -354,7 +432,13 @@ pub(crate) fn awake_menu_overlay(
     let body = Flex::column()
         .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
         .with_child(header)
-        .with_child(Container::new(list.finish()).with_padding_left(5.0).with_padding_right(5.0).with_padding_bottom(6.0).finish())
+        .with_child(
+            Container::new(list.finish())
+                .with_padding_left(5.0)
+                .with_padding_right(5.0)
+                .with_padding_bottom(6.0)
+                .finish(),
+        )
         .with_child(footer)
         .finish();
     let menu = ConstrainedBox::new(
@@ -363,7 +447,7 @@ pub(crate) fn awake_menu_overlay(
             .with_border(Border::all(1.0).with_border_color(theme.outline()))
             .with_corner_radius(CornerRadius::with_all(Radius::Pixels(14.0)))
             .with_drop_shadow(DropShadow {
-                color: ColorU::new(0, 0, 0, 45),
+                color: theme.shadow(45),
                 offset: vec2f(0.0, 6.0),
                 blur_radius: 22.0,
                 spread_radius: 0.0,
@@ -373,12 +457,17 @@ pub(crate) fn awake_menu_overlay(
     .with_width(POPOVER_WIDTH)
     .finish();
 
-    let catcher = EventHandler::new(Container::new(Empty::new().finish()).with_background_color(ColorU::new(0, 0, 0, 0)).finish())
-        .on_left_mouse_down(move |ectx, _, _| {
-            ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseAwakeMenu);
-            DispatchEventResult::StopPropagation
-        })
-        .finish();
+    let catcher = EventHandler::new(
+        Container::new(Empty::new().finish())
+            .with_background_color(ColorU::new(0, 0, 0, 0))
+            .finish(),
+    )
+    .on_left_mouse_down(move |ectx, _, _| {
+        ectx.dispatch_typed_action_for(view_id, WorkspaceAction::CloseAwakeMenu);
+        DispatchEventResult::StopPropagation
+    })
+    .on_scroll_wheel(|_, _, _, _, _, _| DispatchEventResult::PropagateToParent)
+    .finish();
     let offset = OffsetPositioning::offset_from_save_position_element(
         BUTTON_TAG,
         vec2f(0.0, -8.0),
@@ -404,8 +493,14 @@ mod tests {
 
     #[test]
     fn the_bar_only_speaks_when_held_for_a_reason() {
-        assert_eq!(badge(AwakeStatus::ForAgents(2)).as_deref(), Some("2 working"));
-        assert_eq!(badge(AwakeStatus::ForTime(90 * 60)).as_deref(), Some("1h 30m"));
+        assert_eq!(
+            badge(AwakeStatus::ForAgents(2)).as_deref(),
+            Some("2 working")
+        );
+        assert_eq!(
+            badge(AwakeStatus::ForTime(90 * 60)).as_deref(),
+            Some("1h 30m")
+        );
         assert_eq!(badge(AwakeStatus::Always), None);
         assert_eq!(badge(AwakeStatus::MaySleep), None);
     }
@@ -413,10 +508,26 @@ mod tests {
     #[test]
     fn a_timed_hold_ticks_the_nearest_row() {
         let short = AwakeStatus::ForTime(1800);
-        assert!(in_use(AwakeChoice::ForHours(0), short, AwakeChoice::ForHours(1)));
-        assert!(!in_use(AwakeChoice::ForHours(0), short, AwakeChoice::ForHours(4)));
+        assert!(in_use(
+            AwakeChoice::ForHours(0),
+            short,
+            AwakeChoice::ForHours(1)
+        ));
+        assert!(!in_use(
+            AwakeChoice::ForHours(0),
+            short,
+            AwakeChoice::ForHours(4)
+        ));
         let long = AwakeStatus::ForTime(3 * 3600);
-        assert!(in_use(AwakeChoice::ForHours(0), long, AwakeChoice::ForHours(4)));
-        assert!(in_use(AwakeChoice::Always, AwakeStatus::Always, AwakeChoice::Always));
+        assert!(in_use(
+            AwakeChoice::ForHours(0),
+            long,
+            AwakeChoice::ForHours(4)
+        ));
+        assert!(in_use(
+            AwakeChoice::Always,
+            AwakeStatus::Always,
+            AwakeChoice::Always
+        ));
     }
 }

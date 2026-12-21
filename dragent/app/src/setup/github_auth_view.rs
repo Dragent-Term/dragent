@@ -33,7 +33,7 @@ pub fn render_git_auth_view(
         .with_cross_axis_alignment(CrossAxisAlignment::Start)
         .with_spacing(8.0)
         .with_child(Box::new(
-            Text::new(format!("Sign in to {}", provider.label()), ui_font, crate::theme::text_size(24.0))
+            Text::new(format!("Sign in to {}", provider.label()), ui_font, crate::theme::type_scale::display())
                 .with_color(theme.foreground),
         ))
         .with_child(Box::new(
@@ -45,7 +45,7 @@ pub fn render_git_auth_view(
                 }
                     .to_string(),
                 ui_font,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text()),
         ))
@@ -56,14 +56,18 @@ pub fn render_git_auth_view(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(12.0)
             .with_child(Box::new(
-                Text::new(code.to_string(), ui_font, crate::theme::text_size(18.0))
-                    .with_color(theme.accent),
+                Text::new(
+                    code.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::headline(),
+                )
+                .with_color(theme.accent),
             ))
             .with_child(Box::new(
                 Text::new(
                     "Copied · paste on GitHub".to_string(),
                     ui_font,
-                    crate::theme::text_size(12.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.sub_text()),
             ))
@@ -88,7 +92,7 @@ pub fn render_git_auth_view(
                     })
                     .to_string(),
                 ui_font,
-                crate::theme::text_size(12.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(if message.is_some() {
                 theme.ansi(3)
@@ -148,8 +152,12 @@ pub fn render_git_auth_view(
     if device_code.is_some() {
         if let Some(message) = message {
             body = body.with_child(Box::new(
-                Text::new(message.to_string(), ui_font, crate::theme::text_size(12.0))
-                    .with_color(theme.ansi(3)),
+                Text::new(
+                    message.to_string(),
+                    ui_font,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.ansi(3)),
             ));
         }
     }

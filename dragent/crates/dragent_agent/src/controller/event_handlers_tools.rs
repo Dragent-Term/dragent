@@ -31,6 +31,7 @@ use crate::types::{PendingToolCall, TurnToolCall};
 use super::loop_guard;
 use super::session_helpers::tool_timeout_secs;
 use super::tools::tool_display_name;
+use super::tools::tool_step_display_name;
 use super::tools::{is_checkpoint_write_tool, is_read_only_tool_op, tool_activity_label};
 
 /// The answer to `ask_user` in an unattended turn.
@@ -71,6 +72,80 @@ impl super::core::AgentController {
             }
         }));
         // What the model says next is a fresh block, as after any tool call.
+        self.reset_streaming_on_next_text = true;
+        true
+    }
+
+    /// Post an immediate tool error for a call that will not execute.
+    fn reject_tool_call(&mut self, call_id: &str, message: String) {
+        let task_id = self.streaming_task_id.clone().unwrap_or_default();
+        let call_id = call_id.to_string();
+        let pipeline = Arc::clone(&self.deps.pipeline);
+        spawn_background(Box::new(move || {
+            if let Err(e) = pipeline.post_tool_result(&task_id, &call_id, &message, true) {
+                log::warn!("[agent-stream] reject {call_id}: {e}");
+            }
+        }));
+        self.reset_streaming_on_next_text = true;
+    }
+
+    /// Answer `mcp_tool_search` from the host's inventory, remember what it
+    /// returned, and show it as a quiet step.
+    fn apply_mcp_tool_search(
+        &mut self,
+        call_id: &str,
+        args_json: &str,
+        conv_id: Uuid,
+        icon: Option<String>,
+    ) -> bool {
+        let args: serde_json::Value =
+            serde_json::from_str(args_json).unwrap_or(serde_json::Value::Null);
+        let query = args["query"].as_str().unwrap_or_default().to_string();
+        let server = args["server"].as_str().map(str::to_string);
+        let matches = self
+            .deps
+            .tools
+            .search_mcp_tools(&query, server.as_deref(), 8);
+        for tool in &matches {
+            self.loaded_mcp_tools.insert(tool.name.clone());
+        }
+        let output = render_mcp_search_results(&query, &matches);
+        let label = if query.is_empty() {
+            "Searched MCP tools".to_string()
+        } else {
+            format!("Searched MCP tools · {query}")
+        };
+        self.remove_loading_block();
+        if let Some(bid) = self.thinking_block_id.take() {
+            if let Some(block) = self.find_block_mut_by_id(bid) {
+                if let AgentBlockKind::ThinkingStep { complete, .. } = &mut block.kind {
+                    *complete = true;
+                }
+            }
+        }
+        self.push_turn_block(
+            AgentBlockKind::ToolStep {
+                tool_id: call_id.to_string(),
+                name: label,
+                icon: icon.unwrap_or_default(),
+                args_summary: String::new(),
+                status: crate::block::ToolStepStatus::Running,
+                result_summary: None,
+                duration_ms: None,
+                expanded: false,
+                diff: None,
+            },
+            false,
+            conv_id,
+        );
+        let task_id = self.streaming_task_id.clone().unwrap_or_default();
+        let call_id = call_id.to_string();
+        let pipeline = Arc::clone(&self.deps.pipeline);
+        spawn_background(Box::new(move || {
+            if let Err(e) = pipeline.post_tool_result(&task_id, &call_id, &output, false) {
+                log::warn!("[agent-stream] mcp search {call_id}: {e}");
+            }
+        }));
         self.reset_streaming_on_next_text = true;
         true
     }
@@ -138,11 +213,10 @@ impl super::core::AgentController {
         self.set_loading_message(label);
         true
     }
-    pub(crate) fn apply_tool_call_event(&mut self, ev: PipelineEvent, conv_id: Uuid) -> bool {
-        let policy_event = self.tool_policy.as_ref().map(|_| ev.clone());
-        let call_id = ev.tool_id.unwrap_or_default();
-        let tool_name = ev.tool_name.clone().unwrap_or_default();
-        let args_json = ev.tool_args.clone().unwrap_or_default();
+    pub(crate) fn apply_tool_call_event(&mut self, mut ev: PipelineEvent, conv_id: Uuid) -> bool {
+        let call_id = ev.tool_id.clone().unwrap_or_default();
+        let mut tool_name = ev.tool_name.clone().unwrap_or_default();
+        let mut args_json = ev.tool_args.clone().unwrap_or_default();
 
         // Providers may retry or replay an SSE event. Call IDs are the
         // idempotency key: accept each ID once and return a tool error
@@ -164,6 +238,74 @@ impl super::core::AgentController {
             return true;
         }
         self.active_tool_calls.insert(call_id.clone());
+
+        // On-demand MCP: the search is answered right here (only the host
+        // knows the tool inventory), and the proxy is rewritten into the real
+        // tool before any gate below runs, so approval, read-only and plan
+        // checks always see the tool that will actually execute.
+        if tool_name == "mcp_tool_search" {
+            self.turn_tool_calls.push(TurnToolCall {
+                call_id: call_id.clone(),
+                name: tool_name.clone(),
+                args_json: args_json.clone(),
+                result_summary: None,
+                is_error: false,
+            });
+            return self.apply_mcp_tool_search(&call_id, &args_json, conv_id, ev.tool_icon.clone());
+        }
+        if tool_name == "mcp_tool_call" {
+            match mcp_proxy_target(&args_json) {
+                Some((real, real_args)) if self.deps.tools.mcp_tool_info(&real).is_some() => {
+                    tool_name = real;
+                    args_json = real_args;
+                    // Everything downstream (the Work Contract policy, approval
+                    // rules, gates, display) must describe the real call.
+                    ev.tool_name = Some(tool_name.clone());
+                    ev.tool_args = Some(args_json.clone());
+                    let mut summary = format!(
+                        "{} {}",
+                        crate::controller::tools::tool_display_name(&tool_name),
+                        args_json
+                    );
+                    if summary.chars().count() > 160 {
+                        summary = summary.chars().take(157).collect::<String>() + "…";
+                    }
+                    ev.args_summary = Some(summary);
+                }
+                Some((real, _)) => {
+                    self.turn_tool_calls.push(TurnToolCall {
+                        call_id: call_id.clone(),
+                        name: tool_name.clone(),
+                        args_json: args_json.clone(),
+                        result_summary: None,
+                        is_error: true,
+                    });
+                    self.reject_tool_call(
+                        &call_id,
+                        format!(
+                            "MCP tool '{real}' is not available (unknown, disabled or hidden)."
+                        ),
+                    );
+                    return true;
+                }
+                None => {
+                    self.turn_tool_calls.push(TurnToolCall {
+                        call_id: call_id.clone(),
+                        name: tool_name.clone(),
+                        args_json: args_json.clone(),
+                        result_summary: None,
+                        is_error: true,
+                    });
+                    self.reject_tool_call(
+                        &call_id,
+                        "mcp_tool_call needs { \"name\": \"mcp__server__tool\", \"arguments\": { … } }."
+                            .to_string(),
+                    );
+                    return true;
+                }
+            }
+        }
+
         self.turn_tool_calls.push(TurnToolCall {
             call_id: call_id.clone(),
             name: tool_name.clone(),
@@ -171,6 +313,7 @@ impl super::core::AgentController {
             result_summary: None,
             is_error: false,
         });
+        let policy_event = self.tool_policy.as_ref().map(|_| ev.clone());
 
         // ask_user is an interactive prompt, not an executed tool: render
         // the question card and park the stream until the user answers.
@@ -209,7 +352,7 @@ impl super::core::AgentController {
             self.push_turn_block(
                 AgentBlockKind::ToolStep {
                     tool_id: call_id.clone(),
-                    name: tool_display_name(&tool_name),
+                    name: tool_step_display_name(&tool_name),
                     icon: ev.tool_icon.unwrap_or_default(),
                     args_summary: ev.args_summary.unwrap_or_default(),
                     status: crate::block::ToolStepStatus::Running,
@@ -284,7 +427,7 @@ impl super::core::AgentController {
             self.push_turn_block(
                 AgentBlockKind::ToolStep {
                     tool_id: call_id,
-                    name: tool_display_name(&tool_name),
+                    name: tool_step_display_name(&tool_name),
                     icon: ev.tool_icon.unwrap_or_default(),
                     args_summary: ev.args_summary.unwrap_or_default(),
                     status: crate::block::ToolStepStatus::Running,
@@ -339,7 +482,14 @@ impl super::core::AgentController {
         } else {
             None
         };
-        if let Some(reason) = approval_policy::capability_denial(
+        // What the MCP server itself says about the tool, when it is one. Used
+        // by the approval policy and by the gates (which it can only tighten).
+        let mcp_annotations = if tool_name.starts_with("mcp__") {
+            self.deps.tools.mcp_tool_annotations(&tool_name)
+        } else {
+            None
+        };
+        if let Some(reason) = approval_policy::capability_denial_with_annotations(
             &tool_name,
             command.as_deref(),
             self.read_only_mode
@@ -347,6 +497,7 @@ impl super::core::AgentController {
                     && self.tool_policy.is_some()
                     && self.deps.hooks.is_scoped_check(self.pane_uuid, &args_json)),
             self.gate_tools_until_plan,
+            mcp_annotations,
         ) {
             log::info!("[capabilities] refused {tool_name}: {reason}");
             let task_id_r = self.streaming_task_id.clone().unwrap_or_default();
@@ -500,6 +651,7 @@ impl super::core::AgentController {
             persisted_deny: self.permission_store.is_always_denied(&tool_name),
             persisted_allow: self.permission_store.is_always_allowed(&tool_name),
             force_command_approval: self.force_command_approval,
+            mcp_annotations,
         });
         // Contract-governed attempt: the Work Contract, not the user's
         // autonomy setting, decides. Denials are answered as tool
@@ -553,7 +705,11 @@ impl super::core::AgentController {
             tool_name,
             autonomy.approval_mode(),
             autonomy.auto_run_safe_commands,
-            approval_policy::effect(&tool_name, run_command_arg.as_deref()),
+            approval_policy::effect_with_annotations(
+                &tool_name,
+                run_command_arg.as_deref(),
+                mcp_annotations
+            ),
             out_of_cwd_read,
             run_command_arg
                 .as_deref()
@@ -761,7 +917,7 @@ impl super::core::AgentController {
             self.push_turn_block(
                 AgentBlockKind::ToolStep {
                     tool_id: call_id,
-                    name: tool_display_name(&tool_name),
+                    name: tool_step_display_name(&tool_name),
                     icon: ev.tool_icon.unwrap_or_default(),
                     args_summary: ev.args_summary.unwrap_or_default(),
                     status: crate::block::ToolStepStatus::Running,
@@ -779,6 +935,38 @@ impl super::core::AgentController {
         self.reset_streaming_on_next_text = true;
         true
     }
+}
+
+/// The real tool and its arguments behind an `mcp_tool_call` proxy.
+fn mcp_proxy_target(args_json: &str) -> Option<(String, String)> {
+    let args: serde_json::Value = serde_json::from_str(args_json).ok()?;
+    let name = args.get("name")?.as_str()?.to_string();
+    let arguments = args
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    Some((name, arguments.to_string()))
+}
+
+/// What the model reads after a search: each match with its server, purpose
+/// and input schema, so it can call one without another round trip.
+fn render_mcp_search_results(query: &str, matches: &[crate::runtime::McpToolInfo]) -> String {
+    if matches.is_empty() {
+        return format!(
+            "No MCP tools matched {query:?}. Try broader words, or search another server by name."
+        );
+    }
+    let mut out = format!("MCP tools matching {query:?} ({}):\n", matches.len());
+    for tool in matches {
+        out.push_str(&format!(
+            "\n- {} (server: {})\n  {}\n  input schema: {}\n",
+            tool.name, tool.server, tool.description, tool.schema_json
+        ));
+    }
+    out.push_str(
+        "\nThese tools are now callable: call them by name, or through mcp_tool_call if this turn's tool list is fixed.",
+    );
+    out
 }
 
 /// Bound oversized tool output before POST, with a delegation steer: when the

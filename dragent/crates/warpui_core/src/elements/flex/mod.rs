@@ -27,6 +27,9 @@ pub struct Flex {
     spacing: f32,
     layout_state: Option<LayoutState>,
     constrain_horizontal_bounds_to_parent: bool,
+    /// Align children within the room a minimum size adds, not only within
+    /// a bounded maximum (see [`Flex::align_within_min_size`]).
+    align_within_min: bool,
     #[cfg(debug_assertions)]
     container_constructor_location: Option<&'static std::panic::Location<'static>>,
     #[cfg(debug_assertions)]
@@ -94,6 +97,7 @@ impl Flex {
             spacing: 0.0,
             layout_state: None,
             constrain_horizontal_bounds_to_parent: false,
+            align_within_min: false,
             #[cfg(debug_assertions)]
             container_constructor_location: None,
             #[cfg(debug_assertions)]
@@ -130,6 +134,15 @@ impl Flex {
 
     pub fn with_main_axis_size(mut self, main_axis_size: MainAxisSize) -> Self {
         self.main_axis_size = main_axis_size;
+        self
+    }
+
+    /// When a minimum size makes the flex longer than its children, apply
+    /// the main-axis alignment to that extra room too (e.g. centre content
+    /// in a row of at least N points while still letting it grow). Off by
+    /// default: the extra room otherwise stays after the children.
+    pub fn align_within_min_size(mut self) -> Self {
+        self.align_within_min = true;
         self
     }
 
@@ -357,6 +370,16 @@ See https://www.notion.so/warpdev/Debugging-Flex-acc03383be5644a8af29d9c52b1142b
                 allocated_size
             };
 
+        let actual_size = if self.align_within_min {
+            let min = constraint.min.along(self.axis);
+            if min.is_finite() {
+                actual_size.max(min)
+            } else {
+                actual_size
+            }
+        } else {
+            actual_size
+        };
         let remaining_space = (actual_size - allocated_size).max(0.);
 
         // If the axis size is set to max--ensure the flex takes up the max possible size it can

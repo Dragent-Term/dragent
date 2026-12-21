@@ -143,6 +143,22 @@ impl WorkspaceView {
         ctx.notify();
     }
 
+    /// Close every full-window screen (Settings, Automations, Agent
+    /// Coordination, Tasks, Code reviews), returning to Home. This is what
+    /// `GoHome` runs; tab selection runs it too, so a tab chosen from anywhere
+    /// is shown rather than hidden behind a screen.
+    pub(crate) fn go_home_from_full_window(&mut self, ctx: &mut ViewContext<Self>) {
+        self.close_settings(ctx);
+        #[cfg(not(target_family = "wasm"))]
+        self.close_automations(ctx);
+        #[cfg(not(target_family = "wasm"))]
+        self.close_teams(ctx);
+        #[cfg(not(target_family = "wasm"))]
+        self.close_tasks(ctx);
+        #[cfg(not(target_family = "wasm"))]
+        self.close_pull_requests(ctx);
+    }
+
     pub(crate) fn handle_settings_action(
         &mut self,
         action: &WorkspaceAction,
@@ -152,19 +168,10 @@ impl WorkspaceView {
             WorkspaceAction::OpenSettings => {
                 self.open_settings(ctx);
             }
-            WorkspaceAction::CloseSettings => {
-                self.close_settings(ctx);
-                #[cfg(not(target_family = "wasm"))]
-                self.close_automations(ctx);
-                #[cfg(not(target_family = "wasm"))]
-                self.close_teams(ctx);
-                #[cfg(not(target_family = "wasm"))]
-                self.close_tasks(ctx);
-                #[cfg(not(target_family = "wasm"))]
-                self.close_pull_requests(ctx);
+            WorkspaceAction::CloseSettings | WorkspaceAction::GoHome => {
+                self.go_home_from_full_window(ctx);
             }
             WorkspaceAction::SignOutFromHeader => {
-                self.account_menu_open = false;
                 self.close_org_menus();
                 // Same confirmation as Settings → Account, and the same
                 // "Don't ask again" preference.
@@ -195,13 +202,11 @@ impl WorkspaceView {
                 ctx.notify();
             }
             WorkspaceAction::OpenDocumentation => {
-                self.account_menu_open = false;
                 self.close_org_menus();
                 self.open_link("https://dragent.dev/docs", ctx);
                 ctx.notify();
             }
             WorkspaceAction::OpenBillingFromHeader => {
-                self.account_menu_open = false;
                 // Plans, credits, and usage live in Settings → Billing & Usage.
                 self.open_settings(ctx);
                 let settings = self.settings_view.clone();
@@ -211,23 +216,10 @@ impl WorkspaceView {
                 ctx.notify();
             }
             WorkspaceAction::UpdateAppFromHeader => {
-                self.account_menu_open = false;
                 self.close_org_menus();
-                match crate::autoupdate::update_state() {
-                    crate::autoupdate::UpdateState::Ready(version) => {
-                        log::info!("[autoupdate] restarting for staged version {version}");
-                        // The updater owns the full relaunch sequence. It
-                        // starts a detached helper, waits for this process to
-                        // exit, then opens the updated executable.
-                        crate::autoupdate::restart_to_update();
-                    }
-                    crate::autoupdate::UpdateState::Available(_)
-                    | crate::autoupdate::UpdateState::Unknown => {
-                        crate::autoupdate::request_check();
-                        ctx.notify();
-                    }
-                }
+                self.update_app_clicked(ctx);
             }
+            WorkspaceAction::DismissUpdateNotice => self.dismiss_update_notice(ctx),
             WorkspaceAction::SignInFromHeader => {
                 // The prompt stays open showing the code to match in the
                 // browser; it closes once the sign-in completes.
@@ -344,10 +336,120 @@ impl WorkspaceView {
                 }
                 ctx.notify();
             }
+            WorkspaceAction::SetEnvironmentPage { page } => {
+                use super::environment_panel::EnvironmentPage;
+                match page {
+                    // The explorer and Changes open on their first tab
+                    // unless the column already shows one of their pair.
+                    EnvironmentPage::Files
+                    | EnvironmentPage::Changes
+                    | EnvironmentPage::Browser => {
+                        let current = self
+                            .project_sidebar_view
+                            .read(ctx, |view, _| view.sidebar_tab);
+                        let tab = if EnvironmentPage::for_tab(current) == *page {
+                            current
+                        } else {
+                            page.first_tab()
+                        };
+                        self.handle_action(&WorkspaceAction::SetProjectSidebarTab { tab }, ctx);
+                    }
+                    EnvironmentPage::Home => {
+                        self.environment_page = EnvironmentPage::Home;
+                        // The docked summary supersedes the floating card.
+                        self.environment_overlay_floating = false;
+                        // The editor hides with the explorer; keys go back
+                        // to the terminal.
+                        if self.editor_pane_focused {
+                            self.editor_pane_focused = false;
+                            self.editor_expanded = false;
+                            self.update_active_pane(ctx);
+                        }
+                        self.right_panel_visible = true;
+                        self.right_panel_user_closed = false;
+                        self.refresh_workspace_repo_statuses(false, ctx);
+                        ctx.notify();
+                    }
+                }
+            }
+            WorkspaceAction::ToggleEditorExpanded => {
+                // Expands the whole sidebar, whatever page it shows.
+                self.editor_expanded = !self.editor_expanded;
+                if self.editor_expanded && self.document_center_open {
+                    self.editor_pane_focused = true;
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::MoveSidebarTab { source, target } => {
+                let mut settings = (*crate::settings::AppSettings::global()).clone();
+                let order = super::project_sidebar::move_sidebar_tab(
+                    &settings.sidebar_tab_order,
+                    *source,
+                    *target,
+                );
+                if order != settings.sidebar_tab_order {
+                    settings.sidebar_tab_order = order;
+                    settings.save();
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::CloseSidebarTab(tab) => {
+                use super::environment_panel::EnvironmentPage;
+                use super::project_sidebar::SidebarTab;
+                let display = super::project_sidebar::ordered_open_tabs(
+                    &self.sidebar_open_tabs,
+                    &crate::settings::AppSettings::global().sidebar_tab_order,
+                );
+                let was_active = self.sidebar_open_tabs.active == Some(*tab);
+                let neighbour = self.sidebar_open_tabs.close_tab(*tab, &display);
+                self.sidebar_tab_menu_open = false;
+                self.sync_sidebar_open_tabs(ctx);
+                match neighbour {
+                    // The neighbour takes over through the normal open
+                    // flow, so its page, browser, and review refresh all
+                    // follow as if it had been clicked.
+                    Some(next) if was_active => {
+                        self.handle_action(
+                            &WorkspaceAction::SetProjectSidebarTab { tab: next },
+                            ctx,
+                        );
+                    }
+                    // No tab left: the sidebar body shows its card grid.
+                    // The Browser page would keep showing the page instead,
+                    // so fall back to the Files page (whose body is the
+                    // sidebar) for the empty state to appear there.
+                    None if *tab == SidebarTab::Browser => {
+                        self.environment_page = EnvironmentPage::Files;
+                    }
+                    _ => {}
+                }
+                ctx.notify();
+            }
+            WorkspaceAction::ToggleSidebarTabMenu => {
+                self.sidebar_tab_menu_open = !self.sidebar_tab_menu_open;
+                ctx.notify();
+            }
+            WorkspaceAction::CloseSidebarTabMenu => {
+                self.sidebar_tab_menu_open = false;
+                ctx.notify();
+            }
             WorkspaceAction::SetProjectSidebarTab { tab } => {
+                // Every "open this sidebar destination" flow lands here:
+                // the tab joins the workspace's open set (once) and becomes
+                // active, so the strip, the body, and the saved state all
+                // agree. Switching to an already-open tab just activates it.
+                self.sidebar_tab_menu_open = false;
+                self.sidebar_open_tabs.open_tab(*tab);
+                let open = self.sidebar_open_tabs.open.clone();
                 ctx.update_view(&self.project_sidebar_view, |view, view_ctx| {
-                    view.set_sidebar_tab(*tab, view_ctx);
+                    view.set_open_sidebar_tabs(open, Some(*tab), view_ctx);
                 });
+                // Remember whether the overlay was showing when the sidebar
+                // took its place: closing the sidebar then brings it back.
+                if self.environment_page == super::environment_panel::EnvironmentPage::Home {
+                    self.overlay_before_sidebar = self.right_panel_visible;
+                }
+                self.environment_page = super::environment_panel::EnvironmentPage::for_tab(*tab);
 
                 // This is an "open this sidebar destination" action, not only
                 // a selection mutation. Footer Git controls remain available
@@ -356,8 +458,11 @@ impl WorkspaceView {
                 let root = self
                     .project_sidebar_model
                     .read(ctx, |model, _| model.active_cwd.clone());
+                // The browser reads no project files: it needs no trust.
+                let needs_trust = *tab != super::project_sidebar::SidebarTab::Browser;
                 if let Some(root) = root.filter(|root| {
-                    !self.workspace_trust.is_trusted(root)
+                    needs_trust
+                        && !self.workspace_trust.is_trusted(root)
                         && super::action_projects::workspace_trust_enforced()
                 }) {
                     self.pending_workspace_trust_document = None;
@@ -367,6 +472,12 @@ impl WorkspaceView {
                 }
                 self.right_panel_visible = true;
                 self.right_panel_user_closed = false;
+                if *tab == super::project_sidebar::SidebarTab::Browser {
+                    // A blank page when nothing is open yet; the shown one
+                    // gets the keyboard.
+                    self.ensure_dock_browser(ctx);
+                    self.sync_dock_browsers(ctx);
+                }
                 if *tab == super::project_sidebar::SidebarTab::Review {
                     // Paint cached data instantly (no loading flash for
                     // already-seen roots), then revalidate in the background.

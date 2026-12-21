@@ -8,11 +8,17 @@
 
 #[cfg(not(target_family = "wasm"))]
 pub mod agents;
+pub mod ui_thread;
 pub mod agent_recovery;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_accounts;
+pub mod provider_accounts;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_usage;
+#[cfg(not(target_family = "wasm"))]
+pub mod agent_usage_live;
+#[cfg(not(target_family = "wasm"))]
+pub mod agent_usage_providers;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_history;
 #[cfg(not(target_family = "wasm"))]
@@ -34,6 +40,9 @@ pub mod start_wait;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_quiet;
 pub mod agent_sessions;
+pub mod agent_capture;
+pub mod agent_launch;
+mod file_memo;
 #[cfg(not(target_family = "wasm"))]
 pub mod agent_sleep;
 #[cfg(not(target_family = "wasm"))]
@@ -65,6 +74,11 @@ pub mod router;
 pub mod scheduler;
 pub mod screen_protocol;
 pub mod server;
+pub(crate) mod server_agents;
+pub(crate) mod server_connection;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod server_terminal;
+pub(crate) mod server_service;
 #[cfg(not(target_family = "wasm"))]
 pub mod service_lifecycle;
 #[cfg(not(target_family = "wasm"))]
@@ -108,6 +122,7 @@ pub use terminals::{READ_LINE_CAP, REPLAY_CAP, TerminalRegistry};
 pub mod development;
 #[cfg(not(target_family = "wasm"))]
 pub mod host_tools;
+pub mod listening_ports;
 
 /// Folders git may not climb into while looking for a repository: the
 /// user's home folder (often a dotfiles repository) and Dragent's own data
@@ -155,8 +170,14 @@ pub(crate) fn git_command() -> std::process::Command {
 pub mod machine_registry;
 #[cfg(not(target_family = "wasm"))]
 pub mod remote;
+#[cfg(not(target_family = "wasm"))]
+pub mod remote_transcript;
+#[cfg(not(target_family = "wasm"))]
+pub mod secrets;
 
 pub mod pull_requests;
+#[cfg(not(target_family = "wasm"))]
+pub mod github;
 
 #[cfg(not(target_family = "wasm"))]
 pub mod cli_requests;
@@ -175,6 +196,7 @@ pub mod team_runtime;
 pub mod mcp;
 
 pub mod mcp_config;
+pub mod mcp_gateway;
 pub mod mcp_sync;
 #[cfg(not(target_family = "wasm"))]
 pub mod remote_mcp;

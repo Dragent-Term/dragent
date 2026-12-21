@@ -335,6 +335,7 @@ pub struct AutomationsView {
     pub(crate) form: Form,
     pub(crate) open_picker: Option<Picker>,
     pub(crate) picker_scroll: ClippedScrollStateHandle,
+    pub(crate) picker_strip_scroll: ClippedScrollStateHandle,
     pub(crate) list_scroll: ClippedScrollStateHandle,
     pub(crate) panel_scroll: ClippedScrollStateHandle,
     pub(crate) history_scroll: ClippedScrollStateHandle,
@@ -366,7 +367,7 @@ fn editor(
         InputEditor::new(
             placeholder,
             ui_font,
-            crate::theme::text_size(13.0),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,
@@ -418,6 +419,7 @@ impl AutomationsView {
             if text != view.branch_search {
                 view.branch_search = text;
                 view.picker_scroll = ClippedScrollStateHandle::default();
+                view.picker_strip_scroll = ClippedScrollStateHandle::default();
                 ctx.notify();
             }
         });
@@ -447,7 +449,7 @@ impl AutomationsView {
             let mut editor = InputEditor::new(
                 "Search agents…",
                 ui_font,
-                crate::theme::text_size(12.0),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -543,6 +545,7 @@ impl AutomationsView {
             form: Form::default(),
             open_picker: None,
             picker_scroll: ClippedScrollStateHandle::default(),
+            picker_strip_scroll: ClippedScrollStateHandle::default(),
             list_scroll: ClippedScrollStateHandle::default(),
             panel_scroll: ClippedScrollStateHandle::default(),
             history_scroll: ClippedScrollStateHandle::default(),
@@ -649,6 +652,19 @@ impl AutomationsView {
     /// Whether the page is on screen (the workspace sets this).
     fn is_visible(&self) -> bool {
         self.visible
+    }
+
+    /// The app's theme changed: repaint in it.
+    pub(crate) fn set_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
+        self.theme = theme;
+        ctx.notify();
+    }
+
+    /// The page's colours, without opening it (previews).
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    pub(crate) fn set_preview_theme(&mut self, theme: Theme, ctx: &mut ViewContext<Self>) {
+        self.theme = theme;
+        ctx.notify();
     }
 
     /// Called whenever the page opens: what to offer in the pickers.
@@ -1367,6 +1383,7 @@ impl TypedActionView for AutomationsView {
                 self.open_picker = (self.open_picker != Some(*picker)).then_some(*picker);
                 self.menu_open = false;
                 self.picker_scroll = ClippedScrollStateHandle::default();
+                self.picker_strip_scroll = ClippedScrollStateHandle::default();
                 // Like the prompt screen: a fresh search, focused, and a
                 // new look at what is installed.
                 if matches!(

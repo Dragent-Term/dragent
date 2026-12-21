@@ -491,6 +491,9 @@ pub struct WindowState {
     executor: Rc<executor::Foreground>,
     ime_active: Cell<bool>,
     pub(super) capture_callback: RefCell<Option<FrameCaptureCallback>>,
+    /// A redraw asked for while no part of the window could be seen; drawn
+    /// when the window shows again (`warp_window_occlusion_changed`).
+    redraw_deferred: Cell<bool>,
 }
 
 impl Window {
@@ -637,6 +640,7 @@ impl Window {
                 executor,
                 ime_active: Cell::new(false),
                 capture_callback: RefCell::new(None),
+                redraw_deferred: Cell::new(false),
             });
 
             // Store a +1 reference to the window state in the window, its content
@@ -1089,6 +1093,22 @@ impl platform::WindowContext for Window {
 }
 
 impl WindowState {
+    /// Whether no part of the window can be seen right now.
+    pub(super) fn is_hidden_from_view(&self) -> bool {
+        // `DRAGENT_DRAW_WHEN_HIDDEN=1`: draw anyway, for measuring frames
+        // with the screen locked. Read once per process.
+        static DRAW_WHEN_HIDDEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *DRAW_WHEN_HIDDEN
+            .get_or_init(|| std::env::var("DRAGENT_DRAW_WHEN_HIDDEN").is_ok_and(|v| v == "1"))
+        {
+            return false;
+        }
+        !self
+            .window()
+            .occlusionState()
+            .contains(objc2_app_kit::NSWindowOcclusionState::Visible)
+    }
+
     pub fn id(&self) -> WindowId {
         self.window_id
     }
@@ -1229,6 +1249,15 @@ impl platform::WindowContext for WindowState {
 
     fn request_redraw(&self) {
         let _ = self.next_scene.borrow_mut().take();
+        // Nobody can see the window (minimised, covered, another Space, the
+        // screen locked): building and presenting a frame is wasted work. The
+        // invalidations stay queued and are drawn together once it shows. A
+        // pending frame capture still draws.
+        if self.is_hidden_from_view() && self.capture_callback.borrow().is_none() {
+            self.redraw_deferred.set(true);
+            return;
+        }
+        self.redraw_deferred.set(false);
         runtime_metrics::record_redraw_request();
         // `setNeedsDisplayAsync` is a custom HostWindow selector.
         // SAFETY: messaging a valid window.
@@ -1480,9 +1509,14 @@ extern "C-unwind" fn warp_update_layer(this: &Object) {
             .borrow_mut();
         let renderer = renderer_manager.renderer_for_device(device, window.physical_size());
 
+        let encode_started = std::time::Instant::now();
         app::callback_dispatcher().with_mutable_app_context(|ctx| {
             renderer.render(&scene, window.as_ref(), ctx.font_cache());
         });
+        warpui_core::frame_stats::record(
+            warpui_core::frame_stats::Stage::Encode,
+            encode_started.elapsed().as_micros() as u64,
+        );
 
         runtime_metrics::record_frame(frame_started.elapsed(), scene_rebuilt);
 
@@ -1521,6 +1555,7 @@ extern "C-unwind" fn warp_handle_view_event(
                 ref mut is_composing,
                 ..
             } => {
+                runtime_metrics::record_input();
                 *is_composing = composing_state;
             }
             _ => {}
@@ -1645,6 +1680,15 @@ pub extern "C-unwind" fn warp_dispatch_standard_action(this: id, tag: NSInteger)
         app::callback_dispatcher()
             .for_window(&Window(state.clone()))
             .dispatch_standard_action(action);
+    }
+}
+
+/// The window became visible or hidden: draw what was held back while hidden.
+#[no_mangle]
+pub extern "C-unwind" fn warp_window_occlusion_changed(this: id) {
+    let state = unsafe { get_window_state(&*this) };
+    if state.redraw_deferred.get() && !state.is_hidden_from_view() {
+        platform::WindowContext::request_redraw(state.as_ref());
     }
 }
 

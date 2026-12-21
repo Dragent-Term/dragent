@@ -1,0 +1,8 @@
+[package]
+name = "dragent_aurora"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+description = "The aurora night sky behind the start screens, drawn as a dithered dot field into an RGBA buffer"
+
+[dependencies]

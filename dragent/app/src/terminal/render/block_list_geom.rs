@@ -10,7 +10,6 @@ use crate::terminal::render::block_output::{find_links_in_run, link_target, wrap
 use crate::terminal::view::actions::{EntryHint, LinkHint, LinkOccurrence, TerminalAction};
 use crate::workspace::InputEditor;
 use dragent_terminal::StyledLine;
-use warpui::ViewHandle;
 use warpui::color::ColorU;
 use warpui::elements::{
     Align, ChildView, ConstrainedBox, Container, CrossAxisAlignment, Element, Empty, Expanded,
@@ -20,48 +19,48 @@ use warpui::elements::{
 use warpui::event::DispatchedEvent;
 use warpui::fonts::{FamilyId, Properties, Weight};
 use warpui::geometry::rect::RectF;
-use warpui::geometry::vector::{Vector2F, vec2f};
+use warpui::geometry::vector::{vec2f, Vector2F};
 use warpui::platform::Cursor;
 use warpui::string_offset::{ByteOffset, CharOffset};
 use warpui::text::{IsRect, SelectionDirection, SelectionType};
 use warpui::ui_components::components::{Coords, UiComponent, UiComponentStyles};
 use warpui::ui_components::tool_tip::Tooltip;
 use warpui::units::Pixels;
+use warpui::ViewHandle;
 use warpui::{
     AfterLayoutContext, AppContext, ClipBounds, EventContext, LayoutContext, PaintContext,
     SizeConstraint,
 };
 use warpui_core::scene::ZIndex;
 use warpui_core::scene::{Border, CornerRadius, Radius};
-use warpui_core::text::TextBuffer;
 use warpui_core::text::word_boundaries::WordBoundariesPolicy;
+use warpui_core::text::TextBuffer;
 use warpui_core::text_layout::ClipConfig;
 
-use crate::console::block_filter::{BlockFilterState, count_block_matches};
-use crate::console::dir_listing::{DirSort, DirView, entry_click_hint_label};
-use crate::console::escape_parse::{ColoredLine, TextSpan, styled_to_colored};
-use crate::icons::{AppIcon, render_icon};
-use crate::terminal::model::block::{Block, BlockStatus, live_primary_line_count};
+use crate::console::block_filter::{count_block_matches, BlockFilterState};
+use crate::console::dir_listing::{entry_click_hint_label, DirSort, DirView};
+use crate::console::escape_parse::{styled_to_colored, ColoredLine, TextSpan};
+use crate::icons::{render_icon, AppIcon};
+use crate::terminal::model::block::{live_primary_line_count, Block, BlockStatus};
 use crate::terminal::model::block_height_tree::{
-    BLOCK_HEADER_HEIGHT_PX, BlockHeightIndex, BlockListEntry, COMPLETED_BLOCK_MAX_LINES,
+    BlockHeightIndex, BlockListEntry, BLOCK_HEADER_HEIGHT_PX, COMPLETED_BLOCK_MAX_LINES,
 };
 use crate::terminal::model::is_signal_exit;
-use crate::terminal::render::BlockRenderContext;
-use crate::terminal::render::CellGlyphCache;
 use crate::terminal::render::block_card_element::header_command_line;
 use crate::terminal::render::dir_listing_paint::{
-    DIR_BODY_PAD_LEFT, DirBlockState, DirListingHit, DirListingLayout, DirListingPaintParams,
     dir_entry_char_width, dir_entry_name_origin_in_body, dir_listing_body_height,
     dir_listing_selection_lines, layout_dir_listing, paint_dir_listing, sort_dir_entries,
+    DirBlockState, DirListingHit, DirListingLayout, DirListingPaintParams, DIR_BODY_PAD_LEFT,
 };
 use crate::terminal::render::grid_metrics::{
-    CellMetrics, char_index_at_terminal_column, line_terminal_column_count,
-    slice_line_terminal_columns, terminal_column_at_char_index, terminal_column_center_x,
-    x_to_terminal_column,
+    char_index_at_terminal_column, line_terminal_column_count, slice_line_terminal_columns,
+    terminal_column_at_char_index, terminal_column_center_x, x_to_terminal_column, CellMetrics,
 };
-use crate::terminal::render::grid_renderer::{GridLineParams, build_alt_screen_column};
+use crate::terminal::render::grid_renderer::{build_alt_screen_column, GridLineParams};
+use crate::terminal::render::BlockRenderContext;
+use crate::terminal::render::CellGlyphCache;
 use crate::terminal::viewport::{ScrollPosition, VisibleEntry, VisibleEntryKind};
-use crate::theme::{TERMINAL_PADDING_LEFT, Theme, mono_font_size};
+use crate::theme::{mono_font_size, Theme, TERMINAL_PADDING_LEFT};
 
 /// Wrappable columns for block body text given the viewport width.
 /// Left padding is 14px; returns 1 as a floor so nothing divides by zero.
@@ -115,10 +114,12 @@ pub(crate) fn slice_colored_line_cols(
             let text = slice_line_terminal_columns(&span.text, local_start, local_end);
             if !text.is_empty() {
                 spans.push(TextSpan {
+                    hyperlink: None,
                     text,
                     color: span.color,
                     bg: span.bg,
                     flags: span.flags,
+                    underline_color: span.underline_color,
                 });
             }
         }
@@ -239,6 +240,14 @@ impl super::block_list_element::BlockListElement {
     }
 
     pub(crate) fn align_offset_px(&self) -> f32 {
+        // Pin-to-top anchors short content at the viewport top (directly
+        // under the input); pin-to-bottom and start-at-top bottom-align it
+        // within whatever viewport height the caller sized the element
+        // with (the full available height, or the exact rendered content
+        // height in start-at-top — where this naturally computes to 0).
+        if self.reversed {
+            return 0.0;
+        }
         let total_h = self.height_index.total_height_px();
         if total_h < self.viewport_height {
             self.viewport_height - total_h
@@ -407,15 +416,19 @@ impl super::block_list_element::BlockListElement {
         start: (usize, usize, usize),
         end: (usize, usize, usize),
     ) -> ((usize, usize, usize), (usize, usize, usize)) {
+        // Visual order: chronological normally; newest-first when pin-to-top
+        // inverts the list. Bootstrap (`usize::MAX`, chronologically first)
+        // and the live prompt (`usize::MAX - 1`, chronologically last) sit
+        // at opposite visual ends in the two orientations.
         let is_reversed = if start.0 != end.0 {
             if start.0 == usize::MAX {
-                false
+                self.reversed
             } else if end.0 == usize::MAX {
-                true
+                !self.reversed
             } else if start.0 == usize::MAX - 1 {
-                true
+                !self.reversed
             } else if end.0 == usize::MAX - 1 {
-                false
+                self.reversed
             } else {
                 let mut ordered_block_ids = Vec::new();
                 for item_entry in self.height_index.visible_entries(0.0, f32::INFINITY) {
@@ -428,6 +441,9 @@ impl super::block_list_element::BlockListElement {
                         }
                         _ => {}
                     }
+                }
+                if self.reversed {
+                    ordered_block_ids.reverse();
                 }
                 let pos_start = ordered_block_ids.iter().position(|&id| id == start.0);
                 let pos_end = ordered_block_ids.iter().position(|&id| id == end.0);
@@ -499,7 +515,7 @@ impl super::block_list_element::BlockListElement {
         let x = name_origin.x() + start_col as f32 * char_w;
         let w = (end_col - start_col) as f32 * char_w;
         let h = region.name_rect.size().y() - 8.0;
-        let selection_bg = ColorU::new(25, 90, 120, 180);
+        let selection_bg = self.theme.selection_fill();
         let rect = RectF::new(vec2f(x, name_origin.y()), vec2f(w, h.max(12.0)));
         ctx.scene
             .draw_rect_without_hit_recording(rect)
@@ -544,7 +560,7 @@ impl super::block_list_element::BlockListElement {
         let cell_h = self.cell_metrics.height;
         let x = origin.x() + start_col as f32 * cell_w;
         let w = (end_col - start_col) as f32 * cell_w;
-        let selection_bg = ColorU::new(25, 90, 120, 180);
+        let selection_bg = self.theme.selection_fill();
         let rect = RectF::new(vec2f(x, origin.y()), vec2f(w, cell_h));
         ctx.scene
             .draw_rect_without_hit_recording(rect)
@@ -573,7 +589,7 @@ impl super::block_list_element::BlockListElement {
         }
         let mut y = align_offset;
 
-        for entry in &self.visible_entries {
+        for entry in self.visible_entries.iter() {
             let entry_bottom = y + entry.height_px;
             if rel.y() < y || rel.y() >= entry_bottom {
                 y = entry_bottom;
@@ -665,32 +681,6 @@ impl super::block_list_element::BlockListElement {
                     }
                 }
                 VisibleEntryKind::ViewportClearGap => None,
-                VisibleEntryKind::BlockSpacing => {
-                    // Trailing spacing before live prompt — snap to nearest selectable edge.
-                    let rel_x = rel.x();
-                    let prev = self.visible_entries.iter().rposition(|e| {
-                        matches!(
-                            e.kind,
-                            VisibleEntryKind::Block { .. }
-                                | VisibleEntryKind::Bootstrap
-                                | VisibleEntryKind::LivePrompt
-                        )
-                    });
-                    if let Some(prev_idx) = prev {
-                        if let VisibleEntryKind::Block { block_id } =
-                            self.visible_entries[prev_idx].kind
-                        {
-                            let (_, text_lines, _) = self.block_lines.get(&block_id)?;
-                            if text_lines.is_empty() {
-                                return None;
-                            }
-                            let last = text_lines.len() - 1;
-                            let col = ((rel_x - 14.0) / cell_w).max(0.0) as usize;
-                            return Some((block_id, last, col));
-                        }
-                    }
-                    None
-                }
             };
         }
         None

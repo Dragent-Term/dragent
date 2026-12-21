@@ -9,8 +9,8 @@ use crate::settings::AccountStore;
 // This module was the crate root (main.rs); bring the crate's modules into scope
 // so its bare `agent::`, `workspace::`, `root_view::`, … paths still resolve.
 use crate::{
-    agent, api, auth, automation, autoupdate, confirm, console, git_status,
-    process_ext, realtime, root_view, settings, terminal, theme, voice, workspace,
+    agent, api, auth, automation, autoupdate, confirm, console, git_status, process_ext, realtime,
+    root_view, settings, terminal, theme, voice, workspace,
 };
 
 // ── Big-allocation tracer ────────────────────────────────────────────────────
@@ -108,10 +108,9 @@ static GLOBAL: big_alloc_trace::TracingAlloc = big_alloc_trace::TracingAlloc;
 fn parse_join_url(url: &str) -> Option<(String, String)> {
     let parsed = url::Url::parse(url).ok()?;
     let scheme = parsed.scheme();
-    let is_deep_link =
-        parsed.host_str() == Some("join") && scheme == dragent_paths::url_scheme();
-    let is_web =
-        (scheme == "https" || scheme == "http") && parsed.path().trim_end_matches('/').ends_with("/join");
+    let is_deep_link = parsed.host_str() == Some("join") && scheme == dragent_paths::url_scheme();
+    let is_web = (scheme == "https" || scheme == "http")
+        && parsed.path().trim_end_matches('/').ends_with("/join");
     if !(is_deep_link || is_web) {
         return None;
     }
@@ -325,6 +324,8 @@ fn fix_dev_dock_name() {
 }
 
 pub fn run() -> Result<()> {
+    // The UI runs on this thread: blocking work found on it is reported.
+    dragent_host::ui_thread::mark_current_as_ui();
     // Marks this process as the running app for `dragent open`.
     crate::cli::instance::hold();
     // Computer use works the desktop from a helper process (this executable
@@ -461,10 +462,7 @@ pub fn run() -> Result<()> {
     // grid metrics, overlays, and cell sizing all agree from the start.
     {
         let editor_settings = console::editor_settings::EditorSettings::global();
-        theme::set_terminal_typography(
-            editor_settings.terminal.clamped_font_size(),
-            editor_settings.terminal.line_height_ratio(),
-        );
+        theme::set_typography(editor_settings.text_sizes());
     }
 
     // Apply persisted Code-and-Index settings before any repo registration.
@@ -487,6 +485,19 @@ pub fn run() -> Result<()> {
     // Keep the host up while the app runs; it closes by itself when idle
     // with no app, and this brings it straight back if it goes away.
     dragent_host::client::hold_presence();
+    // Pre-warm the terminal stack off the UI thread: start (or adopt) the
+    // host, ping it, and census the PTY daemon — the census is what makes
+    // the host ensure the daemon is up. The daemon captures the login
+    // shell environment at its own start, so after this every first tab
+    // skips both the spawn and the probe. Best-effort: failures here just
+    // mean the first real tab pays the usual lazy start.
+    crate::bg::detach(|| {
+        dragent_pty::prewarm_login_environment();
+        if let Ok(client) = dragent_host::HostClient::ensure_host() {
+            let _ = client.ping();
+            let _ = client.runtime_state();
+        }
+    });
 
     // NOTE: no token pre-warm here — deliberately. The server ROTATES refresh
     // tokens on every exchange and revokes the whole token family if a revoked
@@ -540,14 +551,26 @@ pub fn run() -> Result<()> {
             }
         }
     }));
-    // A clicked automation alert shows its run in the active window.
+    // A clicked alert opens what it is about: an automation run, a team,
+    // or the tab holding the agent, in the active window.
     callbacks.on_notification_clicked = Some(Box::new(|response, ctx| {
         let Some(action) = response.data().and_then(|data| {
             crate::automations::run_id_from_alert(data)
-                .map(|run_id| crate::workspace::WorkspaceAction::OpenAutomationRun(run_id.to_string()))
+                .map(|run_id| {
+                    crate::workspace::WorkspaceAction::OpenAutomationRun(run_id.to_string())
+                })
                 .or_else(|| {
-                    crate::teams::team_from_alert(data).map(|team| crate::workspace::WorkspaceAction::OpenTeams {
-                        team: Some(team.to_string()),
+                    crate::teams::team_from_alert(data).map(|team| {
+                        crate::workspace::WorkspaceAction::OpenTeams {
+                            team: Some(team.to_string()),
+                        }
+                    })
+                })
+                .or_else(|| {
+                    crate::notifications::pane_from_alert(data).map(|pane| {
+                        crate::workspace::WorkspaceAction::OpenAgentPane {
+                            pane: pane.to_string(),
+                        }
                     })
                 })
         }) else {
@@ -696,8 +719,7 @@ mod tests {
     #[test]
     fn join_links_parse_per_edition_but_web_links_parse_for_both() {
         let scheme = dragent_paths::url_scheme();
-        let own =
-            format!("{scheme}://join?session=abc&secret=xyz");
+        let own = format!("{scheme}://join?session=abc&secret=xyz");
         assert_eq!(
             parse_join_url(&own),
             Some(("abc".to_string(), "xyz".to_string()))

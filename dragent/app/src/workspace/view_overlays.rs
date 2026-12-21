@@ -165,12 +165,16 @@ impl WorkspaceView {
                         .finish(),
                     )
                     .with_child(
-                        Text::new("Session ended".to_string(), ui, crate::theme::text_size(24.0))
-                            .with_color(theme.main_text())
-                            .finish(),
+                        Text::new(
+                            "Session ended".to_string(),
+                            ui,
+                            crate::theme::type_scale::display(),
+                        )
+                        .with_color(theme.main_text())
+                        .finish(),
                     )
                     .with_child(
-                        Text::new(message, ui, crate::theme::text_size(14.0))
+                        Text::new(message, ui, crate::theme::type_scale::large())
                             .with_color(theme.sub_text())
                             .finish(),
                     )
@@ -189,7 +193,7 @@ impl WorkspaceView {
         .finish();
 
         Container::new(Align::new(card).finish())
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish()
     }
 
@@ -352,7 +356,7 @@ impl WorkspaceView {
                         warpui::color::ColorU::new(0, 0, 0, 0)
                     };
                     Container::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -395,12 +399,12 @@ impl WorkspaceView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new(title.to_string(), ui, crate::theme::text_size(15.0))
+                    Text::new(title.to_string(), ui, crate::theme::type_scale::heading())
                         .with_color(theme.main_text())
                         .finish(),
                 )
                 .with_child(
-                    Text::new(body.to_string(), ui, crate::theme::text_size(13.0))
+                    Text::new(body.to_string(), ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -478,7 +482,7 @@ impl WorkspaceView {
                         warpui::color::ColorU::new(0, 0, 0, 0)
                     };
                     Container::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -541,13 +545,13 @@ impl WorkspaceView {
                     Text::new(
                         "Delete this tab?".to_string(),
                         ui,
-                        crate::theme::text_size(15.0),
+                        crate::theme::type_scale::heading(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
                 )
                 .with_child(
-                    Text::new(body, ui, crate::theme::text_size(13.0))
+                    Text::new(body, ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -595,7 +599,7 @@ impl WorkspaceView {
             Box::new(
                 Hoverable::new(hover, move |state| {
                     Container::new(
-                        Text::new(label.to_string(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -649,7 +653,7 @@ impl WorkspaceView {
                     Text::new(
                         format!("Do you want to save the changes you made to {file_name}?"),
                         ui,
-                        crate::theme::text_size(15.0),
+                        crate::theme::type_scale::heading(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
@@ -658,7 +662,7 @@ impl WorkspaceView {
                     Text::new(
                         "Your changes will be lost if you don't save them.".to_string(),
                         ui,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -678,7 +682,7 @@ impl WorkspaceView {
         Container::new(
             Align::new(ConstrainedBox::new(dialog).with_max_width(500.0).finish()).finish(),
         )
-        .with_background_color(warpui::color::ColorU::new(0, 0, 0, 150))
+        .with_background_color(theme.shadow(150))
         .finish()
     }
 
@@ -724,7 +728,7 @@ impl WorkspaceView {
             Box::new(
                 Hoverable::new(hover, move |state| {
                     Container::new(
-                        Text::new(label.to_string(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -768,14 +772,18 @@ impl WorkspaceView {
             .with_main_axis_size(MainAxisSize::Min)
             .with_spacing(10.0)
             .with_child(
-                Text::new(title.to_string(), ui, crate::theme::text_size(15.0))
+                Text::new(title.to_string(), ui, crate::theme::type_scale::heading())
                     .with_color(theme.main_text())
                     .finish(),
             )
             .with_child(
-                Text::new(description.to_string(), ui, crate::theme::text_size(13.0))
-                    .with_color(theme.sub_text())
-                    .finish(),
+                Text::new(
+                    description.to_string(),
+                    ui,
+                    crate::theme::type_scale::body(),
+                )
+                .with_color(theme.sub_text())
+                .finish(),
             )
             .with_child(input);
 
@@ -814,7 +822,7 @@ impl WorkspaceView {
         Container::new(
             Align::new(ConstrainedBox::new(dialog).with_max_width(440.0).finish()).finish(),
         )
-        .with_background_color(warpui::color::ColorU::new(0, 0, 0, 150))
+        .with_background_color(theme.shadow(150))
         .finish()
     }
 
@@ -843,7 +851,7 @@ impl WorkspaceView {
             Box::new(
                 Hoverable::new(hover, move |state| {
                     Container::new(
-                        Text::new(label.to_string(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -889,7 +897,7 @@ impl WorkspaceView {
                     Text::new(
                         format!("Delete {item_kind} ‘{name}’?"),
                         ui,
-                        crate::theme::text_size(15.0),
+                        crate::theme::type_scale::heading(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
@@ -898,7 +906,7 @@ impl WorkspaceView {
                     Text::new(
                         "This permanently removes it from disk and cannot be undone.".to_string(),
                         ui,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -917,7 +925,7 @@ impl WorkspaceView {
         Container::new(
             Align::new(ConstrainedBox::new(dialog).with_max_width(480.0).finish()).finish(),
         )
-        .with_background_color(warpui::color::ColorU::new(0, 0, 0, 150))
+        .with_background_color(theme.shadow(150))
         .finish()
     }
 
@@ -937,7 +945,7 @@ impl WorkspaceView {
             .clone();
         let ok = Hoverable::new(hover, move |state| {
             Container::new(
-                Text::new("OK".to_string(), ui, crate::theme::text_size(13.0))
+                Text::new("OK".to_string(), ui, crate::theme::type_scale::body())
                     .with_color(accent)
                     .finish(),
             )
@@ -966,13 +974,13 @@ impl WorkspaceView {
                     Text::new(
                         "File operation failed".to_string(),
                         ui,
-                        crate::theme::text_size(15.0),
+                        crate::theme::type_scale::heading(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
                 )
                 .with_child(
-                    Text::new(message.to_string(), ui, crate::theme::text_size(13.0))
+                    Text::new(message.to_string(), ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -1000,7 +1008,7 @@ impl WorkspaceView {
         Container::new(
             Align::new(ConstrainedBox::new(dialog).with_max_width(460.0).finish()).finish(),
         )
-        .with_background_color(warpui::color::ColorU::new(0, 0, 0, 150))
+        .with_background_color(theme.shadow(150))
         .finish()
     }
 
@@ -1026,7 +1034,7 @@ impl WorkspaceView {
             Box::new(
                 Hoverable::new(hover, move |state| {
                     Container::new(
-                        Text::new(label.to_string(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.to_string(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -1048,8 +1056,8 @@ impl WorkspaceView {
         };
         let dialog = Container::new(
             Flex::column().with_cross_axis_alignment(CrossAxisAlignment::Stretch).with_main_axis_size(MainAxisSize::Min).with_spacing(12.0)
-                .with_child(Text::new(format!("Discard changes in {} (hunk {})?", rel_path, hunk_index + 1), ui, crate::theme::text_size(15.0)).with_color(theme.main_text()).finish())
-                .with_child(Text::new("This will discard the changes in this hunk from the working tree. This cannot be undone.".to_string(), ui, crate::theme::text_size(13.0)).with_color(theme.sub_text()).finish())
+                .with_child(Text::new(format!("Discard changes in {} (hunk {})?", rel_path, hunk_index + 1), ui, crate::theme::type_scale::heading()).with_color(theme.main_text()).finish())
+                .with_child(Text::new("This will discard the changes in this hunk from the working tree. This cannot be undone.".to_string(), ui, crate::theme::type_scale::body()).with_color(theme.sub_text()).finish())
                 .with_child(Container::new(
                     Flex::row().with_main_axis_size(MainAxisSize::Max).with_main_axis_alignment(MainAxisAlignment::End).with_spacing(10.0)
                         .with_child(button("Cancel", "cancel", theme.sub_text(), WorkspaceAction::CancelDiscardGitHunk))
@@ -1061,7 +1069,7 @@ impl WorkspaceView {
         Container::new(
             Align::new(ConstrainedBox::new(dialog).with_max_width(500.0).finish()).finish(),
         )
-        .with_background_color(warpui::color::ColorU::new(0, 0, 0, 150))
+        .with_background_color(theme.shadow(150))
         .finish()
     }
 
@@ -1101,7 +1109,7 @@ impl WorkspaceView {
                         warpui::color::ColorU::new(0, 0, 0, 0)
                     };
                     Container::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -1157,13 +1165,13 @@ impl WorkspaceView {
                     Text::new(
                         "Grant edit access?".to_string(),
                         ui,
-                        crate::theme::text_size(15.0),
+                        crate::theme::type_scale::heading(),
                     )
                     .with_color(theme.main_text())
                     .finish(),
                 )
                 .with_child(
-                    Text::new(body, ui, crate::theme::text_size(13.0))
+                    Text::new(body, ui, crate::theme::type_scale::body())
                         .with_color(theme.sub_text())
                         .finish(),
                 )
@@ -1223,7 +1231,7 @@ impl WorkspaceView {
                         warpui::color::ColorU::new(0, 0, 0, 0)
                     };
                     Container::new(
-                        Text::new(label.clone(), ui, crate::theme::text_size(13.0))
+                        Text::new(label.clone(), ui, crate::theme::type_scale::body())
                             .with_color(color)
                             .finish(),
                     )
@@ -1266,9 +1274,13 @@ impl WorkspaceView {
                 .with_main_axis_size(MainAxisSize::Min)
                 .with_spacing(12.0)
                 .with_child(
-                    Text::new("Still there?".to_string(), ui, crate::theme::text_size(15.0))
-                        .with_color(theme.main_text())
-                        .finish(),
+                    Text::new(
+                        "Still there?".to_string(),
+                        ui,
+                        crate::theme::type_scale::heading(),
+                    )
+                    .with_color(theme.main_text())
+                    .finish(),
                 )
                 .with_child(
                     Text::new(
@@ -1276,7 +1288,7 @@ impl WorkspaceView {
                          automatically end in 5 minutes unless you keep it open."
                             .to_string(),
                         ui,
-                        crate::theme::text_size(13.0),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),

@@ -12,12 +12,13 @@ mod design;
 mod favicon;
 mod find;
 mod history;
+pub(crate) mod local_servers;
 mod native;
 mod surface;
 mod user_agent;
 mod view;
 
-pub use view::{BrowserAction, BrowserEvent, BrowserView};
+pub use view::{BrowserAction, BrowserEvent, BrowserView, DockTab};
 
 /// Browser shortcuts, active while a browser pane (or its page) has focus.
 pub fn register_bindings(ctx: &mut warpui::AppContext) {
@@ -40,14 +41,30 @@ pub fn register_bindings(ctx: &mut warpui::AppContext) {
         FixedBinding::new("cmdorctrl-]", BrowserAction::Forward, context.clone()),
         FixedBinding::new("cmdorctrl-f", BrowserAction::Find, context.clone()),
         FixedBinding::new("cmdorctrl-g", BrowserAction::FindNext(1), context.clone()),
-        FixedBinding::new("cmdorctrl-shift-G", BrowserAction::FindNext(-1), context.clone()),
+        FixedBinding::new(
+            "cmdorctrl-shift-G",
+            BrowserAction::FindNext(-1),
+            context.clone(),
+        ),
         FixedBinding::new("cmdorctrl-=", BrowserAction::Zoom(1), context.clone()),
         FixedBinding::new("cmdorctrl--", BrowserAction::Zoom(-1), context.clone()),
         FixedBinding::new("cmdorctrl-0", BrowserAction::Zoom(0), context.clone()),
-        FixedBinding::new("cmdorctrl-shift-M", BrowserAction::ToggleMobile, context.clone()),
-        FixedBinding::new("cmdorctrl-shift-D", BrowserAction::ToggleDesign, context.clone()),
+        FixedBinding::new(
+            "cmdorctrl-shift-M",
+            BrowserAction::ToggleMobile,
+            context.clone(),
+        ),
+        FixedBinding::new(
+            "cmdorctrl-shift-D",
+            BrowserAction::ToggleDesign,
+            context.clone(),
+        ),
         // A real keystroke, not page script, sends design notes to an agent.
-        FixedBinding::new("cmdorctrl-enter", BrowserAction::SendDesign, context.clone()),
+        FixedBinding::new(
+            "cmdorctrl-enter",
+            BrowserAction::SendDesign,
+            context.clone(),
+        ),
         FixedBinding::new("escape", BrowserAction::Escape, context),
     ]);
 }
@@ -118,15 +135,6 @@ pub(crate) mod ports {
     use std::net::{TcpStream, ToSocketAddrs};
     use std::time::Duration;
 
-    use dragent_workspace_model::BrowserUrl;
-
-    /// Ports that common development servers listen on. 5000 and 7000 are
-    /// left out: macOS uses them for AirPlay.
-    const DEV_PORTS: &[u16] = &[
-        3000, 3001, 3002, 4000, 4200, 4321, 5173, 5174, 6006, 8000, 8080, 8081, 8787, 8888, 1420,
-        9000,
-    ];
-
     pub fn is_listening(host: &str, port: u16) -> bool {
         let Ok(addresses) = (host, port).to_socket_addrs() else {
             return false;
@@ -134,14 +142,6 @@ pub(crate) mod ports {
         addresses
             .into_iter()
             .any(|address| TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok())
-    }
-
-    pub fn running_local_servers() -> Vec<BrowserUrl> {
-        DEV_PORTS
-            .iter()
-            .filter(|port| is_listening("localhost", **port))
-            .filter_map(|port| BrowserUrl::parse(&format!("http://localhost:{port}")).ok())
-            .collect()
     }
 
     #[cfg(test)]

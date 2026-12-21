@@ -117,6 +117,25 @@ impl AwakeMode {
 
 // ── Shortcut settings ────────────────────────────────────────────────────────
 
+// Cmd+[ / Cmd+] on the Mac; Ctrl+[ is Escape in a terminal, so elsewhere the
+// browser-style Alt+arrows. Ctrl+B and Ctrl+K are tmux / readline keys.
+#[cfg(target_os = "macos")]
+pub const NAV_BACK_CHORD: &str = "cmd-[";
+#[cfg(target_os = "macos")]
+pub const NAV_FORWARD_CHORD: &str = "cmd-]";
+#[cfg(target_os = "macos")]
+pub const TOGGLE_LEFT_PANEL_CHORD: &str = "cmd-b";
+#[cfg(target_os = "macos")]
+pub const OPEN_SEARCH_CHORD: &str = "cmd-k";
+#[cfg(not(target_os = "macos"))]
+pub const NAV_BACK_CHORD: &str = "alt-left";
+#[cfg(not(target_os = "macos"))]
+pub const NAV_FORWARD_CHORD: &str = "alt-right";
+#[cfg(not(target_os = "macos"))]
+pub const TOGGLE_LEFT_PANEL_CHORD: &str = "ctrl-shift-B";
+#[cfg(not(target_os = "macos"))]
+pub const OPEN_SEARCH_CHORD: &str = "ctrl-shift-K";
+
 /// Default keymap. `(action_id, default_chord, label, section)`.
 ///
 /// Action ids are stable: they are the keys of `custom_bindings`, the names
@@ -133,7 +152,12 @@ pub const DEFAULT_BINDINGS: &[(&str, &str, &str, &str)] = &[
         "Tabs & windows",
     ),
     ("close-tab", "cmdorctrl-w", "Close tab", "Tabs & windows"),
-    ("split-right", "cmdorctrl-d", "Split right", "Tabs & windows"),
+    (
+        "split-right",
+        "cmdorctrl-d",
+        "Split right",
+        "Tabs & windows",
+    ),
     (
         "split-down",
         "cmdorctrl-shift-D",
@@ -163,6 +187,25 @@ pub const DEFAULT_BINDINGS: &[(&str, &str, &str, &str)] = &[
         "cmdorctrl-shift-A",
         "Toggle agents panel",
         "Tabs & windows",
+    ),
+    ("nav-back", NAV_BACK_CHORD, "Back", "Tabs & windows"),
+    (
+        "nav-forward",
+        NAV_FORWARD_CHORD,
+        "Forward",
+        "Tabs & windows",
+    ),
+    (
+        "toggle-left-panel",
+        TOGGLE_LEFT_PANEL_CHORD,
+        "Show / hide sidebar",
+        "Tabs & windows",
+    ),
+    (
+        "open-search",
+        OPEN_SEARCH_CHORD,
+        "Search",
+        "Search & palettes",
     ),
     // Terminal clipboard (keymap-registered on TerminalView).
     ("terminal-copy", "cmd-c", "Copy output", "Terminal"),
@@ -206,7 +249,9 @@ pub fn validate_chord(chord: &str) -> Result<(), String> {
     for step in chord.split_whitespace() {
         warpui::keymap::Keystroke::parse(step)
             .map(|_| ())
-            .map_err(|_| format!("Unknown shortcut “{step}” — use forms like cmdorctrl-t, ctrl-g, shift-tab"))?;
+            .map_err(|_| {
+                format!("Unknown shortcut “{step}” — use forms like cmdorctrl-t, ctrl-g, shift-tab")
+            })?;
     }
     Ok(())
 }
@@ -271,8 +316,7 @@ impl ShortcutSettings {
         if Self::default_chord(action_id).is_some_and(|d| d == chord) {
             self.custom_bindings.remove(action_id);
         } else {
-            self.custom_bindings
-                .insert(action_id.to_string(), chord);
+            self.custom_bindings.insert(action_id.to_string(), chord);
         }
         Ok(())
     }
@@ -405,9 +449,7 @@ pub fn query_full_disk_access() -> PermissionState {
     {
         match fs::read_dir("/Library/Application Support/com.apple.TCC") {
             Ok(_) => PermissionState::Granted,
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                PermissionState::Denied
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => PermissionState::Denied,
             Err(_) => PermissionState::Unknown,
         }
     }
@@ -453,7 +495,9 @@ fn working_by_window() -> &'static Mutex<std::collections::HashMap<String, usize
 /// when the total changes.
 pub fn set_window_agents_working(window: &str, count: usize) {
     let changed = {
-        let Ok(mut map) = working_by_window().lock() else { return };
+        let Ok(mut map) = working_by_window().lock() else {
+            return;
+        };
         let before: usize = map.values().sum();
         if count == 0 {
             map.remove(window);
@@ -469,7 +513,10 @@ pub fn set_window_agents_working(window: &str, count: usize) {
 
 /// Agents working in every window's tabs.
 pub fn agents_working() -> usize {
-    working_by_window().lock().map(|m| m.values().sum()).unwrap_or(0)
+    working_by_window()
+        .lock()
+        .map(|m| m.values().sum())
+        .unwrap_or(0)
 }
 
 /// Anything at work: an agent in a tab or an automation run.
@@ -490,7 +537,13 @@ pub fn should_hold_wake(mode: AwakeMode, keep_awake: bool, running: bool) -> boo
 }
 
 /// As [`should_hold_wake`], with a timed hold's end and the time now.
-pub fn should_hold_wake_at(mode: AwakeMode, keep_awake: bool, running: bool, until: Option<u64>, now: u64) -> bool {
+pub fn should_hold_wake_at(
+    mode: AwakeMode,
+    keep_awake: bool,
+    running: bool,
+    until: Option<u64>,
+    now: u64,
+) -> bool {
     match mode {
         AwakeMode::On => true,
         AwakeMode::Off => false,
@@ -534,7 +587,10 @@ pub fn awake_status(dev: &DevPermissionsSettings) -> AwakeStatus {
 
 impl AwakeStatus {
     pub fn held(self) -> bool {
-        matches!(self, AwakeStatus::ForAgents(_) | AwakeStatus::ForTime(_) | AwakeStatus::Always)
+        matches!(
+            self,
+            AwakeStatus::ForAgents(_) | AwakeStatus::ForTime(_) | AwakeStatus::Always
+        )
     }
 }
 
@@ -547,7 +603,12 @@ pub fn wake_lock_supported() -> bool {
     #[cfg(target_os = "linux")]
     {
         static FOUND: OnceLock<bool> = OnceLock::new();
-        *FOUND.get_or_init(|| dragent_host::host_tools::command("systemd-inhibit").arg("--version").output().is_ok_and(|o| o.status.success()))
+        *FOUND.get_or_init(|| {
+            dragent_host::host_tools::command("systemd-inhibit")
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        })
     }
     #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     {
@@ -601,8 +662,17 @@ pub fn acquire_wake_lock(reason: &str) {
         .map(Holder::Child);
     #[cfg(target_os = "linux")]
     let held = dragent_host::host_tools::command("systemd-inhibit")
-        .args(["--what=idle:sleep", "--who=Dragent", "--why=Agents are working", "--mode=block", "sh", "-c"])
-        .arg(format!("while kill -0 {pid} 2>/dev/null; do sleep 20; done"))
+        .args([
+            "--what=idle:sleep",
+            "--who=Dragent",
+            "--why=Agents are working",
+            "--mode=block",
+            "sh",
+            "-c",
+        ])
+        .arg(format!(
+            "while kill -0 {pid} 2>/dev/null; do sleep 20; done"
+        ))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -612,16 +682,20 @@ pub fn acquire_wake_lock(reason: &str) {
     let held: std::io::Result<Holder> = {
         let _ = &pid;
         let (tx, rx) = std::sync::mpsc::channel::<()>();
-        std::thread::Builder::new().name("wake-lock".into()).spawn(move || {
-            use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
-            // SAFETY: plain Win32 call on this thread; undone below before it ends.
-            unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
-            // Wait for release (or the sender dropping with the app).
-            let _ = rx.recv();
-            // SAFETY: as above.
-            unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
-        })
-        .map(|_| Holder::Thread(tx))
+        std::thread::Builder::new()
+            .name("wake-lock".into())
+            .spawn(move || {
+                use windows::Win32::System::Power::{
+                    SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+                };
+                // SAFETY: plain Win32 call on this thread; undone below before it ends.
+                unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
+                // Wait for release (or the sender dropping with the app).
+                let _ = rx.recv();
+                // SAFETY: as above.
+                unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+            })
+            .map(|_| Holder::Thread(tx))
     };
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     let held: std::io::Result<Holder> = {
@@ -643,8 +717,12 @@ pub fn release_wake_lock() {
     let taken = holder().lock().ok().and_then(|mut h| h.take());
     match taken {
         Some(Holder::Child(mut child)) => {
-            let _ = child.kill();
-            let _ = child.wait();
+            // Killing and reaping the helper can wait on the OS; the lock
+            // is already let go of, so finish it off the UI thread.
+            crate::bg::detach(move || {
+                let _ = child.kill();
+                let _ = child.wait();
+            });
             log::info!("[wake] released");
         }
         Some(Holder::Thread(stop)) => {
@@ -662,17 +740,27 @@ pub fn release_wake_lock() {
 pub fn sync_wake_lock(dev: &DevPermissionsSettings) {
     static TICKER: std::sync::Once = std::sync::Once::new();
     TICKER.call_once(|| {
-        let _ = std::thread::Builder::new().name("wake-check".into()).spawn(|| loop {
-            std::thread::sleep(std::time::Duration::from_secs(20));
-            let dev = crate::settings::AppSettings::global().dev_permissions.clone();
-            apply_wake(&dev);
-        });
+        let _ = std::thread::Builder::new()
+            .name("wake-check".into())
+            .spawn(|| loop {
+                std::thread::sleep(std::time::Duration::from_secs(20));
+                let dev = crate::settings::AppSettings::global()
+                    .dev_permissions
+                    .clone();
+                apply_wake(&dev);
+            });
     });
     apply_wake(dev);
 }
 
 fn apply_wake(dev: &DevPermissionsSettings) {
-    let want = should_hold_wake_at(dev.awake_mode, dev.keep_awake_while_agents_run, agents_running(), dev.awake_until, now_unix());
+    let want = should_hold_wake_at(
+        dev.awake_mode,
+        dev.keep_awake_while_agents_run,
+        agents_running(),
+        dev.awake_until,
+        now_unix(),
+    );
     if want {
         acquire_wake_lock("stay awake");
     } else {
@@ -764,7 +852,11 @@ impl ComputerUseSettings {
         if app.is_empty() {
             return;
         }
-        if !self.allowed_apps.iter().any(|a| a.eq_ignore_ascii_case(&app)) {
+        if !self
+            .allowed_apps
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(&app))
+        {
             self.allowed_apps.push(app);
         }
     }
@@ -778,7 +870,11 @@ impl ComputerUseSettings {
     pub fn is_app_allowed(&self, app: &str) -> bool {
         // Empty allowlist = every app is permitted (once the master switch
         // and confirmation gates pass). A non-empty list restricts to members.
-        self.allowed_apps.is_empty() || self.allowed_apps.iter().any(|a| a.eq_ignore_ascii_case(app))
+        self.allowed_apps.is_empty()
+            || self
+                .allowed_apps
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(app))
     }
 }
 
@@ -824,7 +920,11 @@ pub fn execute_computer_action<T>(
     run: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     check_computer_use(settings, req, confirmed)?;
-    log::info!("[computer-use] executing for app “{}” ({})", req.app, req.detail);
+    log::info!(
+        "[computer-use] executing for app “{}” ({})",
+        req.app,
+        req.detail
+    );
     run()
 }
 
@@ -835,10 +935,19 @@ mod tests {
     #[test]
     fn unknown_shortcut_policies_read_as_the_default() {
         let parse = |raw: &str| serde_json::from_str::<TerminalShortcutPolicy>(raw).unwrap();
-        assert_eq!(parse("\"terminal_first\""), TerminalShortcutPolicy::TerminalFirst);
+        assert_eq!(
+            parse("\"terminal_first\""),
+            TerminalShortcutPolicy::TerminalFirst
+        );
         assert_eq!(parse("\"app_first\""), TerminalShortcutPolicy::AppFirst);
-        assert_eq!(parse("\"a_retired_name\""), TerminalShortcutPolicy::AppFirst);
-        assert_eq!(serde_json::to_string(&TerminalShortcutPolicy::AppFirst).unwrap(), "\"app_first\"");
+        assert_eq!(
+            parse("\"a_retired_name\""),
+            TerminalShortcutPolicy::AppFirst
+        );
+        assert_eq!(
+            serde_json::to_string(&TerminalShortcutPolicy::AppFirst).unwrap(),
+            "\"app_first\""
+        );
     }
 
     #[test]
@@ -937,8 +1046,13 @@ mod tests {
         let cmd = warpui::keymap::Keystroke::parse("cmd-t").unwrap();
         let ctrl = warpui::keymap::Keystroke::parse("ctrl-t").unwrap();
         assert!(chord_text_matches("cmdorctrl-t", &ks));
-        assert!(chord_text_matches("cmdorctrl-t", &cmd) || chord_text_matches("cmdorctrl-t", &ctrl));
-        assert!(!chord_text_matches("cmdorctrl-t", &warpui::keymap::Keystroke::parse("cmd-w").unwrap()));
+        assert!(
+            chord_text_matches("cmdorctrl-t", &cmd) || chord_text_matches("cmdorctrl-t", &ctrl)
+        );
+        assert!(!chord_text_matches(
+            "cmdorctrl-t",
+            &warpui::keymap::Keystroke::parse("cmd-w").unwrap()
+        ));
     }
 
     #[test]
@@ -987,11 +1101,10 @@ mod tests {
             detail: "x".into(),
         };
         let mut ran = false;
-        let res: Result<(), String> =
-            execute_computer_action(&off, &req, true, || {
-                ran = true;
-                Ok(())
-            });
+        let res: Result<(), String> = execute_computer_action(&off, &req, true, || {
+            ran = true;
+            Ok(())
+        });
         assert!(res.is_err());
         assert!(!ran);
 
@@ -1000,8 +1113,7 @@ mod tests {
             require_confirmation: false,
             allowed_apps: vec![],
         };
-        let res: Result<&str, String> =
-            execute_computer_action(&on, &req, false, || Ok("did it"));
+        let res: Result<&str, String> = execute_computer_action(&on, &req, false, || Ok("did it"));
         assert_eq!(res.unwrap(), "did it");
     }
 

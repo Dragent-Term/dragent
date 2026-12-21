@@ -4,22 +4,23 @@
 //! adding a project happens in the workspace's Add Project dialog, never here.
 use super::machines_store::{MachineConnection, MachinesStore, RuntimeCommand};
 use super::tool_catalog::{self, JobKind, ToolJob};
-use dragent_host::development::ToolPin;
 use super::{SettingsEvent, SettingsView};
 use crate::{
     theme::Theme,
     workspace::{InputEditor, InputEditorEvent, InputMode},
 };
+use dragent_host::development::ToolPin;
 use dragent_host::remote::{Authentication, ResolvedSsh, SshHost};
 use std::collections::HashMap;
 use std::time::Instant;
-use warpui::fonts::FamilyId;
 use warpui::elements::ClippedScrollStateHandle;
+use warpui::fonts::FamilyId;
 use warpui::{ReadView, UpdateModel, UpdateView, ViewContext, ViewHandle};
 
 mod detail;
 mod form;
 mod list;
+mod remote_actions;
 mod tool_sheet;
 
 pub(crate) use detail::path_within;
@@ -51,10 +52,16 @@ pub enum MachineAction {
     RequestDelete,
     ConfirmDelete,
     CancelConfirm,
+    /// Open a plain interactive SSH terminal to this machine (no runtime).
+    OpenPlainSsh(String),
+    RequestDecommission,
+    ConfirmDecommission,
     ToggleRuntimeMenu,
     Runtime(RuntimeCommand),
     CloseForm,
-    FormMode { config: bool },
+    FormMode {
+        config: bool,
+    },
     ToggleHostMenu,
     PickHost(String),
     Resolve,
@@ -67,6 +74,10 @@ pub enum MachineAction {
     TrustTestedHostKey,
     Submit,
     ToggleTestLogs,
+    /// Show or hide the raw log behind a machine page connection failure.
+    ToggleConnectionLog,
+    /// Show or hide the SSH routing settings at the bottom of the list page.
+    ToggleRoutingAdvanced,
     AddProject(String),
     OpenProject(String),
     RemoveProject(String),
@@ -75,7 +86,10 @@ pub enum MachineAction {
     /// Install with the recommended method.
     InstallTool(String),
     /// Install with the tool's `methods()[index]`.
-    InstallWith { tool: String, method: usize },
+    InstallWith {
+        tool: String,
+        method: usize,
+    },
     UpdateTool(String),
     UninstallTool(String),
     /// Every missing system tool, in one go.
@@ -84,7 +98,10 @@ pub enum MachineAction {
     ShowTool(String),
     CloseTool,
     /// Use this copy (`None`: the first one on the PATH).
-    UseCopy { tool: String, path: Option<String> },
+    UseCopy {
+        tool: String,
+        path: Option<String>,
+    },
     /// Use the command typed in the tool sheet.
     UseToolCommand(String),
     CheckTools,
@@ -112,8 +129,13 @@ pub(crate) enum Resolution {
 pub(crate) enum TestState {
     Idle,
     Testing,
-    Passed { latency_ms: u128 },
-    Failed { message: String, logs: Vec<String> },
+    Passed {
+        latency_ms: u128,
+    },
+    Failed {
+        message: String,
+        logs: Vec<String>,
+    },
     /// Reached a machine whose host key nothing trusts yet.
     NewHostKey(dragent_host::remote::UnknownHostKey),
 }
@@ -147,6 +169,7 @@ impl MachineForm {
 pub(crate) enum Confirmation {
     Delete(String),
     DeleteBlocked,
+    Decommission(String),
 }
 
 pub(crate) struct MachinesState {
@@ -161,6 +184,10 @@ pub(crate) struct MachinesState {
     pub fields: HashMap<&'static str, ViewHandle<InputEditor>>,
     pub query: String,
     pub notice: Option<String>,
+    /// Whether the machine page shows the raw log behind a connection error.
+    pub show_connection_log: bool,
+    /// Whether the list page's Advanced (SSH routing) disclosure is open.
+    pub routing_advanced_open: bool,
     /// The tool whose sheet is open (status, copies, install methods).
     pub tool_sheet: Option<String>,
     pub tool_sheet_scroll: ClippedScrollStateHandle,
@@ -178,6 +205,8 @@ const FIELDS: &[(&str, &str)] = &[
     ("passphrase", "Key passphrase"),
     ("password", "Password"),
     ("jump", "bastion or user@bastion:2222"),
+    ("proxy", "e.g. nc -X 5 -x proxy:1080 %h %p"),
+    ("identity_agent", "e.g. ~/.ssh/agent.sock"),
     ("config", "~/.ssh/config"),
     ("rename", "Machine name"),
     ("agent_name", "Agent name"),
@@ -231,7 +260,7 @@ impl MachinesState {
                         ctx.notify();
                     }
                 }),
-                "host" | "user" | "port" | "key" => {
+                "host" | "user" | "port" | "key" | "proxy" | "identity_agent" => {
                     ctx.subscribe_to_view(&handle, |view, _, event, ctx| {
                         if let InputEditorEvent::Changed { .. } = event {
                             if let Some(form) = view.machines.form.as_mut() {
@@ -257,6 +286,8 @@ impl MachinesState {
             fields,
             query: String::new(),
             notice: None,
+            show_connection_log: false,
+            routing_advanced_open: false,
             tool_sheet: None,
             tool_sheet_scroll: ClippedScrollStateHandle::new(),
             sequence: 0,
@@ -285,7 +316,9 @@ impl MachinesState {
             if alias.is_empty() {
                 return Err("Choose a host from your SSH config, or enter a hostname.".into());
             }
-            (alias, None, None)
+            // An optional username overrides whatever OpenSSH resolved.
+            let user = self.value("user", ctx);
+            (alias, (!user.is_empty()).then_some(user), None)
         } else {
             let host = self.value("host", ctx);
             if host.is_empty() {
@@ -320,6 +353,10 @@ impl MachinesState {
             config_file: optional_path("config"),
             authentication: form.auth.clone(),
             forward_agent: !form.config_mode && form.forward,
+            proxy_command: (!form.config_mode && !self.value("proxy", ctx).is_empty())
+                .then(|| self.value("proxy", ctx)),
+            identity_agent: (!form.config_mode && !self.value("identity_agent", ctx).is_empty())
+                .then(|| self.value("identity_agent", ctx)),
         };
         connection.validate()?;
         Ok(connection)
@@ -338,7 +375,10 @@ impl MachinesState {
 }
 
 impl SettingsView {
-    pub(crate) fn machines_store(&self, app: &warpui::AppContext) -> warpui::ModelHandle<MachinesStore> {
+    pub(crate) fn machines_store(
+        &self,
+        app: &warpui::AppContext,
+    ) -> warpui::ModelHandle<MachinesStore> {
         use warpui::SingletonEntity;
         MachinesStore::handle(app)
     }
@@ -358,7 +398,8 @@ impl SettingsView {
         read: impl FnOnce(&MachineConnection) -> Option<R>,
     ) -> Option<R> {
         let id = self.machine_id()?;
-        self.machines_store(app).read(app, |store, _| store.connection(&id).and_then(read))
+        self.machines_store(app)
+            .read(app, |store, _| store.connection(&id).and_then(read))
     }
 
     fn machine_os(&self, app: &warpui::AppContext) -> Option<tool_catalog::Os> {
@@ -382,7 +423,11 @@ impl SettingsView {
         let theme = self.theme();
         let font = self.ui_font;
         for (key, editor) in self.machines.fields.iter() {
-            let size = if matches!(*key, "name" | "rename") { 18.0 } else { 13.0 };
+            let size = if matches!(*key, "name" | "rename") {
+                18.0
+            } else {
+                13.0
+            };
             ctx.update_view(editor, |editor, ctx| {
                 editor.set_theme(theme, ctx);
                 editor.set_font(font, crate::theme::scaled(size), ctx);
@@ -449,7 +494,10 @@ impl SettingsView {
     ) {
         use MachineAction::*;
         let store = self.machines_store(ctx);
-        if !matches!(action, ToggleMenu | ToggleRuntimeMenu | ToggleHostMenu | ToggleAuthMenu) {
+        if !matches!(
+            action,
+            ToggleMenu | ToggleRuntimeMenu | ToggleHostMenu | ToggleAuthMenu
+        ) {
             self.machines.menu_open = false;
             self.machines.runtime_menu_open = false;
         }
@@ -463,6 +511,7 @@ impl SettingsView {
             }
             Open(id) => {
                 self.machines.page = MachinePage::Detail(id.clone());
+                self.machines.show_connection_log = false;
                 self.machines.tool_sheet = None;
                 let watched = id.clone();
                 ctx.update_model(&store, |store, _| store.set_watched(Some(watched)));
@@ -495,9 +544,7 @@ impl SettingsView {
                 ctx.emit(SettingsEvent::MachinesChanged);
             }
             ToggleMenu => self.machines.menu_open = !self.machines.menu_open,
-            ToggleRuntimeMenu => {
-                self.machines.runtime_menu_open = !self.machines.runtime_menu_open
-            }
+            ToggleRuntimeMenu => self.machines.runtime_menu_open = !self.machines.runtime_menu_open,
             CloseMenus => {
                 if let Some(form) = self.machines.form.as_mut() {
                     form.auth_menu_open = false;
@@ -528,6 +575,13 @@ impl SettingsView {
             }
             CancelConfirm => self.machines.confirm = None,
             ConfirmDelete => self.delete_machine(ctx),
+            OpenPlainSsh(id) => self.open_plain_ssh(id, ctx),
+            RequestDecommission => {
+                if let MachinePage::Detail(id) = &self.machines.page {
+                    self.machines.confirm = Some(Confirmation::Decommission(id.clone()));
+                }
+            }
+            ConfirmDecommission => self.decommission_machine(ctx),
             Runtime(command) => {
                 if let MachinePage::Detail(id) = &self.machines.page {
                     let (id, command) = (id.clone(), *command);
@@ -591,6 +645,12 @@ impl SettingsView {
                     form.show_logs = !form.show_logs;
                 }
             }
+            ToggleConnectionLog => {
+                self.machines.show_connection_log = !self.machines.show_connection_log;
+            }
+            ToggleRoutingAdvanced => {
+                self.machines.routing_advanced_open = !self.machines.routing_advanced_open;
+            }
             Test => self.test_machine_form(ctx),
             TrustTestedHostKey => self.trust_tested_host_key(ctx),
             Submit => self.submit_machine_form(ctx),
@@ -617,9 +677,19 @@ impl SettingsView {
             }
             CloseSession(session_id) => self.close_remote_session(session_id, ctx),
             InstallTool(tool) => {
-                let method = self.machine_os(ctx).and_then(|os| tool_catalog::recommended(tool, os));
+                let method = self
+                    .machine_os(ctx)
+                    .and_then(|os| tool_catalog::recommended(tool, os));
                 if let Some(method) = method {
-                    self.run_tool_job(ToolJob::new(JobKind::Install, vec![tool.clone()], method.install, method.may_elevate), ctx);
+                    self.run_tool_job(
+                        ToolJob::new(
+                            JobKind::Install,
+                            vec![tool.clone()],
+                            method.install,
+                            method.may_elevate,
+                        ),
+                        ctx,
+                    );
                 }
             }
             InstallWith { tool, method } => {
@@ -627,7 +697,15 @@ impl SettingsView {
                     .machine_os(ctx)
                     .and_then(|os| tool_catalog::methods(tool, os).into_iter().nth(*method));
                 if let Some(method) = method {
-                    self.run_tool_job(ToolJob::new(JobKind::Install, vec![tool.clone()], method.install, method.may_elevate), ctx);
+                    self.run_tool_job(
+                        ToolJob::new(
+                            JobKind::Install,
+                            vec![tool.clone()],
+                            method.install,
+                            method.may_elevate,
+                        ),
+                        ctx,
+                    );
                 }
             }
             UpdateTool(tool) | UninstallTool(tool) => {
@@ -641,8 +719,15 @@ impl SettingsView {
                     }
                 });
                 if let Some((command, may_elevate)) = command {
-                    let kind = if update { JobKind::Update } else { JobKind::Uninstall };
-                    self.run_tool_job(ToolJob::new(kind, vec![tool.clone()], command, may_elevate), ctx);
+                    let kind = if update {
+                        JobKind::Update
+                    } else {
+                        JobKind::Uninstall
+                    };
+                    self.run_tool_job(
+                        ToolJob::new(kind, vec![tool.clone()], command, may_elevate),
+                        ctx,
+                    );
                 }
             }
             InstallAllTools => {
@@ -654,7 +739,9 @@ impl SettingsView {
                         .tools
                         .iter()
                         .filter(|(tool, found)| {
-                            !found && tool_catalog::SYSTEM_TOOLS.contains(&tool.as_str()) && tool_catalog::can_install(tool, os)
+                            !found
+                                && tool_catalog::SYSTEM_TOOLS.contains(&tool.as_str())
+                                && tool_catalog::can_install(tool, os)
                         })
                         .map(|(tool, _)| tool.clone())
                         .collect();
@@ -675,7 +762,8 @@ impl SettingsView {
                         ToolPin::Path(_) => None,
                     }
                 });
-                self.machines.set("tool_command", &pinned.unwrap_or_default(), ctx);
+                self.machines
+                    .set("tool_command", &pinned.unwrap_or_default(), ctx);
                 if let Some(id) = self.machine_id() {
                     let store = self.machines_store(ctx);
                     ctx.update_model(&store, |s, c| {
@@ -704,7 +792,9 @@ impl SettingsView {
             }
             OpenToolDocs(tool) => {
                 if let Some(url) = tool_catalog::docs(tool) {
-                    ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::OpenExternalUrl { url: url });
+                    ctx.dispatch_typed_action_deferred(
+                        crate::workspace::WorkspaceAction::OpenExternalUrl { url: url },
+                    );
                 }
             }
             AddAgent => self.add_remote_agent(ctx),
@@ -724,8 +814,9 @@ impl SettingsView {
                 self.machines.set(key, "", ctx);
             }
         }
-        // A destination without user/port is an SSH-config alias.
-        let config_mode = host.is_none_or(|h| h.user.is_none() && h.port.is_none());
+        // Manual entries always store a port; an SSH-config alias never does
+        // (it may carry a username override).
+        let config_mode = host.is_none_or(|h| h.port.is_none());
         if let Some(host) = host {
             let path = |p: &Option<std::path::PathBuf>| {
                 p.as_ref()
@@ -734,12 +825,31 @@ impl SettingsView {
             };
             for (key, value) in [
                 ("name", host.name.clone()),
-                ("alias", if config_mode { host.host.clone() } else { String::new() }),
-                ("host", if config_mode { String::new() } else { host.host.clone() }),
+                (
+                    "alias",
+                    if config_mode {
+                        host.host.clone()
+                    } else {
+                        String::new()
+                    },
+                ),
+                (
+                    "host",
+                    if config_mode {
+                        String::new()
+                    } else {
+                        host.host.clone()
+                    },
+                ),
                 ("user", host.user.clone().unwrap_or_default()),
                 ("port", host.port.map(|p| p.to_string()).unwrap_or_default()),
                 ("key", path(&host.identity_file)),
                 ("jump", host.proxy_jump.clone().unwrap_or_default()),
+                ("proxy", host.proxy_command.clone().unwrap_or_default()),
+                (
+                    "identity_agent",
+                    host.identity_agent.clone().unwrap_or_default(),
+                ),
                 ("config", path(&host.config_file)),
             ] {
                 self.machines.set(key, &value, ctx);
@@ -754,7 +864,12 @@ impl SettingsView {
                 .unwrap_or(Authentication::Key),
             auth_menu_open: false,
             host_menu_open: false,
-            advanced: host.is_some_and(|h| h.proxy_jump.is_some() || h.config_file.is_some()),
+            advanced: host.is_some_and(|h| {
+                h.proxy_jump.is_some()
+                    || h.config_file.is_some()
+                    || h.proxy_command.is_some()
+                    || h.identity_agent.is_some()
+            }),
             forward: host.is_some_and(|h| h.forward_agent),
             resolution: Resolution::Idle,
             test: TestState::Idle,
@@ -790,9 +905,12 @@ impl SettingsView {
             user: None,
             port: None,
             identity_file: None,
-            config_file: (!config.is_empty()).then(|| dragent_host::remote::expand_key_path(&config)),
+            config_file: (!config.is_empty())
+                .then(|| dragent_host::remote::expand_key_path(&config)),
             forward_agent: false,
             authentication: Authentication::Agent,
+            proxy_command: None,
+            identity_agent: None,
         };
         ctx.spawn(
             async move { probe.validate().and_then(|_| probe.resolve()) },
@@ -844,6 +962,8 @@ impl SettingsView {
         form.test = TestState::Testing;
         form.show_logs = false;
         let generation = form.generation;
+        let test_user = host.user.clone();
+        let test_host = host.host.clone();
         ctx.spawn(
             async move {
                 let started = Instant::now();
@@ -860,15 +980,17 @@ impl SettingsView {
                 };
                 form.test = match result {
                     Ok(latency_ms) => TestState::Passed { latency_ms },
-                    Err(super::machines_store::Unreached::NewHostKey(key)) => TestState::NewHostKey(key),
+                    Err(super::machines_store::Unreached::NewHostKey(key)) => {
+                        TestState::NewHostKey(key)
+                    }
                     Err(super::machines_store::Unreached::Failed(e)) => {
                         let logs: Vec<String> = e.lines().map(str::to_string).collect();
-                        let message = logs
-                            .iter()
-                            .rev()
-                            .find(|l| !l.trim().is_empty())
-                            .cloned()
-                            .unwrap_or_else(|| "Connection failed".into());
+                        let message = super::connect_errors::describe(
+                            &e,
+                            test_user.as_deref(),
+                            Some(&test_host),
+                        )
+                        .display();
                         TestState::Failed { message, logs }
                     }
                 };
@@ -884,14 +1006,20 @@ impl SettingsView {
         let Some(form) = self.machines.form.as_mut() else {
             return;
         };
-        let TestState::NewHostKey(key) = std::mem::replace(&mut form.test, TestState::Testing) else {
+        let TestState::NewHostKey(key) = std::mem::replace(&mut form.test, TestState::Testing)
+        else {
             return;
         };
         let generation = form.generation;
         ctx.spawn(
             async move { host.trust_host_key(&key) },
             move |view, result, ctx| {
-                if !view.machines.form.as_ref().is_some_and(|f| f.generation == generation) {
+                if !view
+                    .machines
+                    .form
+                    .as_ref()
+                    .is_some_and(|f| f.generation == generation)
+                {
                     return;
                 }
                 match result {
@@ -1052,6 +1180,54 @@ impl SettingsView {
         );
     }
 
+    /// "Open a plain SSH terminal": a local terminal running `ssh -t` to
+    /// the machine with its saved destination — no workspace runtime.
+    fn open_plain_ssh(&mut self, id: &str, ctx: &mut ViewContext<Self>) {
+        let store = self.machines_store(ctx);
+        let Some(machine) = store.read(ctx, |s, _| s.machine(id).cloned()) else {
+            return;
+        };
+        match machine.connection.plain_ssh_command_line() {
+            Ok(command) => {
+                ctx.emit(SettingsEvent::OpenPlainSsh {
+                    machine_id: id.to_string(),
+                    title: format!("SSH {}", machine.name()),
+                    command,
+                });
+            }
+            Err(e) => self.machines.notice = Some(e),
+        }
+    }
+
+    /// "Remove Dragent from this machine": forget the local connection,
+    /// then stop the runtime and delete its remote data over SSH. The
+    /// saved machine and its projects on the machine stay put.
+    fn decommission_machine(&mut self, ctx: &mut ViewContext<Self>) {
+        let Some(Confirmation::Decommission(id)) = self.machines.confirm.take() else {
+            return;
+        };
+        let store = self.machines_store(ctx);
+        let Some(machine) = store.read(ctx, |s, _| s.machine(&id).cloned()) else {
+            return;
+        };
+        let name = machine.name();
+        ctx.update_model(&store, |store, ctx| store.forget_connection(&id, ctx));
+        let host = machine.connection.clone();
+        ctx.spawn(
+            async move { host.decommission() },
+            move |view, result, ctx| {
+                view.machines.notice = Some(match result {
+                    Ok(()) => format!(
+                        "Dragent was removed from {name}. Your projects and files there were kept."
+                    ),
+                    Err(e) => format!("Couldn't remove Dragent from {name}: {e}"),
+                });
+                ctx.emit(SettingsEvent::MachinesChanged);
+                ctx.notify();
+            },
+        );
+    }
+
     fn close_remote_session(&mut self, session_id: &str, ctx: &mut ViewContext<Self>) {
         let MachinePage::Detail(id) = self.machines.page.clone() else {
             return;
@@ -1059,7 +1235,11 @@ impl SettingsView {
         let store = self.machines_store(ctx);
         let found = store.read(ctx, |s, _| {
             let connection = s.connection(&id)?;
-            let session = connection.sessions.iter().find(|s| s.id == session_id)?.clone();
+            let session = connection
+                .sessions
+                .iter()
+                .find(|s| s.id == session_id)?
+                .clone();
             Some((connection.client.clone()?, session))
         });
         let Some((client, session)) = found else {
@@ -1119,7 +1299,11 @@ impl SettingsView {
         );
     }
 
-    pub(crate) fn render_machines(&self, theme: &Theme, app: &warpui::AppContext) -> Box<dyn warpui::elements::Element> {
+    pub(crate) fn render_machines(
+        &self,
+        theme: &Theme,
+        app: &warpui::AppContext,
+    ) -> Box<dyn warpui::elements::Element> {
         let store = self.machines_store(app);
         let store = store.as_ref(app);
         let page = match &self.machines.page {
@@ -1158,7 +1342,9 @@ impl SettingsView {
         if let (Some(tool), Some(id)) = (&self.machines.tool_sheet, self.machine_id()) {
             let store = self.machines_store(app);
             let sheet = store.read(app, |store, _| {
-                store.connection(&id).map(|connection| self.render_tool_sheet(theme, connection, tool))
+                store
+                    .connection(&id)
+                    .map(|connection| self.render_tool_sheet(theme, connection, tool))
             });
             if sheet.is_some() {
                 return sheet;

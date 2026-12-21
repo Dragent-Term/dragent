@@ -22,6 +22,8 @@ dragent browser console --errors     # a clean start has none
 Verify what the person asked about by what the page shows, not by the server
 having started.
 
+When you're done, `dragent browser close` shuts the tab you opened.
+
 ## A multi-step form
 
 ```sh

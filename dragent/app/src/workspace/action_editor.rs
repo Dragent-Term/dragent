@@ -148,7 +148,7 @@ impl WorkspaceView {
                     return;
                 };
                 let review_path = PathBuf::from(".search/Search Results");
-                self.show_document_center();
+                self.show_document_center(ctx);
                 self.document_tab_id = Some(self.active_tab_id);
                 self.document_owner_root = Some(root.clone());
                 self.document_index_root = root.clone();
@@ -441,6 +441,24 @@ impl WorkspaceView {
             WorkspaceAction::RevertOpenDocument => self.revert_open_document(false, ctx),
             WorkspaceAction::RejectOpenDocument => self.revert_open_document(true, ctx),
             WorkspaceAction::CheckpointOpenDocument => self.checkpoint_open_document(ctx),
+            WorkspaceAction::OpenCreationEditorView { root } => {
+                self.prompt_menu = None;
+                // From the creation screen's Environment card: no terminal
+                // tab exists yet, so open the editor surface for this
+                // project (restoring its last file when there is one).
+                self.document_owner_root = Some(root.clone());
+                self.document_index_root = root.clone();
+                if let Some(last) = self.document_open_paths.first().cloned() {
+                    self.open_document_path_at_root(root.clone(), last, true, ctx);
+                } else {
+                    self.show_document_center(ctx);
+                    self.arm_document_tree_watcher(&root);
+                    ctx.update_model(&self.project_sidebar_model, |model, model_ctx| {
+                        model.begin_document_load(root.clone(), model_ctx);
+                    });
+                    ctx.notify();
+                }
+            }
             WorkspaceAction::OpenReadOnlyDocument {
                 root,
                 relative_path,
@@ -564,13 +582,7 @@ impl WorkspaceView {
                 end_line,
                 symbol_name: _,
             } => {
-                self.attach_editor_symbol_to_agent(
-                    path.clone(),
-                    *line,
-                    *end_line,
-                    false,
-                    ctx,
-                );
+                self.attach_editor_symbol_to_agent(path.clone(), *line, *end_line, false, ctx);
             }
             WorkspaceAction::AttachEditorSymbolToNewAgent {
                 path,
@@ -578,13 +590,7 @@ impl WorkspaceView {
                 end_line,
                 symbol_name: _,
             } => {
-                self.attach_editor_symbol_to_agent(
-                    path.clone(),
-                    *line,
-                    *end_line,
-                    true,
-                    ctx,
-                );
+                self.attach_editor_symbol_to_agent(path.clone(), *line, *end_line, true, ctx);
             }
             _ => {}
         }
@@ -605,9 +611,7 @@ impl WorkspaceView {
         use crate::agent::TabSessionKind;
         if new_chat {
             let new_tab = self.create_agent_tab(ctx);
-            new_tab
-                .pane
-                .set_agent_id(ctx, Some("dragent".to_string()));
+            new_tab.pane.set_agent_id(ctx, Some("dragent".to_string()));
             let target_id = new_tab.id;
             let terminal = match &new_tab.pane {
                 super::pane::WorkspacePane::Terminal(handle) => Some(handle.clone()),

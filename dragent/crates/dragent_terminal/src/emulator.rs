@@ -16,10 +16,10 @@
 use crate::color::Color;
 use crate::parser::VtActor;
 
-/// Maximum depth of the Kitty keyboard enhancement stack.
-
-/// Maximum depth of the Kitty keyboard enhancement stack.
-pub(crate) const KITTY_KEYBOARD_STACK_MAX: usize = 8;
+/// Maximum depth of the Kitty keyboard enhancement stack. When a push
+/// arrives at a full stack the oldest entry is evicted (kitty protocol
+/// requirement), so the depth never exceeds this bound.
+pub(crate) const KITTY_KEYBOARD_STACK_MAX: usize = 4096;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public constants
@@ -50,8 +50,48 @@ pub(crate) fn parse_osc52_write(rest: &str) -> Option<String> {
     if data.is_empty() || data == "?" || data.len() > OSC52_MAX_ENCODED_LEN {
         return None;
     }
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
-    String::from_utf8(bytes).ok().filter(|text| !text.is_empty())
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.is_empty())
+}
+
+/// The selection targets of an OSC 52 read query (`<targets> ; ?`), if
+/// `rest` is one. Surfaced as [`TermEvent::ClipboardReadRequest`](super::emu_events::TermEvent::ClipboardReadRequest);
+/// whether the query is answered is the host's policy decision, not the
+/// emulator's — the emulator only reports that it was asked.
+pub(crate) fn parse_osc52_read(rest: &str) -> Option<String> {
+    let (targets, data) = rest.split_once(';')?;
+    if data != "?" {
+        return None;
+    }
+    if targets.is_empty() {
+        return Some("c".to_string());
+    }
+    if targets.len() > 4 || !targets.chars().all(|c| matches!(c, 'p' | 'c' | 's' | 'q')) {
+        return None;
+    }
+    Some(targets.to_string())
+}
+
+/// The answer to an OSC 52 read query: `ESC ] 52 ; <targets> ; <base64> BEL`.
+/// Targets are sanitised to the OSC 52 selection letters, defaulting to the
+/// clipboard (`c`) when nothing valid remains.
+pub fn osc52_read_report(targets: &str, text: &str) -> Vec<u8> {
+    use base64::Engine;
+    let mut clean = String::new();
+    for c in targets.chars() {
+        if matches!(c, 'p' | 'c' | 's' | 'q') && !clean.contains(c) {
+            clean.push(c);
+        }
+    }
+    if clean.is_empty() {
+        clean.push('c');
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+    format!("\x1b]52;{clean};{encoded}\x07").into_bytes()
 }
 
 /// The answer to an OSC 10/11 colour query. Colour replies use 16 bits per
@@ -145,6 +185,35 @@ mod tests {
     }
 
     #[test]
+    fn osc52_read_queries_surface_as_requests_never_writes() {
+        let mut emu = Emulator::new(24, 80);
+        emu.feed(b"\x1b]52;c;?\x07");
+        assert!(emu
+            .take_events()
+            .contains(&TermEvent::ClipboardReadRequest("c".to_string())));
+        // Empty targets default to the clipboard selection.
+        emu.feed(b"\x1b]52;;?\x07");
+        assert!(emu
+            .take_events()
+            .contains(&TermEvent::ClipboardReadRequest("c".to_string())));
+        // Unknown selection letters and write payloads are not read queries.
+        for sequence in [&b"\x1b]52;x;?\x07"[..], b"\x1b]52;c;aGVsbG8=\x07"] {
+            emu.feed(sequence);
+            assert!(!emu
+                .take_events()
+                .iter()
+                .any(|e| matches!(e, TermEvent::ClipboardReadRequest(_))));
+        }
+        // The reply bytes: targets echoed, text base64-encoded, BEL ending.
+        assert_eq!(osc52_read_report("c", "hello"), b"\x1b]52;c;aGVsbG8=\x07");
+        assert_eq!(osc52_read_report("", "hello"), b"\x1b]52;c;aGVsbG8=\x07");
+        assert_eq!(
+            osc52_read_report("cxxp", "hello"),
+            b"\x1b]52;cp;aGVsbG8=\x07"
+        );
+    }
+
+    #[test]
     fn color_scheme_mode_and_query() {
         let mut emu = Emulator::new(24, 80);
         emu.feed(b"\x1b[?2031h");
@@ -171,6 +240,50 @@ mod tests {
         assert_eq!(screen_text(&emu)[0], "shell line");
     }
 
+    /// Resizing during an alt-screen session must not reflow the TUI grid
+    /// into scrollback: the alt grid only changes dimensions (content
+    /// truncated/padded in place, retained scrollback dropped), while the
+    /// primary grid behind it reflows normally.
+    #[test]
+    fn resize_during_alt_screen_never_reflows_alt_grid() {
+        let mut emu = Emulator::new(4, 20);
+        emu.feed(b"primary prompt line that wraps around\r\nnext\r\n");
+        emu.feed(b"\x1b[?1049h\x1b[2J\x1b[H");
+        // Fill the alt screen and scroll it so its scrollback is non-empty.
+        for i in 0..10 {
+            emu.feed(format!("alt line {i}\r\n").as_bytes());
+        }
+        assert!(emu.alt_screen_active());
+        assert!(emu.alt_grid().scrollback_len() > 0);
+        let (cursor_row, _) = emu.cursor_position();
+        emu.resize(2, 8);
+        assert_eq!(emu.dimensions(), (2, 8));
+        assert_eq!(
+            emu.alt_grid().scrollback_len(),
+            0,
+            "alt resize must not grow (or keep) alt scrollback"
+        );
+        // Top alt row kept its (truncated) content; TUI redraws the rest.
+        assert_eq!(emu.alt_screen_lines()[0].plain_text(), "alt line");
+        assert!(emu.cursor_position().0 < 2);
+        let _ = cursor_row;
+        // Output still works at the new size, and leaving alt restores the
+        // reflowed primary screen.
+        emu.feed(b"\x1b[HREDRAWN!");
+        assert_eq!(emu.alt_screen_lines()[0].plain_text(), "REDRAWN!");
+        emu.feed(b"\x1b[?1049l");
+        assert!(!emu.alt_screen_active());
+        // The primary grid reflowed at 8 cols behind the alt screen; its
+        // early rows are in scrollback now, so read every line.
+        let primary: String = (0..emu.grid().total_lines())
+            .filter_map(|abs| emu.grid().line(abs))
+            .map(|row| row.plain_text())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(primary.contains("primary"), "primary lost: {primary:?}");
+        assert!(primary.contains("next"), "primary lost: {primary:?}");
+    }
+
     #[test]
     fn hook_events() {
         let mut emu = Emulator::new(4, 40);
@@ -184,13 +297,11 @@ mod tests {
                 command: "cargo build --release".into()
             })
         );
-        assert_eq!(
-            events[1],
-            TermEvent::Hook(HookEvent::Precmd {
-                exit_code: 0,
-                cwd: "/Users/me/dev;x".into()
-            })
-        );
+        // A CursorShape reset is announced just before the precmd hook.
+        assert!(events.iter().any(|e| matches!(
+            e,
+            TermEvent::Hook(HookEvent::Precmd { exit_code: 0, cwd }) if cwd == "/Users/me/dev;x"
+        )));
     }
 
     #[test]
@@ -293,6 +404,38 @@ mod tests {
     }
 
     #[test]
+    fn osc8_spans_carry_resolvable_hyperlink_ids() {
+        let mut emu = Emulator::new(2, 60);
+        emu.feed(
+            b"pre \x1b]8;id=docs;https://example.com/docs\x07LINK\x1b]8;;\x07 post \
+              \x1b]8;;https://second.example\x07two\x1b]8;;\x07",
+        );
+        let lines = emu.styled_lines_in(0, 1);
+        let spans = &lines[0].spans;
+        // Unlinked runs carry id 0.
+        assert_eq!(spans[0].hyperlink_id, 0);
+        assert_eq!(spans[0].text, "pre ");
+        // The OSC 8 run resolves to its exact id + URI.
+        let link = &spans[1];
+        assert_ne!(link.hyperlink_id, 0);
+        assert_eq!(link.text, "LINK");
+        assert_eq!(
+            emu.hyperlink(link.hyperlink_id),
+            Some(("docs", "https://example.com/docs"))
+        );
+        // Back to unlinked, then a second link without an id= parameter.
+        assert_eq!(spans[2].hyperlink_id, 0);
+        let second = &spans[3];
+        assert_eq!(second.text, "two");
+        assert_eq!(
+            emu.hyperlink(second.hyperlink_id),
+            Some(("", "https://second.example"))
+        );
+        assert_eq!(emu.hyperlink(0), None);
+        assert_eq!(emu.hyperlink(9999), None);
+    }
+
+    #[test]
     fn bracketed_paste_mode() {
         let mut emu = Emulator::new(2, 20);
         emu.feed(b"\x1b[?2004h");
@@ -388,6 +531,76 @@ mod tests {
             .contains(&TermEvent::SynchronizedOutput(true)));
     }
 
+    /// While DEC 2026 is held, frame bytes must not reach the grid and must
+    /// not bump the render revision; the terminating `?2026l` releases the
+    /// whole frame in one feed.
+    #[test]
+    fn synchronized_output_holds_frame_without_revision_until_release() {
+        let mut emu = Emulator::new(3, 40);
+        emu.feed(b"before");
+        let rev = emu.render_revision();
+        let emitted = emu.feed(b"\x1b[?2026h");
+        assert_eq!(emitted, 8, "only the toggle reaches the parser");
+        assert_eq!(emu.render_revision(), rev, "toggle alone must not repaint");
+        assert!(emu.synchronized_output_active());
+        assert_eq!(emu.sync_buffered_len(), Some(0));
+
+        let emitted = emu.feed(b"partial frame");
+        assert_eq!(emitted, 0, "frame bytes are held");
+        assert_eq!(emu.render_revision(), rev, "no revision mid-frame");
+        assert_eq!(emu.sync_buffered_len(), Some(13));
+        assert_eq!(screen_text(&emu)[0], "before", "grid unchanged mid-frame");
+
+        let emitted = emu.feed(b" done\x1b[?2026l");
+        assert_eq!(emitted, "partial frame done\x1b[?2026l".len());
+        assert_eq!(emu.render_revision(), rev + 1, "one revision for the frame");
+        assert_eq!(emu.sync_buffered_len(), None);
+        assert!(!emu.mode().contains(TermMode::SYNCHRONIZED_OUTPUT));
+        assert_eq!(screen_text(&emu)[0], "beforepartial frame done");
+    }
+
+    /// The 150 ms cap: bytes held past the deadline flush on the next feed
+    /// tick (an empty feed drives the check) even without `?2026l`.
+    #[test]
+    fn synchronized_output_timeout_flushes() {
+        use std::time::Duration;
+        let mut emu = Emulator::new(3, 20);
+        let t0 = std::time::Instant::now();
+        emu.feed_at(b"\x1b[?2026h", t0);
+        emu.feed_at(b"stuck", t0 + Duration::from_millis(10));
+        assert_eq!(emu.sync_buffered_len(), Some(5));
+        // Not yet expired.
+        assert_eq!(emu.feed_at(b"", t0 + Duration::from_millis(100)), 0);
+        assert_eq!(screen_text(&emu)[0], "");
+        // Past the deadline the held bytes flush.
+        let flushed = emu.feed_at(b"", t0 + Duration::from_millis(200));
+        assert_eq!(flushed, 5);
+        assert_eq!(screen_text(&emu)[0], "stuck");
+        assert_eq!(emu.sync_buffered_len(), None);
+        // The application can still close the mode afterwards.
+        emu.feed_at(b"\x1b[?2026l", t0 + Duration::from_millis(210));
+        assert!(!emu.mode().contains(TermMode::SYNCHRONIZED_OUTPUT));
+    }
+
+    /// Recorded (daemon) feeds behave the same: no operations and no
+    /// revision while held, one coalesced batch on release.
+    #[test]
+    fn synchronized_output_recorded_feed_coalesces_operations() {
+        let mut emu = Emulator::new(3, 20);
+        let ops = emu.feed_recorded(b"\x1b[?2026hhel");
+        assert_eq!(ops.len(), 1, "only the toggle is recorded so far");
+        let rev = emu.render_revision();
+        assert!(
+            emu.feed_recorded(b"lo").is_empty(),
+            "held bytes record nothing"
+        );
+        assert_eq!(emu.render_revision(), rev);
+        let ops = emu.feed_recorded(b" world\x1b[?2026l");
+        assert!(!ops.is_empty());
+        assert_eq!(emu.render_revision(), rev + 1);
+        assert_eq!(screen_text(&emu)[0], "hello world");
+    }
+
     #[test]
     fn vi_mode_host_set() {
         let mut emu = Emulator::new(2, 20);
@@ -423,6 +636,153 @@ mod tests {
         emu.feed(b"\x1b[1mX\x1b[0m");
         let lines = emu.grid().screen_styled_lines();
         assert!(lines[0].spans[0].style.flags.contains(Flags::BOLD));
+    }
+
+    fn first_span_style(bytes: &[u8]) -> crate::Style {
+        let mut emu = Emulator::new(2, 40);
+        emu.feed(bytes);
+        emu.grid().screen_styled_lines()[0].spans[0].style
+    }
+
+    #[test]
+    fn sgr_underline_styles_colon_forms() {
+        use crate::UnderlineStyle;
+        let cases: &[(&[u8], UnderlineStyle)] = &[
+            (b"\x1b[4mA", UnderlineStyle::Single),
+            (b"\x1b[4:0mA", UnderlineStyle::None),
+            (b"\x1b[4:1mA", UnderlineStyle::Single),
+            (b"\x1b[4:2mA", UnderlineStyle::Double),
+            (b"\x1b[4:3mA", UnderlineStyle::Curly),
+            (b"\x1b[4:4mA", UnderlineStyle::Dotted),
+            (b"\x1b[4:5mA", UnderlineStyle::Dashed),
+            (b"\x1b[21mA", UnderlineStyle::Double),
+        ];
+        for (bytes, expected) in cases {
+            let style = first_span_style(bytes);
+            assert_eq!(style.underline_style(), *expected, "{bytes:?}");
+            // The flag pattern must round-trip through SGR_MASK as well.
+            let masked = style.flags & Flags::SGR_MASK;
+            assert_eq!(masked.underline_style(), *expected, "{bytes:?} masked");
+        }
+        // Dotted/dashed patterns keep UNDERLINE set so legacy painters
+        // degrade to a single underline instead of none.
+        assert!(first_span_style(b"\x1b[4:4mA")
+            .flags
+            .contains(Flags::UNDERLINE));
+        assert!(first_span_style(b"\x1b[4:5mA")
+            .flags
+            .contains(Flags::UNDERLINE));
+    }
+
+    #[test]
+    fn sgr_underline_semicolon_forms_are_independent_codes() {
+        use crate::UnderlineStyle;
+        // `4;3` is underline + italic, not curly; `4;2` is underline + dim.
+        let style = first_span_style(b"\x1b[4;3mA");
+        assert_eq!(style.underline_style(), UnderlineStyle::Single);
+        assert!(style.flags.contains(Flags::ITALIC));
+        let style = first_span_style(b"\x1b[4;2mA");
+        assert_eq!(style.underline_style(), UnderlineStyle::Single);
+        assert!(style.flags.contains(Flags::DIM));
+        // SGR 24 clears any flavour; SGR 0 resets everything.
+        let mut emu = Emulator::new(2, 40);
+        emu.feed(b"\x1b[4:4mA\x1b[24mB\x1b[4:5mC\x1b[0mD");
+        let line = emu.grid().screen_styled_lines()[0].clone();
+        assert_eq!(
+            line.spans[0].style.underline_style(),
+            UnderlineStyle::Dotted
+        );
+        assert_eq!(line.spans[1].style.underline_style(), UnderlineStyle::None);
+        assert_eq!(
+            line.spans[2].style.underline_style(),
+            UnderlineStyle::Dashed
+        );
+        assert_eq!(line.spans[3].style.underline_style(), UnderlineStyle::None);
+    }
+
+    #[test]
+    fn sgr_colon_color_forms() {
+        let style = first_span_style(b"\x1b[38:5:200mA");
+        assert_eq!(style.fg, Color::Indexed(200));
+        let style = first_span_style(b"\x1b[48:2::10:20:30mA");
+        assert_eq!(style.bg, Color::Rgb(10, 20, 30));
+        let style = first_span_style(b"\x1b[38:2:10:20:30mA");
+        assert_eq!(style.fg, Color::Rgb(10, 20, 30));
+        let style = first_span_style(b"\x1b[58:2::9:8:7m\x1b[4:5mA");
+        assert_eq!(style.underline_color, Some(Color::Rgb(9, 8, 7)));
+        assert_eq!(style.underline_style(), crate::UnderlineStyle::Dashed);
+        // Semicolon underline colour still works, and 59 clears it.
+        let mut emu = Emulator::new(2, 40);
+        emu.feed(b"\x1b[58;5;99mA\x1b[59mB");
+        let line = emu.grid().screen_styled_lines()[0].clone();
+        assert_eq!(
+            line.spans[0].style.underline_color,
+            Some(Color::Indexed(99))
+        );
+        assert_eq!(line.spans[1].style.underline_color, None);
+    }
+
+    #[test]
+    fn cursor_shape_is_per_screen_and_restores_on_alt_exit() {
+        use crate::CursorShape;
+        let mut emu = Emulator::new(4, 20);
+        // Primary screen sets blinking underline.
+        emu.feed(b"\x1b[3 q");
+        assert_eq!(emu.cursor_shape(), CursorShape::BlinkingUnderline);
+        assert_eq!(emu.primary_cursor_shape(), CursorShape::BlinkingUnderline);
+        assert_eq!(
+            emu.take_events().last(),
+            Some(&TermEvent::CursorShape(CursorShape::BlinkingUnderline))
+        );
+        // Alt screen sets steady bar; primary's shape is untouched.
+        emu.feed(b"\x1b[?1049h\x1b[6 q");
+        assert_eq!(emu.cursor_shape(), CursorShape::SteadyBar);
+        assert_eq!(emu.alt_cursor_shape(), CursorShape::SteadyBar);
+        assert_eq!(emu.primary_cursor_shape(), CursorShape::BlinkingUnderline);
+        // Exiting alt restores the primary screen's shape.
+        emu.feed(b"\x1b[?1049l");
+        assert_eq!(emu.cursor_shape(), CursorShape::BlinkingUnderline);
+        // Re-entering alt starts fresh (no leaked alt shape).
+        emu.feed(b"\x1b[?1049h");
+        assert_eq!(emu.cursor_shape(), CursorShape::Default);
+        emu.feed(b"\x1b[?1049l");
+        assert_eq!(emu.cursor_shape(), CursorShape::BlinkingUnderline);
+        // DECSCUSR 0 resets the active (primary) screen's shape.
+        emu.feed(b"\x1b[0 q");
+        assert_eq!(emu.cursor_shape(), CursorShape::Default);
+        assert_eq!(emu.primary_cursor_shape(), CursorShape::Default);
+    }
+
+    #[test]
+    fn cursor_shape_reset_paths() {
+        use crate::CursorShape;
+        // RIS (ESC c) resets both screens.
+        let mut emu = Emulator::new(4, 20);
+        emu.feed(b"\x1b[5 q\x1b[?1049h\x1b[6 q\x1bc");
+        assert_eq!(emu.cursor_shape(), CursorShape::Default);
+        assert_eq!(emu.primary_cursor_shape(), CursorShape::Default);
+        assert_eq!(emu.alt_cursor_shape(), CursorShape::Default);
+        assert!(!emu.alt_screen_active());
+
+        // DECSTR (CSI ! p) resets the active screen and the pen.
+        let mut emu = Emulator::new(4, 20);
+        emu.feed(b"\x1b[31m\x1b[5 q\x1b[!pX");
+        assert_eq!(emu.cursor_shape(), CursorShape::Default);
+        let line = emu.grid().screen_styled_lines()[0].clone();
+        assert_eq!(line.spans[0].style.fg, Color::Default);
+
+        // Command finish (precmd hook) drops the shape.
+        let mut emu = Emulator::new(4, 20);
+        emu.feed(b"\x1b[5 q");
+        assert_eq!(emu.cursor_shape(), CursorShape::BlinkingBar);
+        emu.feed(b"\x1b]7979;precmd;0;/tmp\x07");
+        assert_eq!(emu.cursor_shape(), CursorShape::Default);
+
+        // The host's command-boundary reset drops it too.
+        let mut emu = Emulator::new(4, 20);
+        emu.feed(b"\x1b[6 q");
+        emu.reset_pointer_modes();
+        assert_eq!(emu.cursor_shape(), CursorShape::Default);
     }
 
     #[test]
@@ -488,6 +848,49 @@ mod tests {
             emu.feed(b"\x1b[>1;4u"); // push
         }
         assert!(emu.keyboard_stack_depth() <= KITTY_KEYBOARD_STACK_MAX);
+    }
+
+    #[test]
+    fn kitty_keyboard_query_reply_matches_current_flags() {
+        let mut emu = Emulator::new(2, 20);
+        // CSI ? u — no flags yet.
+        emu.feed(b"\x1b[?u");
+        assert!(emu
+            .take_events()
+            .contains(&TermEvent::Reply(b"\x1b[?0u".to_vec())));
+        // Set flags 1|8, query again.
+        emu.feed(b"\x1b[>9;1u\x1b[?u");
+        assert!(emu
+            .take_events()
+            .contains(&TermEvent::Reply(b"\x1b[?9u".to_vec())));
+        // Spec push form (CSI > flags u): saves 9, sets 5.
+        emu.feed(b"\x1b[>5u\x1b[?u");
+        assert!(emu
+            .take_events()
+            .contains(&TermEvent::Reply(b"\x1b[?5u".to_vec())));
+        assert_eq!(emu.keyboard_stack_depth(), 1);
+        // Spec pop form (CSI < u): restores the pushed 9.
+        emu.feed(b"\x1b[<u\x1b[?u");
+        assert!(emu
+            .take_events()
+            .contains(&TermEvent::Reply(b"\x1b[?9u".to_vec())));
+        assert_eq!(emu.keyboard_stack_depth(), 0);
+    }
+
+    #[test]
+    fn kitty_keyboard_stack_evicts_oldest_on_overflow() {
+        let mut emu = Emulator::new(2, 20);
+        emu.feed(b"\x1b[>1;1u"); // flags = 1
+        emu.feed(b"\x1b[>2u"); // push(1), flags = 2
+        for _ in 0..KITTY_KEYBOARD_STACK_MAX {
+            emu.feed(b"\x1b[>2u"); // push(2), flags = 2; the push(1) entry is evicted
+        }
+        assert_eq!(emu.keyboard_stack_depth(), KITTY_KEYBOARD_STACK_MAX);
+        emu.feed(b"\x1b[<4096u"); // pop every entry
+        assert_eq!(emu.keyboard_stack_depth(), 0);
+        // The oldest saved flags (1) were evicted, so the last restored
+        // flags are 2 — not 1.
+        assert_eq!(emu.mode().kitty_keyboard_flags(), 2);
     }
 
     #[test]

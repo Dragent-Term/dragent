@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use warpui::{UpdateView, ViewContext};
 
 use super::action::SettingsAction;
-use super::git_settings::{RepoSettingsStore, setup_guide_steps};
+use super::git_settings::{setup_guide_steps, RepoSettingsStore};
+use super::project_config;
 use super::settings_view::SettingsView;
 use super::SettingsEvent;
 use crate::workspace::InputEditor;
@@ -21,7 +22,7 @@ impl SettingsView {
 
     // ── editors (lazy, created on first visit like ignore_patterns_editor) ──
 
-    fn make_text_editor(
+    pub(crate) fn make_text_editor(
         &mut self,
         ctx: &mut ViewContext<Self>,
         placeholder: &str,
@@ -37,7 +38,7 @@ impl SettingsView {
             InputEditor::new_secure(
                 placeholder,
                 ui,
-                crate::theme::text_size(12.5),
+                crate::theme::type_scale::body(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -53,8 +54,13 @@ impl SettingsView {
     pub(crate) fn ensure_git_editors(&mut self, ctx: &mut ViewContext<Self>) {
         if self.git_prefix_custom_editor.is_none() {
             let initial = self.app_settings.git.branch_prefix_custom.clone();
-            let editor =
-                self.make_text_editor(ctx, "team-prefix", "git_branch_prefix_custom", &initial, false);
+            let editor = self.make_text_editor(
+                ctx,
+                "team-prefix",
+                "git_branch_prefix_custom",
+                &initial,
+                false,
+            );
             self.git_prefix_custom_editor = Some(editor);
         }
         if self.workspace_dir_editor.is_none() {
@@ -64,8 +70,13 @@ impl SettingsView {
                 .workspace_dir
                 .clone()
                 .unwrap_or_default();
-            let editor =
-                self.make_text_editor(ctx, "~/.dragent/worktrees", "general_workspace_dir", &initial, false);
+            let editor = self.make_text_editor(
+                ctx,
+                "~/.dragent/worktrees",
+                "general_workspace_dir",
+                &initial,
+                false,
+            );
             self.workspace_dir_editor = Some(editor);
         }
         if self.commit_ai_agent_editor.is_none() {
@@ -75,8 +86,13 @@ impl SettingsView {
                 .commit_ai_agent
                 .clone()
                 .unwrap_or_default();
-            let editor =
-                self.make_text_editor(ctx, "Same as the agent", "git_commit_ai_agent", &initial, false);
+            let editor = self.make_text_editor(
+                ctx,
+                "Same as the agent",
+                "git_commit_ai_agent",
+                &initial,
+                false,
+            );
             self.commit_ai_agent_editor = Some(editor);
         }
         if self.pr_bot_draft_editor.is_none() {
@@ -119,10 +135,41 @@ impl SettingsView {
         let fallback = self.app_settings.repo.clone();
         let stored = RepoSettingsStore::get(root).unwrap_or(fallback);
         // The overrides the Projects page shows: field, example, saved value.
-        let defs: [(&str, &str, String); 3] = [
-            ("base_ref", "main", stored.base_ref.clone().unwrap_or_default()),
-            ("base_path", "~/.dragent/worktrees", stored.base_path.clone().unwrap_or_default()),
-            ("identity", "Name <email@example.com>", stored.identity.clone().unwrap_or_default()),
+        let folder = root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Folder name".into());
+        let defs: [(&str, &str, String); 6] = [
+            (
+                "display_name",
+                &folder,
+                stored.display_name.clone().unwrap_or_default(),
+            ),
+            (
+                "icon_path",
+                "assets/icon.png",
+                stored.icon_path.clone().unwrap_or_default(),
+            ),
+            (
+                "dev_command",
+                "e.g. npm run dev",
+                stored.dev_command.clone().unwrap_or_default(),
+            ),
+            (
+                "base_ref",
+                "main",
+                stored.base_ref.clone().unwrap_or_default(),
+            ),
+            (
+                "base_path",
+                "~/.dragent/worktrees",
+                stored.base_path.clone().unwrap_or_default(),
+            ),
+            (
+                "identity",
+                "Name <email@example.com>",
+                stored.identity.clone().unwrap_or_default(),
+            ),
         ];
         for (field, example, initial) in &defs {
             let map_key = format!("repo_{field}:{key}");
@@ -131,13 +178,21 @@ impl SettingsView {
                 self.repo_editors.insert(map_key, editor);
             }
         }
+        self.sync_project_page(ctx, root);
     }
 
     /// Returns true when the action was a git/general/repo text keystroke.
-    pub(crate) fn handle_git_text(&mut self, action: &SettingsAction, ctx: &mut ViewContext<Self>) -> bool {
+    pub(crate) fn handle_git_text(
+        &mut self,
+        action: &SettingsAction,
+        ctx: &mut ViewContext<Self>,
+    ) -> bool {
         let SettingsAction::UpdateProviderKey(key, value) = action else {
             return false;
         };
+        if self.handle_project_draft_text(key, value, ctx) {
+            return true;
+        }
         match key.as_str() {
             "git_branch_prefix_custom" => {
                 self.app_settings.git.branch_prefix_custom = value.clone();
@@ -189,21 +244,116 @@ impl SettingsView {
             }
             _ => {}
         }
-        if let Some(rest) = key.strip_prefix("repo_base_ref:") {
-            let root = PathBuf::from(rest);
-            let v = value.trim();
-            RepoSettingsStore::mutate(&root, |r| {
-                r.base_ref = if v.is_empty() { None } else { Some(v.to_string()) };
-            });
+        // Per-member remote / base branch: key is
+        // `member_remote:<root>:<index>` (or `member_base:…`).
+        for (prefix, is_remote) in [("member_remote:", true), ("member_base:", false)] {
+            let Some(rest) = key.strip_prefix(prefix) else {
+                continue;
+            };
+            let Some((root_part, index_part)) = rest.rsplit_once(':') else {
+                continue;
+            };
+            let Ok(index) = index_part.parse::<usize>() else {
+                continue;
+            };
+            let root = PathBuf::from(root_part);
+            let v = value.trim().to_string();
+            let valid = if is_remote {
+                v.is_empty() || crate::settings::project_members::valid_remote(&v)
+            } else {
+                crate::settings::project_members::valid_base_branch(&v)
+            };
+            if !valid {
+                self.project_page.field_errors.insert(
+                    "member",
+                    if is_remote {
+                        "Remote names have no spaces.".into()
+                    } else {
+                        "Branch names have no spaces and don't start with -.".into()
+                    },
+                );
+            } else {
+                self.project_page.field_errors.remove("member");
+                RepoSettingsStore::mutate(&root, |r| {
+                    // Editing an implicit member makes the list explicit.
+                    if !crate::settings::project_members::is_explicit(
+                        r.anchor_root.as_deref(),
+                        &r.members,
+                    ) {
+                        r.members = r.effective_members(&root);
+                    }
+                    if r.anchor_root.is_none() {
+                        r.anchor_root = Some(root.display().to_string());
+                    }
+                    if index < r.members.len() {
+                        if is_remote {
+                            r.members[index].remote = if v.is_empty() {
+                                "origin".to_string()
+                            } else {
+                                v.clone()
+                            };
+                        } else {
+                            r.members[index].base_branch =
+                                if v.is_empty() { None } else { Some(v.clone()) };
+                        }
+                    }
+                });
+                self.note_project_saved(&root, "member");
+                ctx.emit(SettingsEvent::Project(
+                    super::ProjectSettingsAction::Changed,
+                ));
+            }
             ctx.notify();
             return true;
         }
-        if let Some(rest) = key.strip_prefix("repo_base_path:") {
+        // The fields the project settings page autosaves: a valid value is
+        // written at once; an invalid one stays on screen with its reason and
+        // the last good value stays saved.
+        for (prefix, field) in [
+            ("repo_base_ref:", "base_ref"),
+            ("repo_base_path:", "base_path"),
+            ("repo_identity:", "identity"),
+            ("repo_display_name:", "display_name"),
+            ("repo_icon_path:", "icon_path"),
+            ("repo_dev_command:", "dev_command"),
+        ] {
+            let Some(rest) = key.strip_prefix(prefix) else {
+                continue;
+            };
             let root = PathBuf::from(rest);
-            let v = value.trim();
-            RepoSettingsStore::mutate(&root, |r| {
-                r.base_path = if v.is_empty() { None } else { Some(v.to_string()) };
-            });
+            let v = value.trim().to_string();
+            let problem = match field {
+                "base_ref" => project_config::check_base_ref(&v),
+                "base_path" => project_config::check_base_path(&v),
+                "identity" => project_config::check_identity(&v),
+                "display_name" => project_config::check_display_name(&v),
+                "icon_path" => project_config::check_icon_path(&root, &v),
+                _ => project_config::check_dev_command(&v),
+            };
+            match problem {
+                Some(problem) => {
+                    self.project_page.field_errors.insert(field, problem);
+                }
+                None => {
+                    self.project_page.field_errors.remove(field);
+                    let stored = if v.is_empty() { None } else { Some(v) };
+                    if field == "icon_path" {
+                        self.apply_project_icon(ctx, &root, stored);
+                    } else {
+                        RepoSettingsStore::mutate(&root, |r| match field {
+                            "base_ref" => r.base_ref = stored,
+                            "base_path" => r.base_path = stored,
+                            "identity" => r.identity = stored,
+                            "display_name" => r.display_name = stored,
+                            _ => r.dev_command = stored,
+                        });
+                        self.note_project_saved(&root, field);
+                        ctx.emit(SettingsEvent::Project(
+                            super::ProjectSettingsAction::Changed,
+                        ));
+                    }
+                }
+            }
             ctx.notify();
             return true;
         }
@@ -211,7 +361,11 @@ impl SettingsView {
             let root = PathBuf::from(rest);
             let v = value.trim();
             RepoSettingsStore::mutate(&root, |r| {
-                r.hook_mode = if v.is_empty() { None } else { Some(v.to_string()) };
+                r.hook_mode = if v.is_empty() {
+                    None
+                } else {
+                    Some(v.to_string())
+                };
             });
             ctx.notify();
             return true;
@@ -220,7 +374,11 @@ impl SettingsView {
             let root = PathBuf::from(rest);
             let v = value.trim();
             RepoSettingsStore::mutate(&root, |r| {
-                r.issue_source = if v.is_empty() { "auto".to_string() } else { v.to_string() };
+                r.issue_source = if v.is_empty() {
+                    "auto".to_string()
+                } else {
+                    v.to_string()
+                };
             });
             ctx.notify();
             return true;
@@ -229,7 +387,11 @@ impl SettingsView {
             let root = PathBuf::from(rest);
             let v = value.trim();
             RepoSettingsStore::mutate(&root, |r| {
-                r.gh_account = if v.is_empty() { None } else { Some(v.to_string()) };
+                r.gh_account = if v.is_empty() {
+                    None
+                } else {
+                    Some(v.to_string())
+                };
             });
             ctx.notify();
             return true;
@@ -238,16 +400,11 @@ impl SettingsView {
             let root = PathBuf::from(rest);
             let v = value.trim();
             RepoSettingsStore::mutate(&root, |r| {
-                r.fork_sync = if v.is_empty() { None } else { Some(v.to_string()) };
-            });
-            ctx.notify();
-            return true;
-        }
-        if let Some(rest) = key.strip_prefix("repo_identity:") {
-            let root = PathBuf::from(rest);
-            let v = value.trim();
-            RepoSettingsStore::mutate(&root, |r| {
-                r.identity = if v.is_empty() { None } else { Some(v.to_string()) };
+                r.fork_sync = if v.is_empty() {
+                    None
+                } else {
+                    Some(v.to_string())
+                };
             });
             ctx.notify();
             return true;
@@ -256,7 +413,11 @@ impl SettingsView {
             let root = PathBuf::from(rest);
             let v = value.trim();
             RepoSettingsStore::mutate(&root, |r| {
-                r.visibility = if v.is_empty() { None } else { Some(v.to_string()) };
+                r.visibility = if v.is_empty() {
+                    None
+                } else {
+                    Some(v.to_string())
+                };
             });
             ctx.notify();
             return true;
@@ -265,7 +426,11 @@ impl SettingsView {
             let root = PathBuf::from(rest);
             let v = value.trim();
             RepoSettingsStore::mutate(&root, |r| {
-                r.group_id = if v.is_empty() { None } else { Some(v.to_string()) };
+                r.group_id = if v.is_empty() {
+                    None
+                } else {
+                    Some(v.to_string())
+                };
             });
             ctx.notify();
             return true;
@@ -274,7 +439,11 @@ impl SettingsView {
             let root = PathBuf::from(rest);
             let v = value.trim();
             RepoSettingsStore::mutate(&root, |r| {
-                r.host_setup_method = if v.is_empty() { None } else { Some(v.to_string()) };
+                r.host_setup_method = if v.is_empty() {
+                    None
+                } else {
+                    Some(v.to_string())
+                };
             });
             ctx.notify();
             return true;
@@ -283,7 +452,11 @@ impl SettingsView {
             let root = PathBuf::from(rest);
             let v = value.trim();
             RepoSettingsStore::mutate(&root, |r| {
-                r.windows_runtime = if v.is_empty() { None } else { Some(v.to_string()) };
+                r.windows_runtime = if v.is_empty() {
+                    None
+                } else {
+                    Some(v.to_string())
+                };
             });
             ctx.notify();
             return true;
@@ -379,7 +552,12 @@ impl SettingsView {
             SettingsAction::AddPrBotOverride => {
                 let value = self.pr_bot_draft.trim().to_string();
                 if !value.is_empty()
-                    && !self.app_settings.git.pr_bot_overrides.iter().any(|b| b == &value)
+                    && !self
+                        .app_settings
+                        .git
+                        .pr_bot_overrides
+                        .iter()
+                        .any(|b| b == &value)
                 {
                     self.app_settings.git.pr_bot_overrides.push(value);
                     self.save_git(ctx);
@@ -397,7 +575,13 @@ impl SettingsView {
             }
             SettingsAction::AddOpenInApp => {
                 let value = self.open_in_draft.trim().to_string();
-                if !value.is_empty() && !self.app_settings.git.open_in_apps.iter().any(|a| a == &value)
+                if !value.is_empty()
+                    && !self
+                        .app_settings
+                        .git
+                        .open_in_apps
+                        .iter()
+                        .any(|a| a == &value)
                 {
                     self.app_settings.git.open_in_apps.push(value);
                     self.save_git(ctx);
@@ -428,7 +612,23 @@ impl SettingsView {
                 self.save_git(ctx);
             }
             SettingsAction::ToggleNestWorkspaces => {
-                self.app_settings.general.nest_workspaces = !self.app_settings.general.nest_workspaces;
+                self.app_settings.general.nest_workspaces =
+                    !self.app_settings.general.nest_workspaces;
+                self.save_git(ctx);
+            }
+            SettingsAction::ToggleSidebarStatusLanes => {
+                let general = &mut self.app_settings.general;
+                general.sidebar_status_lanes = !general.sidebar_status_lanes;
+                self.save_git(ctx);
+            }
+            SettingsAction::ToggleSidebarDoneLane => {
+                let general = &mut self.app_settings.general;
+                general.sidebar_done_lane = !general.sidebar_done_lane;
+                self.save_git(ctx);
+            }
+            SettingsAction::ToggleSidebarFoldSettled => {
+                let general = &mut self.app_settings.general;
+                general.sidebar_fold_settled = !general.sidebar_fold_settled;
                 self.save_git(ctx);
             }
             SettingsAction::ToggleRefreshBaseRef => {
@@ -437,8 +637,12 @@ impl SettingsView {
                 self.save_git(ctx);
             }
             SettingsAction::ToggleConfirmCloseTerminal => {
-                self.app_settings.general.confirm_close_terminal_with_process =
-                    !self.app_settings.general.confirm_close_terminal_with_process;
+                self.app_settings
+                    .general
+                    .confirm_close_terminal_with_process = !self
+                    .app_settings
+                    .general
+                    .confirm_close_terminal_with_process;
                 self.save_git(ctx);
             }
             SettingsAction::ToggleConfirmDeleteWorktree => {
@@ -451,6 +655,10 @@ impl SettingsView {
                     !self.app_settings.general.open_links_in_app;
                 self.save_git(ctx);
             }
+            SettingsAction::ReplayTour => {
+                ctx.dispatch_typed_action_deferred(crate::workspace::WorkspaceAction::TourStart);
+                ctx.emit(SettingsEvent::Close);
+            }
             SettingsAction::ToggleRestoreSessions => {
                 self.app_settings.general.restore_sessions_on_startup =
                     !self.app_settings.general.restore_sessions_on_startup;
@@ -462,7 +670,10 @@ impl SettingsView {
             }
             SettingsAction::ResetSetupGuide => {
                 self.app_settings.general.setup_guide_completed = false;
-                self.app_settings.general.setup_guide_dismissed_items.clear();
+                self.app_settings
+                    .general
+                    .setup_guide_dismissed_items
+                    .clear();
                 self.save_git(ctx);
             }
             SettingsAction::DismissSetupGuideItem(id) => {

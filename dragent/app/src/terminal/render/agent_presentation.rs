@@ -28,6 +28,9 @@ pub struct ToolPresentation {
     pub verb: String,
     /// The object acted on: a file basename, a query, a command.
     pub object: String,
+    /// The MCP server behind the tool, when there is one, for a quiet
+    /// secondary label beside the tool name.
+    pub server: Option<String>,
 }
 
 /// Normalize a tool name for matching. ToolStep blocks store the HUMANIZED
@@ -35,6 +38,11 @@ pub struct ToolPresentation {
 /// ("read_file") — accept both by lowercasing and folding spaces to
 /// underscores, and strip any MCP prefix (`mcp__server__tool`).
 pub fn bare_tool(name: &str) -> String {
+    // A transcript label may carry its server as "Search Issues · linear".
+    let name = name
+        .rsplit_once(" · ")
+        .map(|(label, _)| label)
+        .unwrap_or(name);
     let mut n = name;
     for p in ["mcp__", "prompt__", "resource__"] {
         if let Some(rest) = n.strip_prefix(p) {
@@ -58,11 +66,15 @@ pub fn tool_presentation(name: &str, args_summary: &str) -> ToolPresentation {
     let structured = serde_json::from_str::<serde_json::Value>(args_summary).ok();
     let summary = structured.as_ref().and_then(|value| {
         let keys: &[&str] = match n {
-            "skill" => &["name"], "spawn_subagent" => &["description", "task", "role", "query"],
-            "run_command" => &["command"], "grep" | "search_files" => &["pattern", "query"],
+            "skill" => &["name"],
+            "spawn_subagent" => &["description", "task", "role", "query"],
+            "run_command" => &["command"],
+            "grep" | "search_files" => &["pattern", "query"],
             _ => &["path", "query", "name", "title", "url"],
         };
-        keys.iter().find_map(|key| value[*key].as_str()).map(str::to_string)
+        keys.iter()
+            .find_map(|key| value[*key].as_str())
+            .map(str::to_string)
     });
     let arg = summary.as_deref().unwrap_or(args_summary.trim());
     // For grep/skill the arg string carries "pattern=… path=…" / "name=…"; take
@@ -112,6 +124,7 @@ pub fn tool_presentation(name: &str, args_summary: &str) -> ToolPresentation {
         glyph,
         verb: verb.to_string(),
         object,
+        server: dragent_agent::controller::tools::tool_server(name),
     }
 }
 
@@ -127,9 +140,17 @@ pub enum ObjectKind {
 pub fn object_kind(name: &str) -> ObjectKind {
     match bare_tool(name).as_str() {
         "run_command" => ObjectKind::Command,
-        "read_file" | "read_multiple_files" | "list_directory" | "list_directory_with_sizes"
-        | "directory_tree" | "get_file_info" | "write_file" | "edit_file" | "apply_patch"
-        | "create_directory" | "move_file" => ObjectKind::File,
+        "read_file"
+        | "read_multiple_files"
+        | "list_directory"
+        | "list_directory_with_sizes"
+        | "directory_tree"
+        | "get_file_info"
+        | "write_file"
+        | "edit_file"
+        | "apply_patch"
+        | "create_directory"
+        | "move_file" => ObjectKind::File,
         "grep" | "search_files" | "search_codebase" | "web_search" => ObjectKind::Query,
         _ => ObjectKind::Other,
     }
@@ -137,12 +158,22 @@ pub fn object_kind(name: &str) -> ObjectKind {
 
 /// A tool row's object in its terminal colour: commands as the input colours
 /// them, files in the file colour, searches like a quoted argument.
-pub fn object_text(kind: ObjectKind, object: &str, font: FamilyId, size: f32, theme: &Theme) -> Text {
+pub fn object_text(
+    kind: ObjectKind,
+    object: &str,
+    font: FamilyId,
+    size: f32,
+    theme: &Theme,
+) -> Text {
     match kind {
         ObjectKind::Command => command_text("", object, font, size, theme),
-        ObjectKind::File => crate::terminal::render::term_colors::file_text(object, font, size, theme),
+        ObjectKind::File => {
+            crate::terminal::render::term_colors::file_text(object, font, size, theme)
+        }
         ObjectKind::Query => Text::new(object.to_string(), font, size).with_color(theme.link()),
-        ObjectKind::Other => Text::new(object.to_string(), font, size).with_color(theme.main_text()),
+        ObjectKind::Other => {
+            Text::new(object.to_string(), font, size).with_color(theme.main_text())
+        }
     }
 }
 
@@ -277,7 +308,7 @@ pub fn diff_card(
             .with_cross_axis_alignment(CrossAxisAlignment::Center)
             .with_spacing(8.0)
             .with_child(
-                Text::new(bn, mono, crate::theme::text_size(12.5))
+                Text::new(bn, mono, crate::theme::type_scale::body())
                     .with_color(theme.main_text())
                     .with_style(Properties {
                         weight: Weight::Medium,
@@ -290,7 +321,7 @@ pub fn diff_card(
                 Text::new(
                     format!("+{}", file.added),
                     mono,
-                    crate::theme::text_size(12.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.ui_green())
                 .finish(),
@@ -301,7 +332,7 @@ pub fn diff_card(
                 Text::new(
                     format!("−{}", file.removed),
                     mono,
-                    crate::theme::text_size(12.0),
+                    crate::theme::type_scale::body(),
                 )
                 .with_color(theme.ui_red())
                 .finish(),
@@ -328,7 +359,7 @@ pub fn diff_card(
             let row = Flex::row()
                 .with_cross_axis_alignment(CrossAxisAlignment::Start)
                 .with_child(
-                    Text::new(format!("{gutter} "), mono, crate::theme::text_size(12.0))
+                    Text::new(format!("{gutter} "), mono, crate::theme::type_scale::body())
                         .with_color(fg)
                         .soft_wrap(false)
                         .finish(),
@@ -336,7 +367,7 @@ pub fn diff_card(
                 .with_child(
                     Expanded::new(
                         1.0,
-                        Text::new(line.text.clone(), mono, crate::theme::text_size(12.0))
+                        Text::new(line.text.clone(), mono, crate::theme::type_scale::body())
                             .with_color(if line.kind == DiffLineKind::Context {
                                 theme.sub_text()
                             } else {
@@ -358,8 +389,8 @@ pub fn diff_card(
             body = body.with_child(
                 Text::new(
                     "  … diff truncated".to_string(),
-                    mono,
-                    crate::theme::text_size(11.5),
+                    crate::fonts::ui_role(mono),
+                    crate::theme::type_scale::small(),
                 )
                 .with_color(theme.disabled_text())
                 .finish(),
@@ -470,7 +501,10 @@ mod tests {
     fn structured_tool_headers_show_the_subject_and_keep_payloads_out_of_the_title() {
         let skill = tool_presentation("skill", r#"{"name":"review-bugbot","args":"long prompt"}"#);
         assert_eq!(skill.object, "review-bugbot");
-        let command = tool_presentation("run_command", r#"{"command":"cargo test","cwd":"/project"}"#);
+        let command = tool_presentation(
+            "run_command",
+            r#"{"command":"cargo test","cwd":"/project"}"#,
+        );
         assert_eq!(command.object, "cargo test");
     }
 
@@ -504,6 +538,27 @@ mod tests {
 
         let r = tool_presentation("run_command", "npm test -- --run x");
         assert_eq!(r.verb, "Ran");
+    }
+
+    #[test]
+    fn mcp_tool_labels_carry_their_server() {
+        let p = tool_presentation("mcp__linear__search_issues", r#"{"query":"bug"}"#);
+        assert_eq!(p.server.as_deref(), Some("linear"));
+        assert_eq!(p.verb, "Search Issues");
+        assert_eq!(p.object, "bug");
+
+        // The transcript stores the humanized label with the server suffix;
+        // matching still works on the label part.
+        let stored = tool_presentation("Search Issues · linear", "");
+        assert_eq!(stored.server.as_deref(), Some("linear"));
+        assert_eq!(bare_tool("Search Issues · linear"), "search_issues");
+
+        // Consecutive calls to one server agree on the label.
+        let second = tool_presentation("mcp__linear__get_issue", "");
+        assert_eq!(p.server, second.server);
+
+        // Tools that aren't MCP tools have no server label.
+        assert_eq!(tool_presentation("read_file", "x").server, None);
     }
 
     #[test]

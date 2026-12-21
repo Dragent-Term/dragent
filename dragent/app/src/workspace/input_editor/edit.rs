@@ -256,7 +256,7 @@ impl InputEditor {
         // `background` translucent), the input on top and a small keybinding
         // hint underneath.
         const HINT: &str = "⏎ to Rename, Esc to Cancel";
-        let hint_font_size = crate::theme::text_size(10.0);
+        let hint_font_size = crate::theme::type_scale::caption();
         let hint_layout = unwrapped_line_layout(
             HINT,
             self.ui_font,
@@ -632,7 +632,7 @@ impl InputEditor {
         self.selection_anchor = (end > start).then_some(start);
         self.drag_anchor = None;
         self.cursor = end;
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         if self.document_capabilities.large_file && self.git_diff_projection.is_none() {
             // Never build or shape every line merely to jump to a distant search
             // result. The compact source index maps the cursor directly to a

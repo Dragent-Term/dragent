@@ -17,7 +17,7 @@ use dragent_tasks::{
 };
 use warpui::color::ColorU;
 use warpui::elements::{
-    Align, ChildView, ClippedScrollable, ClippedScrollStateHandle, ConstrainedBox, Container,
+    Align, ChildView, ClippedScrollStateHandle, ClippedScrollable, ConstrainedBox, Container,
     CrossAxisAlignment, DispatchEventResult, Element, Empty, EventHandler, Expanded, Flex,
     MainAxisAlignment, MainAxisSize, ParentElement, ScrollbarWidth, Shrinkable, Wrap,
 };
@@ -294,8 +294,7 @@ pub(crate) fn history_sentence(activity: &Activity) -> String {
             let from = label_list(activity.from.as_ref());
             let to = label_list(activity.to.as_ref());
             let added: Vec<&String> = to.iter().filter(|label| !from.contains(label)).collect();
-            let removed: Vec<&String> =
-                from.iter().filter(|label| !to.contains(label)).collect();
+            let removed: Vec<&String> = from.iter().filter(|label| !to.contains(label)).collect();
             match (added.as_slice(), removed.as_slice()) {
                 ([one], []) => format!("added the “{one}” label"),
                 ([], [one]) => format!("removed the “{one}” label"),
@@ -464,7 +463,7 @@ fn plain_editor(
         InputEditor::new(
             placeholder,
             ui_font,
-            text_size(13.0),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,
@@ -487,7 +486,7 @@ fn multiline_editor(
         InputEditor::new(
             placeholder,
             ui_font,
-            text_size(13.0),
+            crate::theme::type_scale::body(),
             theme.main_text(),
             theme.disabled_text(),
             theme.accent,
@@ -512,7 +511,7 @@ impl TaskDetailView {
             InputEditor::new(
                 "Task title",
                 ui_font,
-                text_size(16.0),
+                crate::theme::type_scale::title(),
                 theme.main_text(),
                 theme.disabled_text(),
                 theme.accent,
@@ -618,7 +617,9 @@ impl TaskDetailView {
             self.composer_draft.clear();
             self.label_draft.clear();
             let composer = self.composer_editor.clone();
-            ctx.update_view(&composer, |editor, editor_ctx| editor.set_text("", editor_ctx));
+            ctx.update_view(&composer, |editor, editor_ctx| {
+                editor.set_text("", editor_ctx)
+            });
             let label = self.label_editor.clone();
             ctx.update_view(&label, |editor, editor_ctx| editor.set_text("", editor_ctx));
         }
@@ -634,11 +635,7 @@ impl TaskDetailView {
             .clone()
     }
 
-    fn editor_text(
-        &self,
-        editor: &ViewHandle<InputEditor>,
-        ctx: &mut ViewContext<Self>,
-    ) -> String {
+    fn editor_text(&self, editor: &ViewHandle<InputEditor>, ctx: &mut ViewContext<Self>) -> String {
         let editor = editor.clone();
         ctx.update_view(&editor, |editor, _| editor.get_text().to_string())
     }
@@ -665,11 +662,7 @@ impl TaskDetailView {
         }
         self.open_menu = None;
         self.editing_title = true;
-        self.set_editor_text(
-            &self.title_editor.clone(),
-            &props.detail.task.title,
-            ctx,
-        );
+        self.set_editor_text(&self.title_editor.clone(), &props.detail.task.title, ctx);
         let editor = self.title_editor.clone();
         ctx.focus(&editor);
         ctx.notify();
@@ -735,7 +728,7 @@ impl View for TaskDetailView {
             return Container::new(
                 Align::new(text(self.ui_font, "Select a task.", 13.0, theme.sub_text())).finish(),
             )
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish();
         };
         let can = !props.busy;
@@ -754,24 +747,26 @@ impl View for TaskDetailView {
         if self.open_menu == Some(Menu::Overflow) {
             page = page.with_child(self.overflow_menu(can));
         }
-        page = page.with_child(Flex::row()
-            .with_cross_axis_alignment(CrossAxisAlignment::Start)
-            .with_spacing(24.0)
-            .with_child(
-                Expanded::new(
-                    1.0,
-                    ConstrainedBox::new(self.main_column(props, can, now_ms))
-                        .with_max_width(MAIN_MAX_WIDTH)
+        page = page.with_child(
+            Flex::row()
+                .with_cross_axis_alignment(CrossAxisAlignment::Start)
+                .with_spacing(24.0)
+                .with_child(
+                    Expanded::new(
+                        1.0,
+                        ConstrainedBox::new(self.main_column(props, can, now_ms))
+                            .with_max_width(MAIN_MAX_WIDTH)
+                            .finish(),
+                    )
+                    .finish(),
+                )
+                .with_child(
+                    ConstrainedBox::new(self.side_panel(props, can, now_ms))
+                        .with_width(SIDE_WIDTH)
                         .finish(),
                 )
                 .finish(),
-            )
-            .with_child(
-                ConstrainedBox::new(self.side_panel(props, can, now_ms))
-                    .with_width(SIDE_WIDTH)
-                    .finish(),
-            )
-            .finish());
+        );
         // The Align sits outside the width cap (as on the Automations
         // page) so the whole detail truly centers instead of hugging
         // the left on wide windows: Align takes the full width and
@@ -791,7 +786,7 @@ impl View for TaskDetailView {
         .with_padding_bottom(32.0)
         .finish();
         Container::new(scrollable(&theme, &self.scroll, content))
-            .with_background_color(theme.background)
+            .with_background_color(theme.content_background())
             .finish()
     }
 }
@@ -892,7 +887,10 @@ impl TypedActionView for TaskDetailView {
             }
             TaskDetailAction::DueMonth(delta) => {
                 let (year, month) = self.due_month.unwrap_or_else(|| {
-                    let props_due = self.props.as_ref().and_then(|props| props.detail.task.due_at_ms);
+                    let props_due = self
+                        .props
+                        .as_ref()
+                        .and_then(|props| props.detail.task.due_at_ms);
                     month_of(props_due.unwrap_or_else(|| Utc::now().timestamp_millis()))
                 });
                 self.due_month = Some(shift_month(year, month, *delta));
@@ -1005,7 +1003,7 @@ fn scrollable(
         ScrollbarWidth::Auto,
         theme.outline().into(),
         theme.sub_text().into(),
-        theme.background.into(),
+        theme.content_background().into(),
     )
     .with_overlayed_scrollbar()
     .finish()
@@ -1045,12 +1043,7 @@ fn button(
             ),
             ButtonKind::Primary => (
                 if hovered {
-                    ColorU::new(
-                        theme.accent.r.saturating_add(15),
-                        theme.accent.g.saturating_add(15),
-                        theme.accent.b.saturating_add(15),
-                        theme.accent.a,
-                    )
+                    theme.accent_hover()
                 } else {
                     theme.accent
                 },
@@ -1114,7 +1107,7 @@ fn button(
             row = row.with_child(medium(ui, &label_text, 12.5, foreground));
         }
         let centered = ConstrainedBox::new(Align::new(row.finish()).finish())
-            .with_height(text_size(18.0))
+            .with_height(crate::theme::type_scale::headline())
             .finish();
         let mut container = Container::new(centered)
             .with_background_color(background)
@@ -1259,7 +1252,9 @@ impl TaskDetailView {
         can: bool,
     ) -> Box<dyn Element> {
         use chrono::Datelike;
-        let (year, month) = self.due_month.unwrap_or_else(|| month_of(due.unwrap_or(now_ms)));
+        let (year, month) = self
+            .due_month
+            .unwrap_or_else(|| month_of(due.unwrap_or(now_ms)));
         let local_day = |ms: i64| {
             Local
                 .timestamp_millis_opt(ms)
@@ -1273,7 +1268,11 @@ impl TaskDetailView {
             let label = label.to_string();
             Hoverable::new(self.mouse(key), move |state| {
                 Container::new(line(ui, &label, 13.0, theme.main_text()))
-                    .with_background_color(if state.is_hovered() { theme.surface_3() } else { ColorU::transparent_black() })
+                    .with_background_color(if state.is_hovered() {
+                        theme.surface_3()
+                    } else {
+                        ColorU::transparent_black()
+                    })
                     .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
                     .with_padding_left(8.0)
                     .with_padding_right(8.0)
@@ -1282,7 +1281,9 @@ impl TaskDetailView {
                     .finish()
             })
             .with_cursor(Cursor::PointingHand)
-            .on_click(move |event_ctx, _, _| event_ctx.dispatch_typed_action_for(id, TaskDetailAction::DueMonth(delta)))
+            .on_click(move |event_ctx, _, _| {
+                event_ctx.dispatch_typed_action_for(id, TaskDetailAction::DueMonth(delta))
+            })
             .finish()
         };
         let title = chrono::NaiveDate::from_ymd_opt(year, month, 1)
@@ -1303,7 +1304,11 @@ impl TaskDetailView {
         let mut names = Flex::row().with_main_axis_size(MainAxisSize::Max);
         for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
             names = names.with_child(
-                Expanded::new(1.0, Align::new(line(ui, name, 11.0, theme.disabled_text())).finish()).finish(),
+                Expanded::new(
+                    1.0,
+                    Align::new(line(ui, name, 11.0, theme.disabled_text())).finish(),
+                )
+                .finish(),
             );
         }
         column = column.with_child(names.finish());
@@ -1317,36 +1322,48 @@ impl TaskDetailView {
                         let is_today = today == Some((year, month, day));
                         let ms = day_ms(year, month, day);
                         let label = day.to_string();
-                        let hoverable = Hoverable::new(self.mouse(format!("detail_due_day_{year}_{month}_{day}")), move |state| {
-                            let mut cell = Container::new(
-                                Align::new(line(
-                                    ui,
-                                    &label,
-                                    12.0,
-                                    if picked { theme.background } else { theme.main_text() },
-                                ))
-                                .finish(),
-                            )
-                            .with_background_color(if picked {
-                                theme.accent
-                            } else if can && state.is_hovered() {
-                                theme.surface_3()
-                            } else {
-                                ColorU::transparent_black()
-                            })
-                            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
-                            .with_padding_top(4.0)
-                            .with_padding_bottom(4.0);
-                            if is_today && !picked {
-                                cell = cell.with_border(Border::all(1.0).with_border_color(theme.accent));
-                            }
-                            cell.finish()
-                        });
+                        let hoverable = Hoverable::new(
+                            self.mouse(format!("detail_due_day_{year}_{month}_{day}")),
+                            move |state| {
+                                let mut cell = Container::new(
+                                    Align::new(line(
+                                        ui,
+                                        &label,
+                                        12.0,
+                                        if picked {
+                                            theme.background
+                                        } else {
+                                            theme.main_text()
+                                        },
+                                    ))
+                                    .finish(),
+                                )
+                                .with_background_color(if picked {
+                                    theme.accent
+                                } else if can && state.is_hovered() {
+                                    theme.surface_3()
+                                } else {
+                                    ColorU::transparent_black()
+                                })
+                                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(5.0)))
+                                .with_padding_top(4.0)
+                                .with_padding_bottom(4.0);
+                                if is_today && !picked {
+                                    cell = cell.with_border(
+                                        Border::all(1.0).with_border_color(theme.accent),
+                                    );
+                                }
+                                cell.finish()
+                            },
+                        );
                         match ms.filter(|_| can) {
                             Some(ms) => hoverable
                                 .with_cursor(Cursor::PointingHand)
                                 .on_click(move |event_ctx, _, _| {
-                                    event_ctx.dispatch_typed_action_for(id, TaskDetailAction::PickDue(Some(ms)))
+                                    event_ctx.dispatch_typed_action_for(
+                                        id,
+                                        TaskDetailAction::PickDue(Some(ms)),
+                                    )
                                 })
                                 .finish(),
                             None => hoverable.finish(),
@@ -1600,10 +1617,7 @@ impl TaskDetailView {
                     hoverable
                         .with_cursor(Cursor::PointingHand)
                         .on_click(move |event_ctx, _, _| {
-                            event_ctx.dispatch_typed_action_for(
-                                id,
-                                TaskDetailAction::ConfirmDelete,
-                            )
+                            event_ctx.dispatch_typed_action_for(id, TaskDetailAction::ConfirmDelete)
                         })
                         .finish()
                 } else {
@@ -1629,9 +1643,7 @@ impl TaskDetailView {
                 .with_cross_axis_alignment(CrossAxisAlignment::Center)
                 .with_spacing(8.0)
                 .with_child(render_icon(AppIcon::TriangleAlert, theme.ui_red(), 13.0))
-                .with_child(
-                    Expanded::new(1.0, text(ui, &message, 12.5, theme.ui_red())).finish(),
-                )
+                .with_child(Expanded::new(1.0, text(ui, &message, 12.5, theme.ui_red())).finish())
                 .with_child(icon_button(
                     &theme,
                     id,
@@ -1655,12 +1667,7 @@ impl TaskDetailView {
 // ── Main column ─────────────────────────────────────────────────────────────
 
 impl TaskDetailView {
-    fn main_column(
-        &self,
-        props: &TaskDetailProps,
-        can: bool,
-        now_ms: i64,
-    ) -> Box<dyn Element> {
+    fn main_column(&self, props: &TaskDetailProps, can: bool, now_ms: i64) -> Box<dyn Element> {
         let theme = self.theme;
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
@@ -1690,16 +1697,12 @@ impl TaskDetailView {
                     EventHandler::new(editor)
                         .on_keydown(move |event_ctx, _, key| {
                             if key.key == "enter" && !key.cmd && !key.ctrl {
-                                event_ctx.dispatch_typed_action_for(
-                                    id,
-                                    TaskDetailAction::SaveTitle,
-                                );
+                                event_ctx
+                                    .dispatch_typed_action_for(id, TaskDetailAction::SaveTitle);
                                 DispatchEventResult::StopPropagation
                             } else if key.key == "escape" {
-                                event_ctx.dispatch_typed_action_for(
-                                    id,
-                                    TaskDetailAction::CancelTitle,
-                                );
+                                event_ctx
+                                    .dispatch_typed_action_for(id, TaskDetailAction::CancelTitle);
                                 DispatchEventResult::StopPropagation
                             } else {
                                 DispatchEventResult::PropagateToParent
@@ -1742,7 +1745,10 @@ impl TaskDetailView {
             .unwrap_or_else(|| "Someone".to_string());
         text(
             ui,
-            format!("Created by {creator} · {}", relative_time(now_ms, task.created_at_ms)),
+            format!(
+                "Created by {creator} · {}",
+                relative_time(now_ms, task.created_at_ms)
+            ),
             12.5,
             theme.sub_text(),
         )
@@ -1827,14 +1833,15 @@ impl TaskDetailView {
                         .finish(),
                 );
         } else if props.detail.task.description.trim().is_empty() {
-            column = column.with_child(text(ui, "No description yet.", 13.0, theme.disabled_text()));
+            column =
+                column.with_child(text(ui, "No description yet.", 13.0, theme.disabled_text()));
         } else {
             column = column.with_child(render_markdown_document(
                 &props.detail.task.description,
                 theme,
                 ui,
                 self.mono_font,
-                text_size(13.0),
+                crate::theme::type_scale::body(),
                 1.45,
             ));
         }
@@ -1906,11 +1913,7 @@ impl TaskDetailView {
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(10.0)
-            .with_child(section_title(
-                ui,
-                &theme,
-                &format!("Comments ({total})"),
-            ));
+            .with_child(section_title(ui, &theme, &format!("Comments ({total})")));
         if total == 0 {
             column = column.with_child(text(
                 ui,
@@ -1975,18 +1978,9 @@ impl TaskDetailView {
         let mut column = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(10.0)
-            .with_child(section_title(
-                ui,
-                &theme,
-                &format!("Activity ({total})"),
-            ));
+            .with_child(section_title(ui, &theme, &format!("Activity ({total})")));
         if total == 0 {
-            column = column.with_child(text(
-                ui,
-                "No activity yet.",
-                12.5,
-                theme.disabled_text(),
-            ));
+            column = column.with_child(text(ui, "No activity yet.", 12.5, theme.disabled_text()));
         } else {
             for activity in ordered {
                 column = column.with_child(self.activity_row(activity, now_ms));
@@ -2018,12 +2012,7 @@ impl TaskDetailView {
             .with_child(
                 Shrinkable::new(
                     1.0,
-                    line(
-                        ui,
-                        history_sentence(activity),
-                        12.5,
-                        theme.sub_text(),
-                    ),
+                    line(ui, history_sentence(activity), 12.5, theme.sub_text()),
                 )
                 .finish(),
             )
@@ -2178,7 +2167,7 @@ impl TaskDetailView {
                 theme,
                 ui,
                 self.mono_font,
-                text_size(13.0),
+                crate::theme::type_scale::body(),
                 1.45,
             ));
         }
@@ -2204,8 +2193,7 @@ impl TaskDetailView {
         let editor = EventHandler::new(editor)
             .on_keydown(move |event_ctx, _, key| {
                 if key.key == "enter" && (key.cmd || key.ctrl) {
-                    event_ctx
-                        .dispatch_typed_action_for(id, TaskDetailAction::SendComment);
+                    event_ctx.dispatch_typed_action_for(id, TaskDetailAction::SendComment);
                     DispatchEventResult::StopPropagation
                 } else {
                     DispatchEventResult::PropagateToParent
@@ -2248,27 +2236,17 @@ impl TaskDetailView {
 // ── Side panel ──────────────────────────────────────────────────────────────
 
 impl TaskDetailView {
-    fn side_panel(
-        &self,
-        props: &TaskDetailProps,
-        can: bool,
-        now_ms: i64,
-    ) -> Box<dyn Element> {
+    fn side_panel(&self, props: &TaskDetailProps, can: bool, now_ms: i64) -> Box<dyn Element> {
         let mut panel = Flex::column()
             .with_cross_axis_alignment(CrossAxisAlignment::Stretch)
             .with_spacing(12.0)
             .with_child(self.properties_card(props, can, now_ms))
             .with_child(self.labels_card(props, can));
-        let workspaces: Vec<&TaskLink> =
-            props.detail.task.links_of(LinkKind::Workspace).collect();
+        let workspaces: Vec<&TaskLink> = props.detail.task.links_of(LinkKind::Workspace).collect();
         if !workspaces.is_empty() {
             panel = panel.with_child(self.workspaces_card(props, &workspaces, can));
         }
-        let pulls: Vec<&TaskLink> = props
-            .detail
-            .task
-            .links_of(LinkKind::PullRequest)
-            .collect();
+        let pulls: Vec<&TaskLink> = props.detail.task.links_of(LinkKind::PullRequest).collect();
         if !pulls.is_empty() {
             panel = panel.with_child(self.pulls_card(&pulls, can));
         }
@@ -2295,53 +2273,49 @@ impl TaskDetailView {
         let open = self.open_menu == Some(menu);
         let name = name.to_string();
         let value = value.to_string();
-        let hoverable = Hoverable::new(
-            self.mouse(format!("detail_menu_{name}")),
-            move |state| {
-                Container::new(
-                    Flex::row()
-                        .with_main_axis_size(MainAxisSize::Max)
-                        .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
-                        .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_spacing(8.0)
-                        .with_child(text(ui, &name, 12.5, theme.sub_text()))
-                        .with_child(
-                            Shrinkable::new(
-                                1.0,
-                                Flex::row()
-                                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                                    .with_spacing(4.0)
-                                    .with_child(Shrinkable::new(
-                                        1.0,
-                                        line(ui, &value, 12.5, value_color),
-                                    )
-                                    .finish())
-                                    .with_child(render_icon(
-                                        AppIcon::ChevronDown,
-                                        theme.disabled_text(),
-                                        11.0,
-                                    ))
-                                    .finish(),
-                            )
-                            .finish(),
+        let hoverable = Hoverable::new(self.mouse(format!("detail_menu_{name}")), move |state| {
+            Container::new(
+                Flex::row()
+                    .with_main_axis_size(MainAxisSize::Max)
+                    .with_main_axis_alignment(MainAxisAlignment::SpaceBetween)
+                    .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                    .with_spacing(8.0)
+                    .with_child(text(ui, &name, 12.5, theme.sub_text()))
+                    .with_child(
+                        Shrinkable::new(
+                            1.0,
+                            Flex::row()
+                                .with_cross_axis_alignment(CrossAxisAlignment::Center)
+                                .with_spacing(4.0)
+                                .with_child(
+                                    Shrinkable::new(1.0, line(ui, &value, 12.5, value_color))
+                                        .finish(),
+                                )
+                                .with_child(render_icon(
+                                    AppIcon::ChevronDown,
+                                    theme.disabled_text(),
+                                    11.0,
+                                ))
+                                .finish(),
                         )
                         .finish(),
-                )
-                .with_background_color(if open {
-                    theme.surface_3()
-                } else if can && state.is_hovered() {
-                    theme.surface_2()
-                } else {
-                    ColorU::transparent_black()
-                })
-                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
-                .with_padding_left(6.0)
-                .with_padding_right(6.0)
-                .with_padding_top(5.0)
-                .with_padding_bottom(5.0)
-                .finish()
-            },
-        );
+                    )
+                    .finish(),
+            )
+            .with_background_color(if open {
+                theme.surface_3()
+            } else if can && state.is_hovered() {
+                theme.surface_2()
+            } else {
+                ColorU::transparent_black()
+            })
+            .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
+            .with_padding_left(6.0)
+            .with_padding_right(6.0)
+            .with_padding_top(5.0)
+            .with_padding_bottom(5.0)
+            .finish()
+        });
         if can {
             hoverable
                 .with_cursor(Cursor::PointingHand)
@@ -2354,12 +2328,7 @@ impl TaskDetailView {
         }
     }
 
-    fn properties_card(
-        &self,
-        props: &TaskDetailProps,
-        can: bool,
-        now_ms: i64,
-    ) -> Box<dyn Element> {
+    fn properties_card(&self, props: &TaskDetailProps, can: bool, now_ms: i64) -> Box<dyn Element> {
         let theme = self.theme;
         let ui = self.ui_font;
         let id = self.view_id;
@@ -2452,7 +2421,9 @@ impl TaskDetailView {
                     id,
                     self.mouse(format!("detail_assignee_{member_id}")),
                     &label_text,
-                    task.assignee.as_ref().is_some_and(|assignee| assignee.id == member_id),
+                    task.assignee
+                        .as_ref()
+                        .is_some_and(|assignee| assignee.id == member_id),
                     can.then_some(TaskDetailAction::PickAssignee(Some(member_id))),
                 ));
             }
@@ -2494,7 +2465,11 @@ impl TaskDetailView {
                 ));
             }
             if let Some(current) = task.project.clone() {
-                if !props.projects.iter().any(|project| project.key == current.key) {
+                if !props
+                    .projects
+                    .iter()
+                    .any(|project| project.key == current.key)
+                {
                     rows.push(choice_row(
                         &theme,
                         ui,
@@ -2520,13 +2495,7 @@ impl TaskDetailView {
             }
             None => ("No due date".to_string(), theme.main_text()),
         };
-        body = body.with_child(self.property_row(
-            "Due",
-            &due_value,
-            due_color,
-            Menu::Due,
-            can,
-        ));
+        body = body.with_child(self.property_row("Due", &due_value, due_color, Menu::Due, can));
         if self.open_menu == Some(Menu::Due) {
             let mut rows = vec![choice_row(
                 &theme,
@@ -2799,8 +2768,7 @@ impl TaskDetailView {
                     .with_cross_axis_alignment(CrossAxisAlignment::Center)
                     .with_spacing(8.0)
                     .with_child(
-                        Shrinkable::new(1.0, line(ui, &title, 12.5, theme.main_text()))
-                            .finish(),
+                        Shrinkable::new(1.0, line(ui, &title, 12.5, theme.main_text())).finish(),
                     )
                     .with_child(if state.trim().is_empty() {
                         Empty::new().finish()
@@ -2821,9 +2789,7 @@ impl TaskDetailView {
                                 } else {
                                     ColorU::transparent_black()
                                 })
-                                .with_corner_radius(CornerRadius::with_all(
-                                    Radius::Pixels(6.0),
-                                ))
+                                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
                                 .with_padding_left(6.0)
                                 .with_padding_right(6.0)
                                 .with_padding_top(5.0)
@@ -2881,8 +2847,7 @@ impl TaskDetailView {
                     .with_spacing(8.0)
                     .with_child(render_icon(AppIcon::TaskList, theme.sub_text(), 13.0))
                     .with_child(
-                        Shrinkable::new(1.0, line(ui, &title, 12.5, theme.main_text()))
-                            .finish(),
+                        Shrinkable::new(1.0, line(ui, &title, 12.5, theme.main_text())).finish(),
                     )
                     .finish()
             };
@@ -2898,9 +2863,7 @@ impl TaskDetailView {
                                 } else {
                                     ColorU::transparent_black()
                                 })
-                                .with_corner_radius(CornerRadius::with_all(
-                                    Radius::Pixels(6.0),
-                                ))
+                                .with_corner_radius(CornerRadius::with_all(Radius::Pixels(6.0)))
                                 .with_padding_left(6.0)
                                 .with_padding_right(6.0)
                                 .with_padding_top(5.0)
@@ -3064,7 +3027,13 @@ mod tests {
                 "Ama changed the title to “New”",
             ),
             (
-                activity(ActivityKind::Description, ama.clone(), ActorKind::Person, None, None),
+                activity(
+                    ActivityKind::Description,
+                    ama.clone(),
+                    ActorKind::Person,
+                    None,
+                    None,
+                ),
                 "Ama edited the description",
             ),
             (
@@ -3190,7 +3159,13 @@ mod tests {
             activity(ActivityKind::Created, None, ActorKind::Person, None, None),
             Activity {
                 at_ms: 3_000,
-                ..activity(ActivityKind::Description, None, ActorKind::Person, None, None)
+                ..activity(
+                    ActivityKind::Description,
+                    None,
+                    ActorKind::Person,
+                    None,
+                    None,
+                )
             },
         ];
         full.comments = vec![
@@ -3271,7 +3246,9 @@ mod tests {
 
     #[test]
     fn comments_collapse_to_the_latest_few_until_expanded() {
-        let owned: Vec<Comment> = (0..5).map(|n| comment(&format!("c{n}"), 1_000 + n)).collect();
+        let owned: Vec<Comment> = (0..5)
+            .map(|n| comment(&format!("c{n}"), 1_000 + n))
+            .collect();
         let ordered: Vec<&Comment> = owned.iter().collect();
         // Few enough: everything shows, collapsed or not.
         let few: Vec<&Comment> = owned[..COLLAPSED_COMMENTS].iter().collect();

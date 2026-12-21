@@ -229,6 +229,40 @@ mod tests {
     }
 
     #[test]
+    fn terminal_env_setting_round_trips_and_absent_env_is_none() {
+        // A request carrying session env (project actions pass
+        // DRAGENT_* this way) survives the wire on both enums; an
+        // absent env (older clients) reads as None.
+        let request = Request::CreateTerminal {
+            workspace_id: "workspace".into(),
+            worktree_id: "home".into(),
+            command: None,
+            shell: None,
+            cwd: None,
+            cols: 80,
+            rows: 24,
+            env: Some(std::collections::BTreeMap::from([(
+                "DRAGENT_ROOT_PATH".to_string(),
+                "/repo".to_string(),
+            )])),
+        };
+        let encoded = serde_json::to_string(&request).unwrap();
+        assert!(
+            matches!(
+                serde_json::from_str::<Request>(&encoded).unwrap(),
+                Request::CreateTerminal { env: Some(ref env), .. }
+                    if env.get("DRAGENT_ROOT_PATH").map(String::as_str) == Some("/repo")
+            ),
+            "{encoded}"
+        );
+        let legacy = r#"{"CreateTerminal":{"workspace_id":"workspace","worktree_id":"home","command":null,"cwd":null,"cols":80,"rows":24}}"#;
+        assert!(matches!(
+            serde_json::from_str::<Request>(legacy).unwrap(),
+            Request::CreateTerminal { env: None, .. }
+        ));
+    }
+
+    #[test]
     fn token_compare_is_constant_time_correct() {
         assert!(tokens_equal("", ""));
         assert!(tokens_equal("abc123", "abc123"));
@@ -332,6 +366,13 @@ pub struct HostInfo {
     pub version: u32,
     pub pid: u32,
     pub started_at_unix_ms: u64,
+    /// This host accepts [`Request::CreateWorkspaceTerminal`] (workspace +
+    /// home + terminal in one round trip). Absent on older runtimes, whose
+    /// clients keep the three-call sequence; the envelope version is
+    /// deliberately NOT bumped for the appended variant, so an older host
+    /// still answers every older request.
+    #[serde(default)]
+    pub combined_terminal_create: bool,
 }
 
 /// Shaped-but-minimal runtime snapshot. Counts stay zero until later phases
@@ -348,7 +389,11 @@ pub enum Request {
     Development(crate::development::DevelopmentRequest),
     /// Teams of agents: plan, tasks, mailbox (`team.rs`).
     Team(crate::team::TeamRequest),
-    Coordination { tool: String, arguments: serde_json::Value, caller: serde_json::Value },
+    Coordination {
+        tool: String,
+        arguments: serde_json::Value,
+        caller: serde_json::Value,
+    },
     Ping,
     GetHostInfo,
     GetRuntimeState,
@@ -472,6 +517,10 @@ pub enum Request {
         cwd: Option<String>,
         cols: u16,
         rows: u16,
+        /// Extra variables in the new shell's environment (on top of the
+        /// daemon's own). Absent in requests from older clients.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        env: Option<std::collections::BTreeMap<String, String>>,
     },
     ListTerminals {
         workspace_id: String,
@@ -604,6 +653,27 @@ pub enum Request {
     PurgeHomeHistory {
         home_id: String,
     },
+    /// One round trip replacing create-workspace + ensure-home +
+    /// create-terminal on a fresh connection. Appended last (wire layouts
+    /// are frozen): older runtimes reject it at decode, and clients check
+    /// [`HostInfo::combined_terminal_create`] and fall back to the
+    /// three-call sequence there.
+    CreateWorkspaceTerminal {
+        /// Project root the workspace is created for (the tab's anchor).
+        root: String,
+        /// `true`: a fresh local workspace id (see `CreateLocalWorkspace`);
+        /// `false`: the deterministic per-root id (see `CreateWorkspace`).
+        local: bool,
+        command: Option<String>,
+        #[serde(default)]
+        shell: Option<String>,
+        cwd: Option<String>,
+        cols: u16,
+        rows: u16,
+        /// Extra variables in the new shell's environment.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        env: Option<std::collections::BTreeMap<String, String>>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -735,6 +805,13 @@ pub enum Response {
     },
     SessionHistoryList {
         records: Vec<HistoryRecord>,
+    },
+    /// Reply to [`Request::CreateWorkspaceTerminal`]: everything the
+    /// three-call sequence would have returned, in one response.
+    WorkspaceTerminalOpened {
+        workspace_id: String,
+        home: WorktreeHome,
+        session: TerminalSession,
     },
 }
 
@@ -1022,7 +1099,9 @@ pub enum AgentRunState {
     Running,
     /// Stopped for holding too much memory, until the person resumes it.
     Paused,
-    Exited { code: i32 },
+    Exited {
+        code: i32,
+    },
 }
 
 /// A start asking whether it may go.
@@ -1264,6 +1343,10 @@ pub enum DaemonRequest {
         cwd: Option<String>,
         cols: u16,
         rows: u16,
+        /// Extra variables in the new shell's environment. Absent in
+        /// requests from older hosts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        env: Option<std::collections::BTreeMap<String, String>>,
     },
     GetTerminal {
         session_id: String,

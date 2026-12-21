@@ -15,6 +15,7 @@
 
 pub mod bell;
 pub mod cell;
+pub mod checkpoint_format;
 pub mod color;
 mod emu_actor;
 mod emu_events;
@@ -26,11 +27,13 @@ pub mod grid;
 pub mod ime;
 pub mod kitty_graphics;
 pub mod mouse;
-pub mod parser;
 pub mod operations;
+mod operations_wire;
+pub mod parser;
 pub mod scrollback;
 pub mod shell_integration;
 pub mod sixel;
+mod sync_output;
 pub mod tab_stops;
 pub mod term_mode;
 
@@ -40,7 +43,7 @@ pub mod term_mode;
 pub use color::{Color, NamedColor};
 
 // Cell and style primitives.
-pub use cell::{Attrs, Cell, CellExtra, Style, StyledLine, StyledSpan};
+pub use cell::{Attrs, Cell, CellExtra, Style, StyledLine, StyledSpan, UnderlineStyle};
 
 // Flags (also accessible as `crate::flags::Flags`).
 pub use flags::Flags;
@@ -53,7 +56,10 @@ pub use parser::{Parser, VtActor};
 
 // Emulator and event types.
 pub use emu_surface::Emulator;
-pub use emulator::{color_query_report, color_scheme_report, CursorShape, TermEvent, HOOK_OSC_NUMBER};
+pub use emulator::{
+    color_query_report, color_scheme_report, osc52_read_report, CursorShape, TermEvent,
+    HOOK_OSC_NUMBER,
+};
 pub use shell_integration::HookEvent;
 
 // Mouse types.
@@ -70,7 +76,7 @@ pub use kitty_graphics::{KittyAction, KittyCommand, KittyFormat, KittyImage, Kit
 
 // Scrollback B+ tree types.
 pub use scrollback::{
-    ByteOffset, RowCount, RowSummary, Scrollback, VisibleRowCount, normalize_scrollback_lines,
+    normalize_scrollback_lines, ByteOffset, RowCount, RowSummary, Scrollback, VisibleRowCount,
     SCROLLBACK_DEFAULT_LINES, SCROLLBACK_MAX_LINES, SCROLLBACK_MIN_LINES,
 };
 

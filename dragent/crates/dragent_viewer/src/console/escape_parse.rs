@@ -1,9 +1,20 @@
+use std::collections::HashMap;
+
 use dragent_terminal::{Color as TermColor, Emulator, Flags};
 use warpui::color::ColorU;
 
 use crate::theme::Theme;
 
-#[derive(Debug, Clone, Default)]
+/// An OSC 8 hyperlink as printed: the `id=` parameter value plus the URI.
+/// Kept semantic (strings, not a registry slot) so finished blocks and
+/// mirrors carry working links without the originating emulator.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct SemanticHyperlink {
+    pub id: String,
+    pub uri: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextSpan {
     pub text: String,
     pub color: Option<ColorU>,
@@ -11,8 +22,29 @@ pub struct TextSpan {
     /// SGR attribute bits (bold/italic/underline/…). Same bit layout as
     /// `dragent_terminal::Flags` masked to `SGR_MASK`, with `INVERSE` excluded —
     /// reverse video is already resolved into `color`/`bg` by
-    /// [`styled_to_colored`]. Zero for synthetic/decoration spans.
+    /// [`styled_to_colored`]. Zero for synthetic/decoration spans. The
+    /// underline flavour (single/double/curly/dotted/dashed) rides in these
+    /// bits via the `Flags` pattern; see `Flags::underline_style`.
     pub flags: u16,
+    /// Underline colour (SGR 58; `None` = use the foreground, as SGR 59).
+    /// Defaults to `None` for synthetic spans via `..Default::default()`.
+    pub underline_color: Option<ColorU>,
+    /// OSC 8 hyperlink for this span, when the app printed one.
+    pub hyperlink: Option<SemanticHyperlink>,
+}
+
+impl TextSpan {
+    /// A span with no underline colour (the common synthetic case).
+    pub fn new(text: String, color: Option<ColorU>, bg: Option<ColorU>, flags: u16) -> Self {
+        Self {
+            text,
+            color,
+            bg,
+            flags,
+            underline_color: None,
+            hyperlink: None,
+        }
+    }
 }
 
 /// How strongly dim text (SGR 2) is drawn relative to its normal colour.
@@ -33,7 +65,7 @@ impl TextSpan {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColoredLine {
     /// Mirrors `StyledLine::wrapped`: this row auto-wrapped into the next, so
     /// the two are one logical line (link detection joins them).
@@ -81,6 +113,177 @@ impl ColoredLine {
                 span.color = color;
             }
         }
+    }
+}
+
+/// One finished-block span in semantic form: colours stay as the terminal's
+/// own [`TermColor`] (named/indexed/RGB) and are resolved against the current
+/// theme only when a line is materialised for paint ([`semantic_to_colored`]),
+/// so a theme switch recolours history instead of leaving completion-time RGB.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SemanticSpan {
+    pub text: String,
+    pub fg: TermColor,
+    pub bg: TermColor,
+    /// SGR bits incl. `INVERSE` (resolved into fg/bg at paint time, exactly as
+    /// `styled_to_colored_exact` does for live lines).
+    pub flags: u16,
+    pub underline_color: Option<TermColor>,
+    pub hyperlink: Option<SemanticHyperlink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SemanticLine {
+    pub wrapped: bool,
+    pub spans: Vec<SemanticSpan>,
+}
+
+impl SemanticLine {
+    pub fn plain_text(&self) -> String {
+        self.spans.iter().map(|s| s.text.as_str()).collect()
+    }
+}
+
+/// Palette-keyed cache for `TermColor -> ColorU` resolution. Keyed by the
+/// theme's background/foreground and 16-colour ANSI palette: rebuilding the
+/// map when any of them changes keeps repeat resolution O(1) per colour.
+#[derive(Default)]
+pub struct PaletteCache {
+    key: Option<PaletteKey>,
+    map: HashMap<TermColor, Option<ColorU>>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct PaletteKey {
+    background: ColorU,
+    foreground: ColorU,
+    ansi_normal: [ColorU; 8],
+    ansi_bright: [ColorU; 8],
+}
+
+impl PaletteCache {
+    pub fn resolve(&mut self, theme: &Theme, color: TermColor) -> Option<ColorU> {
+        let key = PaletteKey {
+            background: theme.background,
+            foreground: theme.foreground,
+            ansi_normal: theme.ansi_normal,
+            ansi_bright: theme.ansi_bright,
+        };
+        if self.key.as_ref() != Some(&key) {
+            self.key = Some(key);
+            self.map.clear();
+        }
+        *self
+            .map
+            .entry(color)
+            .or_insert_with(|| term_color_to_ui(color, theme))
+    }
+}
+
+/// Joins soft-wrapped rows back into whole lines, so finished output can be
+/// re-wrapped at any width: rows wrapped at a narrow width would otherwise
+/// stay broken when the pane widens.
+pub fn join_soft_wrapped(lines: Vec<SemanticLine>) -> Vec<SemanticLine> {
+    let mut joined: Vec<SemanticLine> = Vec::with_capacity(lines.len());
+    for line in lines {
+        match joined.last_mut() {
+            Some(previous) if previous.wrapped => {
+                previous.wrapped = line.wrapped;
+                for span in line.spans {
+                    match previous.spans.last_mut() {
+                        Some(last)
+                            if last.fg == span.fg
+                                && last.bg == span.bg
+                                && last.flags == span.flags
+                                && last.underline_color == span.underline_color
+                                && last.hyperlink == span.hyperlink =>
+                        {
+                            last.text.push_str(&span.text)
+                        }
+                        _ => previous.spans.push(span),
+                    }
+                }
+            }
+            _ => joined.push(line),
+        }
+    }
+    joined
+}
+
+/// Snapshot all non-blank lines from an emulator grid as semantic lines.
+/// Hyperlinks resolve through the emulator's registry at snapshot time.
+pub fn snapshot_emulator_semantic(emu: &Emulator) -> Vec<SemanticLine> {
+    emulator_content_lines(emu)
+        .iter()
+        .map(|l| styled_to_semantic(l, emu))
+        .collect()
+}
+
+/// Convert one emulator `StyledLine` to semantic form, resolving its numeric
+/// hyperlink ids through `emu` (ids that no longer resolve become unlinked).
+pub fn styled_to_semantic(line: &dragent_terminal::StyledLine, emu: &Emulator) -> SemanticLine {
+    SemanticLine {
+        wrapped: line.wrapped,
+        spans: line
+            .spans
+            .iter()
+            .map(|span| SemanticSpan {
+                text: span.text.clone(),
+                fg: span.style.fg,
+                bg: span.style.bg,
+                flags: (span.style.flags & Flags::SGR_MASK).bits(),
+                underline_color: span.style.underline_color,
+                hyperlink: if span.hyperlink_id == 0 {
+                    None
+                } else {
+                    emu.hyperlink(span.hyperlink_id)
+                        .map(|(id, uri)| SemanticHyperlink {
+                            id: id.to_string(),
+                            uri: uri.to_string(),
+                        })
+                },
+            })
+            .collect(),
+    }
+}
+
+/// Materialise one semantic line to paint form against `theme`. Mirrors
+/// `styled_to_colored_exact` exactly (inverse swap, fg/bg fallbacks), with
+/// colours resolved through `cache`.
+pub fn semantic_to_colored(
+    line: &SemanticLine,
+    theme: &Theme,
+    cache: &mut PaletteCache,
+) -> ColoredLine {
+    let spans: Vec<TextSpan> = line
+        .spans
+        .iter()
+        .map(|span| {
+            let mut fg = cache.resolve(theme, span.fg);
+            let mut bg = cache.resolve(theme, span.bg);
+            if span.flags & Flags::INVERSE.bits() != 0 {
+                std::mem::swap(&mut fg, &mut bg);
+                fg = fg.or_else(|| Some(theme.content_background()));
+                bg = bg.or_else(|| Some(theme.main_text()));
+            }
+            let flags = span.flags & !Flags::INVERSE.bits();
+            TextSpan {
+                text: span.text.clone(),
+                color: fg,
+                bg,
+                flags,
+                underline_color: span.underline_color.and_then(|c| cache.resolve(theme, c)),
+                hyperlink: span.hyperlink.clone(),
+            }
+        })
+        .collect();
+    ColoredLine {
+        wrapped: line.wrapped,
+        spans: if spans.is_empty() {
+            vec![TextSpan::default()]
+        } else {
+            spans
+        },
     }
 }
 
@@ -208,10 +411,12 @@ impl EscapeLineParser {
     fn push_char(&mut self, ch: char) {
         if self.buffer.is_empty() || self.span_color() != self.current_color {
             self.spans.push(TextSpan {
+                hyperlink: None,
                 text: String::new(),
                 color: self.current_color,
                 bg: None,
                 flags: 0,
+                underline_color: None,
             });
         }
         self.buffer.push(ch);
@@ -232,10 +437,12 @@ impl EscapeLineParser {
         self.buffer.clear();
         if line.spans.is_empty() {
             line.spans.push(TextSpan {
+                hyperlink: None,
                 text: String::new(),
                 color: self.current_color,
                 bg: None,
                 flags: 0,
+                underline_color: None,
             });
         }
         line.apply_semantic_fallback(theme);
@@ -270,17 +477,23 @@ impl EscapeLineParser {
 /// Used by `Block::on_completed` to capture output before releasing the
 /// emulator, and by `TerminalSession::refresh_bootstrap_lines` for prompt text.
 pub fn snapshot_emulator_lines(emu: &Emulator, theme: &Theme) -> Vec<ColoredLine> {
+    let mut cache = PaletteCache::default();
     emulator_content_lines(emu)
         .iter()
-        .map(|l| styled_to_colored(l, theme))
+        .map(|l| {
+            let mut colored = semantic_to_colored(&styled_to_semantic(l, emu), theme, &mut cache);
+            colored.apply_semantic_fallback(theme);
+            colored
+        })
         .collect()
 }
 
 /// [`snapshot_emulator_lines`] using only the colours the app asked for.
 pub fn snapshot_emulator_lines_exact(emu: &Emulator, theme: &Theme) -> Vec<ColoredLine> {
+    let mut cache = PaletteCache::default();
     emulator_content_lines(emu)
         .iter()
-        .map(|l| styled_to_colored_exact(l, theme))
+        .map(|l| semantic_to_colored(&styled_to_semantic(l, emu), theme, &mut cache))
         .collect()
 }
 
@@ -313,17 +526,24 @@ pub fn styled_to_colored_exact(line: &dragent_terminal::StyledLine, theme: &Them
             let mut bg = term_color_to_ui(span.style.bg, theme);
             if span.style.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut fg, &mut bg);
-                fg = fg.or_else(|| Some(theme.background));
+                fg = fg.or_else(|| Some(theme.content_background()));
                 bg = bg.or_else(|| Some(theme.main_text()));
             }
             // Carry the SGR attributes (bold/italic/underline/…). INVERSE is
             // dropped — it's already resolved into fg/bg above.
             let flags = (span.style.flags & Flags::SGR_MASK).bits() & !Flags::INVERSE.bits();
             TextSpan {
+                hyperlink: None,
                 text: span.text.clone(),
                 color: fg,
                 bg,
                 flags,
+                // SGR 58 underline colour, kept for finished blocks (the
+                // painter falls back to fg when this is None).
+                underline_color: span
+                    .style
+                    .underline_color
+                    .and_then(|c| term_color_to_ui(c, theme)),
             }
         })
         .collect();
@@ -331,10 +551,12 @@ pub fn styled_to_colored_exact(line: &dragent_terminal::StyledLine, theme: &Them
         wrapped: line.wrapped,
         spans: if spans.is_empty() {
             vec![TextSpan {
+                hyperlink: None,
                 text: String::new(),
                 color: None,
                 bg: None,
                 flags: 0,
+                underline_color: None,
             }]
         } else {
             spans
@@ -342,7 +564,7 @@ pub fn styled_to_colored_exact(line: &dragent_terminal::StyledLine, theme: &Them
     }
 }
 
-fn term_color_to_ui(color: TermColor, theme: &Theme) -> Option<ColorU> {
+pub(crate) fn term_color_to_ui(color: TermColor, theme: &Theme) -> Option<ColorU> {
     match color {
         TermColor::Default => None,
         TermColor::Rgb(r, g, b) => Some(ColorU::new(r, g, b, 255)),
@@ -380,10 +602,12 @@ mod tests {
     fn dim_text_fades_the_apps_own_colour() {
         let red = ColorU::new(200, 10, 10, 255);
         let mut span = TextSpan {
+            hyperlink: None,
             text: "x".to_string(),
             color: Some(red),
             bg: None,
             flags: 0,
+            underline_color: None,
         };
         assert_eq!(span.foreground(ColorU::white()), red);
         span.flags = Flags::DIM.bits();
@@ -396,6 +620,7 @@ mod tests {
         let theme = Theme::dark();
         let line = dragent_terminal::StyledLine {
             spans: vec![dragent_terminal::StyledSpan {
+                hyperlink_id: 0,
                 text: "error: build failed".to_string(),
                 style: dragent_terminal::Style {
                     fg: TermColor::Default,
@@ -410,6 +635,30 @@ mod tests {
         assert_eq!(
             styled_to_colored(&line, &theme).spans[0].color,
             Some(theme.ansi_red())
+        );
+    }
+
+    #[test]
+    fn completed_block_keeps_underline_color_and_style() {
+        let theme = Theme::dark();
+        // Through a real emulator snapshot (the finished-block path):
+        // dotted underline (SGR 4:4) with an SGR 58 colour.
+        let mut emu = Emulator::new(4, 40);
+        emu.feed(b"\x1b[4:4m\x1b[58;2;9;8;7mhi\x1b[59m\x1b[24m plain");
+        let lines = snapshot_emulator_lines_exact(&emu, &theme);
+        let span = &lines[0].spans[0];
+        assert_eq!(span.text, "hi");
+        assert_eq!(span.underline_color, Some(ColorU::new(9, 8, 7, 255)));
+        assert_eq!(
+            Flags::from_bits_truncate(span.flags).underline_style(),
+            dragent_terminal::UnderlineStyle::Dotted
+        );
+        // The following span (59/24 applied) has neither colour nor style.
+        let plain = &lines[0].spans[1];
+        assert_eq!(plain.underline_color, None);
+        assert_eq!(
+            Flags::from_bits_truncate(plain.flags).underline_style(),
+            dragent_terminal::UnderlineStyle::None
         );
     }
 
@@ -439,5 +688,55 @@ mod tests {
         let lines = parser.push_bytes(b"%\x1b[120Gls\n", &theme);
         assert_eq!(lines.len(), 1);
         assert_eq!(line_text(&lines[0]), "ls");
+    }
+
+    #[test]
+    fn semantic_snapshot_recolours_with_the_theme() {
+        // SGR 31 = named red. Semantic storage keeps that meaning; paint
+        // resolution follows whichever theme is current.
+        let mut emu = Emulator::new(2, 40);
+        emu.feed(b"\x1b[31mred\x1b[0m plain");
+        let semantic = snapshot_emulator_semantic(&emu);
+        // SGR 31 is the semantic "red" slot (named or indexed 1 depending on
+        // the interpreter's mapping); either way it resolves per-theme below.
+        assert!(
+            matches!(
+                semantic[0].spans[0].fg,
+                TermColor::Named(dragent_terminal::NamedColor::Red) | TermColor::Indexed(1)
+            ),
+            "fg: {:?}",
+            semantic[0].spans[0].fg
+        );
+        let mut cache = PaletteCache::default();
+        let dark = semantic_to_colored(&semantic[0], &Theme::dark(), &mut cache);
+        assert_eq!(dark.spans[0].color, Some(Theme::dark().ansi_red()));
+        let light = semantic_to_colored(&semantic[0], &Theme::light(), &mut cache);
+        assert_eq!(light.spans[0].color, Some(Theme::light().ansi_red()));
+        // (Dark/light reds coincide in these themes; equality with each
+        // theme's own palette entry above is the resolution proof. The
+        // finished-rows theme test covers a differing palette slot.)
+    }
+
+    #[test]
+    fn osc8_link_survives_completion_snapshot() {
+        let theme = Theme::dark();
+        let mut emu = Emulator::new(2, 60);
+        emu.feed(b"see \x1b]8;id=docs;https://example.com/docs\x07here\x1b]8;;\x07!");
+        let exact = snapshot_emulator_lines_exact(&emu, &theme);
+        let link_span = exact[0]
+            .spans
+            .iter()
+            .find(|s| s.text.contains("here"))
+            .expect("link text present");
+        assert_eq!(
+            link_span.hyperlink,
+            Some(SemanticHyperlink {
+                id: "docs".into(),
+                uri: "https://example.com/docs".into(),
+            })
+        );
+        let semantic = snapshot_emulator_semantic(&emu);
+        assert_eq!(semantic[0].spans[1].hyperlink, link_span.hyperlink);
+        assert_eq!(semantic[0].spans[0].hyperlink, None);
     }
 }

@@ -154,6 +154,10 @@ impl WorkspaceView {
         view.poll_agent_usage(ctx);
         view.refresh_community(ctx);
 
+        view.restore_dock_browsers(restored_document, ctx);
+        // Browsers saved among the main panes by older builds move into the
+        // right sidebar.
+        view.move_browsers_to_dock(ctx);
         for dock in restored_document.dock_terminals.clone() {
             let serialized_cwd = match &dock.pane {
                 SerializedPaneLayout::Single { cwd, .. } => cwd.clone(),
@@ -254,7 +258,12 @@ impl WorkspaceView {
         // Agent states the sidebar learns from hooks reach the phone's
         // catalog, which is collected as this view draws.
         let left_panel_view = view.left_panel_view.clone();
-        ctx.subscribe_to_view(&left_panel_view, |_, _, _, ctx| ctx.notify());
+        ctx.subscribe_to_view(&left_panel_view, |view, _, event, ctx| {
+            if *event == super::left_panel::LeftPanelEvent::PreferencesChanged {
+                view.schedule_session_save(ctx);
+            }
+            ctx.notify();
+        });
         let shape_composer_editor = view.shape_composer_editor.clone();
         ctx.subscribe_to_view(&shape_composer_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
@@ -337,6 +346,12 @@ impl WorkspaceView {
                 ctx.notify();
             }
         });
+        let search_palette_editor = view.search_palette_editor.clone();
+        ctx.subscribe_to_view(&search_palette_editor, |view, _, event, ctx| {
+            if let InputEditorEvent::Changed { text, .. } = event {
+                view.search_palette_query_changed(text.clone(), ctx);
+            }
+        });
         let past_sessions_search_editor = view.past_sessions_search_editor.clone();
         ctx.subscribe_to_view(&past_sessions_search_editor, |view, _, event, ctx| {
             if let InputEditorEvent::Changed { text, .. } = event {
@@ -367,6 +382,10 @@ impl WorkspaceView {
         // responsive to its state without requiring Settings → Check for
         // Updates or another unrelated UI event to trigger a repaint.
         view.schedule_update_poll(ctx);
+        // A remote workspace's machine is asked off-thread which ports
+        // listen there; the Environment panel reads the cache.
+        #[cfg(not(target_family = "wasm"))]
+        view.start_remote_ports_poll(ctx);
         view.refresh_review_ship_state(ctx);
         view.refresh_review_pr_state(ctx);
 
@@ -581,49 +600,12 @@ impl WorkspaceView {
         ctx.subscribe_to_view(&settings_handle, |ws, _, event, ctx| {
             match event {
                 SettingsEvent::AgentAccountError(error) => {
-                    ws.show_error_notice("Agent account", error.clone(), ctx)
+                    ws.show_error_notice("Provider accounts", error.clone(), ctx)
                 }
-                SettingsEvent::AgentAccountLogin(id) => {
-                    match dragent_host::agent_sessions::helper_executable() {
-                        Ok(helper) => {
-                            let shell = dragent_pty::resolve_shell(None);
-                            let command = format!(
-                                "{} --dragent-agent-account-login {}",
-                                dragent_host::agent_sessions::quote(
-                                    &helper.to_string_lossy(),
-                                    &shell
-                                ),
-                                id
-                            );
-                            ws.open_page_command_terminal(
-                                "Agent account sign-in",
-                                None,
-                                &command,
-                                ctx,
-                            );
-                        }
-                        Err(error) => ws.show_error_notice("Agent account", error, ctx),
-                    }
-                }
-                SettingsEvent::AgentAccountSignIn {
-                    machine_id,
-                    provider,
-                    title,
-                    command,
-                } => {
+                SettingsEvent::ProviderSignIn(request) => {
                     // Settings never routes to a terminal tab: sign-in runs
-                    // in the embedded terminal over Settings.
-                    match machine_id {
-                        None => ws.open_page_command_terminal(title, None, command, ctx),
-                        Some(id) => ws.open_account_sign_in_terminal(id, title, command, ctx),
-                    }
-                    ws.describe_account_sign_in(provider, ctx);
-                }
-                SettingsEvent::AgentAccountSignedIn => {
-                    // Already over, so closing reports nothing back.
-                    if ws.account_sign_in.take().is_some() {
-                        ws.close_prompt_agent_install(ctx);
-                    }
+                    // in the guided dialog over Settings.
+                    ws.start_provider_sign_in(request.clone(), ctx);
                 }
                 SettingsEvent::Project(action) => ws.handle_projects_settings(action, ctx),
                 SettingsEvent::MachinesChanged => ws.remote_machines_changed(ctx),
@@ -652,6 +634,20 @@ impl WorkspaceView {
                         ctx,
                     );
                 }
+                SettingsEvent::OpenPlainSsh {
+                    machine_id,
+                    title,
+                    command,
+                } => {
+                    ws.handle_remote_action(
+                        &super::remote_project::RemoteAction::PlainSsh {
+                            machine_id: machine_id.clone(),
+                            title: title.clone(),
+                            command: command.clone(),
+                        },
+                        ctx,
+                    );
+                }
                 SettingsEvent::RunToolJob { machine_id, job } => {
                     ws.handle_remote_action(
                         &super::remote_project::RemoteAction::RunToolJob {
@@ -660,6 +656,9 @@ impl WorkspaceView {
                         },
                         ctx,
                     );
+                }
+                SettingsEvent::SectionChanged => {
+                    ws.record_nav(None, ctx);
                 }
                 SettingsEvent::Close => {
                     ws.close_settings(ctx);
@@ -681,51 +680,23 @@ impl WorkspaceView {
                     }
                 }
                 SettingsEvent::ThemeChanged(theme_id) => {
-                    let new_theme = Theme::from_id(theme_id);
-                    ws.theme = new_theme;
-
-                    let lp = ws.left_panel_view.clone();
-                    ctx.update_view(&lp, |lp_view, lp_ctx| {
-                        lp_view.set_theme(new_theme, lp_ctx);
-                    });
-
-                    let psv = ws.project_sidebar_view.clone();
-                    ctx.update_view(&psv, |ps_view, ps_ctx| {
-                        ps_view.set_theme(new_theme, ps_ctx);
-                    });
-
-                    for agent in ws
-                        .work_item_agents
-                        .values()
-                        .chain(ws.attempt_agents.values())
-                        .cloned()
-                        .collect::<Vec<_>>()
-                    {
-                        ctx.update_view(&agent, |agent, agent_ctx| {
-                            agent.set_theme(new_theme, agent_ctx);
+                    let new_theme =
+                        crate::setup::UiSettings::load().themed(Theme::from_id(theme_id));
+                    // Every window follows the theme, not only the one whose
+                    // Settings changed it.
+                    let this_window = ctx.window_id();
+                    let other_workspaces = ctx
+                        .window_ids()
+                        .filter(|window| *window != this_window)
+                        .filter_map(|window| ctx.root_view::<crate::root_view::RootView>(window))
+                        .filter_map(|root| root.read(ctx, |root, _| root.workspace()))
+                        .collect::<Vec<_>>();
+                    ws.apply_theme(new_theme, theme_id, ctx);
+                    for workspace in other_workspaces {
+                        ctx.update_view(&workspace, |other, other_ctx| {
+                            other.apply_theme(new_theme, theme_id, other_ctx);
                         });
                     }
-
-                    let shape_composer_editor = ws.shape_composer_editor.clone();
-                    ctx.update_view(&shape_composer_editor, |editor, editor_ctx| {
-                        editor.set_theme(new_theme, editor_ctx);
-                    });
-                    let shape_record_editor = ws.shape_record_editor.clone();
-                    ctx.update_view(&shape_record_editor, |editor, editor_ctx| {
-                        editor.set_theme(new_theme, editor_ctx);
-                    });
-                    let prs = ws.pull_requests_view.clone();
-                    ctx.update_view(&prs, |page, c| page.set_theme(new_theme, c));
-                    let teams = ws.teams_view.clone();
-                    ctx.update_view(&teams, |page, page_ctx| {
-                        page.set_theme(new_theme, page_ctx);
-                    });
-                    let tasks = ws.tasks_view.clone();
-                    ctx.update_view(&tasks, |page, page_ctx| page.set_theme(new_theme, page_ctx));
-
-                    ws.sync_all_pane_colors(ctx);
-                    ws.schedule_agent_theme_restarts(ctx);
-                    ctx.notify();
                 }
                 SettingsEvent::EditorSettingsChanged => {
                     log::info!(
@@ -761,6 +732,9 @@ impl WorkspaceView {
                     ctx.notify();
                 }
                 SettingsEvent::AppSettingsChanged => {
+                    // Sidebar options (status lanes) apply at once.
+                    let panel = ws.left_panel_view.clone();
+                    ctx.update_view(&panel, |_, panel_ctx| panel_ctx.notify());
                     // Retry deferred language startup immediately when the trust
                     // policy changes, including while Settings is open.
                     ws.synchronize_language_document(ctx);
@@ -827,6 +801,17 @@ impl WorkspaceView {
                 ctx.notify();
             }
         });
+
+        // The app rail's organisation button follows the account and its
+        // organisations.
+        {
+            let account = crate::settings::AccountStore::handle(ctx);
+            ctx.observe(&account, |_, _, ctx| ctx.notify());
+            let orgs = crate::settings::OrgStore::handle(ctx);
+            ctx.observe(&orgs, |_, _, ctx| ctx.notify());
+            let context = crate::organisation_context::OrganisationContext::handle(ctx);
+            ctx.observe(&context, |_, _, ctx| ctx.notify());
+        }
 
         let session_mgr = SessionManager::handle(ctx);
         let authenticated = view.account_logged_in_cache;
@@ -1304,6 +1289,27 @@ impl WorkspaceView {
                         }
                         WorkspaceAutomationCommand::ToggleNewTabMenu => {
                             view.handle_action(&WorkspaceAction::ToggleNewTabPicker, ctx);
+                        }
+                        WorkspaceAutomationCommand::Action(name) => {
+                            let action = match name.as_str() {
+                                "home" => Some(WorkspaceAction::GoHome),
+                                "back" => Some(WorkspaceAction::NavBack),
+                                "forward" => Some(WorkspaceAction::NavForward),
+                                "search" => Some(WorkspaceAction::OpenSearch),
+                                "close_search" => Some(WorkspaceAction::SearchPalette(
+                                    super::search_palette_view::SearchPaletteAction::Close,
+                                )),
+                                "settings" => Some(WorkspaceAction::OpenSettings),
+                                _ => None,
+                            };
+                            if let Some(action) = action {
+                                // Timed from here to the next drawn frame,
+                                // like a key press (perf_stats input latency).
+                                runtime_metrics::record_input();
+                                view.handle_action(&action, ctx);
+                            } else {
+                                log::warn!("[automation] unknown workspace action {name}");
+                            }
                         }
                         WorkspaceAutomationCommand::BrowserTool {
                             pane,

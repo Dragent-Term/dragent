@@ -127,6 +127,9 @@ pub struct InputEditor {
     /// Font-size scale of that moment; read it through `font_size()`.
     pub(crate) given_font_size: f32,
     pub(crate) font_scale_basis: f32,
+    /// Which kind of text this editor holds: it picks the size setting the
+    /// text follows (and, for prompts, the prompt font).
+    pub(crate) text_kind: TextKind,
     /// The typography generation the cached layouts below were shaped for.
     pub(crate) typography_seen: std::cell::Cell<u64>,
     /// Hover state for the diff gutter's comment +, kept per line so it
@@ -144,7 +147,9 @@ pub struct InputEditor {
     /// Owned focus token — queryable directly in `render` without a stored bool.
     pub(crate) focus_handle: FocusHandle,
     pub(crate) mode: InputMode,
-    pub(crate) cursor_visible: bool,
+    /// Whether the blinking caret is in its shown phase. Read while
+    /// painting, so a blink repaints without re-rendering the editor.
+    pub(crate) cursor_visible: std::rc::Rc<std::cell::Cell<bool>>,
     pub ghost_suffix: Option<String>,
     /// Syntax-highlight palette for [`InputMode::TerminalCommand`].
     pub(crate) theme: Theme,
@@ -1173,7 +1178,12 @@ mod empty_caret_tests {
     use super::*;
     use crate::theme::Theme;
 
-    const CARET: ColorU = ColorU { r: 1, g: 2, b: 3, a: 255 };
+    const CARET: ColorU = ColorU {
+        r: 1,
+        g: 2,
+        b: 3,
+        a: 255,
+    };
 
     /// An empty multi-line input in a box much taller than one line.
     struct Harness {
@@ -1215,7 +1225,10 @@ mod empty_caret_tests {
                         ColorU::white(),
                         CARET,
                         Theme::dark(),
-                        InputMode::MultiLine { key: "caret_test".into(), max_height: 88 },
+                        InputMode::MultiLine {
+                            key: "caret_test".into(),
+                            max_height: 88,
+                        },
                         ec.focus_handle(),
                     )
                 });
@@ -1223,7 +1236,7 @@ mod empty_caret_tests {
             });
             let editor = harness.read(app, |h, _| h.editor.clone());
             harness.update(app, |_, ctx| ctx.focus(&editor));
-            editor.update(app, |e, _| e.cursor_visible = true);
+            editor.update(app, |e, _| e.cursor_visible.set(true));
             let line_height = editor.read(app, |e, _| e.font_size() * e.line_height_ratio());
             let mut presenter = Presenter::new(window_id);
             let invalidation = WindowInvalidation {

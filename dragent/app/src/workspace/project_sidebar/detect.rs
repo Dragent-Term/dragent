@@ -5,9 +5,13 @@ use dragent_editor::LineChangeKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod detect_remote;
+
 /// Script names from package.json (yarn/npm/pnpm/bun).
 pub fn package_script_names(dir: &Path) -> Vec<String> {
-    let Ok(raw) = std::fs::read_to_string(dir.join("package.json")) else {
+    // Cached remote reads: a remote project's package.json lives on its
+    // machine, not behind the local stand-in.
+    let Some(raw) = crate::remote_fs::read_to_string_cached(&dir.join("package.json")) else {
         return Vec::new();
     };
     parse_package_script_names(&raw)
@@ -68,15 +72,21 @@ fn parse_json_string(s: &str) -> Option<(String, usize)> {
 }
 
 /// Walk ancestors to find the nearest `.git` directory. Returns the git root.
+///
+/// Remote folders answer from the cached background probe and never wait
+/// on SSH (render paths reach here): a cold folder answers `None` until
+/// its probe lands, then the remembered root appears on the next ask.
 pub fn find_git_root(start: &Path) -> Option<PathBuf> {
-    // Remote project folders have no local `.git`; their machine knows.
     if crate::remote_fs::is_remote(start) {
-        return crate::remote_fs::git_root(start);
+        return crate::remote_probe::git_root_peek(start).unwrap_or_default();
     }
     // Never climb into the home folder (a dotfiles repository there would
     // make every unversioned folder "in" it) or Dragent's own data folder;
     // git is held to the same ceilings.
-    git_root_below(&normalize_path(start), &dragent_host::git_discovery_ceilings())
+    git_root_below(
+        &normalize_path(start),
+        &dragent_host::git_discovery_ceilings(),
+    )
 }
 
 /// The nearest folder from `start` up holding `.git`, without climbing into
@@ -98,9 +108,7 @@ pub fn normalize_path(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Read the current branch name from `.git/HEAD`.
-pub fn read_git_branch(git_root: &Path) -> Option<String> {
-    let head = crate::remote_fs::read_to_string_cached(&git_root.join(".git/HEAD"))?;
+fn branch_from_head(head: &str) -> Option<String> {
     let head = head.trim();
     // "ref: refs/heads/<branch>"
     if let Some(branch) = head.strip_prefix("ref: refs/heads/") {
@@ -108,6 +116,31 @@ pub fn read_git_branch(git_root: &Path) -> Option<String> {
     }
     // detached HEAD — show short hash
     Some(head.chars().take(7).collect())
+}
+
+/// Read the current branch name from `.git/HEAD`. Remote folders answer
+/// from the cached background probe and never wait on SSH: a cold folder
+/// answers `None` until its HEAD probe lands.
+pub fn read_git_branch(git_root: &Path) -> Option<String> {
+    if crate::remote_fs::is_remote(git_root) {
+        return match crate::remote_probe::text_peek(&git_root.join(".git/HEAD")) {
+            Some(Some(head)) => branch_from_head(&head),
+            _ => None,
+        };
+    }
+    let head = crate::remote_fs::read_to_string_cached(&git_root.join(".git/HEAD"))?;
+    branch_from_head(&head)
+}
+
+/// [`read_git_branch`] that waits for a remote answer. Background callers
+/// only (an SSH round trip); the synchronous identity path uses the
+/// non-blocking [`read_git_branch`] and the background pass upgrades it.
+pub fn read_git_branch_blocking(git_root: &Path) -> Option<String> {
+    if crate::remote_fs::is_remote(git_root) {
+        let head = crate::remote_fs::read_to_string(&git_root.join(".git/HEAD"))?;
+        return branch_from_head(&head);
+    }
+    read_git_branch(git_root)
 }
 
 /// Reads git status for ahead/behind. Returns "(↑N ahead)" style string.
@@ -235,6 +268,9 @@ fn parse_git_diff_hunks(
 /// Check if this git repo looks like a monorepo (has a top-level `packages/`
 /// or `apps/` directory with more than one sub-directory).
 pub fn is_monorepo(git_root: &Path) -> bool {
+    if crate::remote_fs::is_remote(git_root) {
+        return detect_remote::is_monorepo_remote(git_root);
+    }
     for dir in &["packages", "apps", "services", "libs"] {
         let candidate = git_root.join(dir);
         if candidate.is_dir() {
@@ -301,6 +337,9 @@ impl RuntimeKind {
 /// File-presence checks are synchronous; version commands are spawned with a
 /// short timeout so the call does not block the UI thread for long.
 pub fn detect_runtimes(dir: &Path) -> Vec<RuntimeInfo> {
+    if crate::remote_fs::is_remote(dir) {
+        return detect_remote::detect_runtimes_remote(dir);
+    }
     let mut runtimes = Vec::new();
 
     // Node / Bun / Deno
@@ -449,20 +488,28 @@ pub fn detect_runtimes(dir: &Path) -> Vec<RuntimeInfo> {
     runtimes
 }
 
-/// Project name: from `package.json` "name" field, `Cargo.toml` [package] name,
-/// or the directory name.
-pub fn project_name(dir: &Path, git_root: &Path) -> String {
-    // package.json
-    if let Ok(raw) = std::fs::read_to_string(dir.join("package.json")) {
-        if let Some(name) = json_string_field(&raw, "name") {
+fn folder_name(git_root: &Path) -> String {
+    git_root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("project")
+        .to_string()
+}
+
+fn name_from_manifests(
+    package: Option<&str>,
+    cargo_texts: impl IntoIterator<Item = Option<String>>,
+    git_root: &Path,
+) -> String {
+    if let Some(raw) = package {
+        if let Some(name) = json_string_field(raw, "name") {
             if !name.is_empty() {
                 return name;
             }
         }
     }
-    // Cargo.toml workspace or root
-    for candidate in &[dir.join("Cargo.toml"), git_root.join("Cargo.toml")] {
-        if let Ok(raw) = std::fs::read_to_string(candidate) {
+    for raw in cargo_texts {
+        if let Some(raw) = raw {
             if let Some(name) = toml_string_field(&raw, "name") {
                 if !name.is_empty() {
                     return name;
@@ -470,12 +517,48 @@ pub fn project_name(dir: &Path, git_root: &Path) -> String {
             }
         }
     }
-    // fall back to git root dir name
-    git_root
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("project")
-        .to_string()
+    folder_name(git_root)
+}
+
+/// Project name: from `package.json` "name" field, `Cargo.toml` [package] name,
+/// or the directory name.
+///
+/// Remote folders answer from the cached background probes and never wait
+/// on SSH: until a manifest probe lands the folder name stands in, and the
+/// background project-info pass upgrades it with
+/// [`project_name_blocking`].
+pub fn project_name(dir: &Path, git_root: &Path) -> String {
+    if crate::remote_fs::is_remote(dir) || crate::remote_fs::is_remote(git_root) {
+        let package = match crate::remote_probe::text_peek(&dir.join("package.json")) {
+            Some(Some(raw)) => Some(raw),
+            _ => None,
+        };
+        let cargo = [dir.join("Cargo.toml"), git_root.join("Cargo.toml")].map(|candidate| {
+            match crate::remote_probe::text_peek(&candidate) {
+                Some(Some(raw)) => Some(raw),
+                _ => None,
+            }
+        });
+        return name_from_manifests(package.as_deref(), cargo, git_root);
+    }
+    // package.json
+    let package = std::fs::read_to_string(dir.join("package.json")).ok();
+    // Cargo.toml workspace or root
+    let cargo = [dir.join("Cargo.toml"), git_root.join("Cargo.toml")]
+        .map(|candidate| std::fs::read_to_string(candidate).ok());
+    name_from_manifests(package.as_deref(), cargo, git_root)
+}
+
+/// [`project_name`] that waits for remote manifests. Background callers
+/// only; the synchronous identity path uses [`project_name`].
+pub fn project_name_blocking(dir: &Path, git_root: &Path) -> String {
+    if crate::remote_fs::is_remote(dir) || crate::remote_fs::is_remote(git_root) {
+        let package = crate::remote_fs::read_to_string(&dir.join("package.json"));
+        let cargo = [dir.join("Cargo.toml"), git_root.join("Cargo.toml")]
+            .map(|candidate| crate::remote_fs::read_to_string(&candidate));
+        return name_from_manifests(package.as_deref(), cargo, git_root);
+    }
+    project_name(dir, git_root)
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -512,7 +595,7 @@ fn node_version(dir: &Path) -> Option<String> {
     run_version(&["node", "--version"]).map(|v| v.trim_start_matches('v').to_string())
 }
 
-fn extract_first_semver(s: &str) -> Option<String> {
+pub(super) fn extract_first_semver(s: &str) -> Option<String> {
     for token in s.split_whitespace() {
         let t = token.trim_start_matches('v');
         if t.chars().next()?.is_ascii_digit() && t.contains('.') {
@@ -539,11 +622,21 @@ pub struct QuickAction {
     pub command: String,
 }
 
+/// Whether `dir/name` exists where `dir` lives. Remote answers are an SSH
+/// stat, so callers must already run in the background (quick-action
+/// discovery does).
+fn present(dir: &Path, name: &str) -> bool {
+    if crate::remote_fs::is_remote(dir) {
+        return crate::remote_fs::exists(&dir.join(name));
+    }
+    dir.join(name).exists()
+}
+
 /// Discover runnable quick actions for `dir` (package.json scripts, cargo, make, go, …).
 pub fn discover_quick_actions(dir: &Path) -> Vec<QuickAction> {
     let mut actions = Vec::new();
 
-    if dir.join("package.json").exists() {
+    if present(dir, "package.json") {
         let pm = detect_package_manager(dir);
         let mut names = package_script_names(dir);
         sort_script_names(&mut names);
@@ -555,7 +648,7 @@ pub fn discover_quick_actions(dir: &Path) -> Vec<QuickAction> {
         }
     }
 
-    if dir.join("Cargo.toml").exists() {
+    if present(dir, "Cargo.toml") {
         for cmd in ["run", "test", "build", "check"] {
             actions.push(QuickAction {
                 label: format!("cargo {cmd}"),
@@ -571,7 +664,7 @@ pub fn discover_quick_actions(dir: &Path) -> Vec<QuickAction> {
         });
     }
 
-    if dir.join("go.mod").exists() {
+    if present(dir, "go.mod") {
         actions.push(QuickAction {
             label: "go run".into(),
             command: "go run .".into(),
@@ -596,11 +689,11 @@ enum PackageManager {
 }
 
 fn detect_package_manager(dir: &Path) -> PackageManager {
-    if dir.join("bun.lockb").exists() || dir.join("bun.lock").exists() {
+    if present(dir, "bun.lockb") || present(dir, "bun.lock") {
         PackageManager::Bun
-    } else if dir.join("pnpm-lock.yaml").exists() {
+    } else if present(dir, "pnpm-lock.yaml") {
         PackageManager::Pnpm
-    } else if dir.join("yarn.lock").exists() {
+    } else if present(dir, "yarn.lock") {
         PackageManager::Yarn
     } else {
         PackageManager::Npm
@@ -633,15 +726,24 @@ fn sort_script_names(names: &mut [String]) {
 }
 
 fn makefile_quick_targets(dir: &Path) -> Vec<String> {
-    let path = if dir.join("Makefile").exists() {
+    let path = if present(dir, "Makefile") {
         dir.join("Makefile")
-    } else if dir.join("makefile").exists() {
+    } else if present(dir, "makefile") {
         dir.join("makefile")
     } else {
         return Vec::new();
     };
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return Vec::new();
+    // Remote reads block (background callers only, like `present`).
+    let content = if crate::remote_fs::is_remote(dir) {
+        match crate::remote_fs::read_to_string(&path) {
+            Some(content) => content,
+            None => return Vec::new(),
+        }
+    } else {
+        match std::fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(_) => return Vec::new(),
+        }
     };
     const TARGETS: &[&str] = &[
         "dev", "start", "run", "build", "test", "lint", "check", "install",
@@ -696,7 +798,10 @@ mod git_root_tests {
         let ceilings = [home.clone()];
 
         assert_eq!(git_root_below(&session, &ceilings), None);
-        assert_eq!(git_root_below(&project.join("src"), &ceilings), Some(project));
+        assert_eq!(
+            git_root_below(&project.join("src"), &ceilings),
+            Some(project)
+        );
         // Opening the home folder itself still finds its repository.
         assert_eq!(git_root_below(&home, &ceilings), Some(home.clone()));
         // Without the ceiling the session folder would have been "in" it.
@@ -709,20 +814,30 @@ mod git_root_tests {
     fn git_does_not_climb_past_the_ceiling() {
         let home = tempfile::tempdir().unwrap();
         let home = normalize_path(home.path());
-        let init = Command::new("git").arg("init").arg("-q").arg(&home).status().unwrap();
+        let init = Command::new("git")
+            .arg("init")
+            .arg("-q")
+            .arg(&home)
+            .status()
+            .unwrap();
         assert!(init.success());
         let session = home.join("sessions/one");
         std::fs::create_dir_all(&session).unwrap();
         let toplevel = |ceiling: Option<&Path>| {
             let mut command = Command::new("git");
-            command.args(["rev-parse", "--show-toplevel"]).current_dir(&session);
+            command
+                .args(["rev-parse", "--show-toplevel"])
+                .current_dir(&session);
             command.env_remove("GIT_CEILING_DIRECTORIES");
             if let Some(ceiling) = ceiling {
                 command.env("GIT_CEILING_DIRECTORIES", ceiling);
             }
             command.output().unwrap().status.success()
         };
-        assert!(toplevel(None), "without a ceiling git finds the outer repository");
+        assert!(
+            toplevel(None),
+            "without a ceiling git finds the outer repository"
+        );
         assert!(!toplevel(Some(&home)), "with the ceiling it does not");
     }
 }

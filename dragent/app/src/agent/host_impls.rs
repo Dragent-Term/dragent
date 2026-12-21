@@ -119,6 +119,17 @@ impl ToolExecutor for AppToolHost {
     }
 }
 
+fn mcp_tool_info_from_hit(
+    hit: crate::agent::mcp::McpToolSearchHit,
+) -> dragent_agent::runtime::McpToolInfo {
+    dragent_agent::runtime::McpToolInfo {
+        name: hit.name,
+        server: hit.server,
+        description: hit.description,
+        schema_json: hit.schema_json,
+    }
+}
+
 impl ToolHost for AppToolHost {
     fn set_project_cwd(&self, cwd: &Path, pane_id: Uuid) {
         crate::agent::local_tools::set_project_cwd(cwd, pane_id);
@@ -156,6 +167,29 @@ impl ToolHost for AppToolHost {
 
     fn grant_external_read_once(&self, call_id: &str, roots: Vec<PathBuf>) {
         crate::agent::local_tools::grant_external_read_once(call_id, roots);
+    }
+
+    fn mcp_tool_annotations(
+        &self,
+        name: &str,
+    ) -> Option<dragent_agent::approval_policy::McpToolAnnotations> {
+        crate::agent::mcp::tool_annotations(name)
+    }
+
+    fn search_mcp_tools(
+        &self,
+        query: &str,
+        server: Option<&str>,
+        max: usize,
+    ) -> Vec<dragent_agent::runtime::McpToolInfo> {
+        crate::agent::mcp::search_tools(query, server, max)
+            .into_iter()
+            .map(mcp_tool_info_from_hit)
+            .collect()
+    }
+
+    fn mcp_tool_info(&self, name: &str) -> Option<dragent_agent::runtime::McpToolInfo> {
+        crate::agent::mcp::tool_info(name).map(mcp_tool_info_from_hit)
     }
 
     fn execute_with_call_id(
@@ -266,6 +300,7 @@ impl PipelineLauncher for AppPipeline {
             mode,
             allowed_tools,
             run_id,
+            mcp_loaded_tools,
             resume,
         } = request;
         // Structured server resume: the run already owns a provider task, so
@@ -318,6 +353,7 @@ impl PipelineLauncher for AppPipeline {
                     &history,
                     &mode,
                     tools,
+                    &mcp_loaded_tools,
                     tx.clone(),
                 ),
                 // Embedded host: the provider only sees the host's allowlist.
@@ -328,6 +364,7 @@ impl PipelineLauncher for AppPipeline {
                     &history,
                     &mode,
                     tools,
+                    &mcp_loaded_tools,
                     tx.clone(),
                 ),
                 (None, _) => pipe::start_task_stream(
@@ -337,6 +374,7 @@ impl PipelineLauncher for AppPipeline {
                     &history,
                     &mode,
                     turn_tools.clone(),
+                    &mcp_loaded_tools,
                     tx.clone(),
                 ),
             }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="192 192 640 640">
+  <defs>
+    <linearGradient id="fUp" x1="0" y1="0" x2="1" y2="0.9"><stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#e2e5ea"/><stop offset="1" stop-color="#b9bec7"/></linearGradient>
+    <linearGradient id="fLo" x1="0" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#a9afb9"/><stop offset="0.6" stop-color="#737883"/><stop offset="1" stop-color="#50545e"/></linearGradient>
+    <linearGradient id="fTail" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#d4471a"/><stop offset="1" stop-color="#ff8a4d"/></linearGradient>
+  </defs>
+  <g stroke="#1b1d22" stroke-opacity="0.55" stroke-width="10" stroke-linejoin="round">
+    <polygon points="814,512 389,812 389,670 606,512" fill="url(#fLo)"/>
+    <polygon points="389,812 389,670 212,545 231,706" fill="url(#fTail)"/>
+    <polygon points="389,212 814,512 606,512 389,354" fill="url(#fUp)"/>
+  </g>
+  <polygon points="389,212 814,512 795,512 389,229" fill="#ffffff" opacity="0.95"/>
+  <polygon points="389,670 212,545 218,556 389,681" fill="#ffd2b0" opacity="0.6"/>
+</svg>

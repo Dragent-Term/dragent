@@ -236,7 +236,7 @@ fn scroll(
         ScrollbarWidth::Auto,
         v.theme.outline().into(),
         v.theme.sub_text().into(),
-        v.theme.background.into(),
+        v.theme.content_background().into(),
     )
     .with_overlayed_scrollbar()
     .finish()
@@ -346,7 +346,7 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
         ))
         .finish();
     let header = Container::new(pad(title, 20.0, 16.0))
-        .with_background_color(v.theme.surface_1())
+        .with_background_color(v.theme.content_background())
         .finish();
     let controls = row()
         .with_child(super::menus::trigger(
@@ -456,12 +456,12 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
         .with_child(rule(&v.theme, false))
         .with_child(Expanded::new(1.0, body).finish());
     let body = Container::new(content.finish())
-        .with_background_color(v.theme.solid_bg())
+        .with_background_color(v.theme.content_background())
         .finish();
     if let Some(log) = &v.check_log {
         let catcher = EventHandler::new(
             Container::new(Empty::new().finish())
-                .with_background_color(ColorU::new(0, 0, 0, 150))
+                .with_background_color(v.theme.scrim(150))
                 .finish(),
         )
         .on_left_mouse_down({
@@ -499,7 +499,7 @@ pub(super) fn render(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element>
     }
     let catcher = EventHandler::new(
         Container::new(Empty::new().finish())
-            .with_background_color(ColorU::new(0, 0, 0, 150))
+            .with_background_color(v.theme.scrim(150))
             .finish(),
     )
     .on_left_mouse_down({
@@ -680,7 +680,7 @@ fn inbox(v: &PullRequestsView) -> Box<dyn Element> {
             .with_child(Expanded::new(1.0, scroll(v, &v.list_scroll, list.finish())).finish())
             .finish(),
     )
-    .with_background_color(v.theme.surface_1())
+    .with_background_color(v.theme.content_background())
     .finish()
 }
 fn detail(v: &PullRequestsView, app: &AppContext) -> Box<dyn Element> {
@@ -1644,7 +1644,7 @@ fn diff_cell(
             dragent_editor::Language::from_path(std::path::Path::new(path)),
             &v.theme,
             v.mono,
-            crate::theme::text_size(11.5),
+            crate::theme::type_scale::small(),
             warpui::fonts::Weight::Normal,
             false,
         )

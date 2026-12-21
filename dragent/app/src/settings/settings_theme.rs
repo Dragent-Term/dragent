@@ -5,95 +5,139 @@ use crate::setup::UiSettings;
 use warpui::UpdateView;
 use warpui::ViewContext;
 
-/// Copy a user-picked theme YAML into `~/.dragent/themes/` after a
-/// size guard and a structural check. Returns a human-readable status line.
-/// The registry loads customs at startup, so a restart applies the import.
-fn import_theme_file(path: &str) -> String {
-    const MAX_BYTES: u64 = 256 * 1024;
-    let src = std::path::Path::new(path);
-    let ext_ok = src
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml"));
-    if !ext_ok {
-        return "Import needs a .yaml theme file.".to_string();
+impl SettingsView {
+    /// Re-theme every cached editor (editors cache their colours at
+    /// construction; missing one keeps the old theme's colours).
+    /// Another window (or this one) changed the theme: show it here too.
+    /// The theme editor's live draft is not a theme to follow.
+    pub(crate) fn follow_theme(&mut self, theme_id: &str, ctx: &mut ViewContext<Self>) {
+        if theme_id != crate::theme::PREVIEW_THEME_ID && self.theme_id != theme_id {
+            self.theme_id = theme_id.to_string();
+        }
+        self.retheme_settings_editors(ctx);
+        ctx.notify();
     }
-    let meta = std::fs::metadata(src);
-    if meta.map(|m| m.len() > MAX_BYTES).unwrap_or(true) {
-        return "Theme file is too large (256 KB max).".to_string();
-    }
-    let raw = match std::fs::read_to_string(src) {
-        Ok(raw) => raw,
-        Err(_) => return "Could not read that file.".to_string(),
-    };
-    let value: serde_yaml::Value = match serde_yaml::from_str(&raw) {
-        Ok(value) => value,
-        Err(_) => return "That file is not valid YAML.".to_string(),
-    };
-    for key in ["accent", "background", "foreground", "terminal_colors"] {
-        if value.get(key).is_none() {
-            return format!("Theme is missing `{key}` — not a valid theme file.");
+
+    pub(crate) fn retheme_settings_editors(&mut self, ctx: &mut ViewContext<Self>) {
+        let new_theme = self.theme();
+        for editor in [
+            &self.search_editor,
+            &self.projects_search_editor,
+            &self.mcp_search_editor,
+            &self.skill_search_editor,
+            &self.shortcut_search_editor,
+            &self.theme_search_editor,
+            &self.index_search_editor,
+            &self.agent_command_editor,
+            &self.agent_base_editor,
+            &self.agent_suffix_editor,
+            &self.command_agent_search_editor,
+            &self.shortcut_binding_editor,
+            &self.computer_app_editor,
+            &self.agent_menu_search_editor,
+        ] {
+            ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
+        }
+        // Editors made on demand (they still keep the theme they were made in).
+        for editor in [
+            &self.ignore_patterns_editor,
+            &self.git_prefix_custom_editor,
+            &self.workspace_dir_editor,
+            &self.commit_ai_agent_editor,
+            &self.pr_bot_draft_editor,
+            &self.open_in_draft_editor,
+            &self.repo_hook_draft_editor,
+            &self.repo_symlink_draft_editor,
+            &self.quick_label_editor,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(self.repo_editors.values())
+        {
+            ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
+        }
+        for editor in self.provider_key_editors.values() {
+            ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
+        }
+        for editor in self.agent_accounts.editors.all() {
+            ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
         }
     }
-    let stem: String = src
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("custom")
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c.to_lowercase().next().unwrap_or('_')
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    let mut dir = dragent_paths::home();
-    dir.push("themes");
-    if std::fs::create_dir_all(&dir).is_err() {
-        return "Could not create the themes folder.".to_string();
-    }
-    dir.push(format!("{stem}.yaml"));
-    match std::fs::write(&dir, raw) {
-        Ok(()) => format!("Theme imported as `{stem}` — restart Dragent to use it."),
-        Err(_) => "Could not save the theme file.".to_string(),
-    }
-}
 
-impl SettingsView {
     pub(crate) fn handle_theme(&mut self, action: &SettingsAction, ctx: &mut ViewContext<Self>) {
         match action {
             SettingsAction::SelectTheme(id) => {
                 self.theme_id = id.clone();
                 let mut ui = UiSettings::load();
                 ui.theme_id = id.clone();
+                // The theme serves its half from now on.
+                if crate::theme::Theme::from_id(id).is_dark {
+                    ui.sync_dark_id = id.clone();
+                } else {
+                    ui.sync_light_id = id.clone();
+                }
                 // A manual pick takes over from OS sync.
                 ui.sync_os = false;
                 ui.save();
                 self.theme_sync_os = false;
                 ctx.emit(SettingsEvent::ThemeChanged(id.clone()));
-                let new_theme = self.theme();
-                self.sync_machine_inputs(ctx);
-                // EVERY editor must be re-themed, not just some: an editor caches
-                // its text/placeholder/cursor colours at construction, so any one
-                // missed here keeps the OLD theme's colours — which is why the
-                // theme-search box stayed white-on-white after picking a light
-                // theme (it was the one input you use *while* switching themes,
-                // so it was the most visible omission).
-                for editor in [
-                    &self.search_editor,
-                    &self.projects_search_editor,
-                    &self.mcp_search_editor,
-                    &self.skill_search_editor,
-                    &self.shortcut_search_editor,
-                    &self.theme_search_editor,
-                    &self.index_search_editor,
-                ] {
-                    ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
+                self.retheme_settings_editors(ctx);
+            }
+            SettingsAction::ThemeMaterialOpaque(opaque) => {
+                let dark = self.theme().is_dark;
+                let mut ui = UiSettings::load();
+                if dark {
+                    ui.translucency_dark.opaque = *opaque;
+                    self.translucency_dark.opaque = *opaque;
+                } else {
+                    ui.translucency_light.opaque = *opaque;
+                    self.translucency_light.opaque = *opaque;
                 }
-                for editor in self.provider_key_editors.values() {
-                    ctx.update_view(editor, |e, ectx| e.set_theme(new_theme, ectx));
+                ui.save();
+                self.retheme_settings_editors(ctx);
+                ctx.emit(SettingsEvent::ThemeChanged(self.theme_id.clone()));
+                ctx.notify();
+            }
+            SettingsAction::ThemeTranslucencyOpacity(percent) => {
+                let dark = self.theme().is_dark;
+                let opacity = (*percent).clamp(15, 100) as u8;
+                let mut ui = UiSettings::load();
+                if dark {
+                    ui.translucency_dark.opacity = opacity;
+                    self.translucency_dark.opacity = opacity;
+                } else {
+                    ui.translucency_light.opacity = opacity;
+                    self.translucency_light.opacity = opacity;
                 }
+                ui.save();
+                self.retheme_settings_editors(ctx);
+                ctx.emit(SettingsEvent::ThemeChanged(self.theme_id.clone()));
+                ctx.notify();
+            }
+            SettingsAction::ToggleThemeSidebarOnlyGlass => {
+                let dark = self.theme().is_dark;
+                let mut ui = UiSettings::load();
+                if dark {
+                    ui.translucency_dark.sidebar_only = !ui.translucency_dark.sidebar_only;
+                    self.translucency_dark.sidebar_only = ui.translucency_dark.sidebar_only;
+                } else {
+                    ui.translucency_light.sidebar_only = !ui.translucency_light.sidebar_only;
+                    self.translucency_light.sidebar_only = ui.translucency_light.sidebar_only;
+                }
+                ui.save();
+                self.retheme_settings_editors(ctx);
+                ctx.emit(SettingsEvent::ThemeChanged(self.theme_id.clone()));
+                ctx.notify();
+            }
+            SettingsAction::SelectAppIcon(style) => {
+                let mut ui = UiSettings::load();
+                ui.app_icon_style = *style;
+                ui.save();
+                self.app_icon_style = *style;
+                // Applies at once (a no-op off macOS); the saved choice is
+                // also applied at startup.
+                crate::app_icon::apply_app_icon(*style);
+                ctx.notify();
             }
             SettingsAction::ToggleThemeSyncOs => {
                 let mut ui = UiSettings::load();
@@ -106,39 +150,6 @@ impl SettingsView {
                     Self::apply_os_theme(self, ctx);
                     Self::spawn_os_theme_poll(ctx);
                 }
-                ctx.notify();
-            }
-            SettingsAction::ImportTheme => {
-                ctx.open_file_picker(
-                    move |result, ctx| match result {
-                        Ok(paths) => {
-                            if let Some(path) = paths.into_iter().next() {
-                                ctx.dispatch_typed_action_deferred(
-                                    SettingsAction::ThemeFilePicked { path },
-                                );
-                            }
-                        }
-                        Err(error) => {
-                            log::warn!("[settings] theme import picker: {error}");
-                        }
-                    },
-                    warpui_core::platform::file_picker::FilePickerConfiguration::new()
-                        .set_allowed_file_types(vec![
-                            warpui_core::platform::file_picker::FileType::Yaml,
-                        ]),
-                );
-                ctx.notify();
-            }
-            SettingsAction::ThemeFilePicked { path } => {
-                self.theme_status_message = Some(import_theme_file(path));
-                ctx.notify();
-            }
-            SettingsAction::OpenThemeChooser => {
-                self.theme_chooser_open = true;
-                ctx.notify();
-            }
-            SettingsAction::CloseThemeChooser => {
-                self.theme_chooser_open = false;
                 ctx.notify();
             }
             SettingsAction::ToggleVimMode => {
@@ -169,6 +180,54 @@ impl SettingsView {
                 self.editor_settings.terminal.font_size =
                     size.round().clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
                 self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetInterfaceFontSize(size) => {
+                use crate::console::editor_settings::{
+                    INTERFACE_FONT_SIZE_MAX, INTERFACE_FONT_SIZE_MIN,
+                };
+                self.editor_settings.typography.interface_size = size
+                    .round()
+                    .clamp(INTERFACE_FONT_SIZE_MIN, INTERFACE_FONT_SIZE_MAX);
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetPromptFontSize(size) => {
+                use crate::console::editor_settings::{
+                    INTERFACE_FONT_SIZE_MAX, INTERFACE_FONT_SIZE_MIN,
+                };
+                self.editor_settings.typography.prompt_size = size
+                    .round()
+                    .clamp(INTERFACE_FONT_SIZE_MIN, INTERFACE_FONT_SIZE_MAX + 2.0);
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetCodeFontSize(size) => {
+                use crate::console::editor_settings::{FONT_SIZE_MAX, FONT_SIZE_MIN};
+                self.editor_settings.typography.code_size =
+                    size.round().clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SelectPromptFont(family) => {
+                self.editor_settings.typography.prompt_family = family.clone();
+                self.open_picker = None;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetSeparateFonts(on) => {
+                let settings = &mut self.editor_settings;
+                if *on && !settings.typography.separate {
+                    // Each font starts where the shared one was, so turning
+                    // this on changes nothing until a font is changed.
+                    settings.typography.prompt_size = settings.interface_size();
+                    settings.typography.code_size = settings.terminal_size();
+                    if settings.editor.font_family.is_none() {
+                        settings.editor.font_family = settings.terminal.font_family.clone();
+                    }
+                }
+                settings.typography.separate = *on;
+                settings.save();
                 ctx.emit(SettingsEvent::EditorSettingsChanged);
             }
             SettingsAction::SetTerminalLineHeight(pct) => {
@@ -276,6 +335,76 @@ impl SettingsView {
             SettingsAction::ToggleMiddleClickPaste => {
                 let currently = self.editor_settings.terminal.middle_click_paste_enabled();
                 self.editor_settings.terminal.middle_click_paste = Some(!currently);
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetTerminalInputPosition(position) => {
+                self.editor_settings.terminal.input_position = *position;
+                self.open_picker = None;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetOsc52ClipboardAccess(access) => {
+                self.editor_settings.terminal.osc52_clipboard_access = *access;
+                self.open_picker = None;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::ToggleAudibleBell => {
+                self.editor_settings.terminal.audible_bell =
+                    !self.editor_settings.terminal.audible_bell;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetBlockSpacing(spacing) => {
+                self.editor_settings.terminal.block_spacing = *spacing;
+                self.open_picker = None;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::ToggleBlockDivider => {
+                self.editor_settings.terminal.block_divider =
+                    !self.editor_settings.terminal.block_divider;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::ToggleMouseReporting => {
+                self.editor_settings.terminal.mouse_reporting_enabled =
+                    !self.editor_settings.terminal.mouse_reporting_enabled;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::ToggleScrollReporting => {
+                self.editor_settings.terminal.scroll_reporting_enabled =
+                    !self.editor_settings.terminal.scroll_reporting_enabled;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::ToggleFocusReporting => {
+                self.editor_settings.terminal.focus_reporting_enabled =
+                    !self.editor_settings.terminal.focus_reporting_enabled;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SetScrollMultiplier(multiplier) => {
+                use crate::console::editor_settings::{
+                    SCROLL_MULTIPLIER_MAX, SCROLL_MULTIPLIER_MIN,
+                };
+                self.editor_settings.terminal.scroll_multiplier =
+                    multiplier.clamp(SCROLL_MULTIPLIER_MIN, SCROLL_MULTIPLIER_MAX);
+                self.open_picker = None;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::SelectRightClickBehavior(behavior) => {
+                self.editor_settings.terminal.right_click_behavior = *behavior;
+                self.open_picker = None;
+                self.editor_settings.save();
+                ctx.emit(SettingsEvent::EditorSettingsChanged);
+            }
+            SettingsAction::ToggleLinkTooltip => {
+                self.editor_settings.terminal.link_tooltip =
+                    !self.editor_settings.terminal.link_tooltip;
                 self.editor_settings.save();
                 ctx.emit(SettingsEvent::EditorSettingsChanged);
             }

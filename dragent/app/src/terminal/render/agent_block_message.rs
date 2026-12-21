@@ -164,8 +164,8 @@ pub(crate) fn build_user_query(
                 let chip = Container::new(
                     Text::new(
                         format!("\u{2261} {}", att.name),
-                        mono,
-                        crate::theme::text_size(12.0),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::body(),
                     )
                     .with_color(theme.sub_text())
                     .finish(),
@@ -203,8 +203,12 @@ pub(crate) fn build_user_query(
                     crate::icons::ICON_SIZE_SM,
                 ))
                 .with_child(Box::new(
-                    Text::new(format!("Block #{}", block_id), mono, crate::theme::text_size(13.0))
-                        .with_color(theme.sub_text()),
+                    Text::new(
+                        format!("Block #{}", block_id),
+                        crate::fonts::ui_role(mono),
+                        crate::theme::type_scale::body(),
+                    )
+                    .with_color(theme.sub_text()),
                 ))
                 .finish();
 
@@ -252,13 +256,17 @@ pub(crate) fn build_queued_message(
 
     // "Queued" chip.
     let chip = Container::new(
-        Text::new("QUEUED".to_string(), mono, crate::theme::text_size(9.5))
-            .with_color(theme.accent)
-            .with_style(Properties {
-                weight: Weight::Semibold,
-                ..Default::default()
-            })
-            .finish(),
+        Text::new(
+            "QUEUED".to_string(),
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::tiny(),
+        )
+        .with_color(theme.accent)
+        .with_style(Properties {
+            weight: Weight::Semibold,
+            ..Default::default()
+        })
+        .finish(),
     )
     .with_padding_left(6.0)
     .with_padding_right(6.0)
@@ -312,9 +320,13 @@ pub(crate) fn build_queued_message(
         .with_child(chip)
         .with_child(Box::new(Expanded::new(
             1.0,
-            Text::new(preview, mono, crate::theme::text_size(13.5))
-                .with_color(theme.disabled_text())
-                .finish(),
+            Text::new(
+                preview,
+                crate::fonts::ui_role(mono),
+                crate::theme::type_scale::large(),
+            )
+            .with_color(theme.disabled_text())
+            .finish(),
         )))
         .with_child(remove_btn)
         .finish();
@@ -352,9 +364,13 @@ pub(crate) fn build_system_note(text: &str, theme: Theme, mono: FamilyId) -> Box
     };
 
     let body = Container::new(
-        Text::new(condensed, mono, crate::theme::text_size(12.5))
-            .with_color(theme.disabled_text())
-            .finish(),
+        Text::new(
+            condensed,
+            crate::fonts::ui_role(mono),
+            crate::theme::type_scale::body(),
+        )
+        .with_color(theme.disabled_text())
+        .finish(),
     )
     .with_padding_left(16.0)
     .with_padding_right(13.0)
@@ -396,7 +412,7 @@ pub(crate) fn build_agent_message(
         let cursor = ShimmeringTextElement::new(
             "▊".to_string(),
             mono,
-            crate::theme::text_size(14.0),
+            crate::theme::type_scale::large(),
             theme.sub_text(),
             theme.main_text(),
             ShimmerConfig {

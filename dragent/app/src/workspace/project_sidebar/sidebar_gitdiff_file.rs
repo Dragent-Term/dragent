@@ -241,19 +241,32 @@ pub(crate) fn render_git_diff_source(
     let diff_ws = crate::console::editor_settings::EditorSettings::global()
         .editor
         .show_whitespace
-        || std::panic::catch_unwind(crate::settings::git_consumers::diff_show_whitespace).unwrap_or(false);
+        || std::panic::catch_unwind(crate::settings::git_consumers::diff_show_whitespace)
+            .unwrap_or(false);
     let diff_wrap =
         std::panic::catch_unwind(crate::settings::git_consumers::diff_word_wrap).unwrap_or(false);
     let Some(range) = intraline.filter(|range| !range.is_empty()) else {
         return crate::workspace::editor_render::highlighted_source(
-            line, language, theme, mono, text_size, Weight::Normal, diff_ws,
+            line,
+            language,
+            theme,
+            mono,
+            text_size,
+            Weight::Normal,
+            diff_ws,
         )
         .soft_wrap(diff_wrap)
         .finish();
     };
     let segment = |text: &str| {
         crate::workspace::editor_render::highlighted_source(
-            text, language, theme, mono, text_size, Weight::Normal, diff_ws,
+            text,
+            language,
+            theme,
+            mono,
+            text_size,
+            Weight::Normal,
+            diff_ws,
         )
         .soft_wrap(diff_wrap)
         .finish()
@@ -327,7 +340,7 @@ fn render_git_split_side(
     let background = if changed {
         ColorU { a: 24, ..color }
     } else {
-        theme.background
+        theme.content_background()
     };
     let number = line
         .and_then(|line| {
@@ -425,7 +438,7 @@ fn render_git_collapsed_region(
                     Text::new(
                         format!("Expand {line_count} unchanged lines"),
                         ui,
-                        crate::theme::text_size(11.5),
+                        crate::theme::type_scale::small(),
                     )
                     .with_color(if state.is_hovered() {
                         theme.main_text()
@@ -441,7 +454,7 @@ fn render_git_collapsed_region(
         .with_background_color(if state.is_hovered() {
             theme.surface_1()
         } else {
-            theme.panel_background()
+            theme.content_background()
         })
         .with_border(Border::top(1.0).with_border_color(theme.outline()))
         .finish()
@@ -562,7 +575,7 @@ fn render_git_expanded_context_row(
     .with_padding_right(crate::theme::scaled(12.0))
     .with_padding_top(crate::theme::scaled(1.5))
     .with_padding_bottom(crate::theme::scaled(1.5))
-    .with_background_color(theme.background)
+    .with_background_color(theme.content_background())
     .finish()
 }
 
@@ -586,8 +599,8 @@ pub(crate) fn render_git_file_diff(
 
     let (old_label, new_label) = file.target.labels();
     let language = dragent_editor::Language::from_path(&file.relative_path);
-    let text_size = crate::theme::text_size(12.5);
-    let line_number_size = crate::theme::text_size(10.5);
+    let text_size = crate::theme::type_scale::body();
+    let line_number_size = crate::theme::type_scale::caption();
     let added = file.additions();
     let deleted = file.deletions();
     let tint = |color: ColorU, alpha| ColorU { a: alpha, ..color };
@@ -605,7 +618,7 @@ pub(crate) fn render_git_file_diff(
                     file.relative_path.display()
                 ),
                 ui,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.main_text())
             .finish()
@@ -616,20 +629,28 @@ pub(crate) fn render_git_file_diff(
             Text::new(
                 format!("{old_label}  →  {new_label}"),
                 ui,
-                crate::theme::text_size(11.0),
+                crate::theme::type_scale::small(),
             )
             .with_color(theme.sub_text())
             .finish(),
         )
         .with_child(
-            Text::new(format!("+{added}"), mono, crate::theme::text_size(10.5))
-                .with_color(theme.ui_green())
-                .finish(),
+            Text::new(
+                format!("+{added}"),
+                mono,
+                crate::theme::type_scale::caption(),
+            )
+            .with_color(theme.ui_green())
+            .finish(),
         )
         .with_child(
-            Text::new(format!("−{deleted}"), mono, crate::theme::text_size(10.5))
-                .with_color(theme.ui_red())
-                .finish(),
+            Text::new(
+                format!("−{deleted}"),
+                mono,
+                crate::theme::type_scale::caption(),
+            )
+            .with_color(theme.ui_red())
+            .finish(),
         )
         .finish();
     let controls = Flex::row()
@@ -643,7 +664,7 @@ pub(crate) fn render_git_file_diff(
                     format!("{} of {hunk_count}", active_hunk.min(hunk_count - 1) + 1)
                 },
                 mono,
-                crate::theme::text_size(10.0),
+                crate::theme::type_scale::caption(),
             )
             .with_color(theme.disabled_text())
             .finish(),
@@ -717,7 +738,7 @@ pub(crate) fn render_git_file_diff(
     .with_padding_top(crate::theme::scaled(8.0))
     .with_padding_bottom(crate::theme::scaled(8.0))
     .with_border(Border::bottom(1.0).with_border_color(theme.outline()))
-    .with_background_color(theme.panel_background())
+    .with_background_color(theme.content_background())
     .finish();
 
     let content: Box<dyn Element> = if file.binary {
@@ -725,7 +746,7 @@ pub(crate) fn render_git_file_diff(
             Text::new(
                 "Binary files cannot be displayed as text.".to_string(),
                 ui,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -736,7 +757,7 @@ pub(crate) fn render_git_file_diff(
             Text::new(
                 "No changes in this comparison.".to_string(),
                 ui,
-                crate::theme::text_size(13.0),
+                crate::theme::type_scale::body(),
             )
             .with_color(theme.sub_text())
             .finish(),
@@ -777,17 +798,21 @@ pub(crate) fn render_git_file_diff(
                             .get(region.new_start.saturating_sub(1) + offset)
                             .copied()
                             .unwrap_or_default();
-                        rows = rows.with_child(comments.diff_comment_context_row(render_git_expanded_context_row(
-                            source,
-                            region.old_start + offset,
+                        rows = rows.with_child(comments.diff_comment_context_row(
+                            render_git_expanded_context_row(
+                                source,
+                                region.old_start + offset,
+                                region.new_start + offset,
+                                side_by_side,
+                                language,
+                                mono,
+                                text_size,
+                                line_number_size,
+                                theme,
+                            ),
+                            file,
                             region.new_start + offset,
-                            side_by_side,
-                            language,
-                            mono,
-                            text_size,
-                            line_number_size,
-                            theme,
-                        ), file, region.new_start + offset));
+                        ));
                     }
                 } else {
                     rows = rows.with_child(render_git_collapsed_region(
@@ -988,9 +1013,22 @@ pub(crate) fn render_git_file_diff(
                             .with_child(
                                 Expanded::new(
                                     1.0,
-                                    comment_split_side(comments, file, old_line, true,
-                                        render_git_split_side(old_line, intraline.as_ref().map(|ranges| &ranges.0), true,
-                                            language, mono, text_size, line_number_size, theme)),
+                                    comment_split_side(
+                                        comments,
+                                        file,
+                                        old_line,
+                                        true,
+                                        render_git_split_side(
+                                            old_line,
+                                            intraline.as_ref().map(|ranges| &ranges.0),
+                                            true,
+                                            language,
+                                            mono,
+                                            text_size,
+                                            line_number_size,
+                                            theme,
+                                        ),
+                                    ),
                                 )
                                 .finish(),
                             )
@@ -1006,9 +1044,22 @@ pub(crate) fn render_git_file_diff(
                             .with_child(
                                 Expanded::new(
                                     1.0,
-                                    comment_split_side(comments, file, new_line, false,
-                                        render_git_split_side(new_line, intraline.as_ref().map(|ranges| &ranges.1), false,
-                                            language, mono, text_size, line_number_size, theme)),
+                                    comment_split_side(
+                                        comments,
+                                        file,
+                                        new_line,
+                                        false,
+                                        render_git_split_side(
+                                            new_line,
+                                            intraline.as_ref().map(|ranges| &ranges.1),
+                                            false,
+                                            language,
+                                            mono,
+                                            text_size,
+                                            line_number_size,
+                                            theme,
+                                        ),
+                                    ),
                                 )
                                 .finish(),
                             )
@@ -1016,8 +1067,17 @@ pub(crate) fn render_git_file_diff(
                     );
                     for (line, deleted) in [(old_line, true), (new_line, false)] {
                         if let Some(line) = line {
-                            if let Some(composer) = comments.render_comment_after(&file.relative_path, file.target,
-                                if deleted { line.old_line } else { line.new_line }.unwrap_or(1), deleted) {
+                            if let Some(composer) = comments.render_comment_after(
+                                &file.relative_path,
+                                file.target,
+                                if deleted {
+                                    line.old_line
+                                } else {
+                                    line.new_line
+                                }
+                                .unwrap_or(1),
+                                deleted,
+                            ) {
                                 rows = rows.with_child(composer);
                             }
                         }
@@ -1028,7 +1088,9 @@ pub(crate) fn render_git_file_diff(
                     let (marker, marker_color, background) = match line.kind {
                         DiffLineKind::Added => ("+", theme.ui_green(), tint(theme.ui_green(), 24)),
                         DiffLineKind::Removed => ("−", theme.ui_red(), tint(theme.ui_red(), 24)),
-                        DiffLineKind::Context => (" ", theme.disabled_text(), theme.background),
+                        DiffLineKind::Context => {
+                            (" ", theme.disabled_text(), theme.content_background())
+                        }
                     };
                     let number = |value: Option<usize>| {
                         Text::new(
@@ -1052,7 +1114,12 @@ pub(crate) fn render_git_file_diff(
                     let deleted = line.kind == DiffLineKind::Removed;
                     let row = Flex::row()
                         .with_cross_axis_alignment(CrossAxisAlignment::Center)
-                        .with_child(comments.diff_comment_gutter(&file.relative_path, file.target, comment_line, deleted))
+                        .with_child(comments.diff_comment_gutter(
+                            &file.relative_path,
+                            file.target,
+                            comment_line,
+                            deleted,
+                        ))
                         .with_child(
                             ConstrainedBox::new(Align::new(number(line.old_line)).right().finish())
                                 .with_width(crate::theme::scaled(42.0))
@@ -1077,14 +1144,26 @@ pub(crate) fn render_git_file_diff(
                         )
                         .with_child(Expanded::new(1.0, source).finish())
                         .finish();
-                    rows = rows.with_child(comments.diff_comment_row(
-                        Container::new(row)
-                            .with_padding_right(crate::theme::scaled(12.0))
-                            .with_padding_top(crate::theme::scaled(1.5))
-                            .with_padding_bottom(crate::theme::scaled(1.5))
-                            .with_background_color(background)
-                            .finish(), &file.relative_path, file.target, comment_line, deleted));
-                    if let Some(composer) = comments.render_comment_after(&file.relative_path, file.target, comment_line, deleted) {
+                    rows = rows.with_child(
+                        comments.diff_comment_row(
+                            Container::new(row)
+                                .with_padding_right(crate::theme::scaled(12.0))
+                                .with_padding_top(crate::theme::scaled(1.5))
+                                .with_padding_bottom(crate::theme::scaled(1.5))
+                                .with_background_color(background)
+                                .finish(),
+                            &file.relative_path,
+                            file.target,
+                            comment_line,
+                            deleted,
+                        ),
+                    );
+                    if let Some(composer) = comments.render_comment_after(
+                        &file.relative_path,
+                        file.target,
+                        comment_line,
+                        deleted,
+                    ) {
                         rows = rows.with_child(composer);
                     }
                 }
@@ -1100,17 +1179,21 @@ pub(crate) fn render_git_file_diff(
                         .get(region.new_start.saturating_sub(1) + offset)
                         .copied()
                         .unwrap_or_default();
-                    rows = rows.with_child(comments.diff_comment_context_row(render_git_expanded_context_row(
-                        source,
-                        region.old_start + offset,
+                    rows = rows.with_child(comments.diff_comment_context_row(
+                        render_git_expanded_context_row(
+                            source,
+                            region.old_start + offset,
+                            region.new_start + offset,
+                            side_by_side,
+                            language,
+                            mono,
+                            text_size,
+                            line_number_size,
+                            theme,
+                        ),
+                        file,
                         region.new_start + offset,
-                        side_by_side,
-                        language,
-                        mono,
-                        text_size,
-                        line_number_size,
-                        theme,
-                    ), file, region.new_start + offset));
+                    ));
                 }
             } else {
                 rows = rows.with_child(render_git_collapsed_region(
@@ -1128,7 +1211,7 @@ pub(crate) fn render_git_file_diff(
             ScrollbarWidth::Auto,
             theme.disabled_text().into(),
             theme.sub_text().into(),
-            theme.background.into(),
+            theme.content_background().into(),
         )
         .with_overlayed_scrollbar()
         .finish()
@@ -1142,23 +1225,48 @@ pub(crate) fn render_git_file_diff(
         .finish()
 }
 
-fn comment_split_side(comments: &ProjectSidebarView, file: &crate::git_status::diff_head::GitFileDiff,
-    line: Option<&dragent_document::DiffLine>, deleted: bool, content: Box<dyn Element>) -> Box<dyn Element> {
-    let Some(line) = line else { return content; };
-    let number = if deleted { line.old_line } else { line.new_line }.unwrap_or(1);
-    let row = Flex::row().with_cross_axis_alignment(CrossAxisAlignment::Center)
+fn comment_split_side(
+    comments: &ProjectSidebarView,
+    file: &crate::git_status::diff_head::GitFileDiff,
+    line: Option<&dragent_document::DiffLine>,
+    deleted: bool,
+    content: Box<dyn Element>,
+) -> Box<dyn Element> {
+    let Some(line) = line else {
+        return content;
+    };
+    let number = if deleted {
+        line.old_line
+    } else {
+        line.new_line
+    }
+    .unwrap_or(1);
+    let row = Flex::row()
+        .with_cross_axis_alignment(CrossAxisAlignment::Center)
         .with_child(comments.diff_comment_gutter(&file.relative_path, file.target, number, deleted))
-        .with_child(Expanded::new(1.0, content).finish()).finish();
+        .with_child(Expanded::new(1.0, content).finish())
+        .finish();
     comments.diff_comment_row(row, &file.relative_path, file.target, number, deleted)
 }
 
-fn comment_region_offsets(region: &dragent_document::DiffUnchangedRegion, comments: &ProjectSidebarView,
-    file: &crate::git_status::diff_head::GitFileDiff) -> std::ops::Range<usize> {
+fn comment_region_offsets(
+    region: &dragent_document::DiffUnchangedRegion,
+    comments: &ProjectSidebarView,
+    file: &crate::git_status::diff_head::GitFileDiff,
+) -> std::ops::Range<usize> {
     if let Some(comment) = comments.comment_for_file(&file.relative_path, file.target) {
         let end = comment.anchor.end;
-        if !comment.anchor.end_deleted && end >= region.new_start && end < region.new_start + region.line_count {
+        if !comment.anchor.end_deleted
+            && end >= region.new_start
+            && end < region.new_start + region.line_count
+        {
             let end_offset = (end - region.new_start + 4).min(region.line_count);
-            let start_offset = comment.anchor.start.saturating_sub(region.new_start).saturating_sub(3).max(end_offset.saturating_sub(100));
+            let start_offset = comment
+                .anchor
+                .start
+                .saturating_sub(region.new_start)
+                .saturating_sub(3)
+                .max(end_offset.saturating_sub(100));
             return start_offset..end_offset;
         }
     }

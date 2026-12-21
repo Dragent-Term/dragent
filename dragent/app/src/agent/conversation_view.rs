@@ -166,6 +166,7 @@ impl AgentConversationView {
                 },
                 editor_ctx.focus_handle(),
             )
+            .into_prompt()
         });
         let feedback_editor = ctx.add_typed_action_view(|editor_ctx| {
             InputEditor::new(
@@ -181,6 +182,7 @@ impl AgentConversationView {
                 },
                 editor_ctx.focus_handle(),
             )
+            .into_prompt()
         });
 
         ctx.subscribe_to_model(&controller, |view, _handle, event, ctx| {
@@ -404,6 +406,9 @@ impl AgentConversationView {
             question_editor: Some(&self.question_editor),
             block_filter_editor: None,
             block_filter_match_index: 0,
+            block_divider_enabled: crate::console::editor_settings::EditorSettings::global()
+                .terminal
+                .block_divider,
             copied_key: self.copy_confirmation.key(),
         }
     }

@@ -330,6 +330,16 @@ impl platform::Delegate for AppDelegate {
         _window_id: WindowId,
         on_error_callback: SendNotificationErrorCallback,
     ) {
+        // Foreground suppression: the person is looking at the app, and
+        // its in-app surfaces already carry the state.
+        if notification_content.suppress_when_foreground() {
+            let focused = app::callback_dispatcher().with_mutable_app_context(|ctx| {
+                ctx.windows().app_is_active() && ctx.windows().active_window().is_some()
+            });
+            if focused {
+                return;
+            }
+        }
         unsafe {
             let callback: NotificationSendErrorCallback = Box::new(|error| {
                 app::callback_dispatcher().with_mutable_app_context(|ctx| {

@@ -8,10 +8,10 @@
 //! local project. Only their I/O differs — every path under a stand-in is
 //! served by that machine's host (files, git, search, terminals), never by
 //! the local disk.
-use dragent_host::HostClient;
 use dragent_host::development::{
     DevelopmentRequest, DevelopmentResponse, FileEntry, FsRequest, FsStat,
 };
+use dragent_host::HostClient;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
@@ -213,6 +213,8 @@ pub fn forget_cached() {
     if let Ok(mut cache) = ROOT_CACHE.lock() {
         cache.clear();
     }
+    crate::remote_probe::forget();
+    crate::settings::project_members::forget_scan_cache();
 }
 
 /// Answer for remote `path` from `cache` when under a minute old, else from
@@ -286,6 +288,9 @@ pub fn connect(machine_id: &str, client: HostClient, home: String, shell: String
 pub fn disconnect(machine_id: &str) {
     #[cfg(not(target_family = "wasm"))]
     crate::integrations::ssh_bridge::stop(machine_id);
+    // Its cached servers and port forwards go with the connection.
+    #[cfg(not(target_family = "wasm"))]
+    crate::workspace::remote_ports::forget_machine(machine_id);
     if let Ok(mut connections) = CONNECTIONS.write() {
         connections.remove(machine_id);
     }
@@ -293,7 +298,8 @@ pub fn disconnect(machine_id: &str) {
 }
 
 /// Why a remote path can't be reached: its machine isn't connected (yet).
-pub const NOT_CONNECTED: &str = "This machine is not connected. Connect it from Settings → Machines.";
+pub const NOT_CONNECTED: &str =
+    "This machine is not connected. Connect it from Settings → Machines.";
 
 pub fn client(machine_id: &str) -> Result<HostClient, String> {
     CONNECTIONS
@@ -336,6 +342,34 @@ pub fn home(machine_id: &str) -> Option<String> {
         .map(|c| c.home.clone())
 }
 
+/// A disconnected machine's registry name, remembered: render
+/// paths ask for display names constantly, and loading the
+/// registry file per frame is wasted disk. Connected machines
+/// never reach here (their live name wins in [`machine_name`]);
+/// a failed load is not remembered, so the next ask retries.
+fn cached_registry_name(machine_id: &str) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<Option<HashMap<String, String>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some(names) = guard.as_ref() {
+            return names.get(machine_id).cloned();
+        }
+    }
+    let names: HashMap<String, String> = dragent_host::machine_registry::MachineRegistry::load()
+        .ok()?
+        .machines
+        .iter()
+        .map(|machine| (machine.id.clone(), machine.name()))
+        .collect();
+    let found = names.get(machine_id).cloned();
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(names);
+    }
+    found
+}
+
 /// Display name of the machine behind `path` ("This Mac" chips, tooltips).
 pub fn machine_name(path: &Path) -> Option<String> {
     let remote = resolve(path)?;
@@ -343,14 +377,7 @@ pub fn machine_name(path: &Path) -> Option<String> {
         .read()
         .ok()
         .and_then(|connections| connections.get(&remote.machine_id).map(|c| c.name.clone()));
-    connected.or_else(|| {
-        dragent_host::machine_registry::MachineRegistry::load()
-            .ok()?
-            .machines
-            .into_iter()
-            .find(|m| m.id == remote.machine_id)
-            .map(|m| m.name())
-    })
+    connected.or_else(|| cached_registry_name(&remote.machine_id))
 }
 
 /// The host that owns `path` and the path as that host sees it: the
@@ -563,7 +590,9 @@ pub mod e2ee {
             let Ok(ft) = entry.file_type() else { continue };
             // Never follow symlinks: `file_type` here does not follow, and
             // symlink entries have neither `is_dir` nor `is_file`.
-            let Some(kind) = entry_kind(&ft) else { continue };
+            let Some(kind) = entry_kind(&ft) else {
+                continue;
+            };
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.is_empty() || name.len() > 1024 || name.contains('/') || name.contains('\0') {
                 continue;
@@ -575,9 +604,7 @@ pub mod e2ee {
                 break;
             }
         }
-        entries.sort_by(|a, b| {
-            a["name"].as_str().cmp(&b["name"].as_str())
-        });
+        entries.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         entries.truncate(take.min(MAX_ENTRIES));
         Ok(json!({"entries": entries}))
     }
@@ -605,11 +632,15 @@ pub mod e2ee {
             if depth > MAX_SEARCH_DEPTH {
                 continue;
             }
-            let Ok(read) = std::fs::read_dir(&dir) else { continue };
+            let Ok(read) = std::fs::read_dir(&dir) else {
+                continue;
+            };
             for entry in read {
                 let Ok(entry) = entry else { continue };
                 let Ok(ft) = entry.file_type() else { continue };
-                let Some(kind) = entry_kind(&ft) else { continue };
+                let Some(kind) = entry_kind(&ft) else {
+                    continue;
+                };
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name.is_empty() || name.len() > 1024 {
                     continue;
@@ -622,7 +653,10 @@ pub mod e2ee {
                     }
                 }
                 // Dependency and build folders would use up the whole budget.
-                let heavy = matches!(name.as_str(), ".git" | "node_modules" | "target" | ".next" | "Pods" | ".venv");
+                let heavy = matches!(
+                    name.as_str(),
+                    ".git" | "node_modules" | "target" | ".next" | "Pods" | ".venv"
+                );
                 if kind == "directory" && !heavy {
                     stack.push((dir.join(&name), depth + 1));
                 }
@@ -665,8 +699,10 @@ pub mod e2ee {
             return Ok(json!({"mime": mime, "too_large": true, "size": meta.len(), "data": null}));
         }
         let bytes = std::fs::read(&clean).map_err(|_| "unavailable")?;
-        Ok(json!({"mime": mime, "too_large": false, "size": bytes.len(),
-            "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}))
+        Ok(
+            json!({"mime": mime, "too_large": false, "size": bytes.len(),
+            "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}),
+        )
     }
 
     pub fn open(path: &str) -> Result<Value, &'static str> {
@@ -712,7 +748,8 @@ pub mod e2ee {
             return Err("unavailable");
         }
         let mut file = std::fs::File::open(&clean).map_err(|_| "unavailable")?;
-        file.seek(SeekFrom::Start(offset)).map_err(|_| "unavailable")?;
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|_| "unavailable")?;
         let mut bytes = Vec::with_capacity(MAX_OPEN_BYTES + 4);
         file.take(MAX_OPEN_BYTES as u64 + 4)
             .read_to_end(&mut bytes)
@@ -730,8 +767,10 @@ pub mod e2ee {
         }
         let content = std::str::from_utf8(&bytes[..end]).map_err(|_| "unavailable")?;
         let next = offset + end as u64;
-        Ok(json!({"content": content, "truncated": !last, "size": size, "offset": offset,
-            "next_offset": if last { Value::Null } else { json!(next) }}))
+        Ok(
+            json!({"content": content, "truncated": !last, "size": size, "offset": offset,
+            "next_offset": if last { Value::Null } else { json!(next) }}),
+        )
     }
 }
 
@@ -767,7 +806,10 @@ mod tests {
         assert_eq!(pages, 4);
         assert_eq!(read, text);
         std::fs::write(dir.join("bin"), [0u8, 1, 2]).unwrap();
-        assert!(e2ee::open_at(&dir.join("bin").to_string_lossy(), 0).is_err(), "binary files are not text");
+        assert!(
+            e2ee::open_at(&dir.join("bin").to_string_lossy(), 0).is_err(),
+            "binary files are not text"
+        );
         assert!(e2ee::open_at(&path, text.len() as u64 + 1).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -777,7 +819,10 @@ mod tests {
         let head = alias("m-forget", "/srv/app/.git/HEAD");
         TEXT_CACHE.lock().unwrap().insert(
             head.clone(),
-            (std::time::Instant::now(), Some("ref: refs/heads/old\n".into())),
+            (
+                std::time::Instant::now(),
+                Some("ref: refs/heads/old\n".into()),
+            ),
         );
         ROOT_CACHE
             .lock()
@@ -826,13 +871,21 @@ mod image_tests {
         let v = image(&small.to_string_lossy()).unwrap();
         assert_eq!(v["mime"], "image/png");
         assert_eq!(v["too_large"], false);
-        let data = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap()).unwrap();
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(v["data"].as_str().unwrap())
+            .unwrap();
         assert_eq!(data, vec![0x89, b'P', b'N', b'G', 1, 2, 3]);
         let big = dir.join("photo.jpg");
         std::fs::write(&big, vec![0u8; (MAX_IMAGE_BYTES + 1) as usize]).unwrap();
         let v = image(&big.to_string_lossy()).unwrap();
-        assert_eq!((v["too_large"].as_bool(), v["data"].is_null()), (Some(true), true));
-        assert!(image(&dir.join("notes.txt").to_string_lossy()).is_err(), "only images");
+        assert_eq!(
+            (v["too_large"].as_bool(), v["data"].is_null()),
+            (Some(true), true)
+        );
+        assert!(
+            image(&dir.join("notes.txt").to_string_lossy()).is_err(),
+            "only images"
+        );
         assert_eq!(image_mime("A.JPEG"), Some("image/jpeg"));
         let _ = std::fs::remove_dir_all(&dir);
     }

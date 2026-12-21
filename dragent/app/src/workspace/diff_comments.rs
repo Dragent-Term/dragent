@@ -1,7 +1,10 @@
 use super::pane::WorkspacePane;
 use super::project_sidebar::sidebar_diff_comments::{DiffComment, DiffCommentAgent, Placement};
 use super::project_sidebar::ProjectSidebarView;
-use super::{view::{PaneTab, WorkspaceView}, WorkspaceAction};
+use super::{
+    view::{PaneTab, WorkspaceView},
+    WorkspaceAction,
+};
 use std::path::Path;
 use warpui::{Entity, ReadModel, TypedActionView, UpdateView, ViewContext};
 
@@ -26,8 +29,10 @@ impl WorkspaceView {
         for surface in &workspace.tab_ids {
             if *surface == self.active_workspace_tab_id {
                 terminals.extend(self.tabs.iter().map(|tab| (tab, true)));
-            } else if let Some(parked) =
-                self.parked_workspace_tabs.iter().find(|parked| parked.id == *surface)
+            } else if let Some(parked) = self
+                .parked_workspace_tabs
+                .iter()
+                .find(|parked| parked.id == *surface)
             {
                 terminals.extend(parked.panes.iter().map(|tab| (tab, false)));
             }
@@ -36,7 +41,11 @@ impl WorkspaceView {
         terminals
     }
 
-    pub(super) fn feedback_agents(&self, root: &Path, ctx: &ViewContext<Self>) -> Vec<DiffCommentAgent> {
+    pub(super) fn feedback_agents(
+        &self,
+        root: &Path,
+        ctx: &ViewContext<Self>,
+    ) -> Vec<DiffCommentAgent> {
         let settings = crate::setup::UiSettings::load();
         let mut agents = Vec::new();
         let mut tabs = self.feedback_terminals(root);
@@ -96,7 +105,10 @@ impl WorkspaceView {
                 .and_then(|d| d.image);
                 Some(DiffCommentAgent {
                     key: format!("existing:{}", t.pane_uuid),
-                    title: tab.custom_label.clone().unwrap_or_else(|| tab.title.clone()),
+                    title: tab
+                        .custom_label
+                        .clone()
+                        .unwrap_or_else(|| tab.title.clone()),
                     detail: if asleep {
                         format!("{name} · asleep, wakes when you send")
                     } else if open {
@@ -146,11 +158,19 @@ impl WorkspaceView {
     }
 
     /// The tab behind an `existing:<pane>` target whose agent is asleep.
-    pub(super) fn asleep_target(&self, root: &Path, key: &str, ctx: &ViewContext<Self>) -> Option<(usize, uuid::Uuid)> {
-        self.feedback_terminals(root).into_iter().find_map(|(tab, _)| {
-            let pane = tab.pane.pane_uuid(ctx);
-            (format!("existing:{pane}") == key && super::agent_sleep::is_pane_asleep(pane)).then_some((tab.id, pane))
-        })
+    pub(super) fn asleep_target(
+        &self,
+        root: &Path,
+        key: &str,
+        ctx: &ViewContext<Self>,
+    ) -> Option<(usize, uuid::Uuid)> {
+        self.feedback_terminals(root)
+            .into_iter()
+            .find_map(|(tab, _)| {
+                let pane = tab.pane.pane_uuid(ctx);
+                (format!("existing:{pane}") == key && super::agent_sleep::is_pane_asleep(pane))
+                    .then_some((tab.id, pane))
+            })
     }
 
     /// Wake a sleeping agent, then run `then` once it's up again: awake,
@@ -166,7 +186,11 @@ impl WorkspaceView {
         ctx: &mut ViewContext<Self>,
     ) {
         if !self.wake_agent(tab_id, ctx) {
-            return failed(self, "That agent couldn't be woken: its conversation can't be resumed.".into(), ctx);
+            return failed(
+                self,
+                "That agent couldn't be woken: its conversation can't be resumed.".into(),
+                ctx,
+            );
         }
         self.wait_awake(tab_id, pane, 0, then, failed, ctx);
     }
@@ -182,24 +206,33 @@ impl WorkspaceView {
     ) {
         const EVERY_MS: u64 = 500;
         const MOST: u32 = 180;
-        ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_millis(EVERY_MS)), move |view, _, ctx| {
-            let up = !super::agent_sleep::is_pane_asleep(pane)
-                && view.host_owned_tabs.get(&tab_id).is_some_and(|owned| {
-                    owned.pane.read(ctx, |terminal, terminal_ctx| {
-                        terminal.is_running(terminal_ctx) && terminal.active_ai_tool(terminal_ctx).is_some()
-                    })
-                });
-            if up {
-                // Its screen is up; give it a moment to take typing.
-                ctx.spawn(warpui::r#async::Timer::after(std::time::Duration::from_millis(2500)), move |view, _, ctx| {
-                    then(view, ctx)
-                });
-            } else if tries >= MOST {
-                failed(view, "That agent didn't wake up in time. Try again, or choose another.".into(), ctx);
-            } else {
-                view.wait_awake(tab_id, pane, tries + 1, then, failed, ctx);
-            }
-        });
+        ctx.spawn(
+            warpui::r#async::Timer::after(std::time::Duration::from_millis(EVERY_MS)),
+            move |view, _, ctx| {
+                let up = !super::agent_sleep::is_pane_asleep(pane)
+                    && view.host_owned_tabs.get(&tab_id).is_some_and(|owned| {
+                        owned.pane.read(ctx, |terminal, terminal_ctx| {
+                            terminal.is_running(terminal_ctx)
+                                && terminal.active_ai_tool(terminal_ctx).is_some()
+                        })
+                    });
+                if up {
+                    // Its screen is up; give it a moment to take typing.
+                    ctx.spawn(
+                        warpui::r#async::Timer::after(std::time::Duration::from_millis(2500)),
+                        move |view, _, ctx| then(view, ctx),
+                    );
+                } else if tries >= MOST {
+                    failed(
+                        view,
+                        "That agent didn't wake up in time. Try again, or choose another.".into(),
+                        ctx,
+                    );
+                } else {
+                    view.wait_awake(tab_id, pane, tries + 1, then, failed, ctx);
+                }
+            },
+        );
     }
 
     pub(crate) fn handle_diff_comment_action(
@@ -282,35 +315,38 @@ impl WorkspaceView {
                     ProjectSidebarView::diff_comment_changed(vc);
                 });
                 let again = action.clone();
-                let woken: Box<dyn FnOnce(&mut Self, &mut ViewContext<Self>)> = Box::new(move |view, ctx| {
-                    ctx.update_view(&view.project_sidebar_view, |sidebar, vc| {
-                        if let Some(c) = &mut sidebar.diff_comment {
-                            c.sending = false;
-                        }
-                        ProjectSidebarView::diff_comment_changed(vc);
+                let woken: Box<dyn FnOnce(&mut Self, &mut ViewContext<Self>)> =
+                    Box::new(move |view, ctx| {
+                        ctx.update_view(&view.project_sidebar_view, |sidebar, vc| {
+                            if let Some(c) = &mut sidebar.diff_comment {
+                                c.sending = false;
+                            }
+                            ProjectSidebarView::diff_comment_changed(vc);
+                        });
+                        view.handle_diff_comment_action(&again, ctx);
                     });
-                    view.handle_diff_comment_action(&again, ctx);
-                });
                 let stuck = comment.clone();
                 let failed: Box<dyn FnOnce(&mut Self, String, &mut ViewContext<Self>)> =
-                    Box::new(move |view, reason, ctx| view.finish_diff_comment(&stuck, Err(reason), ctx));
+                    Box::new(move |view, reason, ctx| {
+                        view.finish_diff_comment(&stuck, Err(reason), ctx)
+                    });
                 self.wake_then(tab_id, pane, woken, failed, ctx);
                 return;
             }
         }
         let prompt = comment.prompt();
         if target.existing {
-            let terminal = self
-                .feedback_terminals(&comment.root)
-                .into_iter()
-                .find_map(|(tab, _)| match &tab.pane {
-                    WorkspacePane::Terminal(t)
-                        if format!("existing:{}", tab.pane.pane_uuid(ctx)) == target.key =>
-                    {
-                        Some(t.clone())
-                    }
-                    _ => None,
-                });
+            let terminal =
+                self.feedback_terminals(&comment.root)
+                    .into_iter()
+                    .find_map(|(tab, _)| match &tab.pane {
+                        WorkspacePane::Terminal(t)
+                            if format!("existing:{}", tab.pane.pane_uuid(ctx)) == target.key =>
+                        {
+                            Some(t.clone())
+                        }
+                        _ => None,
+                    });
             let Some(terminal) = terminal else {
                 return;
             };
@@ -371,7 +407,9 @@ impl WorkspaceView {
         result: Result<(), String>,
         ctx: &mut ViewContext<Self>,
     ) {
-        if let Err(error) = &result { self.show_error_notice("Couldn't send comment", error.clone(), ctx); }
+        if let Err(error) = &result {
+            self.show_error_notice("Couldn't send comment", error.clone(), ctx);
+        }
         ctx.update_view(&self.project_sidebar_view, |view, vc| {
             if view
                 .diff_comment
@@ -481,7 +519,13 @@ impl WorkspaceView {
         let tab = if agent_id == "dragent" {
             self.create_agent_tab_at(ctx, Some(root.to_path_buf()))
         } else {
-            self.create_tab_with_cwd(ctx, Some(name), None, root.to_path_buf(), Some(root.to_path_buf()))
+            self.create_tab_with_cwd(
+                ctx,
+                Some(name),
+                None,
+                root.to_path_buf(),
+                Some(root.to_path_buf()),
+            )
         };
         tab.pane.set_agent_id(ctx, Some(agent_id.to_string()));
         let WorkspacePane::Terminal(terminal) = &tab.pane else {
@@ -490,6 +534,14 @@ impl WorkspaceView {
         let terminal = terminal.clone();
         let tab_id = tab.id;
         self.tabs.push(tab);
+        // No room side by side: the agent keeps a tab of its own.
+        let placement = if placement == Placement::Split
+            && !self.split_fits(split_target, super::pane_layout::SplitSide::Right, ctx)
+        {
+            Placement::Tab
+        } else {
+            placement
+        };
         if placement == Placement::Split {
             let layout = self
                 .split_tree
@@ -528,7 +580,10 @@ impl WorkspaceView {
     ) -> serde_json::Value {
         if let Some(path) = action.strip_prefix("open:") {
             self.handle_action(
-                &WorkspaceAction::OpenGitDiff { rel_path: path.to_string(), staged: false },
+                &WorkspaceAction::OpenGitDiff {
+                    rel_path: path.to_string(),
+                    staged: false,
+                },
                 ctx,
             );
         }

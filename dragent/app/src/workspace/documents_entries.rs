@@ -24,6 +24,7 @@ use std::time::UNIX_EPOCH;
 // can hide ignored paths on demand.
 
 pub fn discover(root: &Path) -> ProjectDocumentIndex {
+    let _guard = dragent_host::ui_thread::blocking("explorer tree scan");
     // Remote trees load level by level, like expanded folders.
     if crate::remote_fs::is_remote(root) {
         return discover_directory(root, Path::new(""));
@@ -193,6 +194,7 @@ pub fn spawn_tree_watcher(
 /// expands a folder. This keeps large repositories responsive and prevents a
 /// deep directory from pushing later top-level siblings out of the view.
 pub fn discover_directory(root: &Path, relative_directory: &Path) -> ProjectDocumentIndex {
+    let _guard = dragent_host::ui_thread::blocking("explorer directory scan");
     let mut entries = Vec::new();
     let directory = root.join(relative_directory);
     let ignores = ignore::IgnoreStack::for_dir(root, relative_directory);
@@ -371,7 +373,10 @@ fn move_out_for_deletion(root: &Path, path: &Path) -> Option<PathBuf> {
 fn erase_in_background(moved: PathBuf) {
     let erase = |moved: &Path| {
         if let Err(error) = fs::remove_dir_all(moved) {
-            log::warn!("[explorer] erasing deleted folder {}: {error}", moved.display());
+            log::warn!(
+                "[explorer] erasing deleted folder {}: {error}",
+                moved.display()
+            );
         }
         if let Some(bin) = moved.parent() {
             for leftover in fs::read_dir(bin).into_iter().flatten().flatten() {

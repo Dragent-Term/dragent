@@ -98,7 +98,7 @@ impl InputEditor {
         );
         self.cursor = self.clamp_off_chip_nearest(vls[tgt].1 + tgt_col);
         self.clear_selection();
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.scroll_cursor_into_view_for_layout(&vls, ctx);
         ctx.notify();
     }
@@ -131,7 +131,7 @@ impl InputEditor {
         );
         self.cursor = self.clamp_off_chip_nearest(vls[tgt].1 + tgt_col);
         self.clear_selection();
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.scroll_cursor_into_view_for_layout(&vls, ctx);
         ctx.notify();
     }
@@ -145,11 +145,10 @@ impl InputEditor {
         let idx = char_idx.min(len.saturating_sub(1));
         let ch = chars[idx];
         // Extra chars that break words.
-        let extra: Option<String> =
-            crate::console::editor_settings::EditorSettings::global()
-                .terminal
-                .extra_word_separators()
-                .map(str::to_string);
+        let extra: Option<String> = crate::console::editor_settings::EditorSettings::global()
+            .terminal
+            .extra_word_separators()
+            .map(str::to_string);
         let is_sep = |c: char| extra.as_deref().is_some_and(|s| s.contains(c));
         // A separator char selects its own run (it breaks neighboring words).
         if is_sep(ch) {
@@ -245,7 +244,7 @@ impl InputEditor {
     }
 
     pub(crate) fn notify_changed(&mut self, ctx: &mut ViewContext<Self>) {
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         self.publish_buffer_change(true, ctx);
         self.schedule_fold_refresh(ctx);
@@ -264,7 +263,7 @@ impl InputEditor {
             self.selection_anchor = Some(start);
             self.drag_anchor = None;
             self.cursor = end;
-            self.cursor_visible = true;
+            self.cursor_visible.set(true);
             self.schedule_cursor_blink(ctx);
             ctx.notify();
         }
@@ -295,14 +294,19 @@ impl InputEditor {
         self.selection_anchor = Some(line_start);
         self.cursor = line_end;
         self.drag_anchor = None;
-        self.cursor_visible = true;
+        self.cursor_visible.set(true);
         self.schedule_cursor_blink(ctx);
         ctx.notify();
     }
 
-    pub(crate) fn diff_comment_line_at(&self, pos: Vector2F, ctx: &ViewContext<Self>) -> Option<(usize, bool)> {
+    pub(crate) fn diff_comment_line_at(
+        &self,
+        pos: Vector2F,
+        ctx: &ViewContext<Self>,
+    ) -> Option<(usize, bool)> {
         let projection = self.git_diff_projection.as_ref()?;
-        let bounds = ctx.element_position_by_id(&self.viewport_position_id())
+        let bounds = ctx
+            .element_position_by_id(&self.viewport_position_id())
             .or_else(|| ctx.element_position_by_id(&self.position_id()))?;
         let y = pos.y() - bounds.origin().y() + self.scroll_state.scroll_start().as_f32().max(0.0);
         let row = (y.max(0.0) / self.line_height()).floor() as usize;
@@ -368,7 +372,7 @@ impl InputEditor {
             self.selection_anchor = None;
             self.drag_anchor = Some(char_idx);
             self.cursor = char_idx;
-            self.cursor_visible = true;
+            self.cursor_visible.set(true);
             self.schedule_cursor_blink(ctx);
             if self.mode == InputMode::TerminalCommand {
                 ctx.emit(InputEditorEvent::Clicked(click_pos));
@@ -387,7 +391,10 @@ impl InputEditor {
     }
 
     pub(crate) fn handle_drag_at(&mut self, drag_pos: Vector2F, ctx: &mut ViewContext<Self>) {
-        if self.diff_comment_drag.is_some() { ctx.notify(); return; }
+        if self.diff_comment_drag.is_some() {
+            ctx.notify();
+            return;
+        }
         if let Some(candidate) = self.definition_click_candidate.take() {
             // A completed click navigates; movement becomes an ordinary text
             // selection and must never trigger definition navigation.
@@ -398,7 +405,7 @@ impl InputEditor {
         self.auto_scroll_for_drag(drag_pos, ctx);
         if let Some(char_idx) = self.char_index_at_position(drag_pos, ctx) {
             self.cursor = self.clamp_off_chip_nearest(char_idx);
-            self.cursor_visible = true;
+            self.cursor_visible.set(true);
             if self.is_agent_mode || self.mention_sources {
                 self.refresh_mention_state(ctx);
             }
@@ -408,8 +415,15 @@ impl InputEditor {
 
     pub(crate) fn handle_release_at(&mut self, release_pos: Vector2F, ctx: &mut ViewContext<Self>) {
         if let Some((start, start_deleted)) = self.diff_comment_drag.take() {
-            let (end, end_deleted) = self.diff_comment_line_at(release_pos, ctx).unwrap_or((start, start_deleted));
-            ctx.emit(InputEditorEvent::DiffCommentSelection { start, end, start_deleted, end_deleted });
+            let (end, end_deleted) = self
+                .diff_comment_line_at(release_pos, ctx)
+                .unwrap_or((start, start_deleted));
+            ctx.emit(InputEditorEvent::DiffCommentSelection {
+                start,
+                end,
+                start_deleted,
+                end_deleted,
+            });
             ctx.notify();
             return;
         }

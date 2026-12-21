@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::protocol::{
-    ENDPOINT_FILE_ENV, ENDPOINT_FILENAME, PROTOCOL_VERSION, Request, RequestEnvelope, Response,
-    ResponseEnvelope, ServiceEndpoint,
+    Request, RequestEnvelope, Response, ResponseEnvelope, ServiceEndpoint, ENDPOINT_FILENAME,
+    ENDPOINT_FILE_ENV, PROTOCOL_VERSION,
 };
 
 pub fn endpoint_path() -> PathBuf {
@@ -125,6 +125,7 @@ pub fn rpc_with_timeout(
     request: Request,
     read_timeout: Duration,
 ) -> Result<Response, String> {
+    let _blocking = super::ui_thread::blocking("host request");
     rpc_once(endpoint, client_id, request, read_timeout)
 }
 
