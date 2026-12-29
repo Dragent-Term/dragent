@@ -13,3 +13,13 @@ overrides:
   "cross-spawn@<7.1.0": "7.1.2"
   "ws@>=7.0.0 <7.5.14": "7.5.14"
   "ws@>=8.0.0 <8.23.0": "8.23.1"
+
+# domutils 3.2.2 comes in only through react-native-svg -> css-select 5.
+# react-native-svg passes css-select its own DOM adapter (its own
+# removeSubsets), so domutils' removeSubsets() and getFeed() are never
+# called. Fixed in domutils 4.1 (ESM-only, needs css-select 7); drop these
+# when react-native-svg moves to it.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr

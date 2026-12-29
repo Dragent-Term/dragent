@@ -75,6 +75,11 @@ ignore = [
   # with nightly Rust, and we build with stable (rust-toolchain.toml). Clears
   # when those crates move to curve25519-dalek 5.1.
   { id = "RUSTSEC-2026-0620", reason = "AVX-512 code only on nightly; we build with stable" },
+  # zbus 4.4.0 is locked only as keyring 3.6's optional async-secret-service
+  # backend, which we never enable (Linux uses sync-secret-service, i.e.
+  # libdbus). The zbus we build is 5.19.1, which has the fix. Drop this once
+  # keyring is upgraded and zbus 4 leaves Cargo.lock.
+  { id = "RUSTSEC-2026-0724", reason = "only in unused zbus 4.4.0; built zbus 5.19.1 is patched" },
   # Direct dependencies marked unmaintained (no known vulnerability). Each
   # needs a replacement; listed so a new notice still fails the check.
   { id = "RUSTSEC-2025-0141", reason = "bincode: replace (e.g. postcard)" },
